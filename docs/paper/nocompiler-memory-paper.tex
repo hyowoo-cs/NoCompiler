@@ -974,49 +974,47 @@ Each instruction set supplies a lowering of its instructions to shared micro-ope
 
 %======================================================================
 \section{Evaluation}\label{sec:eval}
-All results in this section are for RV64 at the pinned commit.
+We evaluate \sys\ on four research questions.
+\begin{itemize}
+\item[\textbf{RQ1}] How much unmodified compiler output type-checks, and how much of it is proved in Lean?
+\item[\textbf{RQ2}] Which memory-safety violations does the checker reject?
+\item[\textbf{RQ3}] What do checking and annotation cost?
+\item[\textbf{RQ4}] Where does the type language reach its limits?
+\end{itemize}
 
-\paragraph{Kernel-checked examples.} Besides \code{sum} (Example~\ref{ex:final}), the Lean examples include a function with a stack frame, save slots, and an address-taken buffer; a \code{write} system call; a \code{read} into a borrowed buffer; and functions reading static data, including a field of a known word. Each has rejected variants: \code{ra} reloaded from outside the frame, a store past an address-taken range, an epilogue returning half the frame, a frame larger than the stack bound, a \code{read} into a read-only buffer, a buffer one byte too short, an unmodeled system call, and a wrong claimed value of a static word.
+\paragraph{Subjects.} All results are for RV64 at the pinned commit. The main subject is 29 functions of musl 1.2.5~\cite{musl} and two allocator contracts, compiled with clang 15.0.7 for \code{rv64im\_zba\_zbb} at \code{-O2} without compressed instructions, linker relaxation, or jump tables. We wrote signatures and loop annotations without changing an instruction, and a script checks that each annotated file assembles to the bytes, relocations, and constant pools of the original object. The predicted verdict of each function was fixed before it was compiled. In addition, a shared corpus holds 140 expected verdicts, including accepted and rejected cases for every rule, and a set of Lean examples is checked by the kernel. Table~\ref{tab:musl} in Appendix~\ref{app:results} lists every function with its predicted verdict and both checkers' verdicts.
 
-\paragraph{Corpus.} The shared corpus holds 140 expected verdicts. It includes the design's examples, accepted and rejected cases for every rule (bounds off by one, overlapping writable loans, use after \code{free}, double \code{free}, a missing null check, recursion, an overrun through \code{read}), contracts, and the trial functions below. The Rust checker meets all of them. Checking the 38 accepted functions of an earlier, smaller corpus took 46.9\,ms in total on one core (median 0.4\,ms, maximum 14\,ms with 80 entailment queries).
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[font=\scriptsize,x=1.55mm,y=5mm]
+\node[anchor=east] at (-0.5,1.4) {Rust checker};
+\fill[black!70] (0,1) rectangle (23,1.8); \node[white] at (11.5,1.4) {accepted 23};
+\fill[pattern=north east lines] (23,1) rectangle (29,1.8); \draw (0,1) rectangle (29,1.8); \node[anchor=west] at (29.3,1.4) {rejected 6};
+\node[anchor=east] at (-0.5,0.4) {Lean checker};
+\fill[black!70] (0,0) rectangle (8,0.8); \node[white] at (4,0.4) {8};
+\fill[black!25] (8,0) rectangle (12,0.8); \node at (10,0.4) {4};
+\draw (12,0) rectangle (23,0.8); \node at (17.5,0.4) {rejected 11};
+\fill[pattern=north east lines] (23,0) rectangle (29,0.8); \draw (0,0) rectangle (29,0.8); \node[anchor=west] at (29.3,0.4) {no record 6};
+\node[anchor=north west,align=left] at (0,-0.2) {dark: accepted; grey: no verdict within the limits};
+\end{tikzpicture}
+\caption{Verdicts on the 29 musl functions (RQ1). The Rust checker accepts 23. The Lean checker re-checks the record of each of them and accepts 8. It never accepts a function the Rust checker rejects. Its 11 rejections are missing rules, not soundness disagreements.}
+\Description{Two horizontal stacked bars of length 29. Rust checker: 23 accepted, 6 rejected. Lean checker: 8 accepted, 4 without verdict, 11 rejected, 6 without record.}
+\label{fig:verdicts}
+\end{figure}
 
-\paragraph{Unmodified compiler output.} We took 29 functions of musl 1.2.5~\cite{musl} and two allocator contracts, compiled with clang 15.0.7 for \code{rv64im\_zba\_zbb} at \code{-O2} without compressed instructions, linker relaxation, or jump tables, and wrote signatures and loop annotations without changing an instruction. A script checks that each annotated file assembles to the bytes, relocations, and constant pools of the original object. The predicted verdict of each function was fixed before it was compiled. Table~\ref{tab:musl} gives the predictions and both checkers' verdicts.
+\paragraph{RQ1: coverage of compiler output.} The Rust checker accepts 23 of the 29 compiled functions (Fig.~\ref{fig:verdicts}). Linked as one program, 22 of them form a closed safe program, because \code{strnlen} calls the rejected \code{memchr}. The predictions were made against the initial rule table, and several predicted rejections became acceptances. The rules that changed them (bit masks with negative and single-bit constants, $0/1$ comparison results, \code{xor} followed by a mask as a congruence, read-only data, and loops as natural loops of a reducible graph rather than address intervals) are general facts about instructions and control flow, prompted by this code rather than by individual functions.
 
-\begin{table}[t]
-\caption{musl 1.2.5 compiled as is: verdict predicted before compiling (P), the Rust checker's verdict (R), and the Lean checker's verdict on the Rust checker's exported record (L; ?: no verdict within the evaluation limits; --: no record, since the Rust checker rejects). A: accepted; R: rejected although a natural safe signature exists; X: the contract (or a callee's) is not expressible; U: needs an unsafe contract; E: external contract (does not compile without atomics). In column L, R means the Lean checker rejects.}
-\label{tab:musl}
-\centering\small
-\begin{tabular}{@{}lccc@{\quad}lccc@{}}
-\toprule
-Function & P & R & L & Function & P & R & L\\
-\midrule
-\code{labs} & A & A & A & \code{memmove} & R & A & ?\\
-\code{memcmp} & A & A & A & \code{strlen} & X & X & --\\
-\code{bcmp} & A & A & R & \code{fwrite} & U & R & --\\
-\code{memrchr} & A & A & R & \code{malloc} & U & E & --\\
-\code{memchr} & A & R & -- & \code{free} & U & E & --\\
-\code{strnlen} & A & A & R & \code{wmemcpy} & A & A & R\\
-\code{strncmp} & A & A & R & \code{wmemset} & A & A & R\\
-\code{swab} & A & A & A & \code{wmemcmp} & A & A & A\\
-\code{bzero} & A & A & R & \code{wmemchr} & A & A & A\\
-\code{memset} & R & A & R & \code{stpncpy} & R & A & ?\\
-\code{memcpy} & R & A & ? & \code{strncpy} & A & A & R\\
-\code{memccpy} & R & A & ? & \code{\_Exit} & A & A & A\\
-\code{\_\_towrite} & A & A & A & \code{ffsl} & A & A & R\\
-\code{\_\_fwritex} & R & R & -- & \code{div} & A & A & A\\
-\code{bsearch} & R & R & -- & \code{a64l} & X & X & --\\
-\code{l64a} & R & A & R & & & &\\
-\bottomrule
-\end{tabular}
-\end{table}
+The Lean checker, evaluated on the decoded words of each object with the Rust checker's exported record, accepts 8 of the 23 functions, and it accepts nothing the Rust checker rejects. It gives no verdict on \code{memcpy}, \code{memccpy}, \code{memmove}, and \code{stpncpy}, whose records of 79 to 368 queries exceed the evaluation limits. Each of its 11 rejections stops at an instruction for which it lacks a rule, or at an input that the Rust checker has. The missing support concerns compiler call sequences in unlinked objects, implicit read-only data capabilities absent from the export, re-establishing a loop annotation from an equation rather than a register, $0/1$ bitwise operations, and \code{andi} with $-2^k$. These results therefore show incompleteness of the Lean checker relative to the Rust checker, not disagreement about soundness. Until these gaps are closed, the 15 functions concerned rely on the Rust checker, and the ledger marks them \emph{checked} rather than \emph{proved}.
 
-The Rust checker accepts 23 of the 29 compiled functions, in 0.1 to 182\,ms each. Linked as one program, 22 of them form a closed safe program (\code{strnlen} calls the rejected \code{memchr}). The predictions were made against the initial rule table. The rules that turned predicted rejections into acceptances (bit masks with negative and single-bit constants, $0/1$ comparison results, \code{xor} followed by a mask as a congruence, read-only data, and loops as natural loops of a reducible graph rather than address intervals) are general facts about instructions and control flow, prompted by this code. We identified the causes of the six rejections. They involve two indirect calls through function pointers (\code{\_\_fwritex}, \code{bsearch}), outside the profile; \code{strlen} and \code{a64l} (through \code{strchr}), whose precondition, a NUL byte in readable memory, is not a signature of this language; a non-linear length $\mathit{size}\cdot\mathit{nmemb}$ (\code{fwrite}); and \code{memchr}, where the compiler joins two paths and the aligned word loop is safe only because of a fact about a byte loaded on one of them, which the type language does not keep.
+\paragraph{RQ2: rejected violations.} The corpus contains rejected cases for every rule, such as bounds off by one, overlapping writable loans, use after \code{free}, double \code{free}, a missing null check, recursion, and an overrun through \code{read}. The Rust checker meets all 140 expected verdicts. The kernel-checked Lean examples include a function with a stack frame, save slots, and an address-taken buffer, a \code{write} system call, a \code{read} into a borrowed buffer, and functions reading static data. Each comes with rejected variants: \code{ra} reloaded from outside the frame, a store past an address-taken range, an epilogue returning half the frame, a frame larger than the stack bound, a \code{read} into a read-only buffer, a buffer one byte too short, an unmodeled system call, and a wrong claimed value of a static word. For \code{sum}, six faulty variants are rejected as well (Example~\ref{ex:final}).
 
-The Lean checker, evaluated on the decoded words of each object with the Rust checker's exported record, accepts 8 of the 23 functions the Rust checker accepts and gives no verdict on 4 (\code{memcpy}, \code{memccpy}, \code{memmove}, \code{stpncpy}, whose records of 79 to 368 queries exceed the evaluation limits), and it accepts nothing the Rust checker rejects. Each of its 11 rejections stops at an instruction for which it lacks a rule or an input that the Rust checker has. The missing support concerns compiler call sequences in unlinked objects, implicit read-only data capabilities absent from the export, re-establishing a loop annotation from an equation rather than a register, $0/1$ bitwise operations, and \code{andi} with $-2^k$. These results show incompleteness of the Lean checker relative to the Rust checker rather than disagreements about soundness. Until these gaps are closed, the 15 functions concerned rely on the Rust checker.
+As an independent test, every accepted function was run 300 times on an interpreter that enforces the permission of its signature, from random entry states satisfying the signature and with callees simulated by their contracts. No run faulted. The same interpreter faults on seven corpus functions that the checker rejects for memory reasons.
 
-One signature records an assumption of the code. \code{memmove} decides that two ranges do not overlap with the unsigned test $s-d-n\le-2n$, which implies disjointness only for $n<2^{63}$. For larger $n$ it passes overlapping ranges to \code{memcpy}. The checker rejected the signature with $n<2^{64}$, and an exhaustive search with $2^6$ in place of $2^{64}$ finds counterexamples only for $n>2^5$. The accepted signature states $n<2^{63}$, which C's bound on object sizes guarantees.
+The checker also exposed an assumption of the code. \code{memmove} decides that two ranges do not overlap with the unsigned test $s-d-n\le-2n$, which implies disjointness only for $n<2^{63}$. For larger $n$ it passes overlapping ranges to \code{memcpy}. The checker rejected the signature with $n<2^{64}$, and an exhaustive search with $2^6$ in place of $2^{64}$ finds counterexamples only for $n>2^5$. The accepted signature states $n<2^{63}$, which C's bound on object sizes guarantees.
 
-\paragraph{Execution as a test.} Independently of the proofs, every accepted function was run 300 times on an interpreter that enforces the permission of its signature, from random entry states satisfying the signature and with callees simulated by their contracts, and no run faulted. The same interpreter faults on seven corpus functions the checker rejects for memory reasons.
+\paragraph{RQ3: cost.} The Rust checker takes 0.1 to 182\,ms per musl function. On the 38 accepted functions of an earlier, smaller corpus it took 46.9\,ms in total on one core, with a median of 0.4\,ms and a maximum of 14\,ms with 80 entailment queries. In Lean, cost limits coverage, because the four functions without a Lean verdict have records of 79 to 368 entailment queries, which exceed the evaluation limits. The annotations are a signature per function and loop annotations, written next to unchanged instructions.
+
+\paragraph{RQ4: limits of the language.} The six functions that the Rust checker rejects trace to four causes. Two make indirect calls through function pointers (\code{\_\_fwritex}, \code{bsearch}), which are outside the profile. Two, \code{strlen} and \code{a64l} (through \code{strchr}), have as precondition a NUL byte in readable memory, which is not a signature of this language. \code{fwrite} has the non-linear length $\mathit{size}\cdot\mathit{nmemb}$. Finally, in \code{memchr} the compiler joins two paths, and the aligned word loop is safe only because of a fact about a byte loaded on one of them, which the type language does not keep across the join. The first three are missing features of the language, and the last is a limit of its join. In summary, compiler output of library functions over arrays and buffers is largely within reach, while string, callback, and path-sensitive code is not yet.
 
 %======================================================================
 \section{Related work and conclusion}\label{sec:related}
@@ -1120,6 +1118,35 @@ Here $\mathrm{EnumerateHeld}$ assigns the entry clause origins $0,1,\ldots$ toge
 
 \paragraph{Armv7E-M (experimental).} The model fetches 16- and 32-bit Thumb-2 encodings for the ARMv7-M and ARMv7E-M (DSP) profiles. Floating point, system instructions, exceptions, division by zero, and unaligned accesses have no step, so a checked function never reaches them. There is no system-call model. Its soundness theorems and hardware transfer have the same form as on AArch64. The Lean checker covers scalar memory, loops with measures, direct calls, \textsf{int} fields of borrowed capabilities, and guarded borrows in a function's own signature, but it rejects \textsf{take}, \textsf{give}, tokens, heap capabilities, and partial signatures, which the Rust checker accepts with a \emph{checked} rather than a \emph{proved} verdict.
 
+
+\section{Per-function results}\label{app:results}
+\begin{table}[t]
+\caption{musl 1.2.5 compiled as is: verdict predicted before compiling (P), the Rust checker's verdict (R), and the Lean checker's verdict on the Rust checker's exported record (L; ?: no verdict within the evaluation limits; --: no record, since the Rust checker rejects). A: accepted; R: rejected although a natural safe signature exists; X: the contract (or a callee's) is not expressible; U: needs an unsafe contract; E: external contract (does not compile without atomics). In column L, R means the Lean checker rejects.}
+\label{tab:musl}
+\centering\small
+\begin{tabular}{@{}lccc@{\quad}lccc@{}}
+\toprule
+Function & P & R & L & Function & P & R & L\\
+\midrule
+\code{labs} & A & A & A & \code{memmove} & R & A & ?\\
+\code{memcmp} & A & A & A & \code{strlen} & X & X & --\\
+\code{bcmp} & A & A & R & \code{fwrite} & U & R & --\\
+\code{memrchr} & A & A & R & \code{malloc} & U & E & --\\
+\code{memchr} & A & R & -- & \code{free} & U & E & --\\
+\code{strnlen} & A & A & R & \code{wmemcpy} & A & A & R\\
+\code{strncmp} & A & A & R & \code{wmemset} & A & A & R\\
+\code{swab} & A & A & A & \code{wmemcmp} & A & A & A\\
+\code{bzero} & A & A & R & \code{wmemchr} & A & A & A\\
+\code{memset} & R & A & R & \code{stpncpy} & R & A & ?\\
+\code{memcpy} & R & A & ? & \code{strncpy} & A & A & R\\
+\code{memccpy} & R & A & ? & \code{\_Exit} & A & A & A\\
+\code{\_\_towrite} & A & A & A & \code{ffsl} & A & A & R\\
+\code{\_\_fwritex} & R & R & -- & \code{div} & A & A & A\\
+\code{bsearch} & R & R & -- & \code{a64l} & X & X & --\\
+\code{l64a} & R & A & R & & & &\\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \section{Details of the call rule}\label{app:calls}
 \paragraph{Fields after a call.} An old field $[b+k,b+k+8)$ on a held capability is retained only when $\tau$ entails disjointness from every \textsf{rw} loan lent from that capability. For a loan $[\theta b',\theta b'+\theta n')$, the entailment is $\theta b'+\theta n'\le b+k\lor b+k+8\le \theta b'$. For each surviving byte capability, an unconditional borrow postcondition under $\rho$ supplies fields if its base has a nonnegative constant offset $d$ from the held base and the held length minus the returned length minus $d$ also normalizes to a nonnegative constant. Each field is installed at its offset increased by $d$. Earlier borrow clauses take precedence at duplicate field offsets. The identity, origin, guard, mode, and heap mark of the held capability are unchanged. Given capabilities are added with their fields substituted under $\rho$.

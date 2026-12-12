@@ -1,44 +1,25 @@
 #!/usr/bin/env python3
-"""Extract a function from a linked AArch64 ELF as re-assemblable assembly.
-
-    extract.py LIB.so START END NAME > NAME.s
-
-Branch targets inside [START, END) become local labels (.L<offset>); the text is checked by
-re-assembling (see check_bytes.sh). Used for the original kernels of the OpenCV benchmark.
-"""
-import re
-import subprocess
-import sys
-
-lib, start, end, name = sys.argv[1], int(sys.argv[2], 0), int(sys.argv[3], 0), sys.argv[4]
-out = subprocess.run(
-    ["llvm-objdump", "-d", "--no-show-raw-insn", "--no-leading-addr", "--print-imm-hex",
-     f"--start-address={start:#x}", f"--stop-address={end:#x}", lib],
-    check=True, capture_output=True, text=True).stdout
-raw = subprocess.run(
-    ["llvm-objdump", "-d", "--no-show-raw-insn", f"--start-address={start:#x}",
-     f"--stop-address={end:#x}", lib], check=True, capture_output=True, text=True).stdout
-insns = []
-for line in raw.splitlines():
-    m = re.match(r"\s+([0-9a-f]+):\s+(\S.*)$", line)
-    if m:
-        insns.append((int(m.group(1), 16), m.group(2).split("//")[0].rstrip()))
+"""Re-assemblable .s for a leaf function range of an ELF (PC-relative branches become labels).
+usage: extract.py LIB START SIZE NAME > out.s"""
+import re, subprocess, sys
+lib, start, size, name = sys.argv[1], int(sys.argv[2], 0), int(sys.argv[3], 0), sys.argv[4]
+dis = subprocess.run(["llvm-objdump", "-d", "--no-show-raw-insn", f"--start-address={start}",
+                      f"--stop-address={start+size}", lib], capture_output=True, text=True).stdout
+ins = []
+for l in dis.splitlines():
+    m = re.match(r"\s+([0-9a-f]+):\s+(\S+)\s*([^<]*)", l)
+    if m: ins.append((int(m.group(1), 16), m.group(2), m.group(3).strip()))
 targets = set()
-br = re.compile(r"^(b(?:\.\w+)?|bl|cbn?z|tbn?z)\s+(.*?)(0x[0-9a-f]+)(?:\s*<.*>)?$")
-for addr, text in insns:
-    m = br.match(text)
-    if m and start <= int(m.group(3), 16) < end:
-        targets.add(int(m.group(3), 16))
-print(f"\t.text\n\t.globl\t{name}\n\t.p2align\t2\n\t.type\t{name},@function\n{name}:")
-for addr, text in insns:
-    if addr in targets:
-        print(f".L{addr - start:x}:")
-    m = br.match(text)
-    if m:
-        t = int(m.group(3), 16)
-        if not start <= t < end:
-            sys.exit(f"branch out of the function at {addr:#x}: {text}")
-        text = f"{m.group(1)}\t{m.group(2)}.L{t - start:x}"
-    text = re.sub(r"\s*<.*>$", "", text)
-    print(f"\t{text}\t// {addr - start:x}")
-print(f"\t.size\t{name}, .-{name}")
+out = []
+for a, op, ops in ins:
+    if op in ("b", "bl", "cbz", "cbnz", "tbz", "tbnz") or op.startswith("b."):
+        t = int(ops.split(",")[-1].strip(), 16)
+        if not (start <= t < start + size): sys.exit(f"branch out of range at {a:#x}")
+        targets.add(t); ops = ",".join(ops.split(",")[:-1] + [f" .L{name}_{t-start:x}"]).lstrip(",").strip()
+    elif op in ("adr", "adrp") or "ldr" in op and "#0x" in ops and "[" not in ops: sys.exit(f"pc-relative data at {a:#x}")
+    out.append((a, op, ops))
+print(f"    .text\n    .globl {name}\n    .p2align 2\n    .type {name},%function\n{name}:")
+for a, op, ops in out:
+    if a in targets: print(f".L{name}_{a-start:x}:")
+    print(f"    {op} {ops}")
+print(f"    .size {name}, .-{name}")

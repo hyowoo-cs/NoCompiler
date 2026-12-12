@@ -20,6 +20,10 @@
 @inproceedings{sel4tv, author={Thomas Arthur Leck Sewell and Magnus O. Myreen and Gerwin Klein}, title={Translation Validation for a Verified {OS} Kernel}, booktitle={Proceedings of the 34th ACM SIGPLAN Conference on Programming Language Design and Implementation (PLDI '13)}, pages={471--482}, year={2013}, publisher={ACM}, doi={10.1145/2491956.2462183}}
 @inproceedings{tflm, author={Robert David and Jared Duke and Advait Jain and Vijay Janapa Reddi and Nat Jeffries and Jian Li and Nick Kreeger and Ian Nappier and Meghna Natraj and Tiezhen Wang and Pete Warden and Rocky Rhodes}, title={{TensorFlow Lite Micro}: Embedded Machine Learning for {TinyML} Systems}, booktitle={Proceedings of Machine Learning and Systems 3 (MLSys 2021)}, year={2021}}
 @misc{libfixmath, author={Petteri Aimonen and others}, title={libfixmath: Cross Platform Fixed Point Maths Library}, year={2026}, url={https://github.com/PetteriAimonen/libfixmath/tree/aa19cbf9142cc41344608bd2dec07fa12e35b55a}, note={Commit aa19cbf; accessed November 30, 2026}}
+@article{tal, author={Greg Morrisett and David Walker and Karl Crary and Neal Glew}, title={From System {F} to Typed Assembly Language}, journal={ACM Transactions on Programming Languages and Systems}, volume={21}, number={3}, pages={527--568}, year={1999}, month=may, doi={10.1145/319301.319345}}
+@inproceedings{pcc97, author={George C. Necula}, title={Proof-Carrying Code}, booktitle={Proceedings of the 24th ACM SIGPLAN-SIGACT Symposium on Principles of Programming Languages (POPL '97)}, pages={106--119}, year={1997}, publisher={ACM}, doi={10.1145/263699.263712}}
+@inproceedings{refinedc, author={Michael Sammler and Rodolphe Lepigre and Robbert Krebbers and Kayvan Memarian and Derek Dreyer and Deepak Garg}, title={{RefinedC}: Automating the Foundational Verification of {C} Code with Refined Ownership Types}, booktitle={Proceedings of the 42nd ACM SIGPLAN International Conference on Programming Language Design and Implementation (PLDI '21)}, pages={158--174}, year={2021}, publisher={ACM}, doi={10.1145/3453483.3454036}}
+@inproceedings{asleep, author={Hammond Pearce and Baleegh Ahmad and Benjamin Tan and Brendan Dolan-Gavitt and Ramesh Karri}, title={Asleep at the Keyboard? Assessing the Security of {GitHub Copilot}'s Code Contributions}, booktitle={2022 IEEE Symposium on Security and Privacy (SP)}, pages={754--768}, year={2022}, publisher={IEEE}, doi={10.1109/SP46214.2022.9833571}}
 @misc{llvmmca, author={{LLVM Project}}, title={llvm-mca -- {LLVM} Machine Code Analyzer}, year={2026}, url={https://llvm.org/docs/CommandGuide/llvm-mca.html}, note={Version 23.1.6 used; accessed November 30, 2026}}
 \end{filecontents*}
 \documentclass[sigconf,nonacm]{acmart}
@@ -107,11 +111,13 @@ Optimizing machine code is no longer only the compiler's job. Given a function a
 
 %======================================================================
 \section{Introduction}\label{sec:intro}
-Optimizing machine code is no longer only the compiler's job: large language models can improve on \code{-O3}. Shown a function and its compiled code, a model proposes faster machine code: it reorders a schedule for a particular core, replaces branches by \code{min} and arithmetic shifts, or multiplies by a pre-shifted operand and reads the result from \code{mulhu}. In our experiments such rewrites save up to 66\% of clang \code{-O3}'s cycles on fixed-point firmware kernels, on llvm-mca core models. Randomized search~\cite{cryptopt} and stochastic superoptimization~\cite{stoke} found such programs before, but a language model proposes them at a rate no reviewer can follow, and nothing in the model guarantees that a candidate fast on the measured inputs is not wrong on one input in $2^{64}$. CryptOpt checks its final program against Fiat-Crypto's verified output~\cite{fiatcrypto} with a symbolic checker; STOKE validates its result with a solver. An LLM optimizer needs the same, for every candidate: \sys\ proves its results equivalent to the compiler's output in Lean~4.
+Optimizing machine code is no longer only the compiler's job: large language models can improve on \code{-O3}. Shown a function and its compiled code, a model proposes faster machine code: it reorders a schedule for a particular core, replaces branches by \code{min} and arithmetic shifts, or multiplies by a pre-shifted operand and reads the result from \code{mulhu}. In our experiments such rewrites of fixed-point firmware kernels save up to 62\% of clang \code{-O3}'s cycles on the llvm-mca models of in-order cores, and up to 66\% on the model of the out-of-order SiFive P670 (Section~\ref{sec:eval}). Randomized search~\cite{cryptopt} and stochastic superoptimization~\cite{stoke} found such programs before, but a language model proposes them at a rate no reviewer can follow, and nothing in the model guarantees that a candidate fast on the measured inputs is not wrong on one input in $2^{64}$; code from language models is known to be wrong in ways its users do not notice~\cite{asleep}. CryptOpt checks its final program against Fiat-Crypto's verified output~\cite{fiatcrypto} with a symbolic checker; STOKE validates its result with a solver. An LLM optimizer needs the same, for every candidate: \sys\ proves its results equivalent to the compiler's output in Lean~4.
 
 We want two properties at once. The check must be \emph{fast}, so that every candidate the model produces can be checked, and a rejection, with its counterexample, can go back to the model. And its verdict must be \emph{grounded}: a theorem about the decoded machine code, stated over the same instruction-set semantics as the memory-safety guarantees of \sys~\cite{nocompilerpaper}, so that guarantees about the observed behavior of the original can transfer to the rewrite under the conditions below. Translation validation~\cite{pnueli98,necula00,tristan11,sel4tv,alive2} supplies the structure: check each instance rather than the transformer. The difficulty lies in the values. Hand-optimized arithmetic splits 128-bit accumulators across words, propagates carries in a different order, and pre-shifts operands so that a quotient the compiler computes never appears. Such programs share no syntax with the original, and an SMT solver asked about a whole output times out.
 
 \sys\ splits the work between untrusted tools and small checkers proved sound in Lean~\cite{lean} (Fig.~\ref{fig:overview}). The untrusted side searches: a Rust tool executes both functions symbolically, normalizes, sweeps with SMT solvers, and proposes certificates; a language model writes the rewrite and, where needed, a lemma and its proof. The trusted side checks: each Lean checker is a Boolean function proved to imply one proposition, $\PE$ (Definition~\ref{def:pe}), and its evaluation on the two images is the proof. What the checkers cannot decide by computation enters as a rewrite lemma, a small bit-vector statement whose proof is a hypothesis of the soundness theorem.
+
+The checkers prove only that finished runs agree. Safety and termination, which partial equivalence cannot give, come from \sys's memory-safety type system~\cite{nocompilerpaper}: if both functions meet their signatures and are partially equivalent, they are totally equivalent on the inputs the signatures admit (Section~\ref{sec:sem}). The two papers share the type system, the machine semantics, and the meaning of signatures. The companion paper reasons about one program; this paper combines that unary reasoning with relational reasoning about two.
 
 \begin{figure*}[t]
 \centering
@@ -154,18 +160,18 @@ We want two properties at once. The check must be \emph{fast}, so that every can
 
 \paragraph{Contributions.}
 \begin{itemize}
-\item A statement of equivalence for machine code, $\PE$, over the instruction-set semantics shared with \sys's type system, with an explicit precondition: disjoint buffers, input ranges, and the int32 calling convention, which the Rust tool derives from the original's signature (Section~\ref{sec:sem}).
+\item A statement of equivalence for machine code, $\PE$, over the instruction-set semantics shared with \sys's type system, with an explicit precondition: disjoint buffers, input ranges, and the int32 calling convention, read off the original's signature; and its composition with the type system's guarantee into total equivalence on the original's inputs (Section~\ref{sec:sem}).
 \item Three checkers proved sound in Lean against that statement: path-based certificates for loops (Section~\ref{sec:paths}), a shared-graph checker for straight-line code with carries as telescoping overflow atoms (Section~\ref{sec:dag}), and path enumeration with bit-vector decisions for branchy code (Section~\ref{sec:branches}).
 \item Normal forms for bit-split arithmetic with a bounds analysis, proved sound once (Section~\ref{sec:normal}), and rewrite lemmas as an interface where a solver's, a bit-blaster's, a person's, or a language model's proof enters the theorem (Section~\ref{sec:lemmas}).
 \item A checker for loop nests in another order, whose expensive exploration runs in Rust and is replayed in Lean as tables of checked facts (Section~\ref{sec:reorder}); a lift of function theorems to the process of a patched executable, with placement in unused text and the remaining hypotheses listed by kind (Section~\ref{sec:replace}); and function-level theorems for a convolution kernel in person detection with its open hypotheses stated (Section~\ref{sec:conv}).
 \item An evaluation on TensorFlow Lite Micro, libfixmath, and ESP-DSP rewrites by Claude Sonnet~5.5 and \code{gpt-6.2-sol} against \code{-O3}, and on compiler outputs of Fiat-Crypto, with the exact split between Lean theorems and the untrusted checker's verdicts (Section~\ref{sec:eval}).
 \end{itemize}
-Each definition and theorem names its Lean counterpart; the development is available at the commit cited as~\cite{nocompiler}.
+Section~\ref{sec:overview} follows one example through the whole pipeline. Each definition and theorem names its Lean counterpart; the development is available at the commit cited as~\cite{nocompiler}.
 
 
 %======================================================================
 \section{Overview}\label{sec:overview}
-\paragraph{Requantization.} TensorFlow Lite Micro~\cite{tflm} rescales int32 accumulators with \code{MultiplyByQuantizedMultiplier}: a saturating, rounding doubling high multiplication followed by a rounding division by a power of two. Clang compiles it into 34 instructions with five conditional branches (Fig.~\ref{fig:requant}). A branchless rewrite of 19 instructions, written by \code{gpt-6.2-sol} (Claude Sonnet~5.5 found the same scheme), computes the first rounding as an arithmetic shift of a biased product, clamps with \code{min}, and performs the second rounding with \code{sh1add} and \code{sra}. It is equal to the original only under the calling convention: the int32 arguments arrive sign-extended, and the shift lies in $[-31,31]$. Example~\ref{ex:requant} returns to it.
+We follow one function from the compiler's output to a theorem. TensorFlow Lite Micro~\cite{tflm} rescales int32 accumulators with \code{MultiplyByQuantizedMultiplier}: a saturating, rounding doubling high multiplication followed by a rounding division by a power of two. Clang compiles it into 34 instructions with five conditional branches (Fig.~\ref{fig:requant}). A branchless rewrite of 19 instructions, written by \code{gpt-6.2-sol} (Claude Sonnet~5.5 found the same scheme), computes the first rounding as an arithmetic shift of a biased product, clamps with \code{min}, and performs the second rounding with \code{sh1add} and \code{sra}. It is equal to the original only under the calling convention: the int32 arguments arrive sign-extended, and the shift lies in $[-31,31]$.
 
 \begin{figure}[t]
 \begin{alltt}\footnotesize
@@ -185,17 +191,58 @@ Each definition and theorem names its Lean counterpart; the development is avail
   add   a0, a0, a5
 \end{alltt}
 \vspace{-6pt}
-\caption{The second running example, TensorFlow Lite Micro's requantization (instructions in two columns, read down). The rewrite multiplies \code{a1} without sign-extending it: it relies on the calling convention.}
+\caption{The running example, TensorFlow Lite Micro's requantization (instructions in two columns, read down). The rewrite multiplies \code{a1} without sign-extending it: it relies on the calling convention.}
 \Description{Two assembly listings of requantization.}
 \label{fig:requant}
 \end{figure}
 
+\paragraph{The precondition comes from the calling convention.} The function's three arguments are C \code{int}s. Under the LP64 calling convention they arrive sign-extended, and the shift is bounded. The precondition of the comparison is therefore $\Sext_{a_0}\land\Sext_{a_1}\land\Sext_{a_2}\land\InRange_{a_2,-31,31}$ (Definition~\ref{def:sext}). It matters: \code{mul a0, a0, a1} in the rewrite uses all 64 bits of \code{a1}, which clang's code sign-extends before use, so without $\Sext_{a_1}$ the two functions differ.
+
+\paragraph{A fast verdict for the model.} While the model iterates, the untrusted Rust checker merges each side's branches into conditionals and compares the outputs with SMT solvers. It shows the pair equal in 60\,s and rejects two broken variants (a wrong rounding nudge, a missing saturation case) in 11\,s each (Section~\ref{sec:branches}).
+
+\paragraph{A theorem about the machine code.} For the accepted pair, Lean enumerates the paths of each side with a symbolic explorer proved sound: eight on the left, one on the right. One \code{bv\_decide} goal per pair of paths shows that the outputs agree whenever both path conditions and the precondition hold. Theorem~\ref{thm:bv} turns the eight goals into $\PE(c_L,c_R,\Pre,o)$ about the decoded images, in 24\,s. The broken variants get a counterexample from \code{bv\_decide} instead, and no theorem.
+
+\paragraph{What the theorem says.} $\PE$ is partial equivalence: if both runs finish, the observed registers and memory agree (Definition~\ref{def:pe}). When both sides are typed, the type system's guarantee adds that both runs exist and are safe (Theorem~\ref{thm:total}). The rest of the paper generalizes each step: the types (Section~\ref{sec:typed}), the statement (Section~\ref{sec:sem}), the checkers for loops, branches, and arithmetic (Section~\ref{sec:checking}), and the replacement of a function inside a binary (Section~\ref{sec:replace}), where the requantization is the callee of a convolution kernel.
+
 %======================================================================
 \section{Typed Machine Code}\label{sec:typed}
-This section summarizes the parts of the companion paper's type system~\cite{nocompilerpaper} that the equivalence statements use.
+\sys's memory-safety type system~\cite{nocompilerpaper} checks machine code against a signature. This section summarizes what the equivalence statements use. The typing rules, the checker, and the soundness proof are in the companion paper.
+
+\paragraph{Signatures.} A signature is written as \code{\#:} comment lines in the assembly (Fig.~\ref{fig:mul}). It gives:
+\begin{itemize}
+\item the argument registers, typed by linear index expressions over logical variables: a register of type $\mathsf{int}(e)$ holds a word congruent to $e$ modulo $2^{64}$;
+\item the capabilities the caller lends (\code{borrow}), passes (\code{take}), and receives (\code{give});
+\item a constraint over the variables (\code{where}), the output registers, and a postcondition;
+\item a bound $K$ on stack use, and whether termination is required.
+\end{itemize}
+
+\paragraph{Capabilities.} A byte capability $\rho\mapsto\mathsf{bytes}[n]$ grants read (\code{ro}) or write (\code{rw}) access to the $n$ bytes at $\rho$. It may describe fields: in Fig.~\ref{fig:mul}, the word at offset 0 has type $\mathsf{int}(x_0)$. A writable capability is exclusive: its bytes are separate from those of every other capability and from the stack frame. Capabilities are the only source of permission; a pointer is an integer like any other.
+
+\paragraph{State types.} The type checker assigns a state type to each instruction: index expressions for the registers, facts over the logical variables, the capabilities held, the stack slots, and the frame depth. Facts are quantifier-free Presburger formulas, so entailment is decidable.
+
+\paragraph{Meaning.} A signature $\sigma$ is interpreted over concrete states as an entry condition $\Pre_\sigma$ (registers, constraint, valid and separate capabilities, room on the stack), a permission (the capabilities' bytes and the stack frame), and an exit condition $\mathrm{Post}_\sigma$. The calling convention fixes the entry: $\mathrm{Entry}_D(e,s)$ states that $s.pc=e$, the process is live, the return address lies outside the code region $D$ and is 4-aligned, and $\mathit{sp}$ is 16-aligned.
+
+\begin{definition}[Meeting a signature; \lean{Meets}, \lean{VerifiedImg}]\label{def:meets}
+$\Meets(c,D,e,T,\sigma)$ holds when, for every valuation $\iota$ of the signature's variables, every token footprint map $F$, and every state $s$ with $\mathrm{Entry}_D(e,s)$ and $\Pre_\sigma(T,\iota,F,s)$, every execution of image $c$ from $s$ stays within the permission, never gets stuck, terminates, and either exits the process or returns to $s.R(\mathit{ra})$ with $\mathit{sp}$, $\mathit{gp}$, $\mathit{tp}$, and $s_0$--$s_{11}$ restored and $\mathrm{Post}_\sigma$ holding. $\VI(c,D,e,sp)$ is the same statement for an arbitrary specification $sp$; $\Meets$ is $\VI$ for the specification read off $\sigma$.
+\end{definition}
+The return conditions are the ABI guarantees a caller relies on: control comes back to the return address, and the callee-saved registers hold their entry values.
+
+\begin{claim}[Type-checker soundness; \lean{Fn.check\_sound}]\label{thm:typed}
+If the type checker accepts a total function $f$ in image $c$, its code lies in $D$, and each callee meets its own signature on a region inside $D$ apart from $f$'s code, then $\Meets(c,D,e_f,T,\sigma_f)$ for every token interpretation $T$.
+\end{claim}
+$\Meets$ mentions no checker, so a hand proof of an unsafe function can establish it as well.
 
 %======================================================================
 \section{Functional Equivalence}\label{sec:sem}
+This section states what the checkers prove and how the types complete it. In shorthand,
+\[
+\begin{aligned}
+&\Meets(L)\land\Meets(R)\land\PE(L,R)\ \Rightarrow\ \text{total equivalence}\\
+&\quad\text{on the inputs that meet both entries and }\Pre.
+\end{aligned}
+\]
+The actual theorem (Theorem~\ref{thm:total}) also takes the domains, the entries, and the observation as arguments.
+
 We reuse the concrete semantics of the memory-safety paper~\cite{nocompilerpaper}: states $s=(pc,R,M,E,X)$ with registers $R$, byte memory $M$, event trace $E$, and exit status $X$; a code image $c$ and its instruction function $c.\mathit{instr}$; and the permitted step $\Step(c,P,s,s')$. Throughout, $B=2^{64}$, $\W=\{0,1\}^{64}$, $\un{w}\in[0,B)$ is the unsigned value of a word $w$, and arithmetic on words is modulo $B$. A domain $D$ is a list of address regions holding a function's code, $\Final_D(s)$ holds when $s.pc\notin D$ or $s.X\ne\mathrm{none}$, and $\top$ is the permission that allows every access.
 
 \begin{definition}[Finished run; \lean{Run}]\label{def:run}
@@ -238,7 +285,14 @@ The two modeled entry states differ only in the program counter. In particular t
 \begin{claim}[Total equivalence; \lean{equiv\_of\_meets}]\label{thm:total}
 If both functions satisfy $\VI$ for their specifications (for instance $\Meets$ of their signatures, established by the type checker), $\PE(c_L,c_R,\Pre,o)$ holds, and an entry state $s$ satisfies both entry conditions, both preconditions and $\Pre$, then both runs from $s$ exist, every run of each side satisfies its own completion condition (including its postcondition on normal return), and any two of them are observably equal.
 \end{claim}
-The relational checkers establish agreement of finished runs. The unary guarantees supply safety and termination. In \lean{equiv\_of\_sig\_left}, the checked \lean{sigWeaker} condition derives the candidate's typed precondition from the original's, using the same valuation and token footprints. The statement still assumes the candidate's \lean{Entry} at its linked entry, including a return address outside the candidate's domain. Coverage of the entire original caller domain therefore requires establishing that this additional entry condition follows from the original premises.
+The relational checkers establish agreement of finished runs. The unary guarantees supply safety and termination.
+
+When the right signature asks no more than the left one, the theorem covers every input the original admits.
+
+\begin{claim}[Total equivalence on the original's inputs; \lean{equiv\_of\_sig\_left}]\label{thm:sigleft}
+Let $\Meets(c_L,D_L,e_L,T,\sigma_L)$ and $\Meets(c_R,D_R,e_R,T,\sigma_R)$. Let the path checker accept a certificate $X$ without unary facts (Theorem~\ref{thm:check}), let \lean{sigPreOk2} show that the signatures entail $X$'s entry facts, and let $\mathrm{sigWeaker}(\sigma_L,\sigma_R)$ hold. Then for every $s$ with $\mathrm{Entry}_{D_L}(e_L,s)$, $\Pre_{\sigma_L}(T,\iota,F,s)$, and $\mathrm{Entry}_{D_R}(e_R,s[pc{:=}e_R])$, both runs exist, every run of each side completes as its signature says, and any two of them are observably equal under $X$'s observation.
+\end{claim}
+\lean{sigWeaker} is a Boolean check (\lean{sigWeaker\_sound}): the right signature's input registers are among the left one's, its capabilities are the same, its stack bound is not larger, and its constraint follows from the left one's. In \lean{equiv\_of\_sig\_left}, the checked \lean{sigWeaker} condition derives the candidate's typed precondition from the original's, using the same valuation and token footprints. The statement still assumes the candidate's \lean{Entry} at its linked entry, including a return address outside the candidate's domain. Coverage of the entire original caller domain therefore requires establishing that this additional entry condition follows from the original premises.
 
 Each function satisfies its own signature's completion condition. Transferring the original postcondition requires a separate argument, for example a shared contract or a postcondition preserved by the chosen observation. The comparison covers the PC, exit status, trace, selected output registers and memory outside the chosen stack zone, as in Definition~\ref{def:obs}. A replacement claim must choose observations that cover the behavior on which the caller relies.
 
@@ -273,7 +327,14 @@ For a register $r$ and integers $l\le u$, let $\sext(w)$ be the sign extension o
 The signature in Fig.~\ref{fig:mul} borrows the output \code{o} writable and the inputs \code{a}, \code{b} read-only, 40 bytes each, with each limb bounded. From it the Rust tool derives three regions $(a_0,0,40)$, $(a_1,0,40)$, $(a_2,0,40)$, the stack zone of the frame, and ten input bounds $(a_1,8i,\mathtt{0x1a666666666664})$ and $(a_2,8i,\ldots)$. The memory-safety checker accepts the signature for every \code{mul25519} variant; it treats the range facts as entry assumptions and does not claim to prove them. For the requantization, the precondition is $\Sext_{a_0}\land\Sext_{a_1}\land\Sext_{a_2}\land\InRange_{a_2,-31,31}$.
 \end{example}
 
-\subsection{Type facts in relational checking}\label{sec:unary}
+\subsection{Three roles of types}\label{sec:unary}
+Types enter the equivalence results in three ways.
+\begin{enumerate}[leftmargin=1.4em]
+\item \emph{The input domain.} The original's signature defines the inputs on which equivalence is required: the precondition $\Pre$ above. For the path checker this link is checked in Lean; for the other checkers the Rust tool makes it (``How far the signature reaches in Lean'').
+\item \emph{Safety and termination.} Partial equivalence says nothing about runs that fault or do not finish. $\Meets$ of both sides supplies them (Theorems~\ref{thm:total} and~\ref{thm:sigleft}).
+\item \emph{Facts during relational checking.} Today only the path checker uses them, as unary facts at its cuts (below).
+\end{enumerate}
+
 \paragraph{Unary facts.} The type checker proves more than entry and exit conditions: at every instruction the state satisfies a state type. A cut may carry \emph{unary facts}, such as bounds of registers or that a writable buffer misses the stack, which the relational checker assumes at the start of a segment; $X.\mathrm{Uni}$ requires them of every state at the cut that a run from the entry reaches.
 
 \begin{lem}[Reached states are typed; \lean{reach\_inv}]\label{lem:reach}
@@ -284,7 +345,14 @@ With Lemma~\ref{lem:reach}, a kernel-decided check that each unary fact is entai
 
 %======================================================================
 \section{Automated Equivalence Checking}\label{sec:checking}
-Each checker below is a Boolean function proved to imply $\PE$ (Definition~\ref{def:pe}). The subsections are ordered by what must be proved and which technique proves it.
+Each checker below is a Boolean function proved to imply $\PE$ (Definition~\ref{def:pe}). They prove the same proposition but are not one algorithm, and they differ in how far their precondition is connected to the type system (Section~\ref{sec:unary}). The subsections are ordered by what must be proved and which technique proves it:
+\begin{itemize}
+\item relating the two executions: path certificates and a shared graph (Section~\ref{sec:symb});
+\item loops and branches that the rewrite changed (Section~\ref{sec:loops});
+\item arithmetic that shares no intermediate value (Section~\ref{sec:normal});
+\item facts beyond all of these, as proof obligations (Section~\ref{sec:lemmas}).
+\end{itemize}
+Section~\ref{sec:sweep} describes what the untrusted explorer does around them.
 \subsection{Relational certificates and symbolic execution}\label{sec:symb}
 \subsubsection{Path certificates}\label{sec:paths}
 For programs with loops, \sys\ checks a product program given by a certificate. Symbolic values are terms $t\in\Ty{Tm}$ built from the machine's own operations (register operations, shifts, loads from a memory term, stores into one, comparisons, and conditionals $\ite(c,t_1,t_2)$) over variables: $\mathit{var}\,r$ for $r<32$ is register $r$ at the entry, larger indices are bound at cut points, and $\mathit{mvar}\,0$ is the entry memory (\lean{Tm}). An environment $\rho$ evaluates terms; a path is a list of conditions with their outcomes, and $P.\mathrm{Holds}(\rho)$ states that each has its outcome under $\rho$ (\lean{Path.Holds}).
@@ -373,6 +441,7 @@ The check is per side and across sides. Per side, every path of one iteration en
 \paragraph{Rust explores, Lean checks.} Exploring an iteration's paths, deciding its branches, and separating its accesses are the expensive part of the check. The Rust explorer (\code{reorder\_explore.rs}) explores each side as Lean's checker does, decides every undecided branch with the SMT portfolio, and emits a replay certificate: the branch decisions, the end states, and the rank, cell, and separation facts, as tables of path-conditioned facts. Lean runs the same specification with its search turned off (\code{search := false}), so that its arithmetic only looks facts up in these tables, and accepts a table only if every entry passes Lean's own decision procedure or the gap check (\lean{TabNOk}). The solvers' answers only choose which facts Lean checks. Two choices keep the exploration small: disjointness rows for two accesses from one base use only facts over that base's own atoms, so one row serves every path; and nonlinear rank goals try structural rules before the solvers.
 
 \subsection{Arithmetic normalization}\label{sec:normal}
+Straight-line arithmetic is where a rewrite and the compiler's output can share the least syntax. Curve25519 multiplication is our example.
 \paragraph{Curve25519 multiplication.} Fiat-Crypto's \code{carry\_mul} for Curve25519~\cite{fiatcrypto} multiplies two field elements of five 51-bit limbs (Fig.~\ref{fig:mul}). Column $j$ of the product is a sum of five 128-bit products, reduced by $\srl 51$ and $\band(2^{51}-1)$. Clang (\code{-O3}) keeps each column as a pair of words: the low word $\ell$ is the sum of the products' low words $\mul_i$, the high word $h$ the sum of their high words $\mulhu_i$ plus the carries of the low additions, tested with \code{sltu}. The quotient $x\srl 51$ is then $(h\ll 13)\bor(\ell\srl 51)$.
 
 As an illustration of a rewrite that shares no intermediate value with the compiler's, consider \code{sh13}, which pre-shifts the operands, $a'=2^6a$ and $c'=2^7\cdot 19b$, so that the high word of each product is already the product shifted right by 51 and the low word, shifted right by 13, is its low 51 bits. The columns then need no 128-bit additions. The two programs agree as integers under the input bound $\un{a_i},\un{b_i}\le\mathtt{0x1a666666666664}$, but no intermediate value of one occurs in the other. We follow this pair through Examples~\ref{ex:sig}, \ref{ex:carry}, \ref{ex:col}, and~\ref{ex:sh13}.
@@ -552,7 +621,7 @@ with $\mulhu$ as the machine's own definition, and tries, each in its own memory
 \subsection{The explorer's role}\label{sec:sweep}
 \paragraph{What the solvers are for.} SMT solvers appear twice, and neither use is trusted. In the Rust checker, they decide equalities quickly enough to check candidates in a loop. In the lemma pipeline, they reject wrong lemmas before any Lean job starts. Every theorem rests on Lean's kernel, on native evaluation of the checkers, and, where \code{bv\_decide} is used, on the native evaluation of its LRAT certificate checker.
 
-Where neither normal forms nor rules make two outputs the same node, the Rust checker sweeps, as combinational equivalence checkers do~\cite{kuehlmann97}. It simulates the shared graph on 48 random inputs within the bounds and groups values by their signatures. If the outputs already differ on a sample, it stops at once with that sample, which rejects a broken variant in milliseconds. Otherwise it asks a solver to prove each candidate pair equal, operands first. A query covers only the part where the two cones differ: values common to both cones become bounded free variables, and earlier merges are passed as equations. Products are 128-bit variables, with $\mul$ and $\mulhu$ as slices, so that the two halves of a product stay related. An undecided pair is retried in a later round with a doubled timeout. Sweeping fails when one side never materializes a value the other computes: \code{sh13} never forms $x\srl 51$ of a column, so no intermediate pair exists to merge, and the query about an output is the whole computation. Normal forms and rules address exactly this case. The sweep has no Lean counterpart; a pair that needs it gets the Rust verdict only.
+\paragraph{Sweeping.} Where neither normal forms nor rules make two outputs the same node, the Rust checker sweeps the shared graph with SMT solvers, as combinational equivalence checkers do~\cite{kuehlmann97}. It stops at once on a sample where the outputs differ, which rejects a broken variant in milliseconds (Appendix~\ref{app:sweep}). The sweep has no Lean counterpart; a pair that needs it gets the Rust verdict only.
 
 %======================================================================
 \section{Compositional Verification}\label{sec:replace}
@@ -561,7 +630,7 @@ The theorems so far relate two functions. A deployed rewrite replaces a function
 \begin{claim}[Whole-program refinement; \lean{refineMR}, \lean{wholeProgramRefinement}]\label{thm:whole}
 Let $\mathit{img}_L$ be a static RV64 executable and $\mathit{img}_R$ the same file with the bytes $Z$ changed. Under the hypotheses listed below, for every system environment $E$ whose answer to a call depends only on its argument registers, the trace, and the memory it reads (\lean{EnvLocal}), the process of $\mathit{img}_R$ refines that of $\mathit{img}_L$ from coupled Linux initial states (\lean{Core.TotalRefine} over \lean{stepM}): every finished run of the original is matched by one of the candidate, with the same trace and exit status and memory equal outside $Z$.
 \end{claim}
-The generic core (\lean{refineMM}, instantiated for RV64, AArch64, and Thumb-2) composes a theorem per replaced region with the rest of the program, which runs in lockstep on both images.
+The generic core (\lean{refineMM}, instantiated for RV64, AArch64, and Thumb-2) composes a theorem per replaced region with the rest of the program, which runs in lockstep on both images. Appendix~\ref{app:elf} gives the lockstep argument, the placement of the candidate, and the hypotheses that remain, each reported with its Lean statement and kind.
 
 \paragraph{Linking an object.} A candidate assembled into a relocatable object without compressed instructions or relaxation has only \code{auipc}+\code{jalr} call pairs as link-time fields. Its linked words depend only on the displacements of the symbols it references (\lean{link\_words\_congr}), and a linked pair jumps to its target (\lean{callPair\_exec}). A proof about one link of the object thus covers every placement with the same displacements.
 
@@ -582,7 +651,9 @@ The proof splits on the guard. When it holds, the fast path is related to the or
 
 %======================================================================
 \section{Implementation}\label{sec:impl}
-This section describes how the untrusted explorer and the Lean checkers are connected.
+\sys\ has two halves (Fig.~\ref{fig:overview}). The untrusted half is a Rust tool, \code{nocompiler-rel}: it executes both functions symbolically, normalizes, sweeps with z3 and Bitwuzla, infers certificates, and explores reordered loop nests. The trusted half is a set of Lean checkers, each a Boolean function with a soundness theorem. A driver connects them: it writes the two linked images, the certificate, and the precondition as Lean literals and runs the check, each Lean job in its own memory-capped process.
+
+\paragraph{Connection to the language model.} The model uses the checkers as commands. A rejection comes back with the counterexample or the open condition, so the model can repair its rewrite. A lemma the checkers cannot prove becomes a Lean statement with a \code{sorry} slot that the model can fill (Section~\ref{sec:lemmas}). In our runs the models also wrote path certificates and proof scripts (Section~\ref{sec:eval}).
 \paragraph{Inference.} Certificates are untrusted, so untrusted tools propose them. The Rust tool runs both functions concretely from shared random entry states, takes loop heads and block leaders as candidate cuts at visit ratios 1:1, 2:1, and 1:2, writes every register and stack slot at a cut as an affine combination modulo $B$ of the entry registers and cut variables (Gaussian elimination over $\Z/2^{64}$), and proposes the comparisons that hold in every sample. In Lean, Houdini-style pruning~\cite{houdini} drops facts that are not inductive, and the first certificate the checker accepts is used. A segment with $n$ successive branches has $2^n$ paths; an untrusted refinement splits it into one product node per basic block, with conditionals for the values that differ, which the checker then checks block by block.
 
 \paragraph{Kernel or native evaluation.} The proof that $\chk$ returns \textit{true} is either \code{decide +kernel}, which uses only the axioms \lean{propext}, \lean{Classical.choice}, and \lean{Quot.sound}, or \code{native\_decide}, which additionally trusts the Lean compiler. All other results in this paper use native evaluation.
@@ -674,12 +745,16 @@ broken variants (TFLM 3, libfixmath 1) & & & & rejected & 0.01--11\,s & 1.1--14\
 
 \paragraph{Preconditions matter.} Both checkers reject rewrites that are correct only under the contract when the contract is missing: for \code{RoundingDivideByPOT}'s rotate rewrite without the exponent range, the Rust checker answers ``not shown equal'' and \code{bv\_decide} finds a counterexample, so there is no theorem; and the Rust checker rejects both \code{fix16\_sadd} rewrites without sign extension, with the input $a_0=2^{32}$, $a_1=0$, on which the original returns $0$, the clamp $2^{31}-1$, and the early return $-2^{31}$.
 
+\paragraph{Failures.} The unverified versions in Tables~\ref{tab:fw} and~\ref{tab:fw-ooo} fall into two classes. Restructured loops (Sonnet's pointer bump and down counter) have no certificate: none was found. A changed load width (\code{gpt-6.2-sol}'s packed variant) is out of reach, since the path checker has no rule that splits a halfword load into its bytes. One more case has a theorem but no fast verdict: both models' \code{fix16\_lerp16} needs distributivity of the product, which the Rust checker cannot use, and the models wrote the Lean proofs. One run (\code{gpt-6.2-sol} on \code{dsps\_dotprod\_s16\_ansi}) produced no output. Every broken variant we tried was rejected (Table~\ref{tab:lean}, last row).
+
 \paragraph{Speed.} On Fiat-Crypto's compiler pairs the Rust verdict takes 0.01\,s. Branchy kernels are slower in Rust, 1--60\,s, since the merged conditionals go to the solvers; their Lean proofs through Theorem~\ref{thm:bv} take 1.6--24\,s after start-up, dominated by the \code{bv\_decide} goals. The Lean side adds about 10\,s of start-up per pair. For loops the Rust checker gives no verdict, and the path checker's 25--28\,s per ESP-DSP pair is the only check.
 
 \section{Related work}\label{sec:related}
 \emph{Search-based optimization.} STOKE~\cite{stoke} optimizes loop-free x86 code by MCMC search with test cases in its cost function and validates the result with a solver. CryptOpt~\cite{cryptopt} applies randomized search to Fiat-Crypto's field arithmetic~\cite{fiatcrypto}, tests candidates on random inputs, and checks the final program with a symbolic equivalence checker that is part of its Coq development. \sys's DAG checker plays the role of that checker for RISC-V with a Lean soundness proof, and its Rust companion is fast enough to check every candidate rather than the final one.
 
 \emph{Translation validation.} Translation validation~\cite{pnueli98} checks each run of a compiler instead of the compiler. Necula~\cite{necula00} validated an optimizing C compiler with simulation relations and symbolic evaluation, Tristan et al.~\cite{tristan11} compared normalized value graphs of LLVM functions, which our shared graph resembles, the seL4 project validated its compiled kernel against its C semantics~\cite{sel4tv}, and Alive2~\cite{alive2} validates LLVM optimizations with an SMT solver. \sys's certificates are simulation relations in this tradition; its checkers are themselves proved sound, and the result is a theorem about machine code rather than an intermediate representation. CompCert~\cite{compcert} verifies the compiler once and does not cover code optimized outside it. Sweeping by simulation and solver calls follows combinational equivalence checking of circuits~\cite{kuehlmann97}.
+
+\emph{Typed assembly and proof-carrying code.} Typed assembly language~\cite{tal} types machine code so that a type checker establishes memory safety, and proof-carrying code~\cite{pcc97} ships a proof that a small trusted checker validates. The companion paper~\cite{nocompilerpaper} follows TAL for one program. This paper keeps the PCC split between an untrusted producer and a small checker, extends it to a relation between two programs, and lets a language model be the producer. RefinedC~\cite{refinedc} automates foundational verification of C with refined ownership types; \sys's signatures play a similar role for machine code, and here they also fix the inputs on which two functions must agree.
 
 \emph{Solvers in proof assistants.} Lean-SMT~\cite{leansmt} reconstructs cvc5 proofs in Lean, Lean-Auto~\cite{leanauto} translates Lean goals for automated provers, and \code{bv\_decide}~\cite{bvdecide} is a verified bit-blaster for Lean's bit-vectors with LRAT certificate checking. \sys\ uses external solvers only to search; rewrite lemmas are the interface where a bit-blaster's, a person's, or a language model's proof enters, each as a Lean theorem at a fixed statement.
 
@@ -692,12 +767,14 @@ broken variants (TFLM 3, libfixmath 1) & & & & rejected & 0.01--11\,s & 1.1--14\
 \item \emph{Paths.} Theorem~\ref{thm:bv} enumerates paths, so its goals grow with the product of the two sides' path counts; it suits small kernels, not long branchy code, for which block-level path certificates (Section~\ref{sec:paths}) remain.
 \item \emph{Binaries.} Theorem~\ref{thm:whole} keeps obligations on the original's own run as hypotheses (safety and termination of an untyped original, dynamic entries, loads and system calls that miss the replaced bytes, and, for placement in unused text, no dynamic jump into the middle of an instruction); the image scans trust the Rust tool unless they are decided in Lean; \code{addr-origins} and \code{continuations} only propose evidence; and a placement in a new segment adds a hypothesis about the rewritten program header. A hot patch with a stack frame has no generated whole-program theorem yet.
 \item \emph{The convolution.} The theorems of Section~\ref{sec:conv} assume $\mathrm{Heads}$ (the image) or $\mathrm{FastObj}$ (the object), and per call $\mathrm{RetLeaves}$ and, for the image, $\mathrm{RqPre}$; none of them is proved. They are function-level and not yet composed with the whole-program theorem. The object's words in Lean are a fixed array that a test script compares with the assembled object, not a proof about the assembler.
+\item \emph{Contribution of the types.} We have not measured how much the type facts of Section~\ref{sec:unary} contribute, for example by turning them off; such an ablation is future work.
 \item \emph{Trust.} The checks are evaluated natively, so the theorems trust the Lean compiler in addition to the kernel; kernel-only checks at Fiat-Crypto's size are future work. The SMT sweep has no Lean counterpart.
 \item \emph{Cost model.} Cycle counts come from llvm-mca models, not hardware; the X60 results in particular depend on the model's in-order write-back rule. Branchy kernels are compared on one path each, with no workload mix.
 \item \emph{The optimizers.} The two-model comparison uses the same harness, brief, sources, and 30-minute limit, but covers only six kernels with one run each, and the models ran with different versions of \sys's tools and different concurrency; it shows what each model produced, not which model is better.
 \end{itemize}
 
 \paragraph{Conclusion.}\label{sec:concl}
+The memory-safety paper reasons about one program; this paper combines that reasoning with relational reasoning about two, over the same type system, machine semantics, and signature semantics.
 Not only compilers optimize machine code: a language model can improve on \code{-O3} output, provided its output is proved equivalent.
 The relational part of \sys\ applies the division of labor of its type checker to equivalence: untrusted tools search, and small checkers proved sound in Lean decide. Normal forms for bit-split arithmetic and telescoping overflow atoms make rewritten field arithmetic meet compiler output without a solver, and rewrite lemmas turn what the normal forms miss into small Lean statements that \code{bv\_decide}, a person, or a language model can prove. The Rust checker gives verdicts while an optimizer runs; the Lean checkers turn the accepted rewrites into theorems about the machine code. The same division carries over to reordered loop nests, where Rust explores and Lean replays, and to whole binaries, where a function theorem is lifted to the process and every hypothesis that remains is named; for a convolution in person detection, those that remain are the theorem's honest boundary.
 
@@ -780,6 +857,9 @@ Let $F$ be well formed, its bounds hold, and every rule be valid. Then for every
 \paragraph{Matching.} When the checker is about to build the operation at the head of a rule's left side, it matches the operands. A pattern $k\cdot v$ matches a linear form that $k$ divides exactly; the candidate quotient inverts the odd part of $k$ modulo $B$ and is re-multiplied to check it (\lean{divide\_spec}). Commutative operations match either way. If the bounds show $\un{v_i}<N_i$ for every hypothesis, the right side is built instead, through the normalizers. Matching is heuristic and outside the trusted base; its specification (\lean{pmatch\_spec}, \lean{pickRule\_spec}) states only that a picked rule's right side has the head's value when the rule is valid.
 
 
+
+\section{The explorer's sweep}\label{app:sweep}
+Where neither normal forms nor rules make two outputs the same node, the Rust checker sweeps, as combinational equivalence checkers do~\cite{kuehlmann97}. It simulates the shared graph on 48 random inputs within the bounds and groups values by their signatures. If the outputs already differ on a sample, it stops at once with that sample, which rejects a broken variant in milliseconds. Otherwise it asks a solver to prove each candidate pair equal, operands first. A query covers only the part where the two cones differ: values common to both cones become bounded free variables, and earlier merges are passed as equations. Products are 128-bit variables, with $\mul$ and $\mulhu$ as slices, so that the two halves of a product stay related. An undecided pair is retried in a later round with a doubled timeout. Sweeping fails when one side never materializes a value the other computes: \code{sh13} never forms $x\srl 51$ of a column, so no intermediate pair exists to merge, and the query about an output is the whole computation. Normal forms and rules address exactly this case. The sweep has no Lean counterpart; a pair that needs it gets the Rust verdict only.
 
 \section{Replacing a function: lockstep, placement, and remaining hypotheses}\label{app:elf}
 \paragraph{Lockstep and control flow.} Two images that fetch the same bytes outside a changed region $C$, started in states equal but for memory in $Z$, take matching steps while the original's pc stays outside $C$ and its loads and system-call footprints miss $Z$ (\lean{lockstep\_step}, \lean{lockstep\_steps}); a run that never enters $C$ is a refinement (\lean{lockstep\_refine}). That control enters a region only at its entry comes from an image scan: no 2-aligned pc outside a region has a static successor inside it (\lean{cfiOk}), which with the hypothesis that indirect jumps and system calls do not enter a region except at its entry (H-dyn, \lean{DynHyp}) gives \lean{cfiHyp\_of\_scan} and \lean{avoid\_of\_cfi}.

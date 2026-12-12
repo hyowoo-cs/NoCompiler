@@ -521,7 +521,9 @@ theorem uni_ok : cert.uniOkWith fnL fnR = true := (and5 all_ok).2.2.2.2
         };
         let module = format!("{}{thms}\nend RelCheck\n", self.head);
         let module = if o.replacement {
-            format!("import NoCompiler.Rel.Replacement\n{module}")
+            format!(
+                "import NoCompiler.Rel.Replacement\nimport NoCompiler.ISA.RV64.Rel.Replacement.Spec\n{module}"
+            )
         } else {
             module
         };

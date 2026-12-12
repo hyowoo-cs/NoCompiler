@@ -39,7 +39,7 @@
 \usepackage{mathpartir}
 \setlist[itemize]{leftmargin=1.2em,labelsep=0.4em,itemsep=1pt,parsep=0pt,topsep=2pt}
 \usepackage{tikz}
-\usetikzlibrary{arrows.meta,positioning}
+\usetikzlibrary{arrows.meta,positioning,patterns,decorations.pathreplacing}
 \settopmatter{printacmref=false,printfolios=true}
 \setcopyright{none}
 \newcommand{\sys}{\textnormal{NoCompiler}}
@@ -141,21 +141,22 @@ Fig.~\ref{fig:sum} shows the function \code{sum} as \code{clang -O2} emits it fo
 
 \begin{figure*}[t]
 \begin{alltt}\small
-#: fn sum [\(\rho\), n]  in a0: int(\(\rho\)), a1: int(n)
-#:   borrow \(\rho\) \(\mapsto\) bytes[8n] ro   where 8 \(\mid\) \(\rho\)   out a0: int
-0  sum:    li   a2, 0
-1          beqz a1, .LBB0_2
-2  .LBB0_1:  #: inv [m] a0: int(\(\rho\)+8n\(-\)8m), a1: int(m) where 1\(\le\)m\(\le\)n decreases m
-2          ld   a3, 0(a0)
-3          add  a2, a3, a2
-4          addi a1, a1, -1
-5          addi a0, a0, 8
-6          bnez a1, .LBB0_1
+\textcolor{black!55}{\textit{#: fn sum [\(\rho\), n]  in a0: int(\(\rho\)), a1: int(n)}}
+\textcolor{black!55}{\textit{#:   borrow \(\rho\) \(\mapsto\) bytes[8n] ro   where 8 \(\mid\) \(\rho\)   out a0: int}}
+0  sum:      li   a2, 0
+1            beqz a1, .LBB0_2
+   .LBB0_1:
+\textcolor{black!55}{\textit{   #: inv [m] a0: int(\(\rho\)+8n\(-\)8m), a1: int(m) where 1\(\le\)m\(\le\)n decreases m}}
+2            ld   a3, 0(a0)
+3            add  a2, a3, a2
+4            addi a1, a1, -1
+5            addi a0, a0, 8
+6            bnez a1, .LBB0_1
 7  .LBB0_2:  mv   a0, a2
-8          ret
+8            ret
 \end{alltt}
 \vspace{-4pt}
-\caption{The running example shows compiler output with annotations in \texttt{\#:} comments. The left column is the instruction index $k$, and the instruction at $k$ lies at address $e+4k$.}
+\caption{The running example. The instructions (black) are Clang's output, unchanged. The annotations (grey, in \texttt{\#:} comments) are a signature and one loop invariant, and the assembler ignores them. The left column is the instruction index $k$, and the instruction at $k$ lies at address $e+4k$.}
 \Description{An RV64 assembly listing of sum with its signature and loop invariant.}
 \label{fig:sum}
 \end{figure*}
@@ -168,7 +169,25 @@ Fig.~\ref{fig:sum} shows the function \code{sum} as \code{clang -O2} emits it fo
 \[
 \rho\ \le\ \rho+8(n-m)\quad\text{and}\quad \rho+8(n-m)+8\ \le\ \rho+8n,
 \]
-so they lie inside the capability, and $8\mid\rho$ makes the address aligned. The loop is entered only after \code{beqz} has excluded $n=0$, so the invariant holds with $m=n$ on entry. After one iteration \code{a0} has grown by $8$ and \code{a1} has dropped by one. The loop continues only if \code{a1} is not zero, so the invariant holds again with $m-1$ in place of $m$.
+so they lie inside the capability (Fig.~\ref{fig:layout}), and $8\mid\rho$ makes the address aligned. The loop is entered only after \code{beqz} has excluded $n=0$, so the invariant holds with $m=n$ on entry. After one iteration \code{a0} has grown by $8$ and \code{a1} has dropped by one. The loop continues only if \code{a1} is not zero, so the invariant holds again with $m-1$ in place of $m$.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[font=\scriptsize,>=Latex,x=7mm,y=6mm]
+\foreach \i in {0,...,7} {\draw (\i,0) rectangle (\i+1,1);}
+\fill[pattern=north east lines] (0,0) rectangle (3,1);
+\fill[black!25] (3,0) rectangle (4,1); \draw[very thick] (3,0) rectangle (4,1);
+\node[below] at (0,0) {$\rho$};
+\node[below] at (8,0) {$\rho+8n$};
+\draw[->] (2.2,-1.9) node[below]{\code{a0} $=\rho+8(n-m)$} -- (3,0);
+\node at (3.5,0.5) {\code{ld}};
+\draw[decorate,decoration={brace,amplitude=4pt}] (0,1.15) -- node[above=4pt]{capability $\rho\mapsto\mathsf{bytes}[8n]\,\mathsf{ro}$} (8,1.15);
+\draw[decorate,decoration={brace,amplitude=4pt,mirror}] (3,-0.7) -- node[below=4pt]{$m$ words left, $1\le m\le n$} (8,-0.7);
+\end{tikzpicture}
+\caption{Why the load of \code{sum} is safe. The signature grants read access to the $8n$ bytes at $\rho$ (brace). The loop invariant places \code{a0} at $\rho+8(n-m)$ with $m$ words left (hatched: words already read). Because $1\le m\le n$, the eight bytes of the next load (shaded) lie inside the capability, whatever the iteration.}
+\Description{A row of eight word cells from rho to rho+8n. The first three are hatched (already read), the fourth is shaded and marked ld, with an arrow from a0. A brace over all cells is labelled with the capability; a brace under the remaining cells is labelled m words left.}
+\label{fig:layout}
+\end{figure}
 
 \paragraph{Termination and the calling convention.} The annotation also names a measure, $m$, which is non-negative at the head and decreases on every back edge, so the loop terminates. At the return, the checker verifies that \code{ra}, \code{sp}, and the callee-saved registers hold their entry values and that the result is in \code{a0}.
 
@@ -254,21 +273,6 @@ Here $+\!+$ denotes list concatenation. The additional facts follow from capabil
 \end{definition}
 
 \paragraph{Example.} At the head of the running loop, $\Gamma(a_0)=\rho+8n-8m$ and $\Gamma(a_1)=m$. The facts include $1\le m\le n$, while $C$ contains the readable array of $8n$ bytes. If the function also saved $ra$ at stack offset 24 in a 32-byte frame, $\Phi(24)$ would record its symbolic value and $d$ would be 32. The running example itself uses no stack frame.
-\begin{figure*}[t]
-\centering
-\begin{tikzpicture}[>=Latex,node distance=7mm and 10mm,b/.style={draw,rounded corners,align=center,font=\small,inner sep=5pt}]
-\node[b] (ix) {Index expressions and constraints\\Def.~\ref{def:index}};
-\node[b,below left=of ix] (int) {Value type\\Def.~\ref{def:hasint}};
-\node[b,below right=of ix] (cap) {Capability syntax\\Def.~\ref{def:cap}};
-\node[b,right=of cap] (tok) {Token meaning\\Def.~\ref{def:tok}};
-\node[b,below=of cap] (val) {Footprint and validity\\Def.~\ref{def:valid}};
-\node[b,below=of val] (sep) {Separation\\Def.~\ref{def:sep}};
-\node[b,left=of sep] (sty) {State type and hypotheses\\Def.~\ref{def:sty}};
-\draw[->] (ix)--(int); \draw[->] (ix)--(cap); \draw[->] (cap)--(val); \draw[->] (int)--(val); \draw[->] (tok)--(val); \draw[->] (val)--(sep); \draw[->] (cap.west)-| (sty.north); \draw[->,dashed] (val)--(sty); 
-\end{tikzpicture}
-\caption{The static language uses index expressions in value types and capabilities. Validity interprets capabilities against memory, while separation constrains their joint footprints. State types record the information that the checker manipulates.}
-\Description{A dependency graph of the static semantics.}
-\end{figure*}
 
 The added hypotheses follow from validity, which ensures that an active byte capability lies in the address space. An access proved to be inside that range consequently does not wrap.
 
@@ -426,20 +430,6 @@ The partial execution predicate has the same type as $\Exec$ and is defined by
 \end{definition}
 
 This predicate asserts safety of every finite prefix and the postcondition whenever execution reaches a final state. It does not require termination. For example, a valid jump to itself inside $D$ satisfies $\Exec^{\mathrm p}$ by induction on the index, but does not satisfy $\Exec$ if no final state is reached.
-\begin{figure*}[t]
-\centering
-\begin{tikzpicture}[>=Latex, node distance=7mm and 13mm, every node/.style={font=\small}, b/.style={draw,rounded corners,align=center,inner sep=5pt}]
-\node[b] (s) {State and Code\\Def.~\ref{def:state}};
-\node[b,right=of s] (p) {Permission\\Def.~\ref{def:perm}};
-\node[b,below=of s] (h) {Hardware step\\Def.~\ref{def:hwstep}};
-\node[b,right=of h] (st) {Permitted step\\Def.~\ref{def:step}};
-\node[b,below=of st] (e) {Reach and Exec\\Def.~\ref{def:exec}};
-\node[b,right=of e] (ep) {ReachP and ExecP\\Def.~\ref{def:execp}};
-\draw[->] (s)--(h); \draw[->] (s)--(st); \draw[->] (p)--(st); \draw[->] (st)--(e); \draw[->] (st.east)-| (ep.north); \draw[->,dashed] (e)--node[above,font=\scriptsize]{implies} (ep);
-\end{tikzpicture}
-\caption{The concrete definitions share the instruction semantics. The permitted step additionally uses the fixed image and permission. Total execution implies partial execution. The hardware connection requires the hypotheses of Theorem~\ref{thm:hw}.}
-\Description{A dependency graph for the concrete semantics.}
-\end{figure*}
 
 \subsection{The meaning of capabilities}
 \begin{definition}[Footprint, validity]\label{def:valid}
@@ -607,24 +597,6 @@ We abbreviate this proposition by $\sem{\sigma}$ when $c,D,e,T$ are fixed. Equiv
 The partial meaning $\MeetsP$ replaces $\Exec$ by $\Exec^{\mathrm p}$ in the last formula. It retains safety and the completion condition without requiring termination.
 \end{definition}
 
-\begin{figure}[t]
-\centering
-\begin{tikzpicture}[>=Latex,node distance=4mm,b/.style={draw,rounded corners,align=center,font=\small,inner sep=4pt}]
-\node[b] (sig) {Signature $\sigma$ (Def.~\ref{def:sig})};
-\node[b,below=of sig] (interp) {$\Pre_\sigma$ \quad $\Perm_\sigma$ \quad $\Post_\sigma$\\Def.~\ref{def:prepost}};
-\node[b,below=of interp] (spec) {$\sigma.\mathrm{spec}(T)$\\Def.~\ref{def:meets}};
-\node[b,right=5mm of spec] (exec) {$\Exec$ / $\Exec^{\mathrm p}$\\Defs.~\ref{def:exec}, \ref{def:execp}};
-\node[b,below=6mm of spec] (vi) {$\VI$\\Def.~\ref{def:vi}};
-\node[b,below=of vi] (meets) {$\Meets$ / $\MeetsP$\\Def.~\ref{def:meets}};
-\draw[->] (sig)--(interp);
-\draw[->] (interp)--(spec);
-\draw[->] (spec)--(vi);
-\draw[->] (exec.south) |- (vi.east);
-\draw[->] (vi)--(meets);
-\end{tikzpicture}
-\caption{A signature is interpreted as concrete preconditions, permissions and postconditions (Definition~\ref{def:prepost}). The interpretation and execution semantics together determine the proposition that the checker must establish. The partial variant uses partial execution in place of total execution in the same construction.}
-\Description{A dependency graph connecting signatures to the semantic correctness judgment.}
-\end{figure}
 
 $\Meets$ mentions no checker. It says of the code at $e$ in image $c$, with code region $D$, that from every entry satisfying the precondition, every execution stays in $D$ until it returns or the process exits, never gets stuck, touches only the bytes of the signature's capabilities and its own stack, terminates, and returns with the preserved registers and the postcondition. The same definition is the target of the checker and of a hand proof of an unsafe function. It can also be used as an explicit hypothesis for an assumed contract. A total meaning implies the partial one.
 
@@ -885,7 +857,7 @@ The checker runs on the decoded image, so the instructions checked are the instr
 
 %======================================================================
 \section{Soundness}\label{sec:soundness}
-This section proves that an accepted function meets its signature. The invariant $\Inv$ relates a machine state to a state type (Section~\ref{sec:inv}). It holds at entry, is preserved along every accepted edge, and gives the postcondition at the return. In addition, a ranking function gives termination (Section~\ref{sec:checksound}).
+This section proves that an accepted function meets its signature. The invariant $\Inv$ relates a machine state to a state type (Section~\ref{sec:inv}). It holds at entry, is preserved along every accepted edge (Fig.~\ref{fig:local}), and gives the postcondition at the return. In addition, a ranking function gives termination (Section~\ref{sec:checksound}).
 
 \subsection{The invariant}\label{sec:inv}
 \begin{definition}[Invariant]\label{def:inv}
@@ -909,22 +881,22 @@ The predicate $\mathrm{SlotOk}$ requires a declared slot of the frame at depth $
 \end{definition}
 
 \paragraph{Example.} If the invariant holds at the loop head in the running example, $I_2$ identifies the actual address in $a_0$ with $\rho+8n-8m$ modulo $B$. By $I_4$, the array capability is valid, so its interval does not wrap. By $I_1$ and entailment soundness, the access bounds proven from the type hold under the actual valuation. Finally, $I_7$ places the footprint inside the concrete permission. Together these facts establish that the next aligned load has a permitted successor, and its result can be tracked by a fresh logical variable.
-\begin{figure*}[t]
+\begin{figure}[t]
 \centering
-\begin{tikzpicture}[>=Latex,node distance=9mm and 16mm,b/.style={draw,rounded corners,align=center,font=\small,inner sep=6pt}]
-\node[b] (t) {$H(k)$\\record type};
-\node[b,right=of t] (hat) {$\hat\tau$\\rule output};
-\node[b,right=of hat] (next) {$H(k')$\\successor record};
-\node[b,below=of t] (s) {$s,\iota,F$};
-\node[b,below=of hat] (sp) {$s',\iota',F'$};
-\node[b,below=of next] (sn) {$s',\iota'[\theta],F'$};
-\draw[->] (t)--node[above,font=\scriptsize]{typing rule}(hat); \draw[->] (hat)--node[above,font=\scriptsize]{edge check}(next);
-\draw[->] (s)--node[below,font=\scriptsize]{permitted step}(sp); \draw[->] (sp)--node[below,font=\scriptsize]{valuation update}(sn);
-\draw[<->,dashed] (t)--node[left]{$\Inv$}(s); \draw[<->,dashed] (hat)--node[left]{$\Inv$}(sp); \draw[<->,dashed] (next)--node[right]{$\Inv$}(sn);
+\begin{tikzpicture}[>=Latex,font=\small,node distance=10mm and 22mm]
+\node (t) {$\tau$};
+\node[right=of t] (t2) {$\tau'$};
+\node[below=of t] (s) {$s$};
+\node[below=of t2] (s2) {$s'$};
+\draw[->] (t)--node[above,font=\scriptsize]{typing rule}(t2);
+\draw[->] (s)--node[below,font=\scriptsize]{machine step}(s2);
+\draw[dashed] (t)--node[left,font=\scriptsize]{$\Inv$}(s);
+\draw[dashed] (t2)--node[right,font=\scriptsize]{$\Inv$}(s2);
 \end{tikzpicture}
-\caption{Local soundness connects a checked instruction rule to a concrete permitted transition. The edge check then establishes the successor record type under a substituted valuation. For total functions the rank decreases along accepted edges. Calls use a corresponding multi-step argument.}
-\Description{A commuting-style diagram of the invariant, instruction rule, and edge check.}
-\end{figure*}
+\caption{Local soundness. If the invariant relates a machine state $s$ to the state type $\tau$ of the current instruction, then the state has a permitted step, and every successor $s'$ is related to the state type $\tau'$ that the typing rule produces. Soundness of the checker is this square, applied along every accepted edge.}
+\Description{A square: state type tau maps to tau' by a typing rule, machine state s maps to s' by a machine step, and dashed lines labelled Inv relate tau to s and tau' to s'.}
+\label{fig:local}
+\end{figure}
 
 I5 removes aliasing, I6 keeps save slots and the callees' stack out of every capability, and I7 gives progress at accesses and, at the return, the pool condition. Table~\ref{tab:inv} lists what each part connects.
 

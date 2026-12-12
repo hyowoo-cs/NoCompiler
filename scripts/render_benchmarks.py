@@ -131,7 +131,7 @@ def memory_safety():
     rows = [
         ("musl RV64", 23, ""),
         ("musl AArch64", 20, ""),
-        ("relibc RV64", 20, "*"),
+        ("relibc RV64", 20, ""),
     ]
     cell, gap = 22, 6
     grid_x = 222
@@ -174,18 +174,11 @@ def memory_safety():
             c.text((nx + 6, y + bar_h / 2 + 3), f"/ {total}", noto("Medium", 16), MUTED, anchor="lm")
 
         c.text(
-            (56, 318),
+            (56, 326),
             "musl 1.2.5: 29 functions, allocator contracts excluded · relibc (Redox's Rust libc): "
             "the 29 of musl's 31 contracts it provides",
             noto("Regular", 15),
             MUTED,
-            anchor="ls",
-        )
-        c.text(
-            (56, 342),
-            "* with s + n < 2^64 for memchr and memccpy, which the musl contract leaves out; 18 as copied",
-            noto("Regular", 13),
-            DIM,
             anchor="ls",
         )
         frames.append(c.frame())

@@ -641,8 +641,274 @@ pub fn lift(mut b: Builder, i: &Insn) -> Lifted {
             }
             b.finish(true)
         }
+        "xtn" | "xtn2" | "sqxtn" | "sqxtn2" | "uqxtn" | "uqxtn2" | "sqxtun" | "sqxtun2"
+        | "shrn" | "shrn2" | "rshrn" | "rshrn2" | "sqshrn" | "sqshrn2" | "uqshrn" | "uqshrn2"
+        | "sqrshrn" | "sqrshrn2" | "uqrshrn" | "uqrshrn2" | "sqshrun" | "sqshrun2" | "sqrshrun"
+        | "sqrshrun2" => narrow(b, i),
+        "sqadd" | "uqadd" | "sqsub" | "uqsub" => saturating(b, i),
+        "smaxv" | "umaxv" | "sminv" | "uminv" => {
+            let (Some(Operand::Reg(dest)), Some((x, count, size))) =
+                (ops.first(), ops.get(1).and_then(vector))
+            else {
+                return b.unimplemented();
+            };
+            let (less, max) = match i.mnemonic {
+                "smaxv" => (Op::IntSLess, true),
+                "umaxv" => (Op::IntLess, true),
+                "sminv" => (Op::IntSLess, false),
+                _ => (Op::IntLess, false),
+            };
+            let mut best = b.eval(Op::Copy, size, &[lane(x, 0, size)]);
+            for n in 1..count {
+                let next = lane(x, n, size);
+                // the lane replaces the best when it is greater (smaller)
+                let better = if max {
+                    b.eval(less, 1, &[best, next])
+                } else {
+                    b.eval(less, 1, &[next, best])
+                };
+                best = select(&mut b, better, next, best, size);
+            }
+            b.emit(Op::Copy, Some(lane(dest.num, 0, size)), &[best]);
+            clear_above(&mut b, dest.num, size as u64);
+            b.finish(true)
+        }
+        "saddl" | "saddl2" | "uaddl" | "uaddl2" | "ssubl" | "ssubl2" | "usubl" | "usubl2"
+        | "saddw" | "saddw2" | "uaddw" | "uaddw2" | "ssubw" | "ssubw2" | "usubw" | "usubw2"
+        | "smull" | "smull2" | "umull" | "umull2" | "smlal" | "smlal2" | "umlal" | "umlal2"
+        | "smlsl" | "smlsl2" | "umlsl" | "umlsl2" => widening(b, i),
+        "sshll" | "sshll2" | "ushll" | "ushll2" | "sxtl" | "sxtl2" | "uxtl" | "uxtl2" => {
+            let (Some((d, count, wide)), Some((x, _, size))) =
+                (ops.first().and_then(vector), ops.get(1).and_then(vector))
+            else {
+                return b.unimplemented();
+            };
+            let shift = match ops.get(2) {
+                Some(Operand::Count(n)) => *n as u64,
+                None => 0,
+                _ => return b.unimplemented(),
+            };
+            if wide != size * 2 || wide > 8 {
+                return b.unimplemented();
+            }
+            let base = if i.mnemonic.ends_with('2') { count } else { 0 };
+            let ext = if i.mnemonic.starts_with('s') {
+                Op::IntSExt
+            } else {
+                Op::IntZExt
+            };
+            // the order of `widening`, for the same reason
+            let order: Vec<u64> = if base == 0 {
+                (0..count).rev().collect()
+            } else {
+                (0..count).collect()
+            };
+            for n in order {
+                let mut v = b.eval(ext, wide, &[lane(x, base + n, size)]);
+                if shift > 0 {
+                    v = b.eval(Op::IntLeft, wide, &[v, Varnode::constant(shift, 1)]);
+                }
+                b.emit(Op::Copy, Some(lane(d, n, wide)), &[v]);
+            }
+            b.finish(true)
+        }
         _ => float(b, i),
     }
+}
+
+/// A constant of `size` bytes from a signed value.
+fn konst(value: i64, size: u8) -> Varnode {
+    let bits = size as u32 * 8;
+    let mask = if bits >= 64 {
+        u64::MAX
+    } else {
+        (1u64 << bits) - 1
+    };
+    Varnode::constant(value as u64 & mask, size)
+}
+
+/// `v` clamped to `[lo, hi]` (signed comparisons when `signed`), at `size` bytes.
+fn clamp(b: &mut Builder, v: Varnode, lo: Option<i64>, hi: i64, signed: bool, size: u8) -> Varnode {
+    let less = if signed { Op::IntSLess } else { Op::IntLess };
+    let mut r = v;
+    if let Some(lo) = lo {
+        let lo = konst(lo, size);
+        let under = b.eval(less, 1, &[r, lo]);
+        r = select(b, under, lo, r, size);
+    }
+    let hi = konst(hi, size);
+    let over = b.eval(less, 1, &[hi, r]);
+    select(b, over, hi, r, size)
+}
+
+/// The narrowing moves and shifts: each wide lane shifted (rounded), saturated and truncated
+/// into a lane of half the size, the low half of the destination (the upper half for the
+/// `2` forms, which keep the low one).
+fn narrow(mut b: Builder, i: &Insn) -> Lifted {
+    let ops = i.operands();
+    let (Some((d, _, half)), Some((x, count, size))) =
+        (ops.first().and_then(vector), ops.get(1).and_then(vector))
+    else {
+        return b.unimplemented();
+    };
+    if size != half * 2 {
+        return b.unimplemented();
+    }
+    let shift = match ops.get(2) {
+        Some(Operand::Count(n)) => *n as u64,
+        None => 0,
+        _ => return b.unimplemented(),
+    };
+    let m = i.mnemonic.trim_end_matches('2');
+    let upper = i.mnemonic.ends_with('2');
+    let signed_src = m.starts_with("sq");
+    let round = matches!(m, "rshrn" | "sqrshrn" | "uqrshrn" | "sqrshrun");
+    let bits = half as u32 * 8;
+    // (lower bound, upper bound, signed comparison) of the saturation, if any
+    let sat: Option<(Option<i64>, i64, bool)> = match m {
+        "sqxtn" | "sqshrn" | "sqrshrn" => {
+            Some((Some(-(1i64 << (bits - 1))), (1i64 << (bits - 1)) - 1, true))
+        }
+        "sqxtun" | "sqshrun" | "sqrshrun" => Some((Some(0), ((1u64 << bits) - 1) as i64, true)),
+        "uqxtn" | "uqshrn" | "uqrshrn" => Some((None, ((1u64 << bits) - 1) as i64, false)),
+        _ => None,
+    };
+    if bits >= 64 {
+        return b.unimplemented();
+    }
+    let right = if signed_src {
+        Op::IntSRight
+    } else {
+        Op::IntRight
+    };
+    let base = if upper { count } else { 0 };
+    // Each lane is written as soon as it is computed (the temporaries wrap, so they cannot hold
+    // every lane), in an order that reads every source lane before a write covers it when the
+    // destination is the source: result lane `n` covers source lane `n / 2` (`count / 2 + n / 2`
+    // for the upper half), read at or before step `n` going up (going down for the upper half).
+    let order: Vec<u64> = if upper {
+        (0..count).rev().collect()
+    } else {
+        (0..count).collect()
+    };
+    for n in order {
+        let a = lane(x, n, size);
+        let mut v = if shift == 0 {
+            b.eval(Op::Copy, size, &[a])
+        } else {
+            b.eval(right, size, &[a, Varnode::constant(shift, 1)])
+        };
+        if round && shift > 0 {
+            let r = b.eval(Op::IntRight, size, &[a, Varnode::constant(shift - 1, 1)]);
+            let bit = b.eval(Op::IntAnd, size, &[r, Varnode::constant(1, size)]);
+            v = b.eval(Op::IntAdd, size, &[v, bit]);
+        }
+        if let Some((lo, hi, signed)) = sat {
+            v = clamp(&mut b, v, lo, hi, signed, size);
+        }
+        let r = b.eval(Op::SubPiece, half, &[v, Varnode::constant(0, 1)]);
+        b.emit(Op::Copy, Some(lane(d, base + n, half)), &[r]);
+    }
+    if !upper {
+        clear_above(&mut b, d, 8);
+    }
+    b.finish(true)
+}
+
+/// Saturating addition and subtraction, at twice the lane size and clamped back.
+fn saturating(mut b: Builder, i: &Insn) -> Lifted {
+    let ops = i.operands();
+    let (Some((d, count, size)), Some((x, ..)), Some((y, ..))) = (
+        ops.first().and_then(vector),
+        ops.get(1).and_then(vector),
+        ops.get(2).and_then(vector),
+    ) else {
+        return b.unimplemented();
+    };
+    if size > 4 {
+        return b.unimplemented();
+    }
+    let signed = i.mnemonic.starts_with("sq");
+    let add = i.mnemonic.ends_with("add");
+    let ext = if signed { Op::IntSExt } else { Op::IntZExt };
+    let wide = size * 2;
+    let bits = size as u32 * 8;
+    let (lo, hi) = if signed {
+        (-(1i64 << (bits - 1)), (1i64 << (bits - 1)) - 1)
+    } else {
+        (0, ((1u64 << bits) - 1) as i64)
+    };
+    for n in 0..count {
+        let a = b.eval(ext, wide, &[lane(x, n, size)]);
+        let c = b.eval(ext, wide, &[lane(y, n, size)]);
+        let v = b.eval(if add { Op::IntAdd } else { Op::IntSub }, wide, &[a, c]);
+        // both bounds compared signed at the doubled size, where every result fits
+        let v = clamp(&mut b, v, Some(lo), hi, true, wide);
+        let r = b.eval(Op::SubPiece, size, &[v, Varnode::constant(0, 1)]);
+        b.emit(Op::Copy, Some(lane(d, n, size)), &[r]);
+    }
+    if count * size as u64 == 8 {
+        clear_above(&mut b, d, 8);
+    }
+    b.finish(true)
+}
+
+/// The lengthening arithmetic: lanes of the low (the `2` forms: high) half extended to twice
+/// their size, added, subtracted or multiplied (and accumulated); the `w` forms take a wide
+/// first operand.
+fn widening(mut b: Builder, i: &Insn) -> Lifted {
+    let ops = i.operands();
+    let (Some((d, count, wide)), Some((x, _, xs)), Some((y, _, size))) = (
+        ops.first().and_then(vector),
+        ops.get(1).and_then(vector),
+        ops.get(2).and_then(vector),
+    ) else {
+        return b.unimplemented();
+    };
+    if wide != size * 2 || wide > 8 {
+        return b.unimplemented();
+    }
+    let m = i.mnemonic.trim_end_matches('2');
+    let base = if i.mnemonic.ends_with('2') { count } else { 0 };
+    let ext = if m.starts_with('s') {
+        Op::IntSExt
+    } else {
+        Op::IntZExt
+    };
+    let first_wide = xs == wide;
+    // Written lane by lane (the temporaries wrap), in an order that reads every narrow source lane
+    // before a write covers it when the destination is a source: result lane `n` covers narrow
+    // lanes `2n` and `2n + 1`; the low forms read lane `n` (going down, already read), the `2`
+    // forms lane `count + n` (going up, still ahead only above `2n + 1`).
+    let order: Vec<u64> = if base == 0 {
+        (0..count).rev().collect()
+    } else {
+        (0..count).collect()
+    };
+    for n in order {
+        let a = if first_wide {
+            b.eval(Op::Copy, wide, &[lane(x, n, wide)])
+        } else {
+            b.eval(ext, wide, &[lane(x, base + n, size)])
+        };
+        let c = b.eval(ext, wide, &[lane(y, base + n, size)]);
+        let r = match &m[1..] {
+            "addl" | "addw" => b.eval(Op::IntAdd, wide, &[a, c]),
+            "subl" | "subw" => b.eval(Op::IntSub, wide, &[a, c]),
+            "mull" => b.eval(Op::IntMul, wide, &[a, c]),
+            "mlal" => {
+                let p = b.eval(Op::IntMul, wide, &[a, c]);
+                b.eval(Op::IntAdd, wide, &[lane(d, n, wide), p])
+            }
+            "mlsl" => {
+                let p = b.eval(Op::IntMul, wide, &[a, c]);
+                b.eval(Op::IntSub, wide, &[lane(d, n, wide), p])
+            }
+            _ => return b.unimplemented(),
+        };
+        b.emit(Op::Copy, Some(lane(d, n, wide)), &[r]);
+    }
+    b.finish(true)
 }
 
 /// The floating point instructions, scalar and packed.

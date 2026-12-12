@@ -102,57 +102,42 @@
 \begin{document}
 \sloppy
 \begin{abstract}
-Machine code is increasingly produced by compilers, code generators, and language models, and no proof about a source program constrains the bytes they emit. We present \sys, a type system for machine code in which every function carries a signature, and a signature $\sigma$ has a single meaning $\sem{\sigma}$, defined in Lean~4 as a total-correctness judgment over a formal semantics of the instruction set with byte-granular permissions. The types track two kinds of fact. A register holds a linear integer expression modulo $2^{64}$, and a function holds capabilities over byte ranges, with fields, opaque tokens, and ownership transfer through \emph{borrow}, \emph{take}, and \emph{give}. A \emph{safe} function is checked on its decoded instructions, whereas an \emph{unsafe} function states the same kind of signature as a contract. We first show on a running example what the guarantee is. We then define the type language, the machine semantics, and the meaning of signatures, and present the typing rules and a checker that re-checks an untrusted per-instruction record of state types. Finally, we establish its soundness. The checker is written in Lean and proved sound against $\sem{\sigma}$. If its callees meet their signatures, an accepted function meets its own. The checker covers arithmetic, branches, loads and stores with fields, loops with ranking functions, stack frames, calls including compiler call sequences, system calls, tokens, ownership transfer, and partial functions. In addition, a program-level theorem composes functions without recursion, with external functions as hypotheses. All proofs use only Lean's standard axioms. We present the system for RV64IM+Zba+Zbb. The same signatures and their meaning also cover AArch64 and, experimentally, Armv7E-M (Thumb-2). For this, each instruction set supplies its machine model and a proved lowering of its instructions to shared micro-operations, and its Lean checker, which on Armv7E-M covers a subset of the language, is proved sound against the meaning instantiated for that machine. We evaluate \sys\ on 29 functions from musl libc compiled by Clang at \texttt{-O2} and demonstrate that memory safety can be established by annotating compiler-generated assembly with types, without modifying any machine instructions.
+Compilers, code generators, and increasingly large language models produce machine code. Any of them can introduce memory-safety violations, and a proof about a source program says nothing about the bytes they emit. We present \sys, a typed assembly language for compiler-generated machine code. Refinement types describe the integer each register holds, modulo the word size, and capabilities describe the bytes a function may read or write, including ownership that passes between caller and callee. A function signature has one meaning, a total-correctness statement over a formal instruction-set semantics, and is therefore a common contract for checked code, manually verified code, and external functions. We formalize the semantics, the meaning of signatures, and a type checker in Lean~4. We prove that a total function the checker accepts is memory safe, follows the calling convention, and terminates, provided that its callees meet their signatures. The soundness proof uses only Lean's standard axioms. Evaluating the checker as compiled code, the default, additionally trusts the Lean compiler. The system covers RV64, AArch64, and experimentally Armv7E-M. We annotated 29 functions of musl libc compiled by Clang at \texttt{-O2} without changing an instruction. Of these, 23 type-check, and the Lean checker so far accepts 8 of them. The six rejections trace to four limitations, such as indirect calls and NUL-terminated strings.
 \end{abstract}
 \keywords{typed assembly language, RISC-V, AArch64, Arm Cortex-M, memory safety, refinement types, capabilities, Presburger arithmetic, Lean 4}
 \maketitle
 
 \section{Introduction}\label{sec:intro}
-A proof about a program's source says nothing about the instructions that run unless every tool in between is verified~\cite{compcert,cakeml} or each compilation is validated~\cite{sel4tv}. Program logics over formal instruction-set models verify machine code directly~\cite{myreen,islaris,sail}, but each proof is a separate effort, and a large share of it concerns obligations unrelated to what the function computes. These include proving that every access is in bounds and aligned, identifying memory that a callee leaves untouched, and establishing that two writable buffers do not overlap. Type systems for assembly discharge exactly such obligations~\cite{tal,dtal,pcc96,pcc97}, but they type whole programs against an abstract machine, and code they cannot type has no place in the guarantee.
+Compilers, code generators, and language models all emit machine code, and none of them comes with a proof about the bytes it emits. A verified compiler~\cite{compcert,cakeml} or validation of each compilation~\cite{sel4tv} covers one tool. In contrast, code from a language model, hand-written assembly, or an unverified optimization pass is covered by nothing. At the level of machine code, a single wrong offset reads past a buffer, two writable arguments can overlap, and a callee can overwrite the caller's stack. This paper asks how to establish memory safety for such code directly, on the instructions that run.
 
-\sys\ is a type system for machine code whose guarantee is a theorem about the instruction-set semantics. Its unit is the function. A \emph{safe} function is checked by a type checker on its decoded instructions, whereas an \emph{unsafe} function, such as an allocator or a system-call wrapper, carries a signature of the same form as a contract. Every signature $\sigma$ has one meaning $\sem{\sigma}$ (Definition~\ref{def:meets}), so a checked function, a function proved by hand, and an assumed contract all state the same proposition, and the guarantee for a checked function is conditional only on the signatures of its callees.
+\paragraph{What is hard.} Program logics over formal instruction-set models verify machine code directly~\cite{myreen,islaris,sail}. However, each proof is a separate effort, and much of it concerns obligations unrelated to what the function computes, such as bounds and alignment of every access, memory that a callee leaves untouched, and disjointness of writable buffers. Type systems for assembly discharge exactly these obligations~\cite{tal,dtal,pcc96,pcc97}. They were designed for the output of a type-preserving compiler, however, and they are proved sound against an abstract machine. Code they cannot type has no place in their guarantee. Four challenges separate these systems from the code that compilers and language models actually emit.
+\begin{itemize}
+\item \emph{Compiler output is untyped.} A pointer is an integer, address arithmetic wraps modulo $2^{64}$, and a loop is any back edge. \sys\ therefore types a register by a linear integer expression modulo $2^{64}$ and keeps permissions out of values. A pointer is an integer like any other, and the right to access memory is a separate \emph{capability} over a byte range. A loop needs one annotation with a decreasing measure, and no instruction changes.
+\item \emph{Not all code can be type-checked.} An allocator, a system-call wrapper, or a library from elsewhere does not fit any static discipline. In \sys, every signature $\sigma$ has one meaning $\sem{\sigma}$ over the machine semantics. A checked function, a function proved by hand, and an assumed contract therefore state the same proposition, and they compose.
+\item \emph{A type checker is a large program to trust.} The checker of \sys\ is written in Lean and proved sound against $\sem{\sigma}$. It re-checks, on the decoded code image, a per-instruction record of state types that an untrusted tool infers. A wrong record makes the check fail, and it never yields a false theorem.
+\item \emph{Machine code comes in several instruction sets.} Each instruction set supplies a machine model and a lowering of its instructions to shared micro-operations, together with proofs that the lowering is exact. The types and their meaning are shared. Besides RV64, the development covers AArch64 and, experimentally, Armv7E-M.
+\end{itemize}
 
-The development has two sides joined by one invariant (Fig.~\ref{fig:overview}). Section~\ref{sec:overview} walks through a running example and states what the theorem gives for it. Section~\ref{sec:static} defines the type language: index expressions, capabilities, state types, and signatures. Section~\ref{sec:concrete} gives the machine semantics and the meaning $\sem{\sigma}$ of a signature, which is the guarantee. Section~\ref{sec:typecheck} gives entailment, the typing rules, and the checker, which applies the rules to an untrusted record. Section~\ref{sec:soundness} relates a machine state to a state type by the invariant $\Inv$ and proves the checker sound. The proof shows that $\Inv$ is preserved along every accepted edge, a ranking function gives termination, and the return condition gives the postcondition. Section~\ref{sec:compose} composes functions into programs and admits unsafe functions. Section~\ref{sec:impl} describes the implementation and the other instruction sets, and Section~\ref{sec:eval} evaluates the system on musl libc.
-
-\begin{figure}[t]
-\centering
-\begin{tikzpicture}[font=\scriptsize,>=Latex,node distance=2.6mm,
- box/.style={draw,rounded corners=1pt,align=center,minimum height=5.5mm,text width=33mm}]
-\node[box] (sig) {signature $\sigma$\\ $\Pre_\sigma$, $\Perm_\sigma$, $\Post_\sigma$};
-\node[box,below=of sig] (meets) {$\Meets$ interprets $\sigma$\\ (Def.~\ref{def:meets})};
-\node[box,below=of meets] (exec) {$\Exec$ under $\Step\,c\,P$\\ (Def.~\ref{def:exec})};
-\node[box,below=of exec] (hw) {$\HwStep$ decodes and executes};
-\node[box,right=8mm of sig] (ty) {state types $\tau$\\ $\Gamma,\Psi,C,\Phi,d$};
-\node[box,below=of ty] (rules) {typing rules\\ $\tau\triangleright_i\tau'$, $\tau\sub{\theta}\tau'$};
-\node[box,below=of rules] (chk) {$\chk(f,c)$\\ on the decoded image};
-\node[box,below=of chk] (q) {$\Psi\ent\psi$ by certificates};
-\draw[->] (sig)--(meets); \draw[->] (meets)--(exec); \draw[->] (hw)--(exec);
-\draw[->] (ty)--(rules); \draw[->] (rules)--(chk); \draw[->] (q)--(chk);
-\draw[<->,dashed] (exec.east)--node[above]{$\Inv$}(chk.west);
-\end{tikzpicture}
-\caption{Concrete semantics (left) and static semantics (right), joined by the invariant $\Inv$ (Definition~\ref{def:inv}). Theorem~\ref{thm:check} turns $\chk(f,c)=\mathit{true}$ into $\Meets$.}
-\Description{Two columns: signatures, Meets, Exec, and the hardware step on the left; state types, typing rules, the checker, and entailment on the right; a dashed arrow labelled Inv joins Exec and the checker.}
-\label{fig:overview}
-\end{figure}
-
-\paragraph{Instruction sets.} The type language, the meaning $\sem{\sigma}$, and the Rust checker are shared by three instruction sets: RV64IM+Zba+Zbb, AArch64, and Armv7E-M (Thumb-2, experimental). The definitions, typing rules, examples, and evaluation in this paper are given for RV64. What is specific to an instruction set is the machine model, the calling convention, the system-call model, and the rules for its instructions. Section~\ref{sec:isas} describes how AArch64 and Armv7E-M instantiate the development and which parts of the language their Lean checkers cover.
+\paragraph{Key idea.} The guarantee is a single proposition about the code image $c$. For a function at entry $e$ with code region $D$ and signature $\sigma$, $\Meets(c,D,e,\sigma)$ states that from every entry state satisfying the precondition of $\sigma$, every execution accesses only memory that $\sigma$'s capabilities and the function's own stack permit, never gets stuck, terminates, and returns with the callee-saved registers restored and the postcondition of $\sigma$ true. The checker turns acceptance into this proposition, relative to the callees:
+\[
+\chk(f,c)=\mathit{true}\ \land\ \textstyle\bigwedge_{g\in\mathrm{callees}(f)}\Meets(c,D_g,e_g,\sigma_g)\ \Longrightarrow\ \Meets(c,D,e,\sigma_f).
+\]
+The proof rests on an invariant that relates a machine state to the state type of the current instruction. The invariant holds at entry, every accepted rule preserves it, a ranking function decreases along every accepted edge, and the return condition gives the postcondition.
 
 \paragraph{Contributions.}
 \begin{itemize}
 \item A type language for machine code with linear index expressions modulo $2^{64}$, byte capabilities with fields, opaque tokens, and ownership transfer, in which safe and unsafe functions share one signature form (Section~\ref{sec:static}).
-\item The meaning $\sem{\sigma}$ as a total-correctness judgment over an instruction-set semantics (RV64 here) with byte-granular permissions, and its partial variant (Section~\ref{sec:concrete}).
-\item Typing rules for the full integer instruction set of the profile, stack frames, calls, compiler call sequences, and system calls, and a checker that re-checks an untrusted per-instruction record on the decoded image (Section~\ref{sec:typecheck}).
-\item Machine-checked soundness of that checker, a program-level composition theorem, and transfer to the hardware step, all in Lean with standard axioms only (Sections~\ref{sec:concrete}, \ref{sec:soundness}, and~\ref{sec:compose}).
-\item Instantiations for AArch64 and Armv7E-M through a shared, proved lowering of instructions to micro-operations, with their own checker soundness theorems (Section~\ref{sec:isas}).
+\item The meaning $\sem{\sigma}$ as a total-correctness judgment over an instruction-set semantics with byte-granular permissions, and its partial variant (Section~\ref{sec:concrete}).
+\item Typing rules for the integer instruction set of the profile, stack frames, calls, compiler call sequences, and system calls, and a checker that re-checks an untrusted per-instruction record on the decoded image (Section~\ref{sec:typecheck}).
+\item Machine-checked soundness of that checker, a program-level composition theorem, and transfer to the hardware step, in Lean with standard axioms only (Sections~\ref{sec:concrete}, \ref{sec:soundness}, and~\ref{sec:compose}).
+\item Instantiations for AArch64 and Armv7E-M through a shared, proved lowering of instructions to micro-operations (Section~\ref{sec:isas}).
 \item An evaluation on unmodified compiler output of musl libc, with verdicts predicted before compiling (Section~\ref{sec:eval}).
 \end{itemize}
-\paragraph{Companion paper.} A companion paper on the functional equivalence of machine code uses the same type system, the same machine semantics, and the same meaning of signatures. This paper reasons about one program at a time, whereas the companion combines this unary reasoning with relational reasoning about two programs.
-
-Appendix~\ref{app:artifact} lists the Lean counterpart of each definition and theorem, and the development is available at the commit cited as~\cite{nocompiler}.
+The definitions, rules, and evaluation in this paper are given for RV64. A companion paper on the functional equivalence of machine code uses the same type system, machine semantics, and meaning of signatures. This paper reasons about one program at a time, whereas the companion combines this unary reasoning with relational reasoning about two programs. The development is available at the commit cited as~\cite{nocompiler}, and Appendix~\ref{app:artifact} maps the paper to it.
 
 %======================================================================
 \section{Overview}\label{sec:overview}
-\paragraph{Running example.} Fig.~\ref{fig:sum} shows the function \code{sum}, which adds $n$ 64-bit words from address $\rho$, as \code{clang -O2} emits it, with a signature and one loop annotation in assembler comments. We use it throughout the paper. We present its signature in Example~\ref{ex:sig}, its meaning in Example~\ref{ex:meets}, its loop-head type in Example~\ref{ex:tau}, its load in Example~\ref{ex:load}, its back edge and ranking function in Example~\ref{ex:back}, and its theorem in Example~\ref{ex:final}.
+Fig.~\ref{fig:sum} shows the function \code{sum} as \code{clang -O2} emits it for RV64. It adds the $n$ 64-bit words that start at address $\rho$. The comments that start with \texttt{\#:} are the only additions: a signature before the function and one annotation at the loop head. The instructions are the compiler's.
 
 \begin{figure*}[t]
 \begin{alltt}\small
@@ -175,23 +160,25 @@ Appendix~\ref{app:artifact} lists the Lean counterpart of each definition and th
 \label{fig:sum}
 \end{figure*}
 
-\paragraph{The annotations.} The signature in Fig.~\ref{fig:sum} has two index variables, $\rho$ and $n$. On entry, \code{a0} holds the integer $\rho$ and \code{a1} the integer $n$, both modulo $2^{64}$. The function borrows a read-only capability for the $8n$ bytes at $\rho$, and $\rho$ is a multiple of 8. On return, \code{a0} holds an integer. The one annotation in the body, at the loop head, introduces $m$, the number of words still to read. It states that \code{a0} holds $\rho+8n-8m$, \code{a1} holds $m$, $1\le m\le n$, and $m$ decreases on every iteration.
+\paragraph{What must be proved.} The loop reads memory through \code{a0} and moves \code{a0} by eight bytes per iteration. Memory safety requires that every such load lies inside the array and is aligned, although the address register changes on every iteration. In addition, the function must terminate, and it must return to its caller with the registers that the calling convention preserves.
 
-\paragraph{How it is checked.} The checker visits the instructions once. At each point it keeps a state type: an index expression per register, facts over the index variables, and the capabilities held (Section~\ref{sec:static}). Three kinds of obligation carry the argument (Section~\ref{sec:typecheck}).
-\begin{itemize}
-\item On the fall-through edge of \code{beqz}, $n$ is not $0$ modulo $2^{64}$. With the range of the capability this gives $1\le n$, so the loop-head annotation holds with $m=n$ (Example~\ref{ex:beq}).
-\item The load \code{ld a3,0(a0)} must lie inside the borrowed capability and be aligned: $\rho\le\rho+8n-8m$, $\rho+8n-8m+8\le\rho+8n$, and $8\mid\rho+8n-8m$ (Example~\ref{ex:load}).
-\item On the back edge, the annotation must hold again with $m-1$ for $m$, and the measure must decrease: $1\le m-1\le n$, $0\le m$, and $m-1<m$ (Example~\ref{ex:back}).
-\end{itemize}
-Each obligation is an entailment in Presburger arithmetic, checked from a certificate.
+\paragraph{The signature grants the array.} On entry, \code{a0} holds the integer $\rho$ and \code{a1} the integer $n$, both modulo $2^{64}$. The clause $\rho\mapsto\mathsf{bytes}[8n]\,\mathsf{ro}$ is a capability. It lets the function read the $8n$ bytes at $\rho$ for the duration of the call, and nothing else. The function needs no other memory, because it keeps its sum in a register. The clause $8\mid\rho$ states that the array is aligned.
 
-\paragraph{What the theorem guarantees.} The Lean checker accepts the nine instruction words of \code{sum}, and the soundness theorem (Theorem~\ref{thm:check}) yields a Lean theorem stating that \code{sum} meets its signature (Example~\ref{ex:final}). By the meaning of signatures (Section~\ref{sec:meaning}), this says the following. Take any entry state in which \code{a0} and \code{a1} hold $\rho$ and $n$, $8\mid\rho$, and $[\rho,\rho+8n)$ lies in the address space. Then every execution
-\begin{itemize}
-\item reads only $[\rho,\rho+8n)$ and writes no memory;
-\item never gets stuck, and terminates;
-\item returns to \code{ra} with the preserved registers intact (Example~\ref{ex:meets}).
-\end{itemize}
-It does not say that the returned value is the sum. That is a functional property for a separate proof, which can assume memory safety, the frame, and termination. When the image is loaded and no writable byte overlaps it, the guarantee carries over to the hardware step (Theorem~\ref{thm:hw}).
+\paragraph{The loop invariant places the next load inside.} The annotation at the loop head introduces $m$, the number of words still to read. It states that \code{a0} holds $\rho+8n-8m$, \code{a1} holds $m$, and $1\le m\le n$. The next load reads the eight bytes at $\rho+8(n-m)$. Because $1\le m\le n$, these bytes satisfy
+\[
+\rho\ \le\ \rho+8(n-m)\quad\text{and}\quad \rho+8(n-m)+8\ \le\ \rho+8n,
+\]
+so they lie inside the capability, and $8\mid\rho$ makes the address aligned. The loop is entered only after \code{beqz} has excluded $n=0$, so the invariant holds with $m=n$ on entry. After one iteration \code{a0} has grown by $8$ and \code{a1} has dropped by one. The loop continues only if \code{a1} is not zero, so the invariant holds again with $m-1$ in place of $m$.
+
+\paragraph{Termination and the calling convention.} The annotation also names a measure, $m$, which is non-negative at the head and decreases on every back edge, so the loop terminates. At the return, the checker verifies that \code{ra}, \code{sp}, and the callee-saved registers hold their entry values and that the result is in \code{a0}.
+
+Each of these facts is an entailment between linear constraints over the variables $\rho$, $n$, and $m$, and the checker decides it. The checker runs on the nine decoded instruction words, not on the assembly text, and it is itself proved sound.
+
+\paragraph{The guarantee.} The soundness theorem, stated here informally, is the paper's main result.
+\begin{quote}
+\emph{If the checker accepts a total function $f$ in a code image $c$, and every function that $f$ calls meets its own signature, then $f$ meets its signature. That is, from every entry state that satisfies the signature's precondition, every execution of $c$ reads and writes only memory that the signature's capabilities and $f$'s own stack permit, never gets stuck, terminates, and either returns to the caller with the callee-saved registers restored and the postcondition true, or exits the process.}
+\end{quote}
+For \code{sum}, which calls nothing, the condition on callees is empty. Lean evaluates the checker on its nine words, and the theorem yields that every execution reads only $[\rho,\rho+8n)$, writes no memory, terminates, and returns to \code{ra} with the preserved registers intact. It does not say that the result is the sum. That is a functional property for a separate proof, which can now assume memory safety, the frame, and termination. When the image is loaded in memory and no writable byte overlaps it, the guarantee carries over from the model's steps to the hardware's steps.
 
 %======================================================================
 \section{Typed assembly}\label{sec:static}

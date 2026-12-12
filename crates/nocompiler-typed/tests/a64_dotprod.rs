@@ -518,7 +518,8 @@ fn a64_dotprod_decoder_matches_llvm() {
                 ));
                 "dot product, different"
             }
-            (false, r) if r.starts_with("ext ") => {
+            // (another extension family, multiply by element, may decode a flipped word)
+            (false, r) if r.starts_with("ext sdot ") || r.starts_with("ext udot ") => {
                 bad.push(format!(
                     "{w:08x}: LLVM '{}', but the extension decodes it: {r}",
                     l.as_deref().unwrap_or("undefined")

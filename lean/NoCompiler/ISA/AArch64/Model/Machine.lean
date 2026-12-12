@@ -28,10 +28,10 @@ RISC-V, and nothing else:
 * a step that ends in an exception (a permission or alignment fault: upstream sets `status`)
   is not a step: a result proves that no fault happens;
 * the machine also has the instructions of nocompiler's extension layer (`A64/Ext`, today dot
-  product), decoded only where upstream's `Arm64.decode` has nothing (`decodeAll`), so no word
+  product and integer vector multiply by element), decoded only where upstream's `Arm64.decode` has nothing (`decodeAll`), so no word
   upstream decodes changes meaning. They step by the second constructor of `Step`, under the
-  same conditions, with their accesses given by `extAccess`: dot product is `pure` (it touches
-  no memory; the checker marks the vector register it writes, as for upstream's SIMD).
+  same conditions, with their accesses given by `extAccess`: both families are `pure` (they touch
+  no memory; the checker marks the vector register they write, as for upstream's SIMD).
 
 Part of the trusted base of an AArch64 result (docs/trust.md).
 -/
@@ -130,11 +130,12 @@ def InstrOk (P : Perm) (i : Arm64.Instr) (s : Arm64.State) : Prop :=
 def exec (i : Arm64.Instr) (s : Arm64.State) : Arm64.State :=
   Arm64.execInstWithSvc Arm64.noSyscalls i s
 
-/-- What an extension instruction accesses. Dot product touches no memory (`Ext/Dot.lean`: it
-    writes one vector register and the pc), so it is `pure`; a family enters the profile with
-    its access condition here. -/
+/-- What an extension instruction accesses. Dot product and multiply by element touch no memory
+    (`Ext/Dot.lean`, `Ext/MulElem.lean`: each writes one vector register and the pc), so they are
+    `pure`; a family enters the profile with its access condition here. -/
 def extAccess : NoCompiler.ISA.AArch64.Ext.Instr → Arm64.State → Access
   | .dot _, _ => .pure
+  | .mulElem _, _ => .pure
 
 /-- `InstrOk` for an extension instruction. -/
 def ExtOk (P : Perm) (i : NoCompiler.ISA.AArch64.Ext.Instr) (s : Arm64.State) : Prop :=

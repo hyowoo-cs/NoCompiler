@@ -1,4 +1,5 @@
 import NoCompiler.ISA.AArch64.Ext.Dot
+import NoCompiler.ISA.AArch64.Ext.MulElem
 import NoCompiler.ISA.AArch64.Ext.Instr
 import NoCompiler.ISA.AArch64.Model.Adequacy
 import NoCompiler.ISA.AArch64.Model.Env

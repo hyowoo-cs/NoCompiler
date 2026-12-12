@@ -24,6 +24,7 @@ inductive Opaque where
   | vector (op : VectorOp)
   | mixed (op : MixedOp)
   | dot (d : NoCompiler.ISA.AArch64.Ext.Dot.Instr)
+  | mulElem (d : NoCompiler.ISA.AArch64.Ext.MulElem.Instr)
   | replicate (q : Bool) (size : Arm64.MemWidth) (vt : BitVec 5)
   | packVector (wide : Bool) (vt : BitVec 5)
   | splitVector (vt : BitVec 5)
@@ -83,6 +84,9 @@ def sem : OpSem 64 Slot Opaque Arm64.State where
       ([if out.status = .Running then 1 else 0, out.readReg64 op.destination], nzcv out.pstate, a)
     | .dot d, _, f, s =>
       let out := NoCompiler.ISA.AArch64.Ext.Dot.exec d s
+      ([], f, { s with vregs := out.vregs })
+    | .mulElem d, _, f, s =>
+      let out := NoCompiler.ISA.AArch64.Ext.MulElem.exec d s
       ([], f, { s with vregs := out.vregs })
     | .replicate q size vt, xs, f, s =>
       ([], f, s.writeVReg128 vt (replicated q size (xs.headD 0)))

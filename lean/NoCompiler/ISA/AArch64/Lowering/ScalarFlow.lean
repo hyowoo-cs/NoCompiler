@@ -9,7 +9,7 @@ open Machine
 The type's integer and flag facts are checked separately by the typed domain. -/
 def scalarTransfer : Transfer 64 Slot Opaque Unit where
   step _
-    | .setReg .. | .setFlags .. | .setPc .. | .branch .. | .opaque (.value _) _ _ | .opaque (.dot _) _ _ => some ()
+    | .setReg .. | .setFlags .. | .setPc .. | .branch .. | .opaque (.value _) _ _ | .opaque (.dot _) _ _ | .opaque (.mulElem _) _ _ => some ()
     | _ => none
   assume _ _ _ := some ()
 
@@ -61,6 +61,8 @@ def checkExtTransfer (i : NoCompiler.ISA.AArch64.Ext.Instr) : Bool :=
 
 theorem checkExtTransfer_sound {i : NoCompiler.ISA.AArch64.Ext.Instr} {s : Arm64.State} (hs : s.status = .Running)
     (P : Perm) (hc : checkExtTransfer i = true) : ExtOk P i s ∧ (NoCompiler.ISA.AArch64.Ext.exec i s).status = .Running := by
+  have hrun : MOp.run sem running (view s) = (.ok (view s), []) := by
+    simpa [hs, MOp.run_nil] using running_run [] s
   cases i with
   | dot d =>
     have hshape : ∀ ops : List Op, isaAll.lower (.inr (.dot d)) = some ops →
@@ -69,8 +71,16 @@ theorem checkExtTransfer_sound {i : NoCompiler.ISA.AArch64.Ext.Instr} {s : Arm64
       change some (running ++ dot d) = some ops at hl
       cases hl
       exact ⟨dot d, rfl⟩
-    have hrun : MOp.run sem running (view s) = (.ok (view s), []) := by
-      simpa [hs, MOp.run_nil] using running_run [] s
+    obtain ⟨_, _, hok, _, _, _⟩ := Transfer.checkInstructionSuffix_sound isaAll scalarTransfer
+      (scalarTransfer_sound P) hshape hrun (q := ()) trivial hc
+    exact ⟨hok, hs⟩
+  | mulElem d =>
+    have hshape : ∀ ops : List Op, isaAll.lower (.inr (.mulElem d)) = some ops →
+        ∃ body : List Op, ops = running ++ body := by
+      intro ops hl
+      change some (running ++ mulElem d) = some ops at hl
+      cases hl
+      exact ⟨mulElem d, rfl⟩
     obtain ⟨_, _, hok, _, _, _⟩ := Transfer.checkInstructionSuffix_sound isaAll scalarTransfer
       (scalarTransfer_sound P) hshape hrun (q := ()) trivial hc
     exact ⟨hok, hs⟩

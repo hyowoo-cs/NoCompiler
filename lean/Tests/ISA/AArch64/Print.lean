@@ -184,5 +184,18 @@ def printExt : NoCompiler.ISA.AArch64.Ext.Instr → String
       | none => if d.q then "16b" else "8b"
       | some i => s!"4b[{i.val}]"
     s!"{if d.unsigned then "udot" else "sdot"} {v d.rd dt}, {v d.rn nt}, {v d.rm mt}"
+  | .mulElem d =>
+    let v (r : BitVec 5) (t : String) := s!"v{r.toNat}.{t}"
+    let (et, nt, dt) :=
+      if d.long then
+        if d.wide then ("s", (if d.q then "4s" else "2s"), "2d") else ("h", (if d.q then "8h" else "4h"), "4s")
+      else if d.wide then ("s", (if d.q then "4s" else "2s"), (if d.q then "4s" else "2s"))
+      else ("h", (if d.q then "8h" else "4h"), (if d.q then "8h" else "4h"))
+    let base := match d.acc with
+      | .set => if d.long then "mull" else "mul"
+      | .add => if d.long then "mlal" else "mla"
+      | .sub => if d.long then "mlsl" else "mls"
+    let op := if d.long then s!"{if d.unsigned then "u" else "s"}{base}{if d.q then "2" else ""}" else base
+    s!"{op} {v d.rd dt}, {v d.rn nt}, {v d.rm s!"{et}[{d.index.val}]"}"
 
 end Tests.ISA.AArch64.Print

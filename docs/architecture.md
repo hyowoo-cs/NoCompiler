@@ -2,7 +2,7 @@
 
 NoCompiler has two halves. The Lean library states and proves the theorems; its checkers are proved sound, so their acceptance is a theorem. The Rust crates parse, infer and search fast and export what they found to Lean as untrusted hints ([trust.md](trust.md)). This page gives the layers of each half and the direction of their dependencies: a module may depend only on modules in its own layer or below.
 
-## Repository
+## 1. Repository
 
 | Directory | What |
 | --- | --- |
@@ -16,7 +16,7 @@ NoCompiler has two halves. The Lean library states and proves the theorems; its 
 | `tests/` | `corpus/` (expected verdicts), `fixtures/` (inputs of crate and Lean tests), `regression/` (checker corner cases and negatives) |
 | `docs/`, `scripts/` | documentation; build, CI and benchmark scripts |
 
-## Lean layers
+## 2. Lean layers
 
 ```mermaid
 flowchart BT
@@ -63,7 +63,7 @@ Rules the layout keeps:
 | `Linux/{Common,RV64,AArch64}/` | the Linux process model: start-up, system calls, coupled runs, process-level replacement |
 | `BareMetal/Armv7EM/` | reset, boot prefix, flash and start-up of ARMv7E-M images |
 
-### Target design and current state
+### 2.1 Target design and current state
 
 The target: each checker is defined and proved sound once, over the micro-operation lowering; an ISA
 supplies its model, its lowering proof (`IsaLowering`), its ABI and decoding adequacy, and instantiates
@@ -94,7 +94,7 @@ the theorems. What holds today:
 
 Lake libraries: `NoCompiler` and the ISA model libraries; `Tests` and `LeanExamples` (`examples/lean`) are default targets too; `TestsGenerated` (`Tests.Generated.+`, built by the tests that import it) and the benchmark libraries (e.g. `Person`, built per target: `lake build Person.Targets.Function`) are not default targets. Person's whole-program conv theorems were removed: their per-pc dead stack window (`DeadStackJumpHyp`) is context-insensitive, so the hypothesis is false on the current scan data (benchmarks/optimization/person/README.md, "Building").
 
-## Rust crates
+## 3. Rust crates
 
 Each crate depends only on crates below it (`cargo metadata`, normal dependencies; 21 crates + the
 benchmark tools). Two halves share the bottom layers: the analysis/decompiler side (left) and the
@@ -198,7 +198,7 @@ Rules the crates keep:
   fixtures through `nocompiler-analysis` / `nocompiler-api`; `nocompiler-sla` tests compile specs with
   `nocompiler-sleigh`.
 
-## Rust and Lean
+## 4. Rust and Lean
 
 The Rust checkers produce what the Lean checkers re-check; neither trusts the other's search.
 

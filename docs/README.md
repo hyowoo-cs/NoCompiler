@@ -10,7 +10,7 @@ It proves three kinds of statement:
 
 A result is either *checker-accepted* (a fast Rust checker said yes; not a proof) or *proved* (a Lean theorem about the bytes of the image). [trust.md](trust.md) says what each depends on.
 
-## How the parts fit
+## 1. How the parts fit
 
 ```mermaid
 flowchart LR
@@ -36,7 +36,7 @@ The layers, bottom up:
 
 The intended workflow, for people and AI agents alike: a Rust checker or inference writes a certificate → a Lean proof uses it (`nocompiler_safe`, `nocompiler_equiv`) → goals left over are closed by other tactics or by hand → `proof check` audits the axioms. Certificates are untrusted; only the Lean theorem counts.
 
-## Pages
+## 2. Pages
 
 | Page | What |
 | --- | --- |

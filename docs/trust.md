@@ -21,7 +21,7 @@ flowchart TD
   untrusted -.->|"produce certificates that Lean re-checks"| thm
 ```
 
-## Where a result comes from
+## 1. Where a result comes from
 
 | Source | Trusts |
 | --- | --- |
@@ -32,7 +32,7 @@ flowchart TD
 
 A Rust checker, an inference procedure or a solver only proposes certificates: a Lean checker that is proved sound (`check_sound`) re-checks them, and a wrong certificate is rejected, not believed. Proved results are therefore independent of the Rust code.
 
-## Proof modes
+## 2. Proof modes
 
 A checker verdict becomes a theorem by evaluating a Boolean checker on the program and its certificate (`Fn.check f code = true`, `ISA.RV64.Rel.checkVH … = true`, the ELF binding checks). Two modes:
 
@@ -45,7 +45,7 @@ Native mode trusts, beyond the kernel, the Lean compiler and runtime: the compil
 
 Native evaluation is sound only for definitions whose compiled code is their definition. A check run by `native_decide` must therefore not reach an `@[implemented_by]` or `@[extern]` definition outside Lean's core. The library tactics refuse such a goal before evaluating it, and a test checks every checker the tools evaluate natively. The certificate searches (inference, the SMT bridge) do use `implemented_by`; they run only to produce certificates, never inside a native check.
 
-## Trusted base
+## 3. Trusted base
 
 | Component | RV64 | AArch64 | ARMv7E-M (Thumb-2) | How it is checked |
 | --- | --- | --- | --- | --- |
@@ -59,7 +59,7 @@ Native evaluation is sound only for definitions whose compiled code is their def
 | Shared memory and capability meaning | bytes little-endian, wrapping; regions and permissions byte by byte; one capability meaning parameterised by address width | same | same | by reading |
 | Token definitions (`TokDef`) of an unsafe module | each is a claim about what the token's memory holds | | | by reading |
 
-### Trusted files
+### 3.1 Trusted files
 
 The rows above are these Lean files. Everything under `lean/isa/` is model: read it. Outside it, only the
 definitions named here are trusted; the lemmas in the same files are checked by the kernel.
@@ -85,7 +85,7 @@ Not in the list, so not trusted: `Rel/` (checkers, symbolic execution, certifica
 `ISA/<ISA>/{Lowering,Typed,Rel}` apart from the files above, and `Deployment/` apart from the process model: each is
 used only through a soundness theorem whose statement is in the trusted definitions.
 
-## Not trusted
+## 4. Not trusted
 
 - **Compilers and assemblers** (clang/LLVM, rustc, GNU as): results are about the instructions in the image, whatever produced them.
 - **Annotations and whoever wrote them**: the checker re-checks them; a wrong one causes rejection.
@@ -95,7 +95,7 @@ used only through a soundness theorem whose statement is in the trusted definiti
 - **The program logic, checker soundness and adequacy theorems**: proved from the definitions.
 - **The binary analysis toolkit** (`nocompiler analyze`): nothing it computes is an input to a proof.
 
-## Assumptions a theorem keeps
+## 5. Assumptions a theorem keeps
 
 What a theorem cannot prove it states as hypotheses, and the report lists each one with its kind and Lean statement:
 
@@ -110,7 +110,7 @@ What a theorem cannot prove it states as hypotheses, and the report lists each o
 
 Obligations about the programs (`original-program-obligation`, `candidate-obligation`) can be discharged by further proofs, for example from a typed certificate of the original; `checked-by-tool` hypotheses can be re-checked in Lean; the rest are assumptions about the world. [replacement.md](specification/replacement.md) lists the hypotheses of whole-program theorems in detail.
 
-## Known gaps
+## 6. Known gaps
 
 - Checker-accepted results trust the Rust implementation, and so do `checked-by-tool` hypotheses (image scans of whole-program replacement, unless `--kernel-scans`).
 - The ISA semantics are tested against QEMU, Sail and LLVM, not proved equal to an official specification.

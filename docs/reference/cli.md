@@ -2,12 +2,12 @@
 
 `nocompiler COMMAND --help` lists the options of each command. The standalone `nocompiler-typed` and `nocompiler-rel` binaries take the same arguments as the unified commands.
 
-## Commands
+## 1. Commands
 
 | Group | Commands | What it does |
 | --- | --- | --- |
 | `safe` | `check`, `prove` | memory safety of typed assembly (one file, or several linked by direct calls) |
-| `equiv` | `check`, `prove`, `cert …` | equivalence or refinement of an original and a candidate at every scope ([scopes](#equivalence-scopes)); `cert` works on certificates |
+| `equiv` | `check`, `prove`, `cert …` | equivalence or refinement of an original and a candidate at every scope ([scopes](#9-equivalence-scopes)); `cert` works on certificates |
 | `typed` | `skeleton`, `annotate`, `verify-text`, `image-proof` | turn a compiled function into typed assembly tied to the object's bytes; `image-proof` exports a linked address range as a Lean module |
 | `proof` | `export`, `check`, `inspect` | Lean artifacts: export definitions and open obligations (`-o OUT.lean`: a program's region, and a candidate, bound to the ELF bytes, for proofs written against the library ([guide](../guides/lean-library.md)); `--modules`: the replacement modules unbuilt), check a hand proof, show a theorem's statement and axioms |
 | `compile` | | C, C++ or Rust → checked RV64, AArch64 or Thumb-2 code ([guide](../guides/compile.md)) |
@@ -22,11 +22,11 @@ The verbs mean the same in every group:
 
 Shared option names: `--target`, `--image`, `--certificate`, `--timeout`, `--mem`, `--json`. Strategy options (`--strategy auto|dag|path|bitvector`, `--infer`, …) choose how a proof is searched for; the report's theorem and its class (`partial`, `total`, `total-left`) state what was proved.
 
-## Proof modes
+## 2. Proof modes
 
 Every `prove` command runs the checker's final evaluation with `native_decide` / `bv_decide` by default; the theorem then also trusts the Lean compiler, and its extra axioms are reported. `--kernel-only`, anywhere on the command line (or `NOCOMPILER_KERNEL_ONLY=1`), selects the high-assurance mode: kernel checking, standard axioms only, much slower on large checks. Both modes refuse `sorry` and user axioms. [trust.md](../trust.md) says what each mode trusts.
 
-## Inputs
+## 3. Inputs
 
 - `safe check` and `safe prove` read typed assembly ([syntax](syntax.md)); for Thumb-2 also Lean `Armv7em.Fn` modules (`.lean`). The target comes from `--target riscv64|aarch64|thumb` (aliases `thumbv7em`, `armv7em`, `armv7m`, `cortex-m`), else from the ELF header of `--image`, else from the source; RV64 is the fallback.
 - Several files are checked as one group: each file is parsed separately (local labels keep their scope), repeated declarations must agree, each safe declaration needs a definition in the group, and duplicate definitions and cycles through safe functions are rejected.
@@ -39,7 +39,7 @@ nocompiler safe check --target thumb caller.s callee.s --image linked.elf --cert
 nocompiler safe prove --target aarch64 a.s b.s --image linked.elf --export-lean OUT.lean --certs
 ```
 
-## Exit codes
+## 4. Exit codes
 
 | Command | 0 | 1 | 3 | Other |
 | --- | --- | --- | --- | --- |
@@ -55,7 +55,7 @@ nocompiler safe prove --target aarch64 a.s b.s --image linked.elf --export-lean 
 
 Usage errors exit **2**; `--help` exits **0**.
 
-## Output
+## 5. Output
 
 **`safe check` / `safe prove`**
 - `--ledger FILE` writes JSON: `schema_version`, `target`, `checker_status`, `status` (`checker-accepted`, `checker-rejected`, `proved`, `unknown`), and `proof_attempt` when a proof was requested.
@@ -69,15 +69,15 @@ Usage errors exit **2**; `--help` exits **0**.
 
 **`equiv prove`**: one versioned JSON object.
 - Read `status` first: `proved` means a Lean theorem; `checker-accepted` means checker evidence only (that is `equiv check`).
-- `scope` (`function`, `region`, `program`, `deployment`) and `property` (`equivalence`, `refinement`) say what the theorem is about ([scopes](#equivalence-scopes)); the proof class (`partial`, `total`, `total-left`) and the `mode` (`native` or `kernel`) say how. With `--kernel-only` a theorem not in kernel mode is `proof-mode-mismatch`.
+- `scope` (`function`, `region`, `program`, `deployment`) and `property` (`equivalence`, `refinement`) say what the theorem is about ([scopes](#9-equivalence-scopes)); the proof class (`partial`, `total`, `total-left`) and the `mode` (`native` or `kernel`) say how. With `--kernel-only` a theorem not in kernel mode is `proof-mode-mismatch`.
 - If the checker accepts but Lean does not establish the theorem, `checker_verdict: accept` and `verdict: not-proved` distinguish the two stages, and `proof_failure` names the stage and reason.
 - `--sides` reports the linked images and labels only. Memory cap per job: 4 GiB (`--mem` or `REL_MEM`).
 
-### What `unknown` means
+### 5.1 What `unknown` means
 
 A rejected certificate, an unsupported path or a failed search leaves the claim unknown. A random sample with differing results is only a candidate counterexample: the input must satisfy the precondition and both runs must be reproducible.
 
-## Lean proofs: `proof export`, `proof check`, `proof inspect`
+## 6. Lean proofs: `proof export`, `proof check`, `proof inspect`
 
 ```sh
 nocompiler proof export ORIG.elf:FUNC CAND.s [--name NAME] [--lean-dir DIR] [--overwrite]
@@ -91,7 +91,7 @@ nocompiler proof inspect FILE.lean --theorem NAME [--json]
 
 `proof inspect` runs the same audit and prints its findings (axioms, untrusted modules, violations) without a verdict.
 
-## Compiled objects: `typed skeleton`, `annotate`, `verify-text`
+## 7. Compiled objects: `typed skeleton`, `annotate`, `verify-text`
 
 These take a function from a relocatable object (`.o`) to the checkers and keep the text tied to the bytes. `nocompiler compile` runs the whole pipeline for supported C, C++ and Rust.
 
@@ -135,7 +135,7 @@ nocompiler safe check memchr.s --object memchr.o
 
 `safe check FILE.s --object OBJ.o` compares only the checked instructions.
 
-## Equivalence: `equiv prove` options
+## 8. Equivalence: `equiv prove` options
 
 ```sh
 nocompiler equiv check examples/equivalence/sum.s examples/equivalence/sum_endptr.s            # verdict
@@ -164,7 +164,7 @@ nocompiler equiv check examples/equivalence/sum.s examples/equivalence/sum_wrong
 
 Certificates: `equiv cert infer` (propose one for two linked ranges), `equiv cert explore CERT --elf ELF --side L|R [--block N] [--exit-cert C2]` (run one side of a replay certificate), `equiv cert replay` (a replay bundle for a linked range, checked in Lean), `equiv cert explain FILE`, `equiv cert convert --to lean|text FILE`, `equiv cert refute FILE`. Developer tools are under the hidden `equiv dev` (`segment`, `link`, `sig`, `solvers`, `lemmas`, `fn-mask`, `addr-origins`, `check-ranges`).
 
-## Equivalence scopes
+## 9. Equivalence scopes
 
 `equiv prove` relates an original and a candidate at one of several scopes; the report's `scope` field says which was proved.
 

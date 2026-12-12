@@ -2,7 +2,7 @@
 
 The relational checker proves that two functions, an original (left) and a rewrite (right), compute the same thing. It works on the decoded machine code of the linked images, so it trusts neither the assembler, the compiler, nor the author of the rewrite. How the checker establishes the statement is in [relational-checker.md](../implementation/relational-checker.md); the commands are in [cli.md](../reference/cli.md); replacing functions inside a whole program is in [replacement.md](replacement.md).
 
-## The statement
+## 1. The statement
 
 ```lean
 def PartialEquiv cL DL eL cR DR eR pre o : Prop :=
@@ -29,7 +29,7 @@ flowchart LR
   pe --> tot
 ```
 
-## Trust
+## 2. Trust
 
 The statement and the machine model are trusted; everything that searches is not.
 
@@ -39,7 +39,7 @@ The statement and the machine model are trusted; everything that searches is not
 
 `--kernel-only` replaces native evaluation by kernel reduction (standard axioms only, much slower). Every generated module prints its axioms, and the JSON verdict lists them ([trust.md](../trust.md)).
 
-## RV64
+## 3. RV64
 
 Rejected:
 
@@ -47,7 +47,7 @@ Rejected:
 - loads that partially overlap a store, or are at a distance from it the checker cannot decide (a certificate's `sep` ranges can show they miss);
 - loops needing an alignment the inference does not find, or an invariant outside what the checker can express (affine relations over registers and stack slots, plus products with the loop counter).
 
-## AArch64
+## 4. AArch64
 
 The ISA comes from the ELF or `--target aarch64`; usage is the same. The statement additionally compares the AAPCS64 callee-saved registers (x19–x29, sp). For typed pairs every output register of the signature is observed, so a promised result cannot be hidden. `A64.Rel.equiv_of_sig` and `equiv_of_sig_left` give total and left-only equivalence. The checker is the ISA-generic one, with the AArch64 symbolic step proved against the vendored Arm model's evaluator.
 
@@ -58,6 +58,6 @@ The ISA comes from the ELF or `--target aarch64`; usage is the same. The stateme
 
 For bounded loops that the checker cannot cut, `A64.Rel.exec_of_loop` lets a hand proof use an invariant indexed by the number of iterations left, relating vector lanes, registers and memory of both sides; `Deployment.Link.exec_of_common_reach` interleaves common steps with checked regions when both images reach the same state.
 
-## ARMv7E-M / Thumb-2 (experimental)
+## 5. ARMv7E-M / Thumb-2 (experimental)
 
 Equivalence goes through the same generic relational checker (`Armv7em.Rel.check`, `check_sound`), loops included, with 32-bit wraparound. It is ABI-level function equivalence: APSR (N, Z, C, V, Q) and the memory access trace are not observed. Floating-point and system instructions are refused; DSP instructions need the DSP profile. The ISA model is described in [isa.md](../implementation/isa.md).

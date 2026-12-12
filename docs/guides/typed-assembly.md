@@ -42,4 +42,4 @@ A rejection names the rule and the instruction. Usually a `where` fact is missin
 
 ## 4. Read the result
 
-`--ledger FILE` writes JSON with `status` (`checker-accepted`, `checker-rejected`, `proved`, `unknown`), the evidence per function (`total` or `partial`) and the assumed contracts the result depends on ([reference/cli.md](../reference/cli.md#output)).
+`--ledger FILE` writes JSON with `status` (`checker-accepted`, `checker-rejected`, `proved`, `unknown`), the evidence per function (`total` or `partial`) and the assumed contracts the result depends on ([reference/cli.md](../reference/cli.md#5-output)).

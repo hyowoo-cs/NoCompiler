@@ -32,7 +32,7 @@ The action is authored on a 55-second "story" clock and stretched onto the
 66-second film by `KNOTS` in `film/timeline.py`, so each caption gets time to
 be read without re-authoring the motion.
 
-## What is real and what is illustrated
+## 1. What is real and what is illustrated
 
 `film/content.py` reads everything that appears as code from the repository at
 build time.
@@ -90,7 +90,7 @@ Changes from the script: the human hands at the start and end are left out
 (compilers since 1951, their bugs, their missed optimizations) instead of the
 one rustc issue, whose number is on the Rust sheet's header.
 
-## Building
+## 2. Building
 
 `film/build.sh` runs the whole pipeline.
 
@@ -123,7 +123,7 @@ from google/fonts at a pinned commit and checked by SHA-256; DejaVu Sans Mono
 fills in the symbols Plex lacks (`∀`, `∃`, `≡`), and `NOC_FILM_SYMBOLS` points
 elsewhere if it is not at the Fedora path. `out/` is git-ignored.
 
-## Credits
+## 3. Credits
 
 Everything the film downloads is CC0 (public domain), OFL or Apache-2.0.
 

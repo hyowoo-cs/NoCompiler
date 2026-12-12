@@ -10,10 +10,10 @@ use crate::{
     memory::{Region, Regions, Requirements},
     target::Target,
 };
+use nocompiler_logic::integer::checked::lin::{Lin, Var};
 use nocompiler_typed::{
     a64::parse::{AddSubOp, Addr, Func, Ins, Label, ValOp, XReg},
-    isa::Reg,
-    lin::{Lin, Var},
+    language::Reg,
 };
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -790,7 +790,7 @@ mod tests {
         abi::{FieldKind, Permission},
         machine::MachineFunc,
     };
-    use nocompiler_typed::lin::Names;
+    use nocompiler_logic::integer::checked::lin::Names;
 
     #[test]
     fn a64_copy_loop_gets_valid_invariant_and_stack() {
@@ -999,7 +999,7 @@ too_small:
         let small_res = rep.funcs.iter().find(|f| f.name == "too_small").unwrap();
         assert_eq!(
             small_res.error.as_ref().map(|e| e.rule),
-            Some(nocompiler_typed::diagnostic::Rule::MemBounds),
+            Some(nocompiler_typed::checker::diagnostic::Rule::MemBounds),
             "expected mem-bounds rejection for too_small"
         );
     }

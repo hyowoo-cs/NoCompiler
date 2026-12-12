@@ -16,6 +16,7 @@ pub mod bun;
 pub mod dwarf;
 pub mod ehframe;
 pub mod elf;
+pub mod elf64;
 pub mod macho;
 pub mod metadata;
 pub mod overlay;

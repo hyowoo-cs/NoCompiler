@@ -62,10 +62,10 @@ pub struct ExpectedStatement {
     pub guarantees: Guarantees,
 }
 
-/// The header of a `nocompiler export` file.
+/// The header of a `nocompiler proof export` file.
 pub const EXPORT_HEADER: &str = "-- nocompiler-export: ";
 
-/// The files a `nocompiler export` file records in its first line (`EXPORT_HEADER` and a JSON
+/// The files a `nocompiler proof export` file records in its first line (`EXPORT_HEADER` and a JSON
 /// object with `elf` and `candidate`, each `{path, sha256}` or null), with the recorded hashes;
 /// none for another file.
 pub fn export_artifacts(source: &[u8]) -> Result<Vec<Artifact>, String> {
@@ -136,7 +136,7 @@ fn compile(
         std::fs::create_dir_all(d).map_err(|e| (Reason::ToolError, e.to_string()))?;
     }
     std::fs::write(&src, source).map_err(|e| (Reason::ToolError, e.to_string()))?;
-    // `lake lean`: the imports (generated `L4Gen` modules among them) are built first.
+    // `lake lean`: the imports (generated instance modules among them) are built first.
     let run = lean_runtime::run_with(
         &req.lean_dir,
         &src,
@@ -200,7 +200,7 @@ pub fn check(req: &CheckRequest) -> ProofReport {
             return report;
         }
     };
-    // A `nocompiler export` file: the files it was exported from must be unchanged.
+    // A `nocompiler proof export` file: the files it was exported from must be unchanged.
     match export_artifacts(&source) {
         Ok(found) => {
             if let Some(a) = found.iter().find(|a| !a.unchanged()) {
@@ -339,7 +339,7 @@ mod tests {
     #[test]
     fn expected_source_defines_the_statement() {
         let e = ExpectedStatement {
-            imports: vec!["NoCompiler.Typed.Checker.Soundness".into()],
+            imports: vec!["NoCompiler.ISA.RV64.Typed.Checker.Soundness".into()],
             definitions: "def n : Nat := 1".into(),
             statement: "n = 1".into(),
             artifacts: vec![],
@@ -349,7 +349,7 @@ mod tests {
             guarantees: Guarantees::default(),
         };
         let s = expected_source(&e);
-        assert!(s.starts_with("import Lean\nimport NoCompiler.Typed.Checker.Soundness\n"));
+        assert!(s.starts_with("import Lean\nimport NoCompiler.ISA.RV64.Typed.Checker.Soundness\n"));
         assert!(s.contains("namespace NcCheck.Expected\ndef n : Nat := 1"));
         assert!(s.contains("def expected : Prop :=\n  n = 1"));
     }

@@ -36,7 +36,8 @@ mod thumb_arch;
 
 use crate::target::Target;
 
-use nocompiler_typed::{asm, formula::Formula, lin::Names, presburger, sig};
+use nocompiler_logic::integer::checked::{formula::Formula, lin::Names, omega};
+use nocompiler_typed::{language::sig, rv64::asm};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -649,7 +650,7 @@ fn elf_digest(path: &Path) -> Result<String> {
 }
 
 fn arithmetic_entry_status(
-    surface: &nocompiler_typed::syntax::SSig,
+    surface: &nocompiler_typed::language::syntax::SSig,
     line: usize,
     target: Target,
 ) -> Result<&'static str> {
@@ -660,10 +661,10 @@ fn arithmetic_entry_status(
         &sig::Scope::new(),
         target.typed_target(),
     )?;
-    Ok(match presburger::prove(&signature.pre, &Formula::False) {
-        presburger::Verdict::Proved => "contradictory",
-        presburger::Verdict::Refuted => "satisfiable",
-        presburger::Verdict::Unknown => "unknown",
+    Ok(match omega::prove(&signature.pre, &Formula::False) {
+        omega::Verdict::Proved => "contradictory",
+        omega::Verdict::Refuted => "satisfiable",
+        omega::Verdict::Unknown => "unknown",
     })
 }
 
@@ -1304,7 +1305,7 @@ fn run(frontend: &Frontend, args: &Args, dir: &Path, mode: Mode, target: Target)
     let lean = args
         .lean_dir
         .clone()
-        .unwrap_or_else(nocompiler_typed::prove::default_lean_dir);
+        .unwrap_or_else(nocompiler_proof::lean_dir::default_lean_dir);
     let (rules, invariant_report) = refine_invariants(
         &declared,
         candidates,
@@ -1835,10 +1836,10 @@ mod tests {
         assert!(rewritten.contains("theorem meets_thumb_ops_write_first (T : TokEnv32)"));
         assert!(rewritten.contains("#print axioms meets_thumb_ops_write_first"));
 
-        let line = "prove: NoCompiler.Armv7em.Export.annotated.meets__RNvCs53jZNGLlFHK_9thumb_ops11write_first (axioms: propext)";
+        let line = "prove: NoCompiler.ISA.Armv7EM.Export.annotated.meets__RNvCs53jZNGLlFHK_9thumb_ops11write_first (axioms: propext)";
         assert_eq!(
             replace_lean_idents(line, &renames),
-            "prove: NoCompiler.Armv7em.Export.annotated.meets_thumb_ops_write_first (axioms: propext)"
+            "prove: NoCompiler.ISA.Armv7EM.Export.annotated.meets_thumb_ops_write_first (axioms: propext)"
         );
     }
 }

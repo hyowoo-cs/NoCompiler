@@ -2,7 +2,7 @@
 //! that the object's words are the encodings the checker computed. This is also the
 //! cross-check of the encoder against LLVM's.
 
-use nocompiler_typed::{asm, object};
+use nocompiler_typed::{rv64::asm, rv64::object};
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -12,7 +12,7 @@ fn corpus_objects_match_text() {
         eprintln!("clang not found: skipped");
         return;
     }
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/typed/corpus");
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/typed");
     let out = std::env::temp_dir().join(format!("nc-typed-obj-{}", std::process::id()));
     std::fs::create_dir_all(&out).unwrap();
     let mut n = 0;

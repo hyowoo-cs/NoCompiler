@@ -4,7 +4,7 @@
 //! one is rejected or a requested proof is unavailable, 2 on usage, 3 on invalid input.
 
 use crate::target::Target;
-use crate::{asm, check, ledger};
+use crate::{ledger, rv64::asm, rv64::check};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use std::process::ExitCode;
 
@@ -221,13 +221,13 @@ pub fn link(args: LinkArgs) -> ExitCode {
             return input_error(format!("{img_file}: expected an RV64 linked image"));
         }
         let (Ok(image), Ok(text)) = (
-            crate::object::symbol_addresses(&bytes),
-            crate::object::text_words(&bytes),
+            crate::rv64::object::symbol_addresses(&bytes),
+            crate::rv64::object::text_words(&bytes),
         ) else {
             eprintln!("{img_file}: not a linked ELF with .text");
             return ExitCode::from(3);
         };
-        let sizes = crate::object::symbol_sizes(&bytes).ok();
+        let sizes = crate::rv64::object::symbol_sizes(&bytes).ok();
         let mut checked = Vec::new();
         for (path, src) in &files {
             let prog = match asm::parse(src) {
@@ -250,18 +250,18 @@ pub fn link(args: LinkArgs) -> ExitCode {
             .lean_dir
             .clone()
             .map(std::path::PathBuf::from)
-            .unwrap_or_else(crate::prove::default_lean_dir);
+            .unwrap_or_else(nocompiler_proof::lean_dir::default_lean_dir);
         let lean_dir = dir.as_path();
-        let result = crate::export::to_lean_linked(&checked, &image, &text, sizes.as_ref())
+        let result = crate::rv64::export::to_lean_linked(&checked, &image, &text, sizes.as_ref())
             .and_then(|m| crate::prove::certgen_text(lean_dir, &m))
             .and_then(|m| {
                 if let Some(out) = &args.export_lean {
                     std::fs::write(out, &m).map_err(|e| format!("{out}: {e}"))?;
                 }
-                crate::prove::run_lean(lean_dir, &m, "prog_meets")
+                nocompiler_proof::axioms::run_lean(lean_dir, &m, "prog_meets")
             });
         match result {
-            Ok(ax) if crate::prove::accepted(&ax) => {
+            Ok(ax) if nocompiler_proof::axioms::accepted(&ax) => {
                 proved = true;
                 println!("prove: prog_meets (axioms: {})", ax.join(", "));
             }
@@ -342,7 +342,7 @@ pub fn check_file(args: CheckArgs) -> ExitCode {
     };
     let image = match &image_bytes {
         None => None,
-        Some(b) => match crate::object::symbol_addresses(b) {
+        Some(b) => match crate::rv64::object::symbol_addresses(b) {
             Ok(m) => Some(m),
             Err(e) => {
                 eprintln!("{}: {e}", image_file.as_deref().unwrap_or(""));
@@ -366,7 +366,7 @@ pub fn check_file(args: CheckArgs) -> ExitCode {
     let mut resolved;
     let proof_program = if prove && let Some(image) = &image {
         resolved = prog.clone();
-        crate::indirect::resolve_register_calls(&mut resolved, image);
+        crate::rv64::indirect::resolve_register_calls(&mut resolved, image);
         &resolved
     } else {
         &prog
@@ -383,7 +383,9 @@ pub fn check_file(args: CheckArgs) -> ExitCode {
     );
     if let Some(o) = &object {
         match std::fs::read(o) {
-            Ok(bytes) => rep.global.extend(crate::object::compare(&prog, &bytes)),
+            Ok(bytes) => rep
+                .global
+                .extend(crate::rv64::object::compare(&prog, &bytes)),
             Err(e) => {
                 eprintln!("{o}: {e}");
                 return ExitCode::from(3);
@@ -395,9 +397,9 @@ pub fn check_file(args: CheckArgs) -> ExitCode {
     }
     for f in &rep.funcs {
         let kind = match f.kind {
-            Some(crate::syntax::FnKind::Safe) => "safe",
-            Some(crate::syntax::FnKind::Unsafe) => "unsafe",
-            Some(crate::syntax::FnKind::Extern) => "extern",
+            Some(crate::language::syntax::FnKind::Safe) => "safe",
+            Some(crate::language::syntax::FnKind::Unsafe) => "unsafe",
+            Some(crate::language::syntax::FnKind::Extern) => "extern",
             None => "?",
         };
         match &f.error {
@@ -425,9 +427,9 @@ pub fn check_file(args: CheckArgs) -> ExitCode {
     // the linked image's symbol sizes: an external callee's code range
     let sizes = image_bytes
         .as_ref()
-        .and_then(|b| crate::object::symbol_sizes(b).ok());
+        .and_then(|b| crate::rv64::object::symbol_sizes(b).ok());
     let text = match &image_bytes {
-        Some(b) => match crate::object::text_words(b) {
+        Some(b) => match crate::rv64::object::text_words(b) {
             Ok(c) => Some(c),
             Err(e) => {
                 eprintln!("{}: {e}", image_file.as_deref().unwrap_or(""));
@@ -467,7 +469,7 @@ pub fn check_file(args: CheckArgs) -> ExitCode {
         } else {
             &rep
         };
-        let text = crate::export::to_lean_text(
+        let text = crate::rv64::export::to_lean_text(
             proof_program,
             &ck,
             rep_for_export,
@@ -497,24 +499,24 @@ pub fn check_file(args: CheckArgs) -> ExitCode {
             let dir = lean_dir
                 .clone()
                 .map(std::path::PathBuf::from)
-                .unwrap_or_else(crate::prove::default_lean_dir);
+                .unwrap_or_else(nocompiler_proof::lean_dir::default_lean_dir);
             let lean_dir = dir.as_path();
             let image = image.as_ref().expect("--prove requires --image");
-            let partial = crate::export::partial_leaves(proof_program, &ck, &rep, image);
-            let ext = crate::export::externals(proof_program, &ck, &rep, image);
+            let partial = crate::rv64::export::partial_leaves(proof_program, &ck, &rep, image);
+            let ext = crate::rv64::export::externals(proof_program, &ck, &rep, image);
             if let Err(reason) = &partial {
                 println!("prove: blocked ({reason})");
                 record_proof("blocked", Some(reason.clone()));
             } else if let Ok(Some(leaves)) = partial {
                 let path = if certs {
-                    crate::certificate::artifact_path(out)
+                    crate::checker::certificate::artifact_path(out)
                 } else {
                     out.clone()
                 };
                 let ids = leaves
                     .iter()
                     .map(|name| {
-                        crate::export::lean_ident(name)
+                        crate::rv64::export::lean_ident(name)
                             .trim_matches(['«', '»'])
                             .to_owned()
                     })
@@ -588,23 +590,25 @@ pub fn check_file(args: CheckArgs) -> ExitCode {
                 if certs && let Ok(t) = &proof_text {
                     // the module the proof is in, next to the export (written before the
                     // kernel check, so a killed check leaves it for diagnosis)
-                    if let Err(e) = std::fs::write(crate::certificate::artifact_path(out), t) {
+                    if let Err(e) =
+                        std::fs::write(crate::checker::certificate::artifact_path(out), t)
+                    {
                         return input_error(format!("{out}.certs.lean: {e}"));
                     }
                 }
                 let attempt = match &proof_text {
-                    Ok(t) => crate::prove::run_lean(lean_dir, t, &theorem),
+                    Ok(t) => nocompiler_proof::axioms::run_lean(lean_dir, t, &theorem),
                     Err(e) => Err(e.clone()),
                 };
                 match attempt {
-                    Ok(ax) if crate::prove::accepted(&ax) => {
+                    Ok(ax) if nocompiler_proof::axioms::accepted(&ax) => {
                         record_proof("proved", None);
                         println!("prove: {theorem} (axioms: {})", ax.join(", "));
-                        let order = crate::export::callee_first(proof_program, &rep);
+                        let order = crate::rv64::export::callee_first(proof_program, &rep);
                         proof = Some(crate::ledger::Proof {
                             kind: ledger::ProofKind::Total,
                             module: if certs {
-                                crate::certificate::artifact_path(out)
+                                crate::checker::certificate::artifact_path(out)
                             } else {
                                 out.clone()
                             },
@@ -616,7 +620,11 @@ pub fn check_file(args: CheckArgs) -> ExitCode {
                                 .map(|n| {
                                     (
                                         n.clone(),
-                                        crate::export::checked_callees_in(proof_program, &rep, n),
+                                        crate::rv64::export::checked_callees_in(
+                                            proof_program,
+                                            &rep,
+                                            n,
+                                        ),
                                     )
                                 })
                                 .collect(),
@@ -655,7 +663,7 @@ pub fn check_file(args: CheckArgs) -> ExitCode {
         }
     }
     if let Some(out) = export_json {
-        let j = crate::export::to_json_image(&prog, &ck, &rep, image.as_ref());
+        let j = crate::rv64::export::to_json_image(&prog, &ck, &rep, image.as_ref());
         if let Err(e) = std::fs::write(&out, serde_json::to_string_pretty(&j).unwrap()) {
             eprintln!("{out}: {e}");
             return ExitCode::from(3);
@@ -668,7 +676,7 @@ pub fn check_file(args: CheckArgs) -> ExitCode {
     }
 }
 
-/// Thin Lean-checker driver for Thumb-2 (`Armv7em.Fn.check` / `Fn.check_sound`).
+/// Thin Lean-checker driver for Thumb-2 (`ISA.Armv7EM.Typed.Fn.check` / `Fn.check_sound`).
 ///
 /// Runs the Lean checker on hand-supplied or assembly-generated `Fn` records,
 /// optionally bound to an ELF32 `EM_ARM` image.
@@ -678,7 +686,7 @@ pub(crate) fn check_thumb_lean(
     args: &CheckArgs,
     linked_program: bool,
 ) -> ExitCode {
-    use crate::lean_runtime::{self, Limits, Mode};
+    use nocompiler_proof::lean_runtime::{self, Limits, Mode};
     use std::fmt::Write as _;
 
     if args.certs && !args.prove {
@@ -704,7 +712,7 @@ pub(crate) fn check_thumb_lean(
     }
     let text = match &image_bytes {
         None => None,
-        Some(b) => match crate::object::text_halfwords(b) {
+        Some(b) => match crate::rv64::object::text_halfwords(b) {
             Ok(t) => Some(t),
             Err(e) => {
                 return input_error(format!("{}: {e}", args.image.as_deref().unwrap_or("")));
@@ -725,8 +733,8 @@ pub(crate) fn check_thumb_lean(
                 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
                 && (ty == "Fn"
                     || ty.starts_with("Fn ")
-                    || ty.starts_with("Armv7em.Fn")
-                    || ty.starts_with("NoCompiler.Armv7em.Fn"))
+                    || ty.starts_with("ISA.Armv7EM.Typed.Fn")
+                    || ty.starts_with("NoCompiler.ISA.Armv7EM.Typed.Fn"))
             {
                 let name = id.strip_prefix("fn_").unwrap_or(id).to_string();
                 fn_defs.push((name, id.to_string()));
@@ -757,7 +765,7 @@ pub(crate) fn check_thumb_lean(
         .chars()
         .map(|c| if c.is_alphanumeric() { c } else { '_' })
         .collect();
-    let module = format!("NoCompiler.Armv7em.Export.{module_id}");
+    let module = format!("NoCompiler.ISA.Armv7EM.Export.{module_id}");
     let body: String = src
         .lines()
         .filter(|l| !l.trim_start().starts_with("import "))
@@ -778,7 +786,10 @@ pub(crate) fn check_thumb_lean(
     let _ = writeln!(base_module, "set_option maxRecDepth 200000");
     let _ = writeln!(base_module, "set_option maxHeartbeats 0\n");
     let _ = writeln!(base_module, "namespace {module}");
-    let _ = writeln!(base_module, "open NoCompiler NoCompiler.Armv7em\n");
+    let _ = writeln!(
+        base_module,
+        "open NoCompiler NoCompiler.ISA.Armv7EM NoCompiler.ISA.Armv7EM.Typed\n"
+    );
     if let Some((base, hws)) = &text
         && !has_code
     {
@@ -795,7 +806,7 @@ pub(crate) fn check_thumb_lean(
         .lean_dir
         .clone()
         .map(std::path::PathBuf::from)
-        .unwrap_or_else(crate::prove::default_lean_dir);
+        .unwrap_or_else(nocompiler_proof::lean_dir::default_lean_dir);
 
     // Stage 1: evaluate `Fn.check` in Lean for every declared `Fn`.
     let mut eval_module = base_module.clone();
@@ -851,7 +862,7 @@ pub(crate) fn check_thumb_lean(
 
     let mut all_accepted = program_ok;
     if !program_ok {
-        println!("{file}: REJECTED [lean] Armv7em.Prog.check returned false");
+        println!("{file}: REJECTED [lean] ISA.Armv7EM.Typed.Prog.check returned false");
     }
     for (name, _) in &fn_defs {
         let ok = verdicts.get(name).copied().unwrap_or(false);
@@ -859,7 +870,7 @@ pub(crate) fn check_thumb_lean(
             println!("{name}: checked (lean)");
         } else {
             all_accepted = false;
-            println!("{name}: REJECTED {file}: [lean] Armv7em.Fn.check returned false");
+            println!("{name}: REJECTED {file}: [lean] ISA.Armv7EM.Typed.Fn.check returned false");
         }
     }
 
@@ -879,10 +890,10 @@ pub(crate) fn check_thumb_lean(
             crate::thumb::cli::write_link_certificates(&mut proof_module, &fn_defs, prof);
         } else if args.prove && !args.certs && blocked.is_none() {
             for (name, id) in &fn_defs {
-                let tid = crate::export::lean_ident(name)
+                let tid = crate::rv64::export::lean_ident(name)
                     .trim_matches(['«', '»'])
                     .to_string();
-                let native = crate::prove::native_option_in();
+                let native = nocompiler_proof::axioms::native_option_in();
                 let _ = writeln!(
                     proof_module,
                     "{native}theorem chk_{tid} : {id}.check {prof} code = true := by nocompiler_check\n\n\
@@ -899,7 +910,7 @@ pub(crate) fn check_thumb_lean(
         let artifact = if let Some(mut cert_module) = cert_module {
             crate::thumb::cli::write_link_certificates(&mut cert_module, &fn_defs, prof);
             let _ = writeln!(cert_module, "end {module}");
-            let path = crate::certificate::artifact_path(out);
+            let path = crate::checker::certificate::artifact_path(out);
             if let Err(e) = std::fs::write(&path, &cert_module) {
                 return input_error(format!("{path}: {e}"));
             }
@@ -910,10 +921,14 @@ pub(crate) fn check_thumb_lean(
         };
         if args.prove && blocked.is_none() {
             let linked_proof = linked_program.then(|| {
-                crate::prove::run_lean(&dir, &proof_module, &format!("{module}.program_ok"))
+                nocompiler_proof::axioms::run_lean(
+                    &dir,
+                    &proof_module,
+                    &format!("{module}.program_ok"),
+                )
             });
             for (name, _) in &fn_defs {
-                let tid = crate::export::lean_ident(name)
+                let tid = crate::rv64::export::lean_ident(name)
                     .trim_matches(['«', '»'])
                     .to_string();
                 let thm = if linked_program {
@@ -921,11 +936,11 @@ pub(crate) fn check_thumb_lean(
                 } else {
                     format!("{module}.meets_{tid}")
                 };
-                let proof = linked_proof
-                    .clone()
-                    .unwrap_or_else(|| crate::prove::run_lean(&dir, &proof_module, &thm));
+                let proof = linked_proof.clone().unwrap_or_else(|| {
+                    nocompiler_proof::axioms::run_lean(&dir, &proof_module, &thm)
+                });
                 match proof {
-                    Ok(ax) if crate::prove::accepted(&ax) => {
+                    Ok(ax) if nocompiler_proof::axioms::accepted(&ax) => {
                         println!("prove: {thm} (axioms: {})", ax.join(", "));
                         proved.insert(
                             name.clone(),
@@ -978,7 +993,7 @@ pub(crate) fn check_thumb_lean(
                     "status": status,
                     "evidence": proved.get(name),
                     "error": if ok { serde_json::Value::Null } else {
-                        serde_json::json!({"rule": "lean", "line": 0, "msg": "Armv7em.Fn.check returned false"})
+                        serde_json::json!({"rule": "lean", "line": 0, "msg": "ISA.Armv7EM.Typed.Fn.check returned false"})
                     },
                 })
             })

@@ -3,6 +3,5 @@
 pub mod bv;
 pub mod dag;
 pub mod general;
-
-// The Rust relational checker, under its layout name.
-pub use crate::check as rust;
+pub mod sigpre;
+pub mod straight_line;

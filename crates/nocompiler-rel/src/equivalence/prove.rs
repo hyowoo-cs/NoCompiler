@@ -2,10 +2,10 @@
 
 #![allow(unused_imports)]
 
-use crate::{rules, sigpre};
-use nocompiler_typed::{
+use crate::{checker::sigpre, isa::rv64::rules};
+use nocompiler_proof::{
+    axioms::{AxiomPolicy, Evidence},
     lean_runtime::{self, Completion, Limits, Mode, Run},
-    prove::{AxiomPolicy, Evidence},
 };
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -15,7 +15,7 @@ use std::process::Command;
 use std::time::Instant;
 
 #[allow(unused_imports)]
-use crate::prove::*;
+use crate::equivalence::*;
 
 // ---------------------------------------------------------------------------------------------
 // The command
@@ -93,8 +93,8 @@ pub fn prove(o: &Opts) -> Result<(Map<String, Value>, u8), String> {
     let tmp = tmp.canonicalize().map_err(|e| e.to_string())?;
     let l = side(&o.left, "left", &tmp)?;
     let r = side(&o.right, "right", &tmp)?;
-    let a64 = crate::a64::is_a64(&l) || crate::a64::is_a64(&r);
-    let thumb = crate::thumb::is_thumb(&l) || crate::thumb::is_thumb(&r);
+    let a64 = crate::isa::aarch64::is_a64(&l) || crate::isa::aarch64::is_a64(&r);
+    let thumb = crate::isa::armv7em::is_thumb(&l) || crate::isa::armv7em::is_thumb(&r);
     match o.target.as_deref() {
         Some("aarch64") if !a64 => {
             return Err(format!(
@@ -120,8 +120,8 @@ pub fn prove(o: &Opts) -> Result<(Map<String, Value>, u8), String> {
         res.insert("dir".into(), json!(tmp));
         for side in [&l, &r] {
             let bytes = replacement_image(side)?;
-            let elf = nocompiler_rv::elf::Elf::parse(&bytes).map_err(|e| e.to_string())?;
-            if elf.machine != nocompiler_rv::elf::EM_RISCV {
+            let elf = nocompiler_format::elf64::Elf::parse(&bytes).map_err(|e| e.to_string())?;
+            if elf.machine != nocompiler_format::elf64::EM_RISCV {
                 res.insert("status".into(), json!("unsupported"));
                 res.insert(
                     "error".into(),
@@ -174,7 +174,7 @@ pub fn prove(o: &Opts) -> Result<(Map<String, Value>, u8), String> {
             return Ok((res, 1));
         }
         let source = std::fs::read_to_string(tmp.join("left.s")).map_err(|e| e.to_string())?;
-        let prog = nocompiler_typed::asm::parse(&source).map_err(|e| e.msg)?;
+        let prog = nocompiler_typed::rv64::asm::parse(&source).map_err(|e| e.msg)?;
         let (sig, _) = prog
             .sigs
             .iter()
@@ -211,10 +211,10 @@ pub fn prove(o: &Opts) -> Result<(Map<String, Value>, u8), String> {
         if o.entry_zone != 0 {
             return Err("--entry-zone: RISC-V only".into());
         }
-        if !(crate::a64::is_a64(&l) && crate::a64::is_a64(&r)) {
+        if !(crate::isa::aarch64::is_a64(&l) && crate::isa::aarch64::is_a64(&r)) {
             return Err("the two sides are for different targets (one is AArch64)".into());
         }
-        let typed = crate::a64::typed(&l, &r);
+        let typed = crate::isa::aarch64::typed(&l, &r);
         if o.require_typed && !typed {
             let missing = [&l, &r]
                 .into_iter()
@@ -224,8 +224,7 @@ pub fn prove(o: &Opts) -> Result<(Map<String, Value>, u8), String> {
                 .join(", ");
             return Err(format!("missing required typed export: {missing}"));
         }
-        crate::relcert::set_a64(true);
-        let outs_v = crate::a64::outs(o)?;
+        let outs_v = crate::isa::aarch64::outs(o)?;
         let zone = zone_of(o, &l, &r);
         let mut res = Map::new();
         res.insert("left".into(), json!(format!("{}:{}", l.src, l.func)));
@@ -240,18 +239,17 @@ pub fn prove(o: &Opts) -> Result<(Map<String, Value>, u8), String> {
             );
             return Ok((res, 3));
         }
-        let code = crate::a64::general(o, &l, &r, &outs_v, zone, &tmp, &mut res)?;
+        let code = crate::isa::aarch64::general(o, &l, &r, &outs_v, zone, &tmp, &mut res)?;
         return Ok((res, code));
     }
     if thumb {
         if o.entry_zone != 0 {
             return Err("--entry-zone: RISC-V only".into());
         }
-        if !(crate::thumb::is_thumb(&l) && crate::thumb::is_thumb(&r)) {
+        if !(crate::isa::armv7em::is_thumb(&l) && crate::isa::armv7em::is_thumb(&r)) {
             return Err("the two sides are for different targets (one is Thumb)".into());
         }
-        crate::relcert::set_thumb(true);
-        let outs_v = crate::thumb::outs(o)?;
+        let outs_v = crate::isa::armv7em::outs(o)?;
         let zone = zone_of(o, &l, &r);
         let mut res = Map::new();
         res.insert("left".into(), json!(format!("{}:{}", l.src, l.func)));
@@ -265,7 +263,7 @@ pub fn prove(o: &Opts) -> Result<(Map<String, Value>, u8), String> {
             );
             return Ok((res, 3));
         }
-        let code = crate::thumb::general(o, &l, &r, &outs_v, zone, &tmp, &mut res)?;
+        let code = crate::isa::armv7em::general(o, &l, &r, &outs_v, zone, &tmp, &mut res)?;
         return Ok((res, code));
     }
     let typed = l.export.is_some() && r.export.is_some();
@@ -279,7 +277,7 @@ pub fn prove(o: &Opts) -> Result<(Map<String, Value>, u8), String> {
         return Err(format!("missing required typed export: {missing}"));
     }
     let outs_v: Vec<u8> = o
-        .outs
+        .outs_rv64()
         .split(',')
         .filter(|x| !x.trim().is_empty())
         .map(reg)
@@ -298,10 +296,10 @@ pub fn prove(o: &Opts) -> Result<(Map<String, Value>, u8), String> {
     res.insert("right".into(), json!(format!("{}:{}", r.src, r.func)));
     res.insert("typed".into(), json!(typed));
     res.insert("dir".into(), json!(tmp.to_string_lossy()));
-    if o.bv && o.entry_zone != 0 {
-        return Err("--entry-zone does not apply to --bv".into());
+    if o.strategy == Strategy::BitVector && o.entry_zone != 0 {
+        return Err("--entry-zone does not apply to --strategy bitvector".into());
     }
-    if o.bv {
+    if o.strategy == Strategy::BitVector {
         let ok = prove_bv(o, &l, &r, &outs_v, &tmp, &mut res)?;
         res.insert(
             "verdict".into(),
@@ -312,7 +310,8 @@ pub fn prove(o: &Opts) -> Result<(Map<String, Value>, u8), String> {
     // straight-line pairs: the shared-graph checkers first, typed or not (for a typed pair with
     // the regions from the signature they prove total equivalence under the signatures, both
     // functions memory safe); the path checker handles the rest
-    if !o.no_dag && o.entry_zone == 0 && o.cert.is_none() && straight(&l) && straight(&r) {
+    let dag = matches!(o.strategy, Strategy::Auto | Strategy::Dag) && !o.sides;
+    if dag && o.entry_zone == 0 && o.cert.is_none() && straight(&l) && straight(&r) {
         if prove_dag(o, &l, &r, &outs, zone, &tmp, &mut res)? {
             res.insert("verdict".into(), json!("accept"));
             return Ok((res, 0));
@@ -340,6 +339,10 @@ pub fn prove(o: &Opts) -> Result<(Map<String, Value>, u8), String> {
             return Ok((res, 0));
         }
     }
+    if o.strategy == Strategy::Dag {
+        let code = dag_only_rejects(&mut res);
+        return Ok((res, code));
+    }
     if o.sides {
         // the sides alone (images, labels), no general checker: for tests of the certificate format
         res.insert("verdict".into(), json!("sides"));
@@ -353,11 +356,11 @@ pub fn prove(o: &Opts) -> Result<(Map<String, Value>, u8), String> {
     Ok((res, code))
 }
 
-/// `nocompiler-rel link FILE.s[:fn] DIR [TAG]`: assemble and link one side as `prove` does,
-/// and print `ELF:ENTRY:SIZE` (what `nocompiler-rel check`/`infer` take).
+/// `equiv dev link FILE.s[:fn] DIR [TAG]`: assemble and link one side as `prove` does, and print
+/// `ELF:ENTRY:SIZE` (what `equiv dev check-ranges` and `equiv cert infer` take).
 pub fn link_main(args: &[String]) -> std::process::ExitCode {
     let (Some(spec), Some(dir)) = (args.first(), args.get(1)) else {
-        eprintln!("usage: nocompiler-rel link FILE.s[:fn] DIR [TAG]");
+        eprintln!("usage: equiv dev link FILE.s[:fn] DIR [TAG]");
         return std::process::ExitCode::from(2);
     };
     let tag = args.get(2).map(String::as_str).unwrap_or("side");
@@ -377,65 +380,15 @@ pub fn link_main(args: &[String]) -> std::process::ExitCode {
     }
 }
 
-/// `nocompiler-rel prove …`
-pub fn main(args: &[String]) -> std::process::ExitCode {
-    let o = match parse_args(args) {
-        Ok(o) => o,
-        Err(e) => {
-            eprintln!("{e}");
-            return std::process::ExitCode::from(2);
-        }
-    };
-    match prove(&o) {
-        Ok((res, code)) => {
-            println!("{}", Value::Object(res));
-            std::process::ExitCode::from(code)
-        }
-        Err(e) => {
-            eprintln!("{e}");
-            std::process::ExitCode::from(2)
-        }
-    }
-}
-
-/// The verdict in one line: both functions memory safe and equivalent (total), equivalent only
-/// (and why safety is not established), or rejected.
-pub fn summary(res: &Map<String, Value>) -> String {
-    let s = |k: &str| res.get(k).and_then(|v| v.as_str()).unwrap_or("");
-    let verdict = s("verdict");
-    let proof = s("proof");
-    if verdict == "not-proved" {
-        let detail = s("error");
-        return if detail.is_empty() {
-            "not proved: the checker accepted but Lean did not establish the theorem".into()
-        } else {
-            format!(
-                "not proved: the checker accepted but Lean did not establish the theorem: {detail}"
-            )
-        };
-    }
-    let theorem = !proof.is_empty() && !verdict.contains("checker");
-    if !verdict.starts_with("accept") {
-        let why = res
-            .get("why")
-            .map(|w| w.to_string())
-            .unwrap_or_else(|| s("error").to_string());
-        return format!("rejected: not shown equivalent {why}")
-            .trim_end()
-            .to_string();
-    }
-    let safe = res.get("safe").and_then(|v| v.as_bool());
-    if theorem && proof == "total" && safe != Some(false) {
-        return "safe and equivalent: a Lean theorem (total: both functions terminate, are memory safe, and agree)".into();
-    }
-    let what = if theorem {
-        format!("equivalent: a Lean theorem ({proof})")
-    } else {
-        "equivalent by the checker (no Lean theorem yet)".into()
-    };
-    let note = [s("safe_error"), s("safe_note")]
-        .into_iter()
-        .find(|x| !x.is_empty())
-        .unwrap_or("the functions have no typed signatures (add #: signatures for memory safety)");
-    format!("{what}; memory safety not established: {note}")
+/// `--strategy dag` when the shared-graph checkers did not accept (or do not apply): a
+/// rejection, without the path checker.
+pub(crate) fn dag_only_rejects(res: &mut Map<String, Value>) -> u8 {
+    res.insert("verdict".into(), json!("reject"));
+    res.insert(
+        "why".into(),
+        json!(
+            "--strategy dag: the shared-graph checkers did not accept (straight-line pairs only)"
+        ),
+    );
+    1
 }

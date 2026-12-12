@@ -1,18 +1,19 @@
 import Examples.Musl.MemcpyRecord
-import NoCompiler.Typed.Checker.Soundness.Values
+import NoCompiler.ISA.RV64.Typed.Checker.Soundness.Values
 import NoCompiler.Typed.Checker.Track
+open NoCompiler.ISA.RV64
 
 /-!
 # musl `memcpy`: the functional specification (hand-written part, T)
 
-`memcpy(d, s, n)` as compiled (`tests/typed/corpus/musl/memcpy.s`, the linked image of
+`memcpy(d, s, n)` as compiled (`tests/corpus/typed/musl/memcpy.s`, the linked image of
 `Examples.Musl.MemcpyRecord`). On top of its signature (⟦σ⟧, which the type check gives:
 bounds, alignment, permissions, `d`/`s` disjoint, the frame), the functional part is `Post`:
 `a0 = d`, and `d[0, n)` holds the entry bytes of `s[0, n)`. The frame (every byte outside
 `d[0, n)` and the stack unchanged) is `VerifiedImg.frame` of the signature's permission.
 -/
 namespace NoCompiler.Examples.Musl.Memcpy
-open NoCompiler NoCompiler.Typed NoCompiler.Typed.Track
+open NoCompiler NoCompiler.Typed NoCompiler.Typed.Track NoCompiler.ISA.RV64.Typed
 
 /-- The functional post, relative to the entry state `s0`: `a0` is `d`, and `d[0, n)` holds
     the entry bytes of `s[0, n)`. -/

@@ -1,6 +1,6 @@
-//! The negative-test harness (tests/negative/README.md).
+//! The negative-test harness (tests/regression/negative/README.md).
 //!
-//! `tests/negative/cases.toml` lists cases with a label:
+//! `tests/regression/negative/cases.toml` lists cases with a label:
 //!
 //! * `semantic-negative`: not equivalent / not safe / not bound; must always be rejected. Accepted
 //!   is a failure. With `xfail = "why"` an accepted case is reported (a known soundness bug with a
@@ -233,9 +233,9 @@ fn run_lean(env: &Env, module: &str) -> Outcome {
     if !env.root.join(&rel).is_file() {
         return Outcome::Error(format!("{rel} does not exist"));
     }
-    if !(module.starts_with("RelTests.") || module.starts_with("TypedTests.")) {
+    if !module.starts_with("Tests.") {
         return Outcome::Error(format!(
-            "{module} is not in a default Lake target (RelTests, TypedTests): CI would not build it"
+            "{module} is not in a default Lake target (Tests): CI would not build it"
         ));
     }
     if !env.lean {

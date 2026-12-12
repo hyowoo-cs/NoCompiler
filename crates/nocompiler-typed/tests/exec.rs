@@ -9,13 +9,13 @@
 //! syscalls 63/64/93/94. Functions calling unsafe/extern contracts are skipped (no model of
 //! the callee), and so are signatures whose variables cannot be sampled (tokens, guards).
 
-use nocompiler_typed::asm::{self, Func, Program};
-use nocompiler_typed::check;
-use nocompiler_typed::formula::Formula;
-use nocompiler_typed::isa::*;
-use nocompiler_typed::lin::{Lin, TWO64, Var};
-use nocompiler_typed::sig::{CapKind, Sig};
-use nocompiler_typed::syntax::{FnKind, Mode};
+use nocompiler_logic::integer::checked::formula::Formula;
+use nocompiler_logic::integer::checked::lin::{Lin, TWO64, Var};
+use nocompiler_typed::language::sig::{CapKind, Sig};
+use nocompiler_typed::language::syntax::{FnKind, Mode};
+use nocompiler_typed::rv64::asm::{self, Func, Program};
+use nocompiler_typed::rv64::check;
+use nocompiler_typed::rv64::isa::*;
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 
@@ -47,6 +47,7 @@ fn eval_f(f: &Formula, v: &BTreeMap<Var, i128>) -> Option<bool> {
         Formula::Ge(e) => eval_lin(e, v)? >= 0,
         Formula::Eq(e) => eval_lin(e, v)? == 0,
         Formula::Dvd(c, e) => eval_lin(e, v)?.rem_euclid(*c) == 0,
+        Formula::Mul(z, x, y) => eval_lin(z, v)? == eval_lin(x, v)?.checked_mul(eval_lin(y, v)?)?,
         Formula::And(g) => {
             for h in g {
                 if !eval_f(h, v)? {
@@ -758,7 +759,7 @@ fn run_case(
         Stop::Returned => {
             for (r, x) in saved {
                 if m.regs[r] != x {
-                    return Err(format!("{}: {} not preserved", f.name, Reg(r as u8)));
+                    return Err(format!("{}: {} not preserved", f.name, Reg(r as u8).name()));
                 }
             }
             // Q2: some choice of the result variables (from bare out-registers, either
@@ -822,7 +823,7 @@ fn run_case(
 fn files() -> Vec<PathBuf> {
     let mut out = Vec::new();
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let mut stack = vec![root.join("tests/typed/corpus"), root.join("examples/typed")];
+    let mut stack = vec![root.join("tests/corpus/typed"), root.join("examples/typed")];
     if let Ok(extra) = std::env::var("NC_TYPED_EXEC_DIR") {
         stack.push(PathBuf::from(extra));
     }
@@ -904,7 +905,7 @@ fn accepted_functions_do_not_get_stuck() {
 /// fault (so a checker that wrongly accepted them would be caught).
 #[test]
 fn tester_finds_the_known_holes() {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/typed/corpus");
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/typed");
     let cases = [
         ("neg_bounds_off_by_one.s", "sum"),
         ("neg_blt_index.s", "get"),

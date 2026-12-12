@@ -2,10 +2,10 @@
 
 #![allow(unused_imports)]
 
-use crate::{rules, sigpre};
-use nocompiler_typed::{
+use crate::{checker::sigpre, isa::rv64::rules};
+use nocompiler_proof::{
+    axioms::{AxiomPolicy, Evidence},
     lean_runtime::{self, Completion, Limits, Mode, Run},
-    prove::{AxiomPolicy, Evidence},
 };
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -15,14 +15,14 @@ use std::process::Command;
 use std::time::Instant;
 
 #[allow(unused_imports)]
-use crate::prove::*;
+use crate::equivalence::*;
 
 // ---------------------------------------------------------------------------------------------
-// Loop-free functions with branches (`Rel.BvEquiv`, `--bv`)
+// Loop-free functions with branches (`Rel.BvEquiv`, `--strategy bitvector`)
 
 pub(crate) const BV_SIMPS: &str = "List.cons.injEq, and_true, evalR, evalRW, evalSh, evalShW, evalBr, evalU, w32, bool64, \
-sext32, zext32, Bv.sll_bv, Bv.srl_bv, Bv.sra_bv, Bv.sll32_bv, Bv.srl32_bv, Bv.sra32_bv, \
-Bv.ror_bv, Bv.rol_bv, Bv.ror32_bv, Bv.rol32_bv";
+sext32, zext32, NoCompiler.Rel.Bv.sll_bv, NoCompiler.Rel.Bv.srl_bv, NoCompiler.Rel.Bv.sra_bv, NoCompiler.Rel.Bv.sll32_bv, NoCompiler.Rel.Bv.srl32_bv, NoCompiler.Rel.Bv.sra32_bv, \
+NoCompiler.Rel.Bv.ror_bv, NoCompiler.Rel.Bv.rol_bv, NoCompiler.Rel.Bv.ror32_bv, NoCompiler.Rel.Bv.rol32_bv";
 
 pub(crate) fn evp_simps() -> String {
     [
@@ -35,7 +35,7 @@ pub(crate) fn evp_simps() -> String {
     .join(", ")
 }
 
-/// The precondition of `--bv` on the entry registers: `--sext r`, `--range r:lo:hi` (signed).
+/// The precondition of `--strategy bitvector` on the entry registers: `--sext r`, `--range r:lo:hi` (signed).
 pub(crate) fn bv_pre(o: &Opts) -> Result<String, String> {
     let mut facts = Vec::new();
     for x in o.sext.split(',').filter(|x| !x.trim().is_empty()) {
@@ -97,7 +97,7 @@ pub(crate) fn prove_bv(
     res: &mut Map<String, Value>,
 ) -> Result<bool, String> {
     if o.kernel {
-        return Err("--bv uses native proof steps and cannot be combined with --kernel".into());
+        return Err("--strategy bitvector uses native proof steps and cannot be combined with --kernel-only".into());
     }
     let fuel = 4096;
     let olist = format!(
@@ -107,12 +107,12 @@ pub(crate) fn prove_bv(
             .collect::<Vec<_>>()
             .join(", ")
     );
-    let head = header(l, r, false, "NoCompiler.Rel.Symbolic.BvEquiv");
+    let head = header(l, r, false, "NoCompiler.ISA.RV64.Rel.BvEquiv");
     // pass 1: the explored paths, printed
     let mut pr = String::new();
     for s in ["L", "R"] {
         pr += &format!(
-            "#eval match Bv.exploreOut code{s} D{s} e{s} {fuel} {olist} with
+            "#eval match NoCompiler.ISA.RV64.Rel.Bv.exploreOut code{s} D{s} e{s} {fuel} {olist} with
   | some S => S.forM (m := IO) fun o => IO.println s!\"BVPATH {s} {{Std.Format.pretty (repr o.1) 1000000}} @@ {{Std.Format.pretty (repr o.2) 1000000}}\"
   | none => IO.println \"BVNONE {s}\"
 "
@@ -166,7 +166,7 @@ pub(crate) fn prove_bv(
         }
     }
     let pre = bv_pre(o)?;
-    let mut body = String::from("open NoCompiler.Rel.Bv\n\n");
+    let mut body = String::from("open NoCompiler.ISA.RV64.Rel.Bv\n\n");
     for s in ["L", "R"] {
         // each path its own definitions, so that case analyses move names, not terms
         for (k, (ot, ct)) in paths[s].iter().enumerate() {
@@ -201,14 +201,14 @@ pub(crate) fn prove_bv(
             let mut hs: Vec<String> = (0..list_len(cl))
                 .map(|k| {
                     format!(
-                        "  have hL{k} := (Bv.B_evp _ _).symm.trans (hL _ {})",
+                        "  have hL{k} := (NoCompiler.Rel.Bv.B_evp _ _).symm.trans (hL _ {})",
                         mem(k)
                     )
                 })
                 .collect();
             hs.extend((0..list_len(cr)).map(|k| {
                 format!(
-                    "  have hR{k} := (Bv.B_evp _ _).symm.trans (hR _ {})",
+                    "  have hR{k} := (NoCompiler.Rel.Bv.B_evp _ _).symm.trans (hR _ {})",
                     mem(k)
                 )
             }));
@@ -221,7 +221,7 @@ pub(crate) fn prove_bv(
 {}
   clear hL hR
   -- a step may already close the goal (contradicting path conditions): the rest runs on what is left
-  all_goals (try simp only [List.map_cons, List.map_nil, Bv.W_evp, {evp}] at *)
+  all_goals (try simp only [List.map_cons, List.map_nil, NoCompiler.Rel.Bv.W_evp, {evp}] at *)
   all_goals (try simp only [pre] at hpre)
   all_goals (try simp only [{BV_SIMPS}] at *)
   all_goals bv_decide (config := {{ timeout := {sat} }})

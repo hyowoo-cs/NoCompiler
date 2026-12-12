@@ -4,7 +4,7 @@ A `.sla` is a SLEIGH language definition compiled by Ghidra's `support/sleigh`. 
 
 The corpus is the 137 `.sla` files shipped with Ghidra 12.1.3 (95 MB decompressed) and the 152 `.slaspec` sources.
 
-## Container
+## 1. Container
 
 ```
 offset  size  content
@@ -15,7 +15,7 @@ offset  size  content
 
 The reader and writer implement zlib without dependencies. The deflater uses only fixed Huffman tables, so its output is 1.15× the size of zlib's; files are compared after decompression.
 
-## Tag stream
+## 2. Tag stream
 
 The payload is a byte stream that encodes one element tree with numbered attributes.
 
@@ -40,7 +40,7 @@ Each attribute tag is followed by exactly one value byte: the type is in the hig
 
 An integer can be up to ten chunks (70 bits) long. Element ids run from 1 to 84 and attribute ids from 2 to 55.
 
-## Element tree
+## 3. Element tree
 
 Ids are in brackets.
 
@@ -80,7 +80,7 @@ The value, name, valuemap and `attach variables` bodies read either a token fiel
 
 **Operand body (13):** two numbering schemes apply. Symbol ids follow *display* order. Every index in the file is a position in the constructor's operand list (15), which follows *resolution* order. Attribute 18 is the number of instruction bytes the operand's own bits occupy (0 for registers, context and computed values). Element 12 (`index`, `table`, `ct`) is always the first child.
 
-## Constructors (20)
+## 4. Constructors (20)
 
 Children, in order:
 
@@ -91,7 +91,7 @@ Children, in order:
 
 Attributes: 22 `parent` (subtable symbol id; 0 for `instruction`), 25 `source` (index into `sourcefiles`), 24 `line`, 26 `length` (bytes), 27 the end of the mnemonic among the print pieces (*inferred*).
 
-## Patterns
+## 5. Patterns
 
 ```
 decision [16]        number, context, startbit, size
@@ -104,7 +104,7 @@ decision [16]        number, context, startbit, size
 
 Each `pattern_word` is a 32-bit mask and value read big-endian from the instruction stream, starting at byte `off`. `decision.startbit` uses the same MSB-first numbering, counted over the whole stream.
 
-## P-code templates
+## 6. P-code templates
 
 ```
 construct_tpl [21]   delay, section, labels
@@ -125,7 +125,7 @@ A `varnode_tpl` has three children (space, offset, size). A `handle_tpl` has sev
 | 80 / 81 / 82 | `inst_start` / `inst_next` / `inst_next2` |
 | 83 / 84 | current space / its address size; always used together for code addresses |
 
-## Pattern expressions
+## 7. Pattern expressions
 
 Disassembly actions (`[ ... ]`) are trees. Operands keep source order and nothing is folded.
 
@@ -143,7 +143,7 @@ A leaf is a context field (29) or a constructor operand (12). A negative literal
 
 **Context assignment (32):** 52 `word`, 29 `shift`, 8 `mask`, and one child holding the value expression. **`globalset` (79):** 3 address symbol id, 20 context word, 8 mask, 50 flow (cleared by `noflow`).
 
-## Open items
+## 8. Open items
 
 These are carried through unchanged, so a rebuilt file is still byte-exact.
 
@@ -158,7 +158,7 @@ These are carried through unchanged, so a rebuilt file is still byte-exact.
 
 A `.sla` does not record how a field prints (`hex` and `dec` compile to the same bytes), so a decoder always prints hex.
 
-## Writing
+## 9. Writing
 
 The writer's tests decode, re-encode and rebuild every corpus file from the model, byte for byte. A writer must get these right:
 
@@ -176,7 +176,7 @@ A SLEIGH compiler builds the model from `.slaspec` sources. All 152 compile; no 
 
 Known differences: a flat decision tree, `length` under `...`, and `pcodeop` numbering. Decoding 20,000 random encodings through a `.sla` written by this compiler: RISC-V and x86-64 agree completely. AArch64 has 8 disagreements, all alias constructors with an inequality or disjunction constraint. The test enforces 8 as a ceiling.
 
-## Reproducing
+## 10. Reproducing
 
 ```
 ghidra/support/sleigh some.slaspec some.sla

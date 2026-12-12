@@ -2,7 +2,7 @@
 
 NoCompiler is a Lean 4 library for verifying machine code; the `nocompiler` command line is one front end to it. Everything the command line proves can be proved directly in Lean: the command line defines no mathematics of its own, untrusted search (the Rust checkers, solvers, AI) only produces certificates, and the library's checkers, proved sound, decide those certificates inside Lean. The examples use RV64; AArch64 and ARMv7E-M expose the same shape under `NoCompiler.ISA.AArch64` and `NoCompiler.ISA.Armv7EM`.
 
-## The workflow
+## 1. The workflow
 
 ```mermaid
 flowchart LR
@@ -13,14 +13,14 @@ flowchart LR
   A --> T[theorem]
 ```
 
-1. **Certificate.** A search proposes a certificate: a type at each instruction (`Fn`) or a relational certificate (`Cert`). `nocompiler export` writes it as Lean definitions next to the program (§2).
+1. **Certificate.** A search proposes a certificate: a type at each instruction (`Fn`) or a relational certificate (`Cert`). `nocompiler proof export -o` writes it as Lean definitions next to the program (§2).
 2. **Lean proof.** A Lean file states the theorem (`Meets …`, `PartialEquiv …`) and proves it with `nocompiler_safe` / `nocompiler_equiv` on that certificate (§3). The library's checker decides the certificate in Lean.
 3. **Residual goals.** Whatever the checker could not decide is left as ordinary Lean goals `residual_0`, `residual_1`, … (§4), closed by hand, by other tactics or by an agent.
 4. **Audit.** `nocompiler proof check FILE --theorem NAME` compiles the file on its own and accepts the theorem only with the allowed axioms: no `sorry`, no user `axiom` (§6).
 
 Certificates and anything written in step 3 are untrusted: a wrong one makes the proof fail, it cannot make a false theorem. Only the theorem that passes step 4 counts, together with its stated hypotheses and the trusted base in [trust.md](../trust.md). A *checker-accepted* verdict from step 1 alone is not a proof.
 
-## 1. Set-up
+## 2. Set-up
 
 The Lean project is `lean/` (package `nocompiler`, no dependencies besides Lean). Add it to your lakefile as a path or git dependency, then:
 
@@ -29,21 +29,35 @@ import NoCompiler
 open NoCompiler
 ```
 
+Generated proofs belong to your project, not to NoCompiler's tree. Give your lakefile a library for them, e.g.
+
+```toml
+[[require]]
+name = "nocompiler"
+path = "../nocompiler/lean"   # or git = "…", subDir = "lean"
+
+[[lean_lib]]
+name = "Generated"
+globs = ["Generated.+"]
+```
+
+and point the generators at it: `nocompiler equiv prove ORIG.elf CAND.s --function FUNC --name NAME --lean-dir YOUR_PROJECT [--module-root ROOT]` writes the replacement modules `<ROOT>.<NAME>.*` (default root `Generated`) into `YOUR_PROJECT` and refuses a root that no `lean_lib` covers; `proof check … --for ORIG.elf:FUNC --module-root ROOT --lean-dir YOUR_PROJECT` checks a theorem against them. NoCompiler's own `lean/` holds only the library (`NoCompiler/`, the trusted models `isa/`) and its tests (`Tests/`); its `Tests.Generated.*` are committed generator outputs kept as regression tests.
+
 The definitions (`Code`, `Dom`, `Exec`, `Sig`, ⟦σ⟧, `Meets`, `PartialEquiv`, `TotalRefine`) are explained in [specification/memory-safety.md](../specification/memory-safety.md), [specification/equivalence.md](../specification/equivalence.md) and [specification/replacement.md](../specification/replacement.md).
 
-## 2. The program as Lean data
+## 3. The program as Lean data
 
 A proof is about concrete data: the instruction words of a code region (`Code`), the region (`Dom`), the signature (`Sig`) and the certificate (`Fn` or `Cert`). Write them as Lean terms, or export them from a linked ELF whatever the checkers say about the code:
 
 ```sh
-nocompiler export ORIG.elf[:FUNC|:START:END] [CAND.s[:FN]] -o OUT.lean [--namespace NS]
+nocompiler proof export ORIG.elf[:FUNC|:START:END] [CAND.s[:FN]] -o OUT.lean [--namespace NS]
 ```
 
 `OUT.lean` imports only library modules (`NS` defaults to the file stem) and contains `NS.codeL` (the region's words) and `NS.dom`; with a candidate also `NS.codeR`, the typed functions `NS.fnL` / `NS.fnR`, the certificate `NS.cert` when the relational checker found one, and `NS.region_obligation`. It binds the data to the file: a first line `-- nocompiler-export: {…}` records the files' SHA-256, and `theorem NS.binding : bindB NS.imgL NS.codeL = true` is checked over the file's bytes, read when `OUT.lean` elaborates. `nocompiler proof check OUT.lean --theorem NS.binding` re-checks hashes and binding.
 
 `safe prove … --export-lean OUT.lean` (a function with its typed certificate) and `proof export ORIG.elf:FUNC CAND.s` (a replacement region with its obligation) write the same kind of definitions together with the theorem.
 
-## 3. Proving with the checkers
+## 4. Proving with the checkers
 
 Each checker is a Lean function with a soundness theorem. The tactics evaluate the checker on a certificate and apply the soundness theorem:
 
@@ -51,7 +65,7 @@ Each checker is a Lean function with a soundness theorem. The tactics evaluate t
 | --- | --- | --- |
 | `nocompiler_safe fnc` | `Typed.Meets c D e T σ`, `MeetsP` | the typed certificate `fnc : Fn` (`Fn.check_sound`; a function with callees leaves the goals `dom` and `callees`) |
 | `nocompiler_check` | `Fn.check f c = true` | the checker alone |
-| `nocompiler_equiv X` | `Rel.PartialEquiv cL DL eL cR DR eR …` | the relational certificate `X : Cert` |
+| `nocompiler_equiv X` | `ISA.RV64.Rel.PartialEquiv cL DL eL cR DR eR …` | the relational certificate `X : Cert` |
 | `nocompiler_kernel` | any closed `b = true` | evaluation |
 
 ```lean
@@ -70,7 +84,7 @@ theorem sum_safe (T : TokEnv) : Meets code D fn.entry T sig :=
   Fn.check_sound_leaf fn code T fn_checked rfl
 ```
 
-## 4. Residual goals
+## 5. Residual goals
 
 A checker does not have to decide everything. What it cannot decide comes back as an ordinary Lean proposition, a **residual goal**, closed by any means: `omega`, `bv_decide`, a lemma, a hand proof, an AI-written proof. Pass the residuals with `assuming`; each becomes a goal `residual_i`:
 
@@ -97,24 +111,24 @@ The command line uses the same mechanism under several names:
 | --- | --- |
 | `equiv prove … --lemmas FILE` (`(goal …)` items) | a path condition the relational checker could not decide |
 | `equiv prove ORIG.elf CAND --function F --region-proof F=Module.theorem` | the equivalence of one replaced region |
-| `nocompiler export ORIG.elf:FUNC CAND.s`, `proof export` | the obligation of a replacement region (`NS.region_obligation`) |
+| `nocompiler proof export ORIG.elf:FUNC CAND.s [-o OUT.lean]` | the obligation of a replacement region (`NS.region_obligation`) |
 | the `assumptions` of a replacement report | hypotheses of the whole-program theorem, discharged by the caller |
 | functional correctness | what a function computes beyond its signature ([handwritten-proofs.md](handwritten-proofs.md)) |
 
 Residual goals may be proved partly or wholly by hand. They may never replace the comparison of an original with an optimized program by a specification of one of them.
 
-## 5. Composing
+## 6. Composing
 
-Theorems compose in Lean: calls and linked programs through `Prog.check_sound` and the call rules ([implementation/checker.md](../implementation/checker.md)); total equivalence from two typed functions (`equiv_of_meets`); a whole program from region theorems and its unchanged context ([specification/replacement.md](../specification/replacement.md)); launch to exit from the start-up models ([deployment.md](../deployment.md)). `equiv prove --function` is this composition with the regions proved by the checker.
+Theorems compose in Lean: calls and linked programs through `Prog.check_sound` and the call rules ([implementation/typed.md](../implementation/typed.md)); total equivalence from two typed functions (`equiv_of_meets`); a whole program from region theorems and its unchanged context ([specification/replacement.md](../specification/replacement.md)); launch to exit from the start-up models ([deployment.md](../deployment.md)). `equiv prove --function` is this composition with the regions proved by the checker.
 
-## 6. Checking a theorem like the command line does
+## 7. Checking a theorem like the command line does
 
 ```sh
 nocompiler proof check FILE.lean --theorem NAME [--for ORIG.elf:FUNC --candidate CAND.s] [--kernel-only]
 ```
 
-`proof check` compiles the file as its own module and audits it in a separate Lean process. It reports `proved` only with the allowed axioms: the standard three plus the compiler axioms of `native_decide` / `bv_decide`, or the standard three alone with `--kernel-only`. With `--for`, the theorem must also state exactly what the command line would generate for those bytes ([reference/cli.md](../reference/cli.md#lean-proofs-proof-export-proof-check-proof-inspect)).
+`proof check` compiles the file as its own module and audits it in a separate Lean process. It reports `proved` only with the allowed axioms: the standard three plus the compiler axioms of `native_decide` / `bv_decide`, or the standard three alone with `--kernel-only`. With `--for`, the theorem must also state exactly what the command line would generate for those bytes ([reference/cli.md](../reference/cli.md#6-lean-proofs-proof-export-proof-check-proof-inspect)).
 
-## Examples
+## 8. Examples
 
 `examples/lean/LeanExamples/` (build with `cd lean && lake build LeanExamples`): `AutoSafe` (`sum` meets its signature, fully automatic), `Residual` (the same with a residual goal closed by hand), `Functional` (`sum` returns the sum of its words, hand proof on top), `Relational` (two parity functions equal on `a0`, a checker goal closed by hand), `Compose` (total equivalence of two sum functions from typed and relational theorems), `A64Safe` and `ThumbSafe` (the same tactic on AArch64 and Thumb-2, each with a residual goal). A longer walkthrough is [handwritten-proofs.md](handwritten-proofs.md); command-line examples are in [examples/README.md](../../examples/README.md).

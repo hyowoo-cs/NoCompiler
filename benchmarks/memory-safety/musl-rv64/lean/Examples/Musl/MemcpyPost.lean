@@ -1,4 +1,5 @@
 import Examples.Musl.Memcpy
+open NoCompiler.ISA.RV64
 
 /-!
 # musl `memcpy`: the functional post from the theorem's post
@@ -7,7 +8,7 @@ import Examples.Musl.Memcpy
 memcpy's `Post`: `a0 = d` and `d[0, n)` holds the entry bytes of `s[0, n)`.
 -/
 namespace NoCompiler.Examples.Musl.Memcpy
-open NoCompiler NoCompiler.Typed NoCompiler.Typed.Track NoCompiler.Typed.Export.memcpy
+open NoCompiler NoCompiler.Typed NoCompiler.ISA.RV64.Typed NoCompiler.Typed.Track NoCompiler.ISA.RV64.Typed.Track NoCompiler.Typed.Export.memcpy NoCompiler.Logic
 
 theorem post_of {T : TokEnv} {a : Val × TokFp} {s s' : State}
     (hpre : (fn_memcpy.sig.spec T).pre a s)

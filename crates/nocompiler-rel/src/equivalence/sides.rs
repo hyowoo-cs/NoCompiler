@@ -2,10 +2,10 @@
 
 #![allow(unused_imports)]
 
-use crate::{rules, sigpre};
-use nocompiler_typed::{
+use crate::{checker::sigpre, isa::rv64::rules};
+use nocompiler_proof::{
+    axioms::{AxiomPolicy, Evidence},
     lean_runtime::{self, Completion, Limits, Mode, Run},
-    prove::{AxiomPolicy, Evidence},
 };
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -15,7 +15,7 @@ use std::process::Command;
 use std::time::Instant;
 
 #[allow(unused_imports)]
-use crate::prove::*;
+use crate::equivalence::*;
 
 // ---------------------------------------------------------------------------------------------
 // Sides: assemble, link, read the image
@@ -95,7 +95,7 @@ pub(crate) fn source_spec(spec: &str) -> (String, Option<String>) {
 /// Assemble and link `spec` (`FILE.s[:fn]`) as the corpus harness does; read its code image.
 pub fn side(spec: &str, tag: &str, tmp: &Path) -> Result<Side, String> {
     // a linked ELF file (`FILE.elf:FUNCTION` or `FILE.elf:START:END`): read, not assembled
-    if let Some(side) = crate::deploy::elf_side(spec) {
+    if let Some(side) = crate::deployment::image::elf_side(spec) {
         return side;
     }
     let (src, f) = source_spec(spec);
@@ -138,7 +138,7 @@ pub fn side(spec: &str, tag: &str, tmp: &Path) -> Result<Side, String> {
     link(&local_text, &obj, &elf, tmp, tag)?;
     let bytes = std::fs::read(&elf).map_err(|e| e.to_string())?;
     if bytes.get(4) == Some(&1) && bytes.get(18..20) == Some(&[40, 0]) {
-        return crate::deploy::read_thumb_side(
+        return crate::deployment::image::read_thumb_side(
             spec,
             &elf.to_string_lossy(),
             &src,
@@ -146,7 +146,7 @@ pub fn side(spec: &str, tag: &str, tmp: &Path) -> Result<Side, String> {
             &[f.as_str()],
         );
     }
-    let e = nocompiler_rv::elf::Elf::parse(&bytes).map_err(|e| e.to_string())?;
+    let e = nocompiler_format::elf64::Elf::parse(&bytes).map_err(|e| e.to_string())?;
     let text_sec = e
         .sections
         .iter()
@@ -221,7 +221,9 @@ pub fn side(spec: &str, tag: &str, tmp: &Path) -> Result<Side, String> {
     }
     // Calls and tail calls to functions the source defines (not the link's stubs), transitively:
     // AArch64 `bl`/`b`, RV64 `jal` (any link register). Their code runs as part of the function
-    // (the checker follows a `jal`/`bl` and the return to its constant link address).
+    // (the checker follows a `jal`/`bl` and the return to its constant link address). Not
+    // `nc_fallback`: a hot patch's way back into the original, outside the function (a stub
+    // standing for it is a certificate exit).
     let mut callees: Vec<(u64, u64, String)> = Vec::new();
     let is_a64 = target_of(&text) == Some(nocompiler_typed::target::Target::Aarch64);
     {
@@ -281,6 +283,7 @@ pub fn side(spec: &str, tag: &str, tmp: &Path) -> Result<Side, String> {
                         && !s.name.is_empty()
                         && !s.name.starts_with("__rl_")
                         && !s.name.starts_with('$')
+                        && s.name != crate::deployment::replacement::generate::FALLBACK
                         && defined(&s.name)
                 }) {
                     let cn = size_of(cs.value, cs.size);

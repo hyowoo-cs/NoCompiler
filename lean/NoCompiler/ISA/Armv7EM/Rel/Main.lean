@@ -4,21 +4,22 @@ import NoCompiler.ISA.Armv7EM.Typed.Checker.Soundness.Point
 import NoCompiler.ISA.Armv7EM.Rel.Sound
 import NoCompiler.ISA.Armv7EM.Rel.Spec
 import NoCompiler.ISA.Armv7EM.Typed.Sem
-import NoCompiler.Rel.Checker.Soundness
 
 /-!
 # The ARMv7E-M / Thumb-2 relational theorems
 
-* `sym_sound` (in `Sound.lean`): the ARMv7E-M symbolic step represents `Armv7em.Step prof c Perm32.top`
-  (`Rel.Gen.Sym`).
-* `check` / `checkV`: shared `Rel.Gen.checkWith` instantiated with `Armv7em.Rel.isa prof` and
+* `sym_sound` (in `Sound.lean`): the ARMv7E-M symbolic step represents `NoCompiler.ISA.Armv7EM.Step prof c NoCompiler.ISA.Armv7EM.Perm32.top`
+  (`NoCompiler.Rel.Gen.Sym`).
+* `check` / `checkV`: shared `NoCompiler.Rel.Gen.checkWith` instantiated with `NoCompiler.ISA.Armv7EM.Rel.isa prof` and
   AAPCS32 callee-saved registers (`r4..r11`, `sp`).
-* `check_sound` / `checkV_sound`: an accepted certificate proves `Armv7em.Rel.PartialEquiv`.
+* `check_sound` / `checkV_sound`: an accepted certificate proves `NoCompiler.ISA.Armv7EM.Rel.PartialEquiv`.
 * `equiv_of_exec` / `equiv_of_meets`: lifts `PartialEquiv` with both sides' unary termination and
-  permission-checked safety (`Armv7em.Exec` / `Armv7em.Meets`) to total equivalence via
+  permission-checked safety (`NoCompiler.ISA.Armv7EM.Exec` / `NoCompiler.ISA.Armv7EM.Typed.Meets`) to total equivalence via
   `Core.equiv_of_exec`.
 -/
-namespace NoCompiler.Armv7em.Rel
+namespace NoCompiler.ISA.Armv7EM.Rel
+open NoCompiler.ISA.Armv7EM.Typed
+open NoCompiler.Typed (PointFact)
 
 open NoCompiler
 open NoCompiler.Rel
@@ -27,24 +28,24 @@ open NoCompiler.Rel
 def keepRegs : List NoCompiler.Reg :=
   preservedRegs.map fun r => ⟨r.val, by omega⟩
 
-/-- The ARMv7E-M relational checker: the shared `Rel.Gen.checkWith` with the ARMv7E-M symbolic step
+/-- The ARMv7E-M relational checker: the shared `NoCompiler.Rel.Gen.checkWith` with the ARMv7E-M symbolic step
     for architectural profile `prof`, path + Presburger arithmetic decision procedure, and AAPCS32
     callee-saved registers checked at every return. -/
 def check (prof : Profile) (cL : Code) (DL : Dom32) (eL : Addr32)
     (cR : Code) (DR : Dom32) (eR : Addr32) (X : Cert) : Bool :=
-  Rel.Gen.checkWith (isa prof) (decArithWith (refutesT X.table X.search)) keepRegs
+  NoCompiler.Rel.Gen.checkWith (isa prof) (decArithWith (refutesT X.table X.search)) keepRegs
     cL DL (eL.zeroExtend 64) cR DR (eR.zeroExtend 64) X
 
 /-- The same, with the table's refutations checked apart (`TableOk`). -/
 def checkV (prof : Profile) (cL : Code) (DL : Dom32) (eL : Addr32)
     (cR : Code) (DR : Dom32) (eR : Addr32) (X : Cert) : Bool :=
-  Rel.Gen.checkWith (isa prof) (decArithWith (refutesV X.table)) keepRegs
+  NoCompiler.Rel.Gen.checkWith (isa prof) (decArithWith (refutesV X.table)) keepRegs
     cL DL (eL.zeroExtend 64) cR DR (eR.zeroExtend 64) X
 
 /-- Certificate entry facts on an ARMv7E-M entry state (`var r` is zero-extended core register
     `r0..r14`, `mvar 0` is `embedMem s.mem`). -/
 def Pre (prof : Profile) (X : Cert) (s : State) : Prop :=
-  Rel.Gen.Pre (M := mach prof) X s
+  NoCompiler.Rel.Gen.Pre (M := mach prof) X s
 
 /-- Observation specification induced by a relational certificate `X`. -/
 def obsOf (X : Cert) : Obs :=
@@ -58,7 +59,7 @@ private theorem pow32_lt_pow64 : (2 ^ 32 : Nat) < 2 ^ 64 := by decide
 
 theorem regN_reg4 (s : State) (r : Reg4) (hr : r.val < 15) :
     regN s r.val = (s.reg r).zeroExtend 64 := by
-  have hne : r ≠ Reg4.pc := fun e => by subst e; simp at hr
+  have hne : r ≠ NoCompiler.ISA.Armv7EM.Reg4.pc := fun e => by subst e; simp at hr
   simp only [regN, hr, ↓reduceDIte, State.reg, hne, ↓reduceIte]
 
 theorem inD_eq_mach (prof : Profile) (D : Dom32) :
@@ -88,7 +89,7 @@ theorem returnPc_eq (lr : Word32) :
 
 private theorem zone_mem_stack {sp x : Addr32} {z : Nat} (hz : z ≤ sp.toNat)
     (h : (zoneRegion (sp.zeroExtend 64) z).mem (x.zeroExtend 64)) :
-    (Shared.Region.mk (sp - BitVec.ofNat 32 z) z).mem x := by
+    (Machine.Region.mk (sp - BitVec.ofNat 32 z) z).mem x := by
   have hsp := sp.isLt
   have hx := x.isLt
   have hsp64 : sp.toNat < 2 ^ 64 := Nat.lt_trans hsp (by decide)
@@ -101,14 +102,14 @@ private theorem zone_mem_stack {sp x : Addr32} {z : Nat} (hz : z ≤ sp.toNat)
   have hb32 : (sp - BitVec.ofNat 32 z).toNat = sp.toNat - z := by
     simp only [BitVec.toNat_sub, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (show z < 2 ^ 32 by omega)]
     omega
-  unfold zoneRegion Shared.Region.mem at h
-  unfold Shared.Region.mem
+  unfold zoneRegion Machine.Region.mem at h
+  unfold Machine.Region.mem
   simp only [BitVec.toNat_sub, BitVec.toNat_setWidth, Nat.mod_eq_of_lt hx64, hb64] at h
   simp only [BitVec.toNat_sub, hb32]
   omega
 
-theorem final_eq {prof : Profile} {X : Cert} {s sL sR : State} (hsp : X.zone ≤ (s.reg Reg4.sp).toNat)
-    (h : Rel.Gen.Final (M := mach prof) keepRegs (isa prof) X.outs X.zone s sL sR) :
+theorem final_eq {prof : Profile} {X : Cert} {s sL sR : State} (hsp : X.zone ≤ (s.reg NoCompiler.ISA.Armv7EM.Reg4.sp).toNat)
+    (h : NoCompiler.Rel.Gen.Final (M := mach prof) keepRegs (isa prof) X.outs X.zone s sL sR) :
     (obsOf X).Eq s sL sR := by
   obtain ⟨hpc, hL, hR, hregs, hmem, hxL, hxR⟩ := h
   refine ⟨zeroExtend_inj32 hpc, hL.trans hR.symm, hxL, hxR, ?_, ?_⟩
@@ -135,7 +136,7 @@ theorem final_eq {prof : Profile} {X : Cert} {s sL sR : State} (hsp : X.zone ≤
   · intro x hx
     have hnotz : ¬ (zoneRegion ((mach prof).reg s (isa prof).sp) X.zone).mem (x.zeroExtend 64) := by
       intro hz
-      have hregSp : (mach prof).reg s (isa prof).sp = (s.reg Reg4.sp).zeroExtend 64 := rfl
+      have hregSp : (mach prof).reg s (isa prof).sp = (s.reg NoCompiler.ISA.Armv7EM.Reg4.sp).zeroExtend 64 := rfl
       rw [hregSp] at hz
       exact hx (zone_mem_stack hsp hz)
     have hm := hmem (x.zeroExtend 64) hnotz
@@ -148,16 +149,16 @@ theorem final_eq {prof : Profile} {X : Cert} {s sL sR : State} (hsp : X.zone ≤
 
 theorem checkWith_sound {prof : Profile} {dec : Path → Tm → Option Bool} (hdec : DecSound dec)
     {cL cR : Code} {DL DR : Dom32} {eL eR : Addr32} {X : Cert}
-    (h : Rel.Gen.checkWith (isa prof) dec keepRegs cL DL (eL.zeroExtend 64) cR DR (eR.zeroExtend 64) X = true) :
+    (h : NoCompiler.Rel.Gen.checkWith (isa prof) dec keepRegs cL DL (eL.zeroExtend 64) cR DR (eR.zeroExtend 64) X = true) :
     PartialEquiv prof cL DL eL cR DR eR (Pre prof X) (obsOf X) := by
   intro s sL sR ⟨hpc, hent, hpre⟩ hrL hrR
   apply final_eq hent.spNoWrap
   have hpc' : (mach prof).pc s = eL.zeroExtend 64 := congrArg (BitVec.zeroExtend 64) hpc
   have hretOk : (mach prof).retOk ((mach prof).reg s (isa prof).ra) := by
     dsimp only [mach, isa, retOk32]
-    rw [regN_reg4 s Reg4.lr (by decide)]
+    rw [regN_reg4 s NoCompiler.ISA.Armv7EM.Reg4.lr (by decide)]
     refine ⟨?_, ?_⟩
-    · have hlt := (s.reg Reg4.lr).isLt
+    · have hlt := (s.reg NoCompiler.ISA.Armv7EM.Reg4.lr).isLt
       simp only [BitVec.zeroExtend, BitVec.toNat_setWidth,
         Nat.mod_eq_of_lt (Nat.lt_trans hlt pow32_lt_pow64)]
       exact hent.lrNotExc
@@ -166,12 +167,12 @@ theorem checkWith_sound {prof : Profile} {dec : Path → Tm → Option Bool} (hd
   have hretL : ¬ (mach prof).inDom DL ((mach prof).retPc ((mach prof).reg s (isa prof).ra)) := by
     intro ⟨_, hmem⟩
     dsimp only [mach, isa] at hmem
-    rw [regN_reg4 s Reg4.lr (by decide), returnPc_eq] at hmem
+    rw [regN_reg4 s NoCompiler.ISA.Armv7EM.Reg4.lr (by decide), returnPc_eq] at hmem
     exact hent.retL hmem
   have hretR : ¬ (mach prof).inDom DR ((mach prof).retPc ((mach prof).reg s (isa prof).ra)) := by
     intro ⟨_, hmem⟩
     dsimp only [mach, isa] at hmem
-    rw [regN_reg4 s Reg4.lr (by decide), returnPc_eq] at hmem
+    rw [regN_reg4 s NoCompiler.ISA.Armv7EM.Reg4.lr (by decide), returnPc_eq] at hmem
     exact hent.retR hmem
   have heR : (mach prof).pcValid (eR.zeroExtend 64) := by
     have := eR.isLt
@@ -182,7 +183,7 @@ theorem checkWith_sound {prof : Profile} {dec : Path → Tm → Option Bool} (hd
   have hrR' : Core.Run ((mach prof).step cR) ((mach prof).inD DR) ((mach prof).setPc s (eR.zeroExtend 64)) sR := by
     have hset : (mach prof).setPc s (eR.zeroExtend 64) = s.setPc eR := by simp [mach]
     rw [← inD_eq_mach prof DR, hset]; exact hrR
-  exact Rel.Gen.checkWith_sound (M := mach prof) (sym_sound prof) hdec h s sL sR
+  exact NoCompiler.Rel.Gen.checkWith_sound (M := mach prof) (sym_sound prof) hdec h s sL sR
     hpc' hent.live hretL hretR hretOk hpre hrL' hrR' hent.itClear heR
 
 /-- **Soundness**: an accepted ARMv7E-M relational certificate proves `PartialEquiv` on all entry
@@ -200,8 +201,8 @@ theorem checkV_sound {prof : Profile} {cL cR : Code} {DL DR : Dom32} {eL eR : Ad
 
 /-! ## Lifting partial equivalence with unary termination / permission-checked safety -/
 
-private theorem perm32_le_top (P : Perm32) : P.le Perm32.top :=
-  ⟨fun x _ => Perm32.top_readable x, fun x _ => Perm32.top_writable x⟩
+private theorem perm32_le_top (P : Perm32) : P.le NoCompiler.ISA.Armv7EM.Perm32.top :=
+  ⟨fun x _ => NoCompiler.ISA.Armv7EM.Perm32.top_readable x, fun x _ => NoCompiler.ISA.Armv7EM.Perm32.top_writable x⟩
 
 /-- **Total equivalence from unary `Exec` on both sides.** Combines permission-checked terminating
     executions `Exec prof cL PL DL QL s` and `Exec prof cR PR DR QR (s.setPc eR)` with
@@ -218,7 +219,7 @@ theorem equiv_of_exec {prof : Profile} {cL cR : Code} {PL PR : Perm32} {DL DR : 
     (∀ sR, Run prof cR DR (s.setPc eR) sR → QR (s.setPc eR) sR) ∧
     (∀ sL sR, Run prof cL DL s sL → Run prof cR DR (s.setPc eR) sR → o.Eq s sL sR) :=
   Core.equiv_of_exec
-    (stepL := Step prof cL Perm32.top) (stepR := Step prof cR Perm32.top)
+    (stepL := Step prof cL NoCompiler.ISA.Armv7EM.Perm32.top) (stepR := Step prof cR NoCompiler.ISA.Armv7EM.Perm32.top)
     (stepL' := Step prof cL PL) (stepR' := Step prof cR PR)
     (inL := InD DL) (inR := InD DR)
     (pre := fun s => s.pc = eL ∧ RelEntry DL DR o.zone s ∧ pre s) (obs := o.Eq)
@@ -228,20 +229,20 @@ theorem equiv_of_exec {prof : Profile} {cL cR : Code} {PL PR : Perm32} {DL DR : 
     (fun _ _ h => Step.mono (perm32_le_top PR) h) (fun _ _ _ h1 h2 => Step.restrict h1 h2)
     hpe s xL xR ⟨hpc, hent, hpre⟩
 
-/-- **Total equivalence from `Armv7em.Meets` on both sides** (e.g. from `Armv7em.Fn.check_sound`). -/
+/-- **Total equivalence from `NoCompiler.ISA.Armv7EM.Typed.Meets` on both sides** (e.g. from `NoCompiler.ISA.Armv7EM.Typed.Fn.check_sound`). -/
 theorem equiv_of_meets {prof : Profile} {cL cR : Code} {DL DR : Dom32} {eL eR : Addr32}
-    {TL TR : TokEnv32} {σL σR : Typed.Sig} {pre : State → Prop} {o : Obs}
+    {TL TR : TokEnv32} {σL σR : NoCompiler.Typed.Sig} {pre : State → Prop} {o : Obs}
     (hL : Meets prof cL DL eL TL σL) (hR : Meets prof cR DR eR TR σR)
     (hpe : PartialEquiv prof cL DL eL cR DR eR pre o)
-    (s : State) (a b : Typed.Val × TokFp32)
-    (heL : Entry DL eL s) (hpL : (Sig32.spec σL TL).pre a s)
-    (hkL : Protected cL ((Sig32.spec σL TL).perm a s))
-    (heR : Entry DR eR (s.setPc eR)) (hpR : (Sig32.spec σR TR).pre b (s.setPc eR))
-    (hkR : Protected cR ((Sig32.spec σR TR).perm b (s.setPc eR)))
-    (hsp : o.zone ≤ (s.reg Reg4.sp).toNat) (hpre : pre s) :
+    (s : State) (a b : Logic.Val × TokFp32)
+    (heL : Entry DL eL s) (hpL : (NoCompiler.ISA.Armv7EM.Typed.Sig32.spec σL TL).pre a s)
+    (hkL : Protected cL ((NoCompiler.ISA.Armv7EM.Typed.Sig32.spec σL TL).perm a s))
+    (heR : Entry DR eR (s.setPc eR)) (hpR : (NoCompiler.ISA.Armv7EM.Typed.Sig32.spec σR TR).pre b (s.setPc eR))
+    (hkR : Protected cR ((NoCompiler.ISA.Armv7EM.Typed.Sig32.spec σR TR).perm b (s.setPc eR)))
+    (hsp : o.zone ≤ (s.reg NoCompiler.ISA.Armv7EM.Reg4.sp).toNat) (hpre : pre s) :
     (∃ sL sR, Run prof cL DL s sL ∧ Run prof cR DR (s.setPc eR) sR) ∧
-    (∀ sL, Run prof cL DL s sL → (Sig32.spec σL TL).Done a s sL) ∧
-    (∀ sR, Run prof cR DR (s.setPc eR) sR → (Sig32.spec σR TR).Done b (s.setPc eR) sR) ∧
+    (∀ sL, Run prof cL DL s sL → (NoCompiler.ISA.Armv7EM.Typed.Sig32.spec σL TL).Done a s sL) ∧
+    (∀ sR, Run prof cR DR (s.setPc eR) sR → (NoCompiler.ISA.Armv7EM.Typed.Sig32.spec σR TR).Done b (s.setPc eR) sR) ∧
     (∀ sL sR, Run prof cL DL s sL → Run prof cR DR (s.setPc eR) sR → o.Eq s sL sR) := by
   have xL := hL a s heL hpL hkL
   have xR := hR b (s.setPc eR) heR hpR hkR
@@ -250,28 +251,30 @@ theorem equiv_of_meets {prof : Profile} {cL cR : Code} {DL DR : Dom32} {eL eR : 
       by simpa [State.setPc, State.reg] using heR.retOutside, hsp⟩
   exact equiv_of_exec hpe s xL xR heL.pc hent hpre
 
-end NoCompiler.Armv7em.Rel
+end NoCompiler.ISA.Armv7EM.Rel
 
-namespace NoCompiler.Armv7em.Rel
+namespace NoCompiler.ISA.Armv7EM.Rel
+open NoCompiler.ISA.Armv7EM.Typed
 open NoCompiler
+open NoCompiler.Typed (PointFact)
 open NoCompiler.Rel
-open NoCompiler.Typed (Constr Val)
+open NoCompiler.Logic (Constr Val)
 
 /-- The view of a point type of `f`. -/
-def tyView (f : Fn) (S : Ty) : TyView :=
-  TyView.ofTyped 32 (·.val) S.toTy f.regVar (TyView.parameterFacts f.sig.params f.sig.pre)
+def tyView (f : Fn) (S : Ty) : PointFact :=
+  PointFact.ofTyped 32 (·.val) S.toTy f.regVar (PointFact.parameterFacts f.sig.params f.sig.pre)
 
-private theorem reg4_lt15 {r : Reg4} (hr : r ≠ Reg4.pc) : r.val < 15 := by
+private theorem reg4_lt15 {r : Reg4} (hr : r ≠ NoCompiler.ISA.Armv7EM.Reg4.pc) : r.val < 15 := by
   have := r.isLt
   rcases Nat.lt_or_ge r.val 15 with h | h
   · exact h
   · exact absurd (Fin.ext (by simp; omega)) hr
 
-theorem genRegN_reg4 (prof : Profile) (s : State) (r : Reg4) (hr : r ≠ Reg4.pc) :
-    Rel.Gen.regN (M := mach prof) s r.val = (s.reg r).zeroExtend 64 := by
+theorem genRegN_reg4 (prof : Profile) (s : State) (r : Reg4) (hr : r ≠ NoCompiler.ISA.Armv7EM.Reg4.pc) :
+    NoCompiler.Rel.Gen.regN (M := mach prof) s r.val = (s.reg r).zeroExtend 64 := by
   have h15 : r.val < 15 := reg4_lt15 hr
   have h32 : r.val < 32 := by omega
-  simp only [Rel.Gen.regN, h32, ↓reduceIte]
+  simp only [NoCompiler.Rel.Gen.regN, h32, ↓reduceIte]
   exact regN_reg4 s r h15
 
 theorem toNat_zeroExtend32 (x : Word32) : (x.zeroExtend 64).toNat = x.toNat := by
@@ -281,14 +284,14 @@ theorem toNat_zeroExtend32 (x : Word32) : (x.zeroExtend 64).toNat = x.toNat := b
     agreeing with `E.s0` on non-PC registers and the registers of the state. -/
 theorem tyView_holds_of {prof : Profile} {f : Fn} {E : Env32} {S : Ty} {s : State} {ι : Val}
     {w : Nat → Word}
-    (hw : ∀ r : Reg4, r ≠ Reg4.pc → (w r.val).toNat = (E.s0.reg r).toNat)
-    (sf : StructFacts f) (hnoPc : ∀ p ∈ S.regs, p.1 ≠ Reg4.pc) (hpre : f.sig.pre.holds E.ιp)
+    (hw : ∀ r : Reg4, r ≠ NoCompiler.ISA.Armv7EM.Reg4.pc → (w r.val).toNat = (E.s0.reg r).toNat)
+    (sf : StructFacts f) (hnoPc : ∀ p ∈ S.regs, p.1 ≠ NoCompiler.ISA.Armv7EM.Reg4.pc) (hpre : f.sig.pre.holds E.ιp)
     (h : Holds f E S s ι) :
-    (tyView f S).Holds w (Rel.Gen.regN (M := mach prof) s) ι := by
-  apply TyView.ofTyped_holds (read := s.reg) h.regs
+    (tyView f S).Holds w (NoCompiler.Rel.Gen.regN (M := mach prof) s) ι := by
+  apply PointFact.ofTyped_holds (read := s.reg) h.regs
     (fun p hp => by rw [genRegN_reg4 prof s p.1 (hnoPc p hp), toNat_zeroExtend32])
     h.facts
-  · apply TyView.parameterFacts_hold hpre
+  · apply PointFact.parameterFacts_hold hpre
     intro x hx
     rw [h.prot x (List.mem_append_left _ hx)]
     exact entryVal_param (fun v hv => (sf.regVarDisj v hv).1) E.ιp E.s0 hx
@@ -300,9 +303,9 @@ theorem tyView_holds_of {prof : Profile} {f : Fn} {E : Env32} {S : Ty} {s : Stat
 /-- The typed invariant at a state gives the view's content over the entry registers (`E.s0`)
     and the registers of the state. -/
 theorem tyView_holds {prof : Profile} {f : Fn} {E : Env32} {S : Ty} {s : State} {ι : Val}
-    (sf : StructFacts f) (hnoPc : ∀ p ∈ S.regs, p.1 ≠ Reg4.pc) (hpre : f.sig.pre.holds E.ιp)
+    (sf : StructFacts f) (hnoPc : ∀ p ∈ S.regs, p.1 ≠ NoCompiler.ISA.Armv7EM.Reg4.pc) (hpre : f.sig.pre.holds E.ιp)
     (h : Holds f E S s ι) :
-    (tyView f S).Holds (Rel.Gen.regN (M := mach prof) E.s0) (Rel.Gen.regN (M := mach prof) s) ι :=
+    (tyView f S).Holds (NoCompiler.Rel.Gen.regN (M := mach prof) E.s0) (NoCompiler.Rel.Gen.regN (M := mach prof) s) ι :=
   tyView_holds_of
     (fun r hr => by rw [genRegN_reg4 prof E.s0 r hr, toNat_zeroExtend32])
     sf hnoPc hpre h
@@ -312,42 +315,42 @@ def pointAt (f : Fn) (pc : Word) : Option Nat :=
   (List.range f.size).find? fun k => (f.pcOf k).zeroExtend 64 == pc
 
 /-- The view of the type at `pc`, if `pc` is a point of `f`. -/
-def viewAt (f : Fn) : Word → Option TyView :=
-  TyView.atIndex (pointAt f) f.tyAt (tyView f)
+def viewAt (f : Fn) : Word → Option PointFact :=
+  PointFact.atIndex (pointAt f) f.tyAt (tyView f)
 
-theorem viewAt_some {f : Fn} {pc : Word} {V : TyView} (h : viewAt f pc = some V) :
+theorem viewAt_some {f : Fn} {pc : Word} {V : PointFact} (h : viewAt f pc = some V) :
     ∃ k S, k < f.size ∧ (f.pcOf k).zeroExtend 64 = pc ∧ f.tyAt k = some S ∧ V = tyView f S := by
-  obtain ⟨k, S, found, hS, eq⟩ := TyView.atIndex_some h
+  obtain ⟨k, S, found, hS, eq⟩ := PointFact.atIndex_some h
   unfold pointAt at found
   exact ⟨k, S, List.mem_range.1 (List.mem_of_find?_eq_some found),
     eq_of_beq (List.find?_some (p := fun k => (f.pcOf k).zeroExtend 64 == pc) found), hS, eq⟩
 
 /-- Every cut's unary facts follow from the types at its points. -/
 def uniOkWith (fL fR : Fn) (X : Cert) : Bool :=
-  Rel.Gen.uniOkG (viewAt fL) (viewAt fR) X
+  NoCompiler.Rel.Gen.uniOkG (viewAt fL) (viewAt fR) X
 
 /-- The Thumb-2 checker with the cuts' unary facts assumed (`Gen.checkWithU`). -/
 def checkU (prof : Profile) (cL : Code) (DL : Dom32) (eL : Addr32) (cR : Code) (DR : Dom32)
     (eR : Addr32) (X : Cert) : Bool :=
-  Rel.Gen.checkWithU (isa prof) (decArithWith (refutesT X.table X.search)) keepRegs
+  NoCompiler.Rel.Gen.checkWithU (isa prof) (decArithWith (refutesT X.table X.search)) keepRegs
     cL DL (eL.zeroExtend 64) cR DR (eR.zeroExtend 64) X
 
 /-- The same, with the table's refutations checked apart (`TableOk`). -/
 def checkUV (prof : Profile) (cL : Code) (DL : Dom32) (eL : Addr32) (cR : Code) (DR : Dom32)
     (eR : Addr32) (X : Cert) : Bool :=
-  Rel.Gen.checkWithU (isa prof) (decArithWith (refutesV X.table)) keepRegs
+  NoCompiler.Rel.Gen.checkWithU (isa prof) (decArithWith (refutesV X.table)) keepRegs
     cL DL (eL.zeroExtend 64) cR DR (eR.zeroExtend 64) X
 
 /-- The entry condition with the cuts' unary facts holding on the runs. -/
 def PreU (prof : Profile) (cL : Code) (DL : Dom32) (cR : Code) (DR : Dom32) (eR : Addr32)
     (X : Cert) (s : State) : Prop :=
-  Pre prof X s ∧ Rel.Gen.UniFromG (M := mach prof) X cL DL cR DR s (s.setPc eR)
+  Pre prof X s ∧ NoCompiler.Rel.Gen.UniFromG (M := mach prof) X cL DL cR DR s (s.setPc eR)
 
 private theorem pow32_lt_pow64' : (2 ^ 32 : Nat) < 2 ^ 64 := by decide
 
 theorem checkWithU_sound' {prof : Profile} {dec : Path → Tm → Option Bool} (hdec : DecSound dec)
     {cL cR : Code} {DL DR : Dom32} {eL eR : Addr32} {X : Cert}
-    (h : Rel.Gen.checkWithU (isa prof) dec keepRegs cL DL (eL.zeroExtend 64) cR DR
+    (h : NoCompiler.Rel.Gen.checkWithU (isa prof) dec keepRegs cL DL (eL.zeroExtend 64) cR DR
       (eR.zeroExtend 64) X = true) :
     PartialEquiv prof cL DL eL cR DR eR (PreU prof cL DL cR DR eR X) (obsOf X) := by
   intro s sL sR ⟨hpc, hent, hpre, huni⟩ hrL hrR
@@ -355,9 +358,9 @@ theorem checkWithU_sound' {prof : Profile} {dec : Path → Tm → Option Bool} (
   have hpc' : (mach prof).pc s = eL.zeroExtend 64 := congrArg (BitVec.zeroExtend 64) hpc
   have hretOk : (mach prof).retOk ((mach prof).reg s (isa prof).ra) := by
     dsimp only [mach, isa, retOk32]
-    rw [regN_reg4 s Reg4.lr (by decide)]
+    rw [regN_reg4 s NoCompiler.ISA.Armv7EM.Reg4.lr (by decide)]
     refine ⟨?_, ?_⟩
-    · have hlt := (s.reg Reg4.lr).isLt
+    · have hlt := (s.reg NoCompiler.ISA.Armv7EM.Reg4.lr).isLt
       simp only [BitVec.zeroExtend, BitVec.toNat_setWidth,
         Nat.mod_eq_of_lt (Nat.lt_trans hlt pow32_lt_pow64')]
       exact hent.lrNotExc
@@ -366,12 +369,12 @@ theorem checkWithU_sound' {prof : Profile} {dec : Path → Tm → Option Bool} (
   have hretL : ¬ (mach prof).inDom DL ((mach prof).retPc ((mach prof).reg s (isa prof).ra)) := by
     intro ⟨_, hmem⟩
     dsimp only [mach, isa] at hmem
-    rw [regN_reg4 s Reg4.lr (by decide), returnPc_eq] at hmem
+    rw [regN_reg4 s NoCompiler.ISA.Armv7EM.Reg4.lr (by decide), returnPc_eq] at hmem
     exact hent.retL hmem
   have hretR : ¬ (mach prof).inDom DR ((mach prof).retPc ((mach prof).reg s (isa prof).ra)) := by
     intro ⟨_, hmem⟩
     dsimp only [mach, isa] at hmem
-    rw [regN_reg4 s Reg4.lr (by decide), returnPc_eq] at hmem
+    rw [regN_reg4 s NoCompiler.ISA.Armv7EM.Reg4.lr (by decide), returnPc_eq] at hmem
     exact hent.retR hmem
   have heR : (mach prof).pcValid (eR.zeroExtend 64) := by
     have := eR.isLt
@@ -383,7 +386,7 @@ theorem checkWithU_sound' {prof : Profile} {dec : Path → Tm → Option Bool} (
   have hrR' : Core.Run ((mach prof).step cR) ((mach prof).inD DR)
       ((mach prof).setPc s (eR.zeroExtend 64)) sR := by
     rw [← inD_eq_mach prof DR, hset]; exact hrR
-  exact Rel.Gen.checkWithU_sound (M := mach prof) (sym_sound prof) hdec h s sL sR
+  exact NoCompiler.Rel.Gen.checkWithU_sound (M := mach prof) (sym_sound prof) hdec h s sL sR
     hpc' hent.live hretL hretR hretOk hpre (hset ▸ huni) hrL' hrR' hent.itClear heR
 
 theorem checkU_sound {prof : Profile} {cL cR : Code} {DL DR : Dom32} {eL eR : Addr32} {X : Cert}
@@ -396,17 +399,17 @@ theorem checkUV_sound {prof : Profile} {cL cR : Code} {DL DR : Dom32} {eL eR : A
     PartialEquiv prof cL DL eL cR DR eR (PreU prof cL DL cR DR eR X) (obsOf X) :=
   checkWithU_sound' (decArithWith_sound (refutesV_sound ht)) h
 
-/-! ## Discharging `PointsHold` and `UniFromG` from `Armv7em.Fn.reach_inv` -/
+/-! ## Discharging `PointsHold` and `UniFromG` from `NoCompiler.ISA.Armv7EM.Typed.Fn.reach_inv` -/
 
 /-- **The point types hold on the runs (leaf functions).** Every live state a run from a typed
     entry reaches at point `k` satisfies the type at `k`. -/
 theorem reach_at {prof : Profile} {f : Fn} {c : Code} {D : Dom32}
     (h : f.check prof c = true) (hleaf : f.callees = [])
-    (hD : Shared.Dom.sub [(f.entry, f.byteSize)] D)
+    (hD : Machine.Dom.sub [(f.entry, f.byteSize)] D)
     {T : TokEnv32} {ιp : Val} {F : TokFp32} {s0 u : State}
-    (he : Entry D f.entry s0) (hpre : Sig32.Pre f.sig T ιp F s0)
-    (hprot : Protected c ((Sig32.spec f.sig T).perm (ιp, F) s0))
-    (hs : Core.Steps (Step prof c Perm32.top) (InD D) s0 u)
+    (he : Entry D f.entry s0) (hpre : NoCompiler.ISA.Armv7EM.Typed.Sig32.Pre f.sig T ιp F s0)
+    (hprot : Protected c ((NoCompiler.ISA.Armv7EM.Typed.Sig32.spec f.sig T).perm (ιp, F) s0))
+    (hs : Core.Steps (Step prof c NoCompiler.ISA.Armv7EM.Perm32.top) (InD D) s0 u)
     (hlive : u.halted = false) {k : Nat} (hk : k < f.size) (hpc : u.pc = f.pcOf k) :
     ∃ S ι, f.tyAt k = some S ∧ Holds f ⟨T, ιp, F, s0⟩ S u ι := by
   have hst : f.structOk = true := by
@@ -422,45 +425,45 @@ theorem reach_at {prof : Profile} {f : Fn} {c : Code} {D : Dom32}
   subst hkEq
   exact ⟨S, ι, hS, hH⟩
 
-/-- The views of a checked leaf function hold on its runs (`Rel.Gen.PointsHold`). -/
+/-- The views of a checked leaf function hold on its runs (`NoCompiler.Rel.Gen.PointsHold`). -/
 theorem points_of_typed {prof : Profile} {f : Fn} {c : Code} {D : Dom32}
     (h : f.check prof c = true) (hleaf : f.callees = [])
-    (hD : Shared.Dom.sub [(f.entry, f.byteSize)] D)
+    (hD : Machine.Dom.sub [(f.entry, f.byteSize)] D)
     {T : TokEnv32} {ιp : Val} {F : TokFp32} {s0 : State}
-    (he : Entry D f.entry s0) (hpre : Sig32.Pre f.sig T ιp F s0)
-    (hprot : Protected c ((Sig32.spec f.sig T).perm (ιp, F) s0))
+    (he : Entry D f.entry s0) (hpre : NoCompiler.ISA.Armv7EM.Typed.Sig32.Pre f.sig T ιp F s0)
+    (hprot : Protected c ((NoCompiler.ISA.Armv7EM.Typed.Sig32.spec f.sig T).perm (ιp, F) s0))
     {w : Nat → Word}
-    (hw : ∀ r : Reg4, r ≠ Reg4.pc → (w r.val).toNat = (s0.reg r).toNat) :
-    Rel.Gen.PointsHold (M := mach prof) (viewAt f) c D s0 w := by
+    (hw : ∀ r : Reg4, r ≠ NoCompiler.ISA.Armv7EM.Reg4.pc → (w r.val).toNat = (s0.reg r).toNat) :
+    NoCompiler.Rel.Gen.PointsHold (M := mach prof) (viewAt f) c D s0 w := by
   have hst : f.structOk = true := by
     unfold Fn.check at h; simp only [Bool.and_eq_true] at h; exact h.1.1
   have sf := structOk_spec hst
   intro u hs hlive V hv
   obtain ⟨k, S, hk, hpk, hS, rfl⟩ := viewAt_some hv
-  have hs' : Core.Steps (Step prof c Perm32.top) (InD D) s0 u := by
+  have hs' : Core.Steps (Step prof c NoCompiler.ISA.Armv7EM.Perm32.top) (InD D) s0 u := by
     rw [inD_eq_mach prof D]; exact hs
   have hpc : u.pc = f.pcOf k := (zeroExtend_inj32 hpk).symm
   obtain ⟨S', ι, hS', hH⟩ := reach_at h hleaf hD he hpre hprot hs' hlive hk hpc
   rw [hS] at hS'; cases hS'
-  have hnoPc : ∀ p ∈ S.regs, p.1 ≠ Reg4.pc := sf.tysNoPc (k, S) (lookup_mem hS)
+  have hnoPc : ∀ p ∈ S.regs, p.1 ≠ NoCompiler.ISA.Armv7EM.Reg4.pc := sf.tysNoPc (k, S) (lookup_mem hS)
   exact ⟨ι, tyView_holds_of hw sf hnoPc hpre.2.1 hH⟩
 
-/-- **The cuts' unary facts from two checked leaf functions** (`Rel.Gen.UniFromG`),
+/-- **The cuts' unary facts from two checked leaf functions** (`NoCompiler.Rel.Gen.UniFromG`),
     discharging the cut-fact premise of `checkU_sound` / `checkUV_sound`. -/
 theorem uniFrom_of_typed {prof : Profile} {fL fR : Fn} {cL cR : Code} {DL DR : Dom32} {X : Cert}
     (hL : fL.check prof cL = true) (hR : fR.check prof cR = true)
     (hnL : fL.callees = []) (hnR : fR.callees = [])
-    (hDL : Shared.Dom.sub [(fL.entry, fL.byteSize)] DL)
-    (hDR : Shared.Dom.sub [(fR.entry, fR.byteSize)] DR)
+    (hDL : Machine.Dom.sub [(fL.entry, fL.byteSize)] DL)
+    (hDR : Machine.Dom.sub [(fR.entry, fR.byteSize)] DR)
     (hu : uniOkWith fL fR X = true)
     {TL TR : TokEnv32} {s : State} {a b : Val × TokFp32}
-    (heL : Entry DL fL.entry s) (hpL : (Sig32.spec fL.sig TL).pre a s)
-    (hkL : Protected cL ((Sig32.spec fL.sig TL).perm a s))
+    (heL : Entry DL fL.entry s) (hpL : (NoCompiler.ISA.Armv7EM.Typed.Sig32.spec fL.sig TL).pre a s)
+    (hkL : Protected cL ((NoCompiler.ISA.Armv7EM.Typed.Sig32.spec fL.sig TL).perm a s))
     (heR : Entry DR fR.entry (s.setPc fR.entry))
-    (hpR : (Sig32.spec fR.sig TR).pre b (s.setPc fR.entry))
-    (hkR : Protected cR ((Sig32.spec fR.sig TR).perm b (s.setPc fR.entry))) :
-    Rel.Gen.UniFromG (M := mach prof) X cL DL cR DR s (s.setPc fR.entry) :=
-  Rel.Gen.uniFromG_of_points
+    (hpR : (NoCompiler.ISA.Armv7EM.Typed.Sig32.spec fR.sig TR).pre b (s.setPc fR.entry))
+    (hkR : Protected cR ((NoCompiler.ISA.Armv7EM.Typed.Sig32.spec fR.sig TR).perm b (s.setPc fR.entry))) :
+    NoCompiler.Rel.Gen.UniFromG (M := mach prof) X cL DL cR DR s (s.setPc fR.entry) :=
+  NoCompiler.Rel.Gen.uniFromG_of_points
     (points_of_typed hL hnL hDL heL hpL hkL
       (fun r hr => by
         rw [show (mach prof).reg s r.val = (s.reg r).zeroExtend 64 from regN_reg4 s r (reg4_lt15 hr),
@@ -474,7 +477,7 @@ theorem uniFrom_of_typed {prof : Profile} {fL fR : Fn} {cL cR : Code} {DL DR : D
 
 /-- **Total equivalence with the cuts' unary facts discharged from the typed leaf functions.**
     Combines `Fn.check_sound` on both sides with `checkU_sound` / `checkUV_sound` via
-    `equiv_of_meets` and `uniFrom_of_typed`, eliminating the `Rel.Gen.UniFromG` assumption from
+    `equiv_of_meets` and `uniFrom_of_typed`, eliminating the `NoCompiler.Rel.Gen.UniFromG` assumption from
     `PreU`. -/
 theorem equiv_of_sigU {prof : Profile} {cL cR : Code} {fL fR : Fn} {TL TR : TokEnv32} {X : Cert}
     (hL : fL.check prof cL = true) (hR : fR.check prof cR = true)
@@ -484,18 +487,18 @@ theorem equiv_of_sigU {prof : Profile} {cL cR : Code} {fL fR : Fn} {TL TR : TokE
       (PreU prof cL [(fL.entry, fL.byteSize)] cR [(fR.entry, fR.byteSize)] fR.entry X) (obsOf X))
     (huni : uniOkWith fL fR X = true)
     (s : State) (a b : Val × TokFp32)
-    (heL : Entry [(fL.entry, fL.byteSize)] fL.entry s) (hpL : (Sig32.spec fL.sig TL).pre a s)
-    (hkL : Protected cL ((Sig32.spec fL.sig TL).perm a s))
+    (heL : Entry [(fL.entry, fL.byteSize)] fL.entry s) (hpL : (NoCompiler.ISA.Armv7EM.Typed.Sig32.spec fL.sig TL).pre a s)
+    (hkL : Protected cL ((NoCompiler.ISA.Armv7EM.Typed.Sig32.spec fL.sig TL).perm a s))
     (heR : Entry [(fR.entry, fR.byteSize)] fR.entry (s.setPc fR.entry))
-    (hpR : (Sig32.spec fR.sig TR).pre b (s.setPc fR.entry))
-    (hkR : Protected cR ((Sig32.spec fR.sig TR).perm b (s.setPc fR.entry)))
-    (hsp : (obsOf X).zone ≤ (s.reg Reg4.sp).toNat)
+    (hpR : (NoCompiler.ISA.Armv7EM.Typed.Sig32.spec fR.sig TR).pre b (s.setPc fR.entry))
+    (hkR : Protected cR ((NoCompiler.ISA.Armv7EM.Typed.Sig32.spec fR.sig TR).perm b (s.setPc fR.entry)))
+    (hsp : (obsOf X).zone ≤ (s.reg NoCompiler.ISA.Armv7EM.Reg4.sp).toNat)
     (hpre : Pre prof X s) :
     (∃ sL sR, Run prof cL [(fL.entry, fL.byteSize)] s sL ∧
       Run prof cR [(fR.entry, fR.byteSize)] (s.setPc fR.entry) sR) ∧
-    (∀ sL, Run prof cL [(fL.entry, fL.byteSize)] s sL → (Sig32.spec fL.sig TL).Done a s sL) ∧
+    (∀ sL, Run prof cL [(fL.entry, fL.byteSize)] s sL → (NoCompiler.ISA.Armv7EM.Typed.Sig32.spec fL.sig TL).Done a s sL) ∧
     (∀ sR, Run prof cR [(fR.entry, fR.byteSize)] (s.setPc fR.entry) sR →
-      (Sig32.spec fR.sig TR).Done b (s.setPc fR.entry) sR) ∧
+      (NoCompiler.ISA.Armv7EM.Typed.Sig32.spec fR.sig TR).Done b (s.setPc fR.entry) sR) ∧
     (∀ sL sR, Run prof cL [(fL.entry, fL.byteSize)] s sL →
       Run prof cR [(fR.entry, fR.byteSize)] (s.setPc fR.entry) sR → (obsOf X).Eq s sL sR) :=
   equiv_of_meets (Fn.check_sound fL cL TL hL hnL) (Fn.check_sound fR cR TR hR hnR) hpe s a b
@@ -508,28 +511,28 @@ theorem equiv_of_sigU {prof : Profile} {cL cR : Code} {fL fR : Fn} {TL TR : TokE
 /-- Find the linked function whose mixed-width code extent contains `pc` (zero-extended 32-bit). -/
 def linkedOwner (fs : List Fn) (pc : Word) : Option Fn :=
   if pc.toNat < 2 ^ 32 then
-    fs.find? fun f => Shared.Dom.mem [(f.entry, f.byteSize)] (BitVec.ofNat 32 pc.toNat)
+    fs.find? fun f => Machine.Dom.mem [(f.entry, f.byteSize)] (BitVec.ofNat 32 pc.toNat)
   else none
 
 theorem linkedOwner_spec {fs : List Fn} {pc : Word} {f : Fn}
     (lookup : linkedOwner fs pc = some f) :
     pc.toNat < 2 ^ 32 ∧ f ∈ fs ∧
-      Shared.Dom.mem [(f.entry, f.byteSize)] (BitVec.ofNat 32 pc.toNat) := by
+      Machine.Dom.mem [(f.entry, f.byteSize)] (BitVec.ofNat 32 pc.toNat) := by
   unfold linkedOwner at lookup
   split at lookup
   · rename_i hlt
     exact ⟨hlt, List.mem_of_find?_eq_some lookup,
       List.find?_some
-        (p := fun g : Fn => Shared.Dom.mem [(g.entry, g.byteSize)] (BitVec.ofNat 32 pc.toNat))
+        (p := fun g : Fn => Machine.Dom.mem [(g.entry, g.byteSize)] (BitVec.ofNat 32 pc.toNat))
         lookup⟩
   · cases lookup
 
 theorem linkedOwner_agrees {fs : List Fn} {pc : Word} {f g : Fn}
     (lookup : linkedOwner fs pc = some g) (member : f ∈ fs)
-    (inside : Shared.Dom.mem [(f.entry, f.byteSize)] (BitVec.ofNat 32 pc.toNat))
+    (inside : Machine.Dom.mem [(f.entry, f.byteSize)] (BitVec.ofNat 32 pc.toNat))
     (disjoint : ∀ a ∈ fs, ∀ b ∈ fs, a ≠ b → ∀ p,
-      Shared.Dom.mem [(a.entry, a.byteSize)] p →
-      ¬ Shared.Dom.mem [(b.entry, b.byteSize)] p) : f = g := by
+      Machine.Dom.mem [(a.entry, a.byteSize)] p →
+      ¬ Machine.Dom.mem [(b.entry, b.byteSize)] p) : f = g := by
   obtain ⟨_, found, covers⟩ := linkedOwner_spec lookup
   by_cases equal : f = g
   · exact equal
@@ -537,22 +540,22 @@ theorem linkedOwner_agrees {fs : List Fn} {pc : Word} {f g : Fn}
 
 /-- Linked views keep point facts (and register/parameter facts) while omitting bindings to
     the root activation's entry registers (since callees have their own entry states). -/
-def linkedViewAt (owner : Word → Option Fn) (pc : Word) : Option TyView :=
-  TyView.linkedView owner viewAt pc
+def linkedViewAt (owner : Word → Option Fn) (pc : Word) : Option PointFact :=
+  PointFact.linkedView owner viewAt pc
 
-/-- Project the active checked point of a linked execution to `Rel.Gen.PointsHold`.
+/-- Project the active checked point of a linked execution to `NoCompiler.Rel.Gen.PointsHold`.
     The owner table must agree with the active frame wherever it provides a view. -/
 theorem points_of_linked {prof : Profile} {c : Code} {D : Dom32} {T : TokEnv32} {s0 : State}
     {owner : Word → Option Fn} {w : Nat → Word}
-    (active : ∀ u, Core.Steps (Step prof c Perm32.top) (InD D) s0 u →
+    (active : ∀ u, Core.Steps (Step prof c NoCompiler.ISA.Armv7EM.Perm32.top) (InD D) s0 u →
       u.halted = false → ∀ f, owner (u.pc.zeroExtend 64) = some f →
         ∃ frame : PointFrame, frame.fn = f ∧ frame.atPoint T u ∧
-          f.structOk = true ∧ Sig32.Pre f.sig T frame.parameters frame.loans frame.entryState) :
-    Rel.Gen.PointsHold (M := mach prof) (linkedViewAt owner) c D s0 w := by
+          f.structOk = true ∧ NoCompiler.ISA.Armv7EM.Typed.Sig32.Pre f.sig T frame.parameters frame.loans frame.entryState) :
+    NoCompiler.Rel.Gen.PointsHold (M := mach prof) (linkedViewAt owner) c D s0 w := by
   intro u steps live V hv
   change linkedViewAt owner (u.pc.zeroExtend 64) = some V at hv
-  obtain ⟨f, original, ho, hview, rfl⟩ := TyView.linkedView_some hv
-  have steps' : Core.Steps (Step prof c Perm32.top) (InD D) s0 u := by
+  obtain ⟨f, original, ho, hview, rfl⟩ := PointFact.linkedView_some hv
+  have steps' : Core.Steps (Step prof c NoCompiler.ISA.Armv7EM.Perm32.top) (InD D) s0 u := by
     rw [inD_eq_mach prof D]; exact steps
   obtain ⟨frame, hf, atPoint, checked, pre⟩ := active u steps' live f ho
   subst f
@@ -568,26 +571,26 @@ theorem points_of_linked {prof : Profile} {c : Code} {D : Dom32} {T : TokEnv32} 
   subst j
   rw [hS] at hS'
   cases hS'
-  have hnoPc : ∀ p ∈ S.regs, p.1 ≠ Reg4.pc := sf.tysNoPc (k, S) (lookup_mem hS)
+  have hnoPc : ∀ p ∈ S.regs, p.1 ≠ NoCompiler.ISA.Armv7EM.Reg4.pc := sf.tysNoPc (k, S) (lookup_mem hS)
   have h := tyView_holds (prof := prof) sf hnoPc pre.2.1 holds
   exact ⟨ι, h.withoutEntry⟩
 
-/-- The linked prefix and owner certificates discharge `Rel.Gen.PointsHold`. -/
+/-- The linked prefix and owner certificates discharge `NoCompiler.Rel.Gen.PointsHold`. -/
 theorem points_of_linked_dispatch {prof : Profile} {f : Fn} {c : Code} {D : Dom32} {T : TokEnv32}
     {ιp : Val} {F : TokFp32} {s0 : State} {owner : Word → Option Fn} {w : Nat → Word}
     {suspended : PointFrame → List PointFrame → Prop}
     {resume : PointFrame → PointFrame → State → Prop}
     (checked : f.check prof c = true) (entry : Entry D f.entry s0)
-    (pre : Sig32.Pre f.sig T ιp F s0)
+    (pre : NoCompiler.ISA.Armv7EM.Typed.Sig32.Pre f.sig T ιp F s0)
     (initial : suspended ⟨f, s0, ιp, F, D⟩ [])
-    (dispatch : ∀ {a stack s t}, InD D s → Step prof c Perm32.top s t →
+    (dispatch : ∀ {a stack s t}, InD D s → Step prof c NoCompiler.ISA.Armv7EM.Perm32.top s t →
       a.atPoint T s → suspended a stack → InD D t →
-      ∃ b next, Generic.FrameMove resume a t stack b next ∧ b.atPoint T t ∧ suspended b next)
+      ∃ b next, NoCompiler.Core.FrameMove resume a t stack b next ∧ b.atPoint T t ∧ suspended b next)
     (inDomain : ∀ {pc : Addr32} {g}, owner (pc.zeroExtend 64) = some g → D.mem pc)
     (agrees : ∀ {a stack u g}, a.atPoint T u → suspended a stack →
       owner (u.pc.zeroExtend 64) = some g →
-      a.fn = g ∧ g.structOk = true ∧ Sig32.Pre g.sig T a.parameters a.loans a.entryState) :
-    Rel.Gen.PointsHold (M := mach prof) (linkedViewAt owner) c D s0 w := by
+      a.fn = g ∧ g.structOk = true ∧ NoCompiler.ISA.Armv7EM.Typed.Sig32.Pre g.sig T a.parameters a.loans a.entryState) :
+    NoCompiler.Rel.Gen.PointsHold (M := mach prof) (linkedViewAt owner) c D s0 w := by
   apply points_of_linked (T := T)
   intro u steps live g lookup
   obtain ⟨frame, stack, point, pending⟩ :=
@@ -595,24 +598,24 @@ theorem points_of_linked_dispatch {prof : Profile} {f : Fn} {c : Code} {D : Dom3
   obtain ⟨hf, hc, hp⟩ := agrees point pending lookup
   exact ⟨frame, hf, point, hc, hp⟩
 
-/-- A disjoint linked function table supplies owner agreement for `Rel.Gen.PointsHold`. -/
+/-- A disjoint linked function table supplies owner agreement for `NoCompiler.Rel.Gen.PointsHold`. -/
 theorem points_of_linked_table {prof : Profile} {f : Fn} {c : Code} {D : Dom32} {T : TokEnv32}
     {ιp : Val} {F : TokFp32} {s0 : State} {fs : List Fn} {w : Nat → Word}
     {suspended : PointFrame → List PointFrame → Prop}
     {resume : PointFrame → PointFrame → State → Prop}
     (checked : f.check prof c = true) (entry : Entry D f.entry s0)
-    (pre : Sig32.Pre f.sig T ιp F s0)
+    (pre : NoCompiler.ISA.Armv7EM.Typed.Sig32.Pre f.sig T ιp F s0)
     (initial : suspended ⟨f, s0, ιp, F, D⟩ [])
-    (dispatch : ∀ {a stack s t}, InD D s → Step prof c Perm32.top s t →
+    (dispatch : ∀ {a stack s t}, InD D s → Step prof c NoCompiler.ISA.Armv7EM.Perm32.top s t →
       a.atPoint T s → suspended a stack → InD D t →
-      ∃ b next, Generic.FrameMove resume a t stack b next ∧ b.atPoint T t ∧ suspended b next)
-    (covers : ∀ g ∈ fs, Shared.Dom.sub [(g.entry, g.byteSize)] D)
+      ∃ b next, NoCompiler.Core.FrameMove resume a t stack b next ∧ b.atPoint T t ∧ suspended b next)
+    (covers : ∀ g ∈ fs, Machine.Dom.sub [(g.entry, g.byteSize)] D)
     (disjoint : ∀ a ∈ fs, ∀ b ∈ fs, a ≠ b → ∀ p,
-      Shared.Dom.mem [(a.entry, a.byteSize)] p →
-      ¬ Shared.Dom.mem [(b.entry, b.byteSize)] p)
+      Machine.Dom.mem [(a.entry, a.byteSize)] p →
+      ¬ Machine.Dom.mem [(b.entry, b.byteSize)] p)
     (valid : ∀ {a stack}, suspended a stack → a.fn ∈ fs ∧ a.fn.structOk = true ∧
-      Sig32.Pre a.fn.sig T a.parameters a.loans a.entryState) :
-    Rel.Gen.PointsHold (M := mach prof) (linkedViewAt (linkedOwner fs)) c D s0 w := by
+      NoCompiler.ISA.Armv7EM.Typed.Sig32.Pre a.fn.sig T a.parameters a.loans a.entryState) :
+    NoCompiler.Rel.Gen.PointsHold (M := mach prof) (linkedViewAt (linkedOwner fs)) c D s0 w := by
   have hofNat : ∀ pc : Addr32, BitVec.ofNat 32 (pc.zeroExtend 64).toNat = pc := fun pc => by
     rw [toNat_zeroExtend32]; exact BitVec.eq_of_toNat_eq (by simp)
   apply points_of_linked_dispatch checked entry pre initial dispatch
@@ -623,7 +626,7 @@ theorem points_of_linked_table {prof : Profile} {f : Fn} {c : Code} {D : Dom32} 
   · intro a stack u g point pending lookup
     obtain ⟨member, structureOk, pre⟩ := valid pending
     obtain ⟨_, hk, hpc, _⟩ := point
-    have inside : Shared.Dom.mem [(a.fn.entry, a.fn.byteSize)]
+    have inside : Machine.Dom.mem [(a.fn.entry, a.fn.byteSize)]
         (BitVec.ofNat 32 (u.pc.zeroExtend 64).toNat) := by
       rw [hofNat, hpc]
       exact pcOf_mem (structOk_spec structureOk) hk
@@ -631,20 +634,20 @@ theorem points_of_linked_table {prof : Profile} {f : Fn} {c : Code} {D : Dom32} 
     subst g
     exact ⟨rfl, structureOk, pre⟩
 
-/-- A checked linked table discharges `Rel.Gen.PointsHold` for a non-leaf root. -/
+/-- A checked linked table discharges `NoCompiler.Rel.Gen.PointsHold` for a non-leaf root. -/
 theorem points_of_checked_table {prof : Profile} {f : Fn} {c : Code} {D : Dom32} {T : TokEnv32}
     {ιp : Val} {F : TokFp32} {s0 : State} {table : List (Fn × Dom32)} {w : Nat → Word}
     (member : (f, D) ∈ table) (entry : Entry D f.entry s0)
-    (pre : Sig32.Pre f.sig T ιp F s0)
-    (prot : Protected c ((Sig32.spec f.sig T).perm (ιp, F) s0))
+    (pre : NoCompiler.ISA.Armv7EM.Typed.Sig32.Pre f.sig T ιp F s0)
+    (prot : Protected c ((NoCompiler.ISA.Armv7EM.Typed.Sig32.spec f.sig T).perm (ιp, F) s0))
     (bodies : ∀ g d, (g, d) ∈ table → g.check prof c = true)
-    (doms : ∀ g d, (g, d) ∈ table → Shared.Dom.sub [(g.entry, g.byteSize)] d)
+    (doms : ∀ g d, (g, d) ∈ table → Machine.Dom.sub [(g.entry, g.byteSize)] d)
     (links : ∀ g d, (g, d) ∈ table → g.CalleesWith prof c d T (linkedTarget table))
-    (covers : ∀ g ∈ table.map Prod.fst, Shared.Dom.sub [(g.entry, g.byteSize)] D)
+    (covers : ∀ g ∈ table.map Prod.fst, Machine.Dom.sub [(g.entry, g.byteSize)] D)
     (disjoint : ∀ a ∈ table.map Prod.fst, ∀ b ∈ table.map Prod.fst, a ≠ b → ∀ pc,
-      Shared.Dom.mem [(a.entry, a.byteSize)] pc →
-      ¬ Shared.Dom.mem [(b.entry, b.byteSize)] pc) :
-    Rel.Gen.PointsHold (M := mach prof) (linkedViewAt (linkedOwner (table.map Prod.fst))) c D s0 w := by
+      Machine.Dom.mem [(a.entry, a.byteSize)] pc →
+      ¬ Machine.Dom.mem [(b.entry, b.byteSize)] pc) :
+    NoCompiler.Rel.Gen.PointsHold (M := mach prof) (linkedViewAt (linkedOwner (table.map Prod.fst))) c D s0 w := by
   apply points_of_linked_table
     (suspended := fun a stack => a.Ready T c table ∧ PointStack T c table D a stack)
     (resume := fun _ caller u => caller.atPoint T u) (bodies f D member) entry pre
@@ -660,53 +663,53 @@ theorem points_of_checked_table {prof : Profile} {f : Fn} {c : Code} {D : Dom32}
     exact ⟨List.mem_map.2 ⟨_, pending.1.member, rfl⟩, checked.1.1, pending.1.pre⟩
 
 /-- The closed program checker supplies the bodies, domains, and linked call transitions for
-    `Rel.Gen.PointsHold` across calls and returns. -/
+    `NoCompiler.Rel.Gen.PointsHold` across calls and returns. -/
 theorem points_of_closed_program {prof : Profile} {f : Fn} {c : Code} {D : Dom32} {T : TokEnv32}
     {ιp : Val} {F : TokFp32} {s0 : State} {fs : List Fn} {w : Nat → Word}
     (checked : Prog.check prof c [] fs = true)
     (member : (f, D) ∈ Prog.frameTable [] fs) (entry : Entry D f.entry s0)
-    (pre : Sig32.Pre f.sig T ιp F s0)
-    (prot : Protected c ((Sig32.spec f.sig T).perm (ιp, F) s0))
-    (covers : ∀ g ∈ (Prog.frameTable [] fs).map Prod.fst, Shared.Dom.sub [(g.entry, g.byteSize)] D)
+    (pre : NoCompiler.ISA.Armv7EM.Typed.Sig32.Pre f.sig T ιp F s0)
+    (prot : Protected c ((NoCompiler.ISA.Armv7EM.Typed.Sig32.spec f.sig T).perm (ιp, F) s0))
+    (covers : ∀ g ∈ (Prog.frameTable [] fs).map Prod.fst, Machine.Dom.sub [(g.entry, g.byteSize)] D)
     (disjoint : ∀ a ∈ (Prog.frameTable [] fs).map Prod.fst,
       ∀ b ∈ (Prog.frameTable [] fs).map Prod.fst, a ≠ b → ∀ pc,
-      Shared.Dom.mem [(a.entry, a.byteSize)] pc →
-      ¬ Shared.Dom.mem [(b.entry, b.byteSize)] pc) :
-    Rel.Gen.PointsHold (M := mach prof)
+      Machine.Dom.mem [(a.entry, a.byteSize)] pc →
+      ¬ Machine.Dom.mem [(b.entry, b.byteSize)] pc) :
+    NoCompiler.Rel.Gen.PointsHold (M := mach prof)
       (linkedViewAt (linkedOwner ((Prog.frameTable [] fs).map Prod.fst))) c D s0 w := by
   obtain ⟨bodies, doms, links⟩ := Prog.closed_frameTable_sound (T := T) checked
   exact points_of_checked_table member entry pre prot bodies doms links covers disjoint
 
-/-- Discharge `Rel.Gen.UniFromG` for two checked closed multi-function programs. -/
+/-- Discharge `NoCompiler.Rel.Gen.UniFromG` for two checked closed multi-function programs. -/
 theorem uniFrom_of_closed_program {prof : Profile} {fL fR : Fn} {cL cR : Code}
     {DL DR : Dom32} {fsL fsR : List Fn} {X : Cert}
     (checkedL : Prog.check prof cL [] fsL = true)
     (checkedR : Prog.check prof cR [] fsR = true)
     (memL : (fL, DL) ∈ Prog.frameTable [] fsL)
     (memR : (fR, DR) ∈ Prog.frameTable [] fsR)
-    (coversL : ∀ g ∈ (Prog.frameTable [] fsL).map Prod.fst, Shared.Dom.sub [(g.entry, g.byteSize)] DL)
-    (coversR : ∀ g ∈ (Prog.frameTable [] fsR).map Prod.fst, Shared.Dom.sub [(g.entry, g.byteSize)] DR)
+    (coversL : ∀ g ∈ (Prog.frameTable [] fsL).map Prod.fst, Machine.Dom.sub [(g.entry, g.byteSize)] DL)
+    (coversR : ∀ g ∈ (Prog.frameTable [] fsR).map Prod.fst, Machine.Dom.sub [(g.entry, g.byteSize)] DR)
     (disjointL : ∀ a ∈ (Prog.frameTable [] fsL).map Prod.fst,
       ∀ b ∈ (Prog.frameTable [] fsL).map Prod.fst, a ≠ b → ∀ pc,
-      Shared.Dom.mem [(a.entry, a.byteSize)] pc →
-      ¬ Shared.Dom.mem [(b.entry, b.byteSize)] pc)
+      Machine.Dom.mem [(a.entry, a.byteSize)] pc →
+      ¬ Machine.Dom.mem [(b.entry, b.byteSize)] pc)
     (disjointR : ∀ a ∈ (Prog.frameTable [] fsR).map Prod.fst,
       ∀ b ∈ (Prog.frameTable [] fsR).map Prod.fst, a ≠ b → ∀ pc,
-      Shared.Dom.mem [(a.entry, a.byteSize)] pc →
-      ¬ Shared.Dom.mem [(b.entry, b.byteSize)] pc)
-    (hu : Rel.Gen.uniOkG
+      Machine.Dom.mem [(a.entry, a.byteSize)] pc →
+      ¬ Machine.Dom.mem [(b.entry, b.byteSize)] pc)
+    (hu : NoCompiler.Rel.Gen.uniOkG
       (linkedViewAt (linkedOwner ((Prog.frameTable [] fsL).map Prod.fst)))
       (linkedViewAt (linkedOwner ((Prog.frameTable [] fsR).map Prod.fst))) X = true)
     {TL TR : TokEnv32} {s : State} {a b : Val × TokFp32}
-    (heL : Entry DL fL.entry s) (hpL : (Sig32.spec fL.sig TL).pre a s)
-    (hkL : Protected cL ((Sig32.spec fL.sig TL).perm a s))
+    (heL : Entry DL fL.entry s) (hpL : (NoCompiler.ISA.Armv7EM.Typed.Sig32.spec fL.sig TL).pre a s)
+    (hkL : Protected cL ((NoCompiler.ISA.Armv7EM.Typed.Sig32.spec fL.sig TL).perm a s))
     (heR : Entry DR fR.entry (s.setPc fR.entry))
-    (hpR : (Sig32.spec fR.sig TR).pre b (s.setPc fR.entry))
-    (hkR : Protected cR ((Sig32.spec fR.sig TR).perm b (s.setPc fR.entry))) :
-    Rel.Gen.UniFromG (M := mach prof) X cL DL cR DR s (s.setPc fR.entry) :=
-  Rel.Gen.uniFromG_of_points
+    (hpR : (NoCompiler.ISA.Armv7EM.Typed.Sig32.spec fR.sig TR).pre b (s.setPc fR.entry))
+    (hkR : Protected cR ((NoCompiler.ISA.Armv7EM.Typed.Sig32.spec fR.sig TR).perm b (s.setPc fR.entry))) :
+    NoCompiler.Rel.Gen.UniFromG (M := mach prof) X cL DL cR DR s (s.setPc fR.entry) :=
+  NoCompiler.Rel.Gen.uniFromG_of_points
     (points_of_closed_program checkedL memL heL hpL hkL coversL disjointL)
     (points_of_closed_program checkedR memR heR hpR hkR coversR disjointR)
     hu
 
-end NoCompiler.Armv7em.Rel
+end NoCompiler.ISA.Armv7EM.Rel

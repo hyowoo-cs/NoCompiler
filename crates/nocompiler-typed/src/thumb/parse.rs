@@ -1,11 +1,11 @@
 //! Typed Thumb-2 assembly parser: labels, `#:` annotations (shared grammar with Thumb register
 //! names), directives, and ARMv7E-M / Thumb-2 instructions.
 
-use crate::syntax::{Annot, SInv, SSig, parse_annot_for};
+use crate::language::syntax::{Annot, SInv, SSig, parse_annot_for};
 use crate::target::Target;
 use std::collections::BTreeMap;
 
-/// ARMv7E-M condition codes (matching `Armv7em.Cond`, 4-bit encoding).
+/// ARMv7E-M condition codes (matching `ISA.Armv7EM.Cond`, 4-bit encoding).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cond {
     Eq = 0,

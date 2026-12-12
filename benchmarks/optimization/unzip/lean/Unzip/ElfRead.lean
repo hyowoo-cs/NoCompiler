@@ -1,8 +1,10 @@
-import NoCompiler.Rel.Replacement.Mixed.DefBinary
+import NoCompiler.Deployment.ELF.RV64.DefBinary
+open NoCompiler.Deployment.Binding NoCompiler.Deployment.ELF.Image
+open NoCompiler.ISA.RV64
 /-!
 # Reading a large ELF file in the kernel
 
-`def_binary` binds an AArch64 function through `Image.parse` and `Image.rvBind` on the file's bytes
+`def_binary` binds an AArch64 function through `NoCompiler.Deployment.ELF.Image.parse` and `NoCompiler.Deployment.Binding.rvBind` on the file's bytes
 (`treeBytes`, the flattening of a `file_tree`). The kernel cannot evaluate those on unzip's 178 KB
 file within 8 GB: every byte access checks the array bound, which computes the length of the
 whole flattened list. Here `decode`/`valid`/`bindCheck` are restated over a byte reader (equal to
@@ -10,8 +12,8 @@ upstream's by `rfl` for any bytes), so the file's reader can be replaced by a tr
 (`getP`, `d` steps a byte) before the kernel evaluates.
 -/
 namespace NoCompiler.Unzip.ElfRead
-open NoCompiler NoCompiler.Deployment NoCompiler.Rel.ReplaceMixedElf
-open NoCompiler.Deployment.Image (Phdr Class Kind)
+open NoCompiler NoCompiler.Deployment NoCompiler.Deployment.ELF.RV64
+open NoCompiler.Deployment.ELF.Image (Phdr Class Kind)
 
 def layoutR : Class → Nat × Nat × Nat × Nat × Nat × Nat
   | .elf64 => (24, 32, 52, 54, 56, 8)
@@ -34,7 +36,7 @@ def decodePhdrR (rd : Nat → Nat → Nat) (cls : Class) (at_ : Nat) : Phdr :=
   | .elf64 => ⟨f 0 4, f 4 4, f 8 8, f 16 8, f 24 8, f 32 8, f 40 8⟩
   | .elf32 => ⟨f 0 4, f 24 4, f 4 4, f 8 4, f 12 4, f 16 4, f 20 4⟩
 
-def decodeR (rd : Nat → Nat → Nat) (bytes : ByteArray) : Image.Image :=
+def decodeR (rd : Nat → Nat → Nat) (bytes : ByteArray) : NoCompiler.Deployment.ELF.Image.Image :=
   let cls := headerClassR rd
   let (en, _, _, _, _, w) := layoutR cls
   { bytes
@@ -47,7 +49,7 @@ def decodeR (rd : Nat → Nat → Nat) (bytes : ByteArray) : Image.Image :=
 
 theorem decodeR_bytes (rd : Nat → Nat → Nat) (b : ByteArray) : (decodeR rd b).bytes = b := rfl
 
-theorem decode_eq (b : ByteArray) : Image.decode b = decodeR (Image.le b) b := rfl
+theorem decode_eq (b : ByteArray) : NoCompiler.Deployment.ELF.Image.decode b = decodeR (NoCompiler.Deployment.ELF.Image.le b) b := rfl
 
 def shapeOkR (rd : Nat → Nat → Nat) (sz : Nat) : Bool :=
   let cls := headerClassR rd
@@ -58,47 +60,47 @@ def shapeOkR (rd : Nat → Nat → Nat) (sz : Nat) : Bool :=
   rd eh 2 == (if cls = .elf32 then 52 else 64) && rd pe 2 == cls.phentsize &&
   decide (0 < phnumR rd ∧ phoffR rd + phnumR rd * cls.phentsize ≤ sz)
 
-def validR (rd : Nat → Nat → Nat) (sz : Nat) (img : Image.Image) : Bool :=
+def validR (rd : Nat → Nat → Nat) (sz : Nat) (img : NoCompiler.Deployment.ELF.Image.Image) : Bool :=
   ((rd 16 2 == 2 || rd 16 2 == 3) && shapeOkR rd sz) &&
   img.phdrs.all (fun p =>
-    if p.type == Image.PT_LOAD then p.validLoad sz img.cls.bits
-    else Image.metadataTypes.contains p.type && p.inBytes sz) &&
-  (img.phdrs.filter (·.type == Image.PT_INTERP)).length ≤ 1 &&
-  Image.pairwiseDisjoint img.loads &&
+    if p.type == NoCompiler.Deployment.ELF.Image.PT_LOAD then p.validLoad sz img.cls.bits
+    else NoCompiler.Deployment.ELF.Image.metadataTypes.contains p.type && p.inBytes sz) &&
+  (img.phdrs.filter (·.type == NoCompiler.Deployment.ELF.Image.PT_INTERP)).length ≤ 1 &&
+  NoCompiler.Deployment.ELF.Image.pairwiseDisjoint img.loads &&
   img.loads.any (fun p => p.executable && p.inFile img.entry)
 
-theorem shape_eq (b : ByteArray) : Image.shapeOk b = shapeOkR (Image.le b) b.size := rfl
+theorem shape_eq (b : ByteArray) : NoCompiler.Deployment.ELF.Image.shapeOk b = shapeOkR (NoCompiler.Deployment.ELF.Image.le b) b.size := rfl
 
-theorem header_eq (b : ByteArray) : Image.headerOk b =
-    ((Image.le b 16 2 == 2 || Image.le b 16 2 == 3) && shapeOkR (Image.le b) b.size) := by
-  unfold Image.headerOk Image.typeOk
+theorem header_eq (b : ByteArray) : NoCompiler.Deployment.ELF.Image.headerOk b =
+    ((NoCompiler.Deployment.ELF.Image.le b 16 2 == 2 || NoCompiler.Deployment.ELF.Image.le b 16 2 == 3) && shapeOkR (NoCompiler.Deployment.ELF.Image.le b) b.size) := by
+  unfold NoCompiler.Deployment.ELF.Image.headerOk NoCompiler.Deployment.ELF.Image.typeOk
   rw [shape_eq]
 
 theorem valid_eq (b : ByteArray) :
-    Image.valid (Image.decode b) = validR (Image.le b) b.size (decodeR (Image.le b) b) := by
-  unfold Image.valid validR
+    NoCompiler.Deployment.ELF.Image.valid (NoCompiler.Deployment.ELF.Image.decode b) = validR (NoCompiler.Deployment.ELF.Image.le b) b.size (decodeR (NoCompiler.Deployment.ELF.Image.le b) b) := by
+  unfold NoCompiler.Deployment.ELF.Image.valid validR
   rw [decode_eq, decodeR_bytes, header_eq]
 
-def byteR (rd8 : Nat → Option UInt8) (img : Image.Image) (a : Nat) : Option UInt8 :=
+def byteR (rd8 : Nat → Option UInt8) (img : NoCompiler.Deployment.ELF.Image.Image) (a : Nat) : Option UInt8 :=
   (img.segmentAt a).map fun p =>
     if a < p.vaddr + p.filesz then (rd8 (p.offset + (a - p.vaddr))).getD 0 else 0
 
-def bindCheckR (rd8 : Nat → Option UInt8) (img : Image.Image) (cb : Image.CodeBytes) : Bool :=
+def bindCheckR (rd8 : Nat → Option UInt8) (img : NoCompiler.Deployment.ELF.Image.Image) (cb : NoCompiler.Deployment.Binding.CodeBytes) : Bool :=
   (List.range cb.bytes.size).all fun i =>
     img.executable (cb.base + i) && byteR rd8 img (cb.base + i) == cb.bytes[i]?
 
-theorem bindCheck_eq (img : Image.Image) (cb : Image.CodeBytes) :
-    Image.bindCheck img cb = bindCheckR (fun i => img.bytes.data[i]?) img cb := rfl
+theorem bindCheck_eq (img : NoCompiler.Deployment.ELF.Image.Image) (cb : NoCompiler.Deployment.Binding.CodeBytes) :
+    NoCompiler.Deployment.Binding.bindCheck img cb = bindCheckR (fun i => img.bytes.data[i]?) img cb := rfl
 
-/-- `Image.le` on a file's bytes, reading through the tree. -/
+/-- `NoCompiler.Deployment.ELF.Image.le` on a file's bytes, reading through the tree. -/
 def leT (d sz : Nat) (t : PTree d) (o : Nat) : Nat → Nat
   | 0 => 0
   | n + 1 => ((if o < sz then getP d t o else none).getD 0).toNat + 256 * leT d sz t (o + 1) n
 
-theorem le_tree (d sz : Nat) (t : PTree d) : ∀ n o, Image.le (treeBytes d sz t) o n = leT d sz t o n
+theorem le_tree (d sz : Nat) (t : PTree d) : ∀ n o, NoCompiler.Deployment.ELF.Image.le (treeBytes d sz t) o n = leT d sz t o n
   | 0, _ => rfl
   | n + 1, o => by
-    simp only [Image.le, leT, treeBytes_get, le_tree d sz t n (o + 1)]
+    simp only [NoCompiler.Deployment.ELF.Image.le, leT, treeBytes_get, le_tree d sz t n (o + 1)]
 
 /-- Leaves `k ..` of `a` and `b` agree, except leaves in `[lo, hi)`. -/
 def sameExcept : (d : Nat) → PTree d → PTree d → Nat → Nat → Nat → Bool

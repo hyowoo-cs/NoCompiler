@@ -30,7 +30,7 @@ In this article I'll walk through what "equivalent" means for machine code, how 
 
 ## 2. What Does "Equivalent" Mean for Machine Code?
 
-### 2.1. Machine States and Finished Runs
+### 2.1 Machine States and Finished Runs
 
 NoCompiler reuses the RISC-V semantics of its memory-safety proof. A machine state is
 
@@ -52,7 +52,7 @@ A finished run $`\mathrm{Run}(c, D, s, s')`$ is the least relation where a final
 \frac{s.pc \in D \quad \mathrm{Step}(c,\top,s,s_1) \quad \mathrm{Run}(c,D,s_1,s')}{\mathrm{Run}(c,D,s,s')}
 ```
 
-### 2.2. What the Caller Can Observe
+### 2.2 What the Caller Can Observe
 
 Two functions are interchangeable if no caller can tell them apart. An observation $`o = (\mathit{outs}, \mathit{zone})`$ names the result registers (e.g. `a0`) and how many stack bytes below the entry `sp` are scratch. Writing $`S_z(s_0)`$ for those $`z`$ bytes:
 
@@ -66,7 +66,7 @@ Two functions are interchangeable if no caller can tell them apart. An observati
 
 Everything else may differ, including scratch registers, dead stack frames, and of course the number of instructions executed. That last freedom is the whole point.
 
-### 2.3. Partial Equivalence
+### 2.3 Partial Equivalence
 
 More formally we say partial equivalence holds between two binaries satisfy the following condition:
 
@@ -88,7 +88,7 @@ graph TD
 ```
 In other words, for any input satisfying the preconditions, if both programs terminate, their observable outcomes are identical.
 
-### 2.4. From Partial to Total: Reusing the Type Checker
+### 2.4 From Partial to Total: Reusing the Type Checker
 
 Partial equivalence says nothing about runs that never finish. An AI-generated version could loop forever while scribbling over memory it does not own, and $`\mathrm{PE}`$ would hold vacuously.
 
@@ -126,7 +126,7 @@ The first says an `int` argument arrives sign-extended, as the RV64 LP64 calling
 
 The Rust front end derives these from the original function's signature, the same one the memory-safety checker reads.
 
-### 3.1. A Running Example: TFLite Micro Requantization
+### 3.1 A Running Example: TFLite Micro Requantization
 
 TensorFlow Lite Micro rescales int32 accumulators with `MultiplyByQuantizedMultiplier`: a saturating, rounding, doubling high multiply followed by a rounding division by a power of two.
 
@@ -184,7 +184,7 @@ nocompiler equiv prove requant_O3.s:MultiplyByQuantizedMultiplier \
 
 ## 4. How the Checker Proves It
 
-### 4.1. Untrusted Search, Trusted Check
+### 4.1 Untrusted Search, Trusted Check
 
 Proving equivalence of arbitrary machine code is undecidable, and asking an SMT solver about a whole optimized function usually times out. NoCompiler splits the work the same way its type checker does:
 
@@ -201,7 +201,7 @@ graph TD
 
 The SMT solvers only search, and no theorem depends on them.
 
-### 4.2. Branchy Code: Path Pairs and Bit-Vectors
+### 4.2 Branchy Code: Path Pairs and Bit-Vectors
 
 For small loop-free kernels like the requantization, Lean enumerates the paths of each side with a symbolic explorer proved sound (`explore_sound`). Each finished path yields a pair $`(t, P)`$: the terms of the observed registers and the path condition, both over the entry registers.
 
@@ -223,7 +223,7 @@ The theorem `bv_equiv` then says:
 
 Each path pair becomes one small bit-vector goal (`pair_i_j`), closed by `bv_decide`, instead of one big query about the whole function.
 
-### 4.3. Loops: Path-Based Certificates
+### 4.3 Loops: Path-Based Certificates
 
 For loops, a certificate pairs *cut points* on both sides, each with a relational invariant: the value of every register on each side, written as a term over the entry registers and the cut's variables. A cut can also say which visit it is, so a loop unrolled twice can meet the original loop at every second iteration.
 
@@ -235,7 +235,7 @@ The checker walks the product program segment by segment and the soundness theor
 
 The certificate $`X`$ is untrusted. The Rust tool infers it by running both functions on shared random inputs, solving for affine relations over $`\mathbb{Z}/2^{64}`$, and letting Lean prune the facts that are not inductive.
 
-### 4.4. Bit-Split Arithmetic and Rewrite Lemmas
+### 4.4 Bit-Split Arithmetic and Rewrite Lemmas
 
 Crypto kernels are the hardest case: a rewrite can split a 128-bit accumulator differently or pre-shift its operands so that no intermediate value of one program appears in the other. A third checker handles straight-line code like this with normal forms for bit-split arithmetic, where carries become telescoping overflow atoms.
 
@@ -243,14 +243,14 @@ When the normal forms are not enough, the gap becomes a **rewrite lemma**: a sma
 
 ## 5. Experiment: Beating `-O3` on Firmware Kernels
 
-### 5.1. Setup
+### 5.1 Setup
 
 - **Kernels:** TensorFlow Lite Micro, libfixmath and ESP-DSP.
 - **Producers:** Claude Sonnet 5.5 and `gpt-6.2-sol`. Both ran in the same harness (Codex CLI) with the same brief and sources, and had **30 minutes per function**.
 - **Baseline:** clang 15 `-O3`, which is also the left side of every proof. For reference, the fastest clang 23 build with `-mtune` set to the modeled core is included.
 - **Cost model:** llvm-mca cycles per call (RV64IM+Zba+Zbb), not hardware measurements.
 
-### 5.2. Results
+### 5.2 Results
 
 SiFive U74 (in-order), llvm-mca cycles per call. Lower is better.
 
@@ -282,7 +282,7 @@ A few things stand out:
 - **Paths matter for branchy code.** The cycle counts are for one stated path. Clang's saturation shortcut in the requantization (15.0 cycles on the U74, 6.3–6.6 on the P670) is still faster than either branchless rewrite on that path.
 - **Newer compilers close only part of the gap.** clang 23 with the right `-mtune` gains up to 31% on the dot product, but on most kernels it matches clang 15.
 
-### 5.3. What Happens When the Rewrite Is Wrong?
+### 5.3 What Happens When the Rewrite Is Wrong?
 
 `gpt-6.2-sol`'s fastest `fix16_lerp16` multiplies the endpoint difference by $`f \ll 48`$ and reads the result from `mulhu`. That is correct only for a fraction $`f < 2^{16}`$. Without that precondition the Rust checker immediately returns a counterexample:
 

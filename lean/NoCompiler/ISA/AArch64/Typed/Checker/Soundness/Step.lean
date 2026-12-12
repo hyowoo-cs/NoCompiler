@@ -1,12 +1,12 @@
-import NoCompiler.Shared.Access
+import NoCompiler.Machine.Memory.Access
 import NoCompiler.ISA.AArch64.Typed.Checker.Soundness.Rules
 
 /-
 Lemma 2, instruction by instruction, and `succs_sound`: the rule for any instruction of the
 profile describes its step.
 -/
-namespace NoCompiler.A64
-open NoCompiler.Typed Arm64
+namespace NoCompiler.ISA.AArch64.Typed
+open NoCompiler.Typed Arm64 NoCompiler.Logic
 
 theorem writeReg64_status (s : Arm64.State) (r : Arm64.Reg) (v : Word) :
     (s.writeReg64 r v).status = s.status := by cases r <;> rfl
@@ -64,8 +64,8 @@ theorem held_range {f : Fn} {E : Env} {P : Perm} {S : Ty} {s : Arm64.State} {ι 
   have hfp : ∀ (G : TokFp), ∀ i < n, c.cap.fp ι G (w + BitVec.ofNat 64 i) := by
     intro G i hi
     refine ⟨b.region ι, by simp [Cap.regions, hk, show c.cap.guard.eval ι = true from hg'], ?_⟩
-    refine (Shared.Region.ofInt_mem_iff (w := 64) h0 hl0 hend _).2 ?_
-    have := Shared.toNat_add_ofNat (A := w) (i := i) (by omega)
+    refine (Machine.Region.ofInt_mem_iff (w := 64) h0 hl0 hend _).2 ?_
+    have := Machine.toNat_add_ofNat (A := w) (i := i) (by omega)
     omega
   rcases List.mem_append.1 hcm with hcm | hcm
   · refine ⟨fun i hi => C.perm c hcm _ (hfp _ i hi), fun hex i hi => C.permW c hcm hex _ (hfp _ i hi),
@@ -82,11 +82,11 @@ theorem capFor_sound {f : Fn} {E : Env} {P : Perm} {S : Ty} {s : Arm64.State} {�
     (C : RuleCtx f E P s ι) (h : Holds f E S s ι) {e : IExpr} {n : Nat} {w : Word}
     (hn : 0 < n) (hw : HasInt ι w e) (hc : f.capFor S e n = true) :
     P.canRead w n ∧ s.mem.canRead w n = true := by
-  unfold Fn.capFor at hc
+  unfold NoCompiler.ISA.AArch64.Typed.Fn.capFor at hc
   obtain ⟨c, hcm, hc⟩ := List.any_eq_true.1 hc
   split at hc
   · rename_i b hk
-    obtain ⟨⟨hg, hlo⟩, hhi⟩ := Generic.Typed.byteAccessCheck_spec.mp hc
+    obtain ⟨⟨hg, hlo⟩, hhi⟩ := NoCompiler.Typed.byteAccessCheck_spec.mp hc
     obtain ⟨hbyte, -, -, -⟩ := held_range C h hcm hk hn hw hg hlo hhi
     exact ⟨hbyte, canRead_of_bytes _ n w (fun i hi => C.mapped _ (hbyte i hi))⟩
   · cases hc
@@ -188,7 +188,7 @@ theorem cbz_sound {f : Fn} {E : Env} {P : Perm} {S : Ty} {s : Arm64.State} {ι :
   have hv := readTy_sound h he
   have hz := zeroW_iff (w := w) hv
   obtain ⟨htj, -⟩ := target_sound hj
-  obtain ⟨hok, hbranch⟩ := Lower.checked_cbz s h.run P w nz rt off
+  obtain ⟨hok, hbranch⟩ := NoCompiler.ISA.AArch64.Lowering.checked_cbz s h.run P w nz rt off
   rw [hbranch]
   refine ⟨hok, by split <;> split <;> exact h.run, ?_⟩
   by_cases h0 : s.readReg w rt = 0#64
@@ -325,4 +325,4 @@ theorem addSub32_lands {f : Fn} {E : Env} {P : Perm} {S : Ty} {s : Arm64.State} 
   exact lands_next hpc (addSubState32_pc _ _ _ _ _)
     (addSubState32_sound h' (ha _ h') (hb _ h') (by simp [setVal]) hw') (setVal_low ι _)
 
-end NoCompiler.A64
+end NoCompiler.ISA.AArch64.Typed

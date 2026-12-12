@@ -506,16 +506,16 @@ for s, base, n, rows, ws, vs in segs:
     write(f"{OUT}/W{s}.lean",
           hdr + "namespace NoCompiler.Unzip.Prog\n\n" + code + "\nend NoCompiler.Unzip.Prog\n")
     write(f"{OUT}/S{s}.lean",
-        hdr + f"import Unzip.Prog.Defs\nimport Unzip.Prog.W{s}\n\nnamespace NoCompiler.Unzip.Prog\nopen NoCompiler NoCompiler.Rel.Replace\n\n"
+        hdr + f"import Unzip.Prog.Defs\nimport Unzip.Prog.W{s}\n\nnamespace NoCompiler.Unzip.Prog\nopen NoCompiler NoCompiler.Rel.Replacement\n\n"
         + f"def seg{s} : Seg L Nat :=\n  ⟨0x{base:x}#64, {n}, {itree(rows)},\n"
-        + f"    A64.instrAt ⟨0x{base:x}#64, wordsL{s}⟩, A64.instrAt ⟨0x{base:x}#64, wordsR{s if not same else ''}{'' if not same else 'L' + str(s)}⟩⟩\n"
+        + f"    NoCompiler.ISA.AArch64.instrAt ⟨0x{base:x}#64, wordsL{s}⟩, NoCompiler.ISA.AArch64.instrAt ⟨0x{base:x}#64, wordsR{s if not same else ''}{'' if not same else 'L' + str(s)}⟩⟩\n"
         .replace("wordsRL", "wordsL")
         + "\nend NoCompiler.Unzip.Prog\n")
 
 imports = "".join(f"import Unzip.Prog.S{s}\n" for s, *_ in segs)
 jtItems = sorted(jt.items())
 write(f"{OUT}/Table.lean",
-    hdr + "import Unzip.Prog.Known\n" + imports + "\nnamespace NoCompiler.Unzip.Prog\nopen NoCompiler NoCompiler.Rel.Replace\n\n"
+    hdr + "import Unzip.Prog.Known\n" + imports + "\nnamespace NoCompiler.Unzip.Prog\nopen NoCompiler NoCompiler.Rel.Replacement\n\n"
     + f"def tree : STree L Nat := {stree(0, nseg)}\n\n"
     + f"def jtTree : JTree := {jtree(jtItems)}\n\n"
     + "def exits : List Word := [%s]\n\n" % ", ".join("0x%x#64" % p for p in sorted(exits))
@@ -537,12 +537,12 @@ for c in range(0, nseg, CHUNK):
     name = f"Check{c // CHUNK}"
     checks.append(name)
     write(f"{OUT}/{name}.lean",
-        hdr + "import Unzip.Prog.Cert\n\nnamespace NoCompiler.Unzip.Prog\nopen NoCompiler NoCompiler.Rel.Replace\n\n"
+        hdr + "import Unzip.Prog.Cert\n\nnamespace NoCompiler.Unzip.Prog\nopen NoCompiler NoCompiler.Rel.Replacement\n\n"
         + body + "end NoCompiler.Unzip.Prog\n")
 
 
 binds = []
-ELFOPEN = "open NoCompiler NoCompiler.Deployment NoCompiler.Rel.ReplaceMixedElf NoCompiler.Unzip.Elf\n\n"
+ELFOPEN = "open NoCompiler NoCompiler.Deployment NoCompiler.Deployment.ELF NoCompiler.Deployment.ELF.RV64 NoCompiler.Unzip.Elf\n\n"
 for c in range(0, nseg, CHUNK):
     body = ""
     for k in range(c, min(c + CHUNK, nseg)):
@@ -577,7 +577,7 @@ def allTerm(lo, hi, nm="ok"):
 
 write(f"{OUT}/All.lean",
     hdr + "".join(f"import Unzip.Prog.{c}\n" for c in checks)
-    + "\nnamespace NoCompiler.Unzip.Prog\nopen NoCompiler NoCompiler.Rel.Replace\n\n"
+    + "\nnamespace NoCompiler.Unzip.Prog\nopen NoCompiler NoCompiler.Rel.Replacement\n\n"
     + "/-- Every segment checked (kernel `decide`, one theorem per segment). -/\n"
     + "theorem allOk : tree.All (fun s => 4 * s.n < 2 ^ 64 ∧ segOkC s = true ∧\n"
     + "    T.codeOk cWL cWR s = true) :=\n  " + allTerm(0, nseg) + "\n\n"
@@ -598,7 +598,7 @@ write(f"{BOUT}/All.lean",
     + "end NoCompiler.Unzip.Prog\n")
 write(f"{OUT}/ProfSegs.lean",
     hdr + "import Unzip.Prog.ProfText\nimport Unzip.Prog.ProfAll\n"
-    + "\nnamespace NoCompiler.Unzip.Prog\nopen NoCompiler NoCompiler.Rel.Replace\n\n"
+    + "\nnamespace NoCompiler.Unzip.Prog\nopen NoCompiler NoCompiler.Rel.Replacement\n\n"
     + "".join(f"theorem ps{k} : ProfSeg seg{k} := ⟨wordsL{k}, rfl, pf{k}⟩\n" for k in range(nseg))
     + "\ntheorem allProf : tree.All ProfSeg :=\n  " + allTerm(0, nseg, "ps") + "\n\n"
     + "/-- **Every aligned pc of `.text` holds an instruction of the profile** (in the original). -/\n"

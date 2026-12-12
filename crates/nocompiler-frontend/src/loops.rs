@@ -3,10 +3,8 @@ use crate::{
     machine::{CondOp, IsaSpec, MachineFunc, MachineOp},
     target::Target,
 };
-use nocompiler_typed::{
-    isa::Reg,
-    lin::{Lin, Names, Var},
-};
+use nocompiler_logic::integer::checked::lin::{Lin, Names, Var};
+use nocompiler_typed::language::Reg;
 use std::{
     borrow::Cow,
     collections::{BTreeMap, BTreeSet},
@@ -864,7 +862,7 @@ fn rename(text: &str, map: &BTreeMap<String, String>) -> String {
 
 #[cfg(test)]
 pub fn annotate(
-    func: &nocompiler_typed::asm::Func,
+    func: &nocompiler_typed::rv64::asm::Func,
     initial: &State,
     names: &mut Names,
     slices: &[Slice],
@@ -1432,7 +1430,7 @@ countdown:
     ret
 .size countdown, .-countdown
 "#;
-        let parsed = nocompiler_typed::asm::parse(source).unwrap();
+        let parsed = nocompiler_typed::rv64::asm::parse(source).unwrap();
         let mut names = Names::default();
         let n = names.fresh("n");
         let mut initial = crate::flow::entry();
@@ -1454,8 +1452,8 @@ countdown:
                 format!("{annotation}{text}\n")
             })
             .collect::<String>();
-        let program = nocompiler_typed::asm::parse(&generated).unwrap();
-        let (_, report) = nocompiler_typed::check::check_program(&program, false);
+        let program = nocompiler_typed::rv64::asm::parse(&generated).unwrap();
+        let (_, report) = nocompiler_typed::rv64::check::check_program(&program, false);
         assert!(report.ok(), "{report:?}");
     }
 
@@ -1480,7 +1478,7 @@ scan:
     ret
 .size scan, .-scan
 "#;
-        let parsed = nocompiler_typed::asm::parse(source).unwrap();
+        let parsed = nocompiler_typed::rv64::asm::parse(source).unwrap();
         let mut names = Names::default();
         let n = names.fresh("n");
         let mut initial = crate::flow::entry();
@@ -1502,8 +1500,8 @@ scan:
                 format!("{annotation}{text}\n")
             })
             .collect::<String>();
-        let instrumented = nocompiler_typed::asm::parse(&generated).unwrap();
-        let (_, report) = nocompiler_typed::check::check_program(&instrumented, false);
+        let instrumented = nocompiler_typed::rv64::asm::parse(&generated).unwrap();
+        let (_, report) = nocompiler_typed::rv64::check::check_program(&instrumented, false);
         assert!(report.ok(), "{report:?}");
     }
 
@@ -1522,7 +1520,7 @@ read:
     ret
 .size read, .-read
 "#;
-        let parsed = nocompiler_typed::asm::parse(source).unwrap();
+        let parsed = nocompiler_typed::rv64::asm::parse(source).unwrap();
         let mut names = Names::default();
         let p = names.fresh("p");
         let mut initial = crate::flow::entry();
@@ -1545,8 +1543,8 @@ read:
                 format!("{annotation}{text}\n")
             })
             .collect::<String>();
-        let instrumented = nocompiler_typed::asm::parse(&generated).unwrap();
-        let (_, report) = nocompiler_typed::check::check_program(&instrumented, false);
+        let instrumented = nocompiler_typed::rv64::asm::parse(&generated).unwrap();
+        let (_, report) = nocompiler_typed::rv64::check::check_program(&instrumented, false);
         assert!(report.ok(), "{report:?}");
     }
 

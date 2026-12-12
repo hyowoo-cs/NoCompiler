@@ -8,12 +8,13 @@ import NoCompiler.ISA.Armv7EM.Rel.Main
 refuted, as RV64's `Rel.checkVH` (`decH`). `nocompiler_equiv X assuming hs` uses it on ARMv7E-M
 (`Tactic/Armv7EM.lean`).
 -/
-namespace NoCompiler.Armv7em.Rel
+namespace NoCompiler.ISA.Armv7EM.Rel
+open NoCompiler.ISA.Armv7EM.Typed
 open NoCompiler.Rel
 
 def checkVH (prof : Profile) (cL : Code) (DL : Dom32) (eL : Addr32)
     (cR : Code) (DR : Dom32) (eR : Addr32) (X : Cert) (hs : HandRefs) : Bool :=
-  Rel.Gen.checkWith (isa prof) (decH hs (refutesV X.table)) keepRegs
+  NoCompiler.Rel.Gen.checkWith (isa prof) (decH hs (refutesV X.table)) keepRegs
     cL DL (eL.zeroExtend 64) cR DR (eR.zeroExtend 64) X
 
 theorem checkVH_sound {prof : Profile} {cL cR : Code} {DL DR : Dom32} {eL eR : Addr32} {X : Cert}
@@ -21,4 +22,4 @@ theorem checkVH_sound {prof : Profile} {cL cR : Code} {DL DR : Dom32} {eL eR : A
     (hh : HandOk hs) : PartialEquiv prof cL DL eL cR DR eR (Pre prof X) (obsOf X) :=
   checkWith_sound (decH_sound hh (refutesV_sound ht)) h
 
-end NoCompiler.Armv7em.Rel
+end NoCompiler.ISA.Armv7EM.Rel

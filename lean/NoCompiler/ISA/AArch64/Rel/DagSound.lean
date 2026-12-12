@@ -1,6 +1,6 @@
 import NoCompiler.ISA.AArch64.Rel.Dag
-import NoCompiler.Rel.Symbolic.DagSound
-import NoCompiler.Rel.Symbolic.DagNSound
+import NoCompiler.Rel.Symbolic.Dag.LinSound
+import NoCompiler.Machine.BytesMul
 
 /-!
 # Soundness of the AArch64 shared-graph checker (`dagA_sound`)
@@ -17,10 +17,10 @@ that side's memory term. The general checker's symbolic step is sound (`sym_soun
 instruction here produces a side that agrees with the one the symbolic step produces
 (`dStep_agree`), so the machine state after the instruction is represented as well.
 -/
-namespace NoCompiler.A64.Rel.Dag
+namespace NoCompiler.ISA.AArch64.Rel.Dag
+open NoCompiler.ISA.AArch64.Typed
 open NoCompiler NoCompiler.Rel Arm64
-open NoCompiler.Rel.Dag (Lin insT sumT carryW wrOf memOf eval_const eval_atom eval_add eval_scale
-  eval_sub eval_isConst Lin.eval_congr carry_ult carryW_comm)
+open NoCompiler.Rel.Dag (eval_const eval_atom eval_add eval_scale eval_sub Lin insT sumT carryW wrOf memOf eval_isConst Lin.eval_congr carry_ult carryW_comm)
 
 /-! ## Atoms and tables -/
 
@@ -202,7 +202,7 @@ theorem keeps_sound {m : Word} {u : Nat} (h : keeps m u = true) {x : Word} (hx :
     simp [this]
 
 theorem mulhUU_toNat' (x y : Word) : (mulhUU x y).toNat = x.toNat * y.toNat / 2 ^ 64 :=
-  NoCompiler.Rel.DagN.mulhUU_toNat x y
+  NoCompiler.Machine.Bytes.mulhUU_toNat x y
 
 theorem natSum_le (v : Nat → Word) (B : Array Nat) :
     ∀ is : List Nat, BndOn v B is → natSum v is ≤ (is.map fun i => B.getD i top).sum
@@ -540,8 +540,8 @@ theorem regionOf_spec {R : List DRegion} {r : Nat} {k : Word} {n i : Nat}
   NoCompiler.Rel.Dag.regionOf_spec h
 
 /-- The entry registers (31 is sp) and memory of a state, the atoms' `e` and `m`. -/
-abbrev eOf (s0 : Arm64.State) : Nat → Word := (Rel.Gen.entryEnv (M := mach) s0).w
-abbrev mOf (s0 : Arm64.State) : Mem := (Rel.Gen.entryEnv (M := mach) s0).m 0
+abbrev eOf (s0 : Arm64.State) : Nat → Word := (NoCompiler.Rel.Gen.entryEnv (M := mach) s0).w
+abbrev mOf (s0 : Arm64.State) : Mem := (NoCompiler.Rel.Gen.entryEnv (M := mach) s0).m 0
 
 section
 variable (s0 : Arm64.State) {F : Array Atom} {B : Array Nat} (hw : wfTab F B = true)
@@ -660,4 +660,4 @@ theorem readFoot_spec {T : Array Atom} (hT : Prefix T F) (a : Lin) (w : Nat) (hw
 
 end
 
-end NoCompiler.A64.Rel.Dag
+end NoCompiler.ISA.AArch64.Rel.Dag

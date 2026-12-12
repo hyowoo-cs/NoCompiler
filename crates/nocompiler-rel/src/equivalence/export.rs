@@ -2,10 +2,10 @@
 
 #![allow(unused_imports)]
 
-use crate::{rules, sigpre};
-use nocompiler_typed::{
+use crate::{checker::sigpre, isa::rv64::rules};
+use nocompiler_proof::{
+    axioms::{AxiomPolicy, Evidence},
     lean_runtime::{self, Completion, Limits, Mode, Run},
-    prove::{AxiomPolicy, Evidence},
 };
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -15,7 +15,7 @@ use std::process::Command;
 use std::time::Instant;
 
 #[allow(unused_imports)]
-use crate::prove::*;
+use crate::equivalence::*;
 
 // ---------------------------------------------------------------------------------------------
 // Lean modules
@@ -47,7 +47,7 @@ pub(crate) fn code_def(name: &str, s: &Side, typed: bool) -> String {
 pub fn header(l: &Side, r: &Side, typed: bool, import: &str) -> String {
     let mut parts = vec![format!("import {import}")];
     if typed {
-        parts.push("import NoCompiler.Typed.Checker.Soundness".into());
+        parts.push("import NoCompiler.ISA.RV64.Typed.Checker.Soundness".into());
     }
     parts.push("set_option maxRecDepth 200000".into());
     parts.push("set_option maxHeartbeats 0".into());
@@ -60,16 +60,20 @@ pub fn header(l: &Side, r: &Side, typed: bool, import: &str) -> String {
     }
     parts.extend([
         "namespace RelCheck".into(),
-        "open NoCompiler NoCompiler.Rel".into(),
+        "open NoCompiler NoCompiler.ISA.RV64 NoCompiler.Rel NoCompiler.ISA.RV64.Rel".into(),
         String::new(),
     ]);
     if typed {
         let (_, nl, il) = l.export.as_ref().unwrap();
         let (_, nr, ir) = r.export.as_ref().unwrap();
         parts.push(format!("open {nl} in\ndef sigL : Typed.Sig := sig_{il}"));
-        parts.push(format!("open {nl} in\ndef fnL : Typed.Fn := fn_{il}"));
+        parts.push(format!(
+            "open {nl} in\ndef fnL : ISA.RV64.Typed.Fn := fn_{il}"
+        ));
         parts.push(format!("open {nr} in\ndef sigR : Typed.Sig := sig_{ir}"));
-        parts.push(format!("open {nr} in\ndef fnR : Typed.Fn := fn_{ir}"));
+        parts.push(format!(
+            "open {nr} in\ndef fnR : ISA.RV64.Typed.Fn := fn_{ir}"
+        ));
     }
     parts.push(code_def("L", l, typed));
     parts.push(code_def("R", r, typed));
@@ -272,24 +276,24 @@ pub(crate) fn note_unsafe(l: &Side, r: &Side, res: &mut Map<String, Value>) {
 pub(crate) fn safe_thms(n: bool) -> String {
     let (extra, call) = if n {
         (
-            "theorem inputs_ok : C.inputs.all (DagSig.sigInputOk fnL.sig) = true := by native_decide\n",
-            "DagSig.dagN_equiv_of_typed chkL chkR rfl rfl (by decide) (by decide) rules_valid dagN_ok reg_ok inputs_ok",
+            "theorem inputs_ok : C.inputs.all (NoCompiler.ISA.RV64.Rel.DagSig.sigInputOk fnL.sig) = true := by native_decide\n",
+            "NoCompiler.ISA.RV64.Rel.DagSig.dagN_equiv_of_typed chkL chkR rfl rfl (by decide) (by decide) rules_valid dagN_ok reg_ok inputs_ok",
         )
     } else {
         (
             "",
-            "DagSig.dag_equiv_of_typed chkL chkR rfl rfl (by decide) (by decide) dag_ok reg_ok",
+            "NoCompiler.ISA.RV64.Rel.DagSig.dag_equiv_of_typed chkL chkR rfl rfl (by decide) (by decide) dag_ok reg_ok",
         )
     };
     format!(
         "
 theorem chkL : fnL.check codeL = true := by native_decide
 theorem chkR : fnR.check codeR = true := by native_decide
-theorem reg_ok : DagSig.sigRegionsOk fnL.sig C.regions = true := by native_decide
+theorem reg_ok : NoCompiler.ISA.RV64.Rel.DagSig.sigRegionsOk fnL.sig C.regions = true := by native_decide
 {extra}
 /-- Both functions finish, meet their signatures (so both are memory safe), and agree on what
     the caller observes. -/
-theorem total_equiv (T : Typed.TokEnv) (s : State) (a b : Typed.Val × Typed.TokFp)
+theorem total_equiv (T : Typed.TokEnv) (s : State) (a b : Logic.Val × Typed.TokFp)
     (heL : Entry DL eL s) (hpL : fnL.sig.Pre T a.1 a.2 s)
     (heR : Entry DR eR (s.setPc eR)) (hpR : fnR.sig.Pre T b.1 b.2 (s.setPc eR)) :
     (∃ sL sR, Run codeL DL s sL ∧ Run codeR DR (s.setPc eR) sR) ∧

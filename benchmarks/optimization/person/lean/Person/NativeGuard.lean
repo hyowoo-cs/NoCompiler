@@ -1,11 +1,11 @@
 import Lean
-import Person.RqFastL4Region
+import Person.Requant.Region
 import NoCompiler.Rel.Checker.Smt
 
 /-!
 # person: the guard on `native_decide`
 
-The region's checks (`checkVH`, the table, the typed checks, `Person.RqFastL4Region`) are decided by
+The region's checks (`checkVH`, the table, the typed checks, `Person.Requant.Region`) are decided by
 `native_decide`. That trusts the compiled code. Where a definition has `@[implemented_by]` or
 `@[extern]`, the code is the implementation, not the definition the theorem talks about (e.g.
 `refutesSMT` in Rel/Checker/Smt.lean calls an SMT solver; Rel/Certificate/Infer.lean has several).
@@ -85,7 +85,7 @@ elab "#native_guard " ids:ident* : command => do
 end Person.NativeGuard
 
 /-! The region's native checks. -/
-#native_guard Person.RqFastL4.rel_ok Person.RqFastL4.tab_ok Person.RqFastL4.region_equiv
+#native_guard Person.Requant.Relation.rel_ok Person.Requant.Table.tab_ok Person.Requant.Region.region_equiv
 
 /-! Negative: `refutesSMT` is `implemented_by` (an SMT solver call). -/
 /--

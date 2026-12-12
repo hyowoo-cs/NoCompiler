@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Regression set for code with forward branches and int32 preconditions: TFLite Micro's
-# MultiplyByQuantizedMultiplier (double rounding) and RoundingDivideByPOT (examples/rel/tflm,
+# MultiplyByQuantizedMultiplier (double rounding) and RoundingDivideByPOT (benchmarks/equivalence/tflm,
 # extracted at TFLM 57bd10c; hand rewrites by an LLM). Rewrites must be shown equal to clang's
 # -O3 output under the contract (int32 arguments sign-extended, shift/exponent in range);
 # broken ones and missing preconditions must not be.
 #
 #   crates/nocompiler-rel/tests/tflm.sh
 #
-# TFLM_LEAN=1 also has `nocompiler-rel prove --bv` (the engine of nocompiler equiv prove) prove each pair in Lean (symbolic execution of both ELFs,
+# TFLM_LEAN=1 also has `nocompiler-rel check --strategy bitvector` (the engine of nocompiler equiv prove) prove each pair in Lean (symbolic execution of both ELFs,
 # then bv_decide per pair of paths, Rel/BvEquiv.lean): a theorem for the equal pairs, none for the
 # others. One Lean job at a time, under REL_MEM (8G).
 #
@@ -19,13 +19,13 @@
 # started after the suite's budget is spent fails as "suite budget", and no case runs past it.
 set -u
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
-EX=$ROOT/examples/rel/tflm
+EX=$ROOT/benchmarks/equivalence/tflm
 BIN=$ROOT/target/release/nocompiler-rel
 (cd "$ROOT" && cargo build --release -q -p nocompiler-rel) || exit 2
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 link() { # SRC.s:FUNC TAG -> elf:entry:size
-  "$BIN" link "$1" "$TMP/$2" "$2"
+  "$BIN" dev link "$1" "$TMP/$2" "$2"
 }
 export ROOT
 CASE=${REL_CASE_SECS:-60}
@@ -54,7 +54,7 @@ case_() {
   L=$(link "$EX/$l:$fn" "L_${l%.s}") || { echo "FAIL link $l"; record 0; return; }
   R=$(link "$EX/$r:$fn" "R_${r%.s}_$want") || { echo "FAIL link $r"; record 0; return; }
   t0=$(date +%s.%N)
-  out=$(timeout "$LIM" "$BIN" check --left "$L" --right "$R" --outs 10 --zone 512 "$@" 2>&1 | head -1)
+  out=$(timeout "$LIM" "$BIN" dev check-ranges --left "$L" --right "$R" --outs 10 --zone 512 "$@" 2>&1 | head -1)
   t1=$(date +%s.%N)
   # anything else (a timeout prints nothing, an error something else) fails either way
   case "$out" in equal*) got=equal ;; "not shown equal"*) got=rejected ;; *) got="error/timeout" ;; esac
@@ -64,7 +64,7 @@ case_() {
     local th
     budget "$LEAN_CASE" "$l vs $r (Lean theorem)" || return
     t0=$(date +%s.%N)
-    th=$(timeout "$LIM" "$BIN" prove "$EX/$l:$fn" "$EX/$r:$fn" --outs a0 --bv "$@" 2>&1 | tail -1 |
+    th=$(timeout "$LIM" "$BIN" check "$EX/$l:$fn" "$EX/$r:$fn" --outs a0 --strategy bitvector "$@" 2>&1 | tail -1 |
       grep -o '"verdict": *"[^"]*"' | head -1 | sed 's/.*: *"\(.*\)"/\1/')
     th=${th:-error}
     t1=$(date +%s.%N)
@@ -84,10 +84,10 @@ case_ $RD rdpot_O3.s rdpot_widened.s  equal    --sext a0,a1 --range a1:0:31
 case_ $RD rdpot_O3.s rdpot_rotate.s   equal    --sext a0,a1 --range a1:0:31
 case_ $RD rdpot_O3.s rdpot_rotate.s   rejected --sext a0,a1
 case_ $RD rdpot_O3.s rdpot_bad.s      rejected --sext a0,a1 --range a1:0:31
-# libfixmath fix16_mul (examples/rel/fixmath; Q16.16, int32 arguments). The -O3 baseline has a
+# libfixmath fix16_mul (benchmarks/equivalence/fixmath; Q16.16, int32 arguments). The -O3 baseline has a
 # backward jump to a shared return block: acyclic, so it is explored like a forward branch.
 FX=fix16_mul
-EX=$ROOT/examples/rel/fixmath
+EX=$ROOT/benchmarks/equivalence/fixmath
 case_ $FX fix16_mul_O3.s fix16_mul_O3.s          equal    --sext a0,a1
 case_ $FX fix16_mul_O3.s fix16_mul_branchless.s  equal    --sext a0,a1
 case_ $FX fix16_mul_O3.s fix16_mul_compact.s     equal    --sext a0,a1

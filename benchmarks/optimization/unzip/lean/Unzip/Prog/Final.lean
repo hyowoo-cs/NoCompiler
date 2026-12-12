@@ -13,11 +13,11 @@ namespace NoCompiler.Unzip.Prog
 open NoCompiler NoCompiler.Deployment NoCompiler.Core NoCompiler.Unzip.Elf
 
 theorem unzip_text_elf (hbd : HBind) :
-    Image.parse Orig.bytes = some Orig.image ∧ Image.parse Patched.bytes = some Patched.image ∧
-    (∀ m : Arm64.Memory, Image.Holds Orig.image 0 (A64.Rel.view m) → Image.HoldsExec Orig.image 0 m →
+    NoCompiler.Deployment.ELF.Image.parse Orig.bytes = some Orig.image ∧ NoCompiler.Deployment.ELF.Image.parse Patched.bytes = some Patched.image ∧
+    (∀ m : Arm64.Memory, NoCompiler.Deployment.Binding.Holds Orig.image 0 (NoCompiler.ISA.AArch64.Rel.view m) → NoCompiler.Deployment.Binding.HoldsExec Orig.image 0 m →
       ∀ p i, cWL p = some i → ∃ w, m.read32 p = w ∧ m.canExec p 4 = true ∧ Arm64.decode w = some i) ∧
-    (∀ m : Arm64.Memory, Image.Holds Patched.image 0 (A64.Rel.view m) →
-      Image.HoldsExec Patched.image 0 m →
+    (∀ m : Arm64.Memory, NoCompiler.Deployment.Binding.Holds Patched.image 0 (NoCompiler.ISA.AArch64.Rel.view m) →
+      NoCompiler.Deployment.Binding.HoldsExec Patched.image 0 m →
       ∀ p i, cWR p = some i → ∃ w, m.read32 p = w ∧ m.canExec p 4 = true ∧ Arm64.decode w = some i) ∧
     (∀ i, (i < 0xcb0c ∨ 0xcc30 ≤ i) → Orig.bytes.data[i]? = Patched.bytes.data[i]?) ∧
     ∀ (l0 : Arm64.State) (m : Arm64.Memory), Hyps (Reached l0) → l0.pc = 0x21b404#64 → MemZ Zc l0.mem m →

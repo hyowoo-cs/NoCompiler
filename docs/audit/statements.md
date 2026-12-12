@@ -2,7 +2,7 @@
 
 A theorem is only as good as its statement: a hypothesis that quietly assumes what the checker should establish would make it vacuous. The statement audit lists every public end-to-end theorem in [`statements.toml`](statements.toml) with each hypothesis's name, Lean type, category and source, and CI fails when the theorems Lean actually elaborated disagree with the file or when a hypothesis is in a forbidden category.
 
-## Categories
+## 1. Categories
 
 | Category | Allowed | Meaning |
 |---|---|---|
@@ -15,11 +15,11 @@ A theorem is only as good as its statement: a hypothesis that quietly assumes wh
 
 Only proposition binders count as hypotheses; data binders are universally quantified variables. These categories are the audit's; a proof report groups the same hypotheses into the coarser kinds of [trust.md](../trust.md).
 
-## What the audit checks
+## 2. What the audit checks
 
 The audit fails when a listed theorem does not exist; when its hypotheses (names, order, types as Lean pretty-prints them) differ from the file; when a hypothesis is in a forbidden or unknown category or has no source; when a `certificate-check` hypothesis is not of the form `… = true`; when a hypothesis's type equals the conclusion or one of its conjuncts; when a hypothesis is headed by a checker-internal constant (such as `PartialEquiv` or `Exec`); and, for a theorem the CLI generates per input, when the checked-in instance differs from the generator's template, so that it no longer witnesses what the tool emits. Templates no checked-in instance witnesses are printed as `not covered:`.
 
-## Adding or changing a public theorem
+## 3. Adding or changing a public theorem
 
 1. Build its module: `nc-lean lake build <Module>` (in `lean/`).
 2. Print a skeleton: `cargo run --release -p nocompiler-audit -- skeleton <Module> <Theorem>…`

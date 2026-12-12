@@ -1,79 +1,40 @@
-import NoCompiler.Typed.Checker
-import NoCompiler.Typed.Checker.ArithDefs
-import NoCompiler.Typed.Checker.ArithExt
-import NoCompiler.Typed.Checker.Base
-import NoCompiler.Typed.Checker.Bytes
-import NoCompiler.Typed.Checker.BytesMul
-import NoCompiler.Typed.Checker.CtlFlow
-import NoCompiler.Typed.Checker.Ecall
-import NoCompiler.Typed.Checker.Lin
-import NoCompiler.Typed.Checker.Link
-import NoCompiler.Typed.Checker.Presburger
-import NoCompiler.Typed.Checker.Prog
-import NoCompiler.Typed.Checker.Search
-import NoCompiler.Typed.Checker.Soundness
-import NoCompiler.Typed.Checker.Soundness.Addr
-import NoCompiler.Typed.Checker.Soundness.Arith
-import NoCompiler.Typed.Checker.Soundness.ArithBase
-import NoCompiler.Typed.Checker.Soundness.ArithCmp
-import NoCompiler.Typed.Checker.Soundness.ArithConst
-import NoCompiler.Typed.Checker.Soundness.ArithDiv
-import NoCompiler.Typed.Checker.Soundness.ArithExt
-import NoCompiler.Typed.Checker.Soundness.ArithFacts
-import NoCompiler.Typed.Checker.Soundness.ArithI
-import NoCompiler.Typed.Checker.Soundness.ArithMul
-import NoCompiler.Typed.Checker.Soundness.ArithSh
-import NoCompiler.Typed.Checker.Soundness.Branch
-import NoCompiler.Typed.Checker.Soundness.Call
-import NoCompiler.Typed.Checker.Soundness.CallCaps
-import NoCompiler.Typed.Checker.Soundness.CallFresh
-import NoCompiler.Typed.Checker.Soundness.CallKept
-import NoCompiler.Typed.Checker.Soundness.CallPost
-import NoCompiler.Typed.Checker.Soundness.CallPre
-import NoCompiler.Typed.Checker.Soundness.CallSpec
-import NoCompiler.Typed.Checker.Soundness.CallStep
-import NoCompiler.Typed.Checker.Soundness.CallTok
-import NoCompiler.Typed.Checker.Soundness.CallUnits
-import NoCompiler.Typed.Checker.Soundness.Congr
-import NoCompiler.Typed.Checker.Soundness.CtlFlow
-import NoCompiler.Typed.Checker.Soundness.Ecall
-import NoCompiler.Typed.Checker.Soundness.Edge
-import NoCompiler.Typed.Checker.Soundness.Frame
-import NoCompiler.Typed.Checker.Soundness.FrameGeom
-import NoCompiler.Typed.Checker.Soundness.FramePop
-import NoCompiler.Typed.Checker.Soundness.FramePush
-import NoCompiler.Typed.Checker.Soundness.FrameSlot
-import NoCompiler.Typed.Checker.Soundness.Inv
-import NoCompiler.Typed.Checker.Soundness.Link
-import NoCompiler.Typed.Checker.Soundness.LinkedPoint
-import NoCompiler.Typed.Checker.Soundness.Mem
-import NoCompiler.Typed.Checker.Soundness.MemAccess
-import NoCompiler.Typed.Checker.Soundness.MemLoad
-import NoCompiler.Typed.Checker.Soundness.MemStore
-import NoCompiler.Typed.Checker.Soundness.PointStep
-import NoCompiler.Typed.Checker.Soundness.Prog
-import NoCompiler.Typed.Checker.Soundness.Rank
-import NoCompiler.Typed.Checker.Soundness.Rename
-import NoCompiler.Typed.Checker.Soundness.Ret
-import NoCompiler.Typed.Checker.Soundness.Runner
-import NoCompiler.Typed.Checker.Soundness.Step
-import NoCompiler.Typed.Checker.Soundness.TrackArgs
-import NoCompiler.Typed.Checker.Soundness.TrackCerts
-import NoCompiler.Typed.Checker.Soundness.TrackStep
-import NoCompiler.Typed.Checker.Soundness.Values
-import NoCompiler.Typed.Checker.Soundness.Word
-import NoCompiler.Typed.Checker.Soundness.WordFacts
+import NoCompiler.Machine.Bytes
+import NoCompiler.Logic.Certificate
+import NoCompiler.Logic.Integer.Presburger
+import NoCompiler.Logic.Integer.Search
+import NoCompiler.Typed.Soundness.Word
 import NoCompiler.Typed.Checker.Track
 import NoCompiler.Typed.Checker.TrackFill
 import NoCompiler.Typed.Checker.TrackTwo
-import NoCompiler.Typed.ExitPolicy
+import NoCompiler.Typed.Language.ExitPolicy
+import NoCompiler.Typed.Semantics.Ends
 import NoCompiler.Typed.Interface
-import NoCompiler.Typed.Lang
-import NoCompiler.Typed.Sem
-import NoCompiler.Typed.SemPartial
-import NoCompiler.Typed.SigCompare
+import NoCompiler.Typed.Point.Facts
+import NoCompiler.Typed.Language.Basic
+import NoCompiler.Typed.Semantics.Capability
+import NoCompiler.Typed.Semantics.Signature
+import NoCompiler.Typed.Point.Basic
+import NoCompiler.Typed.Point.Affine
+import NoCompiler.Typed.Point.Access
+import NoCompiler.Typed.Point.Bindings
+import NoCompiler.Typed.Point.Held
+import NoCompiler.Typed.Point.Memory
+import NoCompiler.Typed.Point.Program
+import NoCompiler.Typed.Point.Scalar
+import NoCompiler.Typed.Point.Slots
+import NoCompiler.Typed.Point.Store
+import NoCompiler.Typed.Semantics.SigCompare
+import NoCompiler.Typed.Checker.Call
+import NoCompiler.Typed.Point.Capability
+import NoCompiler.Typed.Soundness.Address
+import NoCompiler.Typed.Soundness.Call
+import NoCompiler.Typed.Soundness.State
 
 /-!
-`NoCompiler.Typed`: the signature language, its meaning, and the RV64 typed checker with
-its soundness proof (`Typed/Checker`). Entry module: imports every `NoCompiler/Typed/` module.
+`NoCompiler.Typed`: the ISA-independent typed layer: the signature language
+(`Typed/Language`) and its meaning (`Typed/Semantics`), the checker parts every ISA shares
+(`Typed/Checker`: state, calls, addresses, tracked cells) with their soundness
+(`Typed/Soundness`), the generic point types and transfer (`Typed/Point`, with the point facts
+the relational checker reads, `Typed/Point/Facts`). The per-ISA typed checkers are
+`NoCompiler.ISA.<ISA>.Typed`. Entry module: imports every `NoCompiler/Typed/` module.
 -/

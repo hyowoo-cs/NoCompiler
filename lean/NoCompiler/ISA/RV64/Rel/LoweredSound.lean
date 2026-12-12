@@ -1,24 +1,28 @@
 import NoCompiler.ISA.RV64.Rel.Lowered
 import NoCompiler.Rel.Checker.Gen.Sound
 import NoCompiler.ISA.RV64.Rel.SoundStep
+import NoCompiler.ISA.RV64.Rel.Checker.Uni
+open NoCompiler.ISA.RV64
+open NoCompiler.ISA.RV64.Rel
 
 /-!
 Soundness of the RV64 symbolic step read off the lowering (`Rel/Lowered.lean`): RV64 as a
 machine of the generic relational checker (`mach`), the domain's transfers (`flow_sound`, a
-`Generic.Rel.Symbolic.Sound`), and `sym : Gen.Sym mach isa` by `Generic.Rel.sym_sound`. The only
+`NoCompiler.Rel.Symbolic.MicroOp.Symbolic.Sound`), and `sym : Gen.Sym mach isa` by `NoCompiler.Rel.Symbolic.MicroOp.sym_sound`. The only
 RV64 instruction semantics used directly are the three cases with no lowered successor
 (`unimp`, misaligned `jal`/`jalr` constant targets).
 -/
-namespace NoCompiler.Rel.Lowered
+namespace NoCompiler.ISA.RV64.Rel.Lowered
+open NoCompiler.Rel
 
-open NoCompiler.Shared
-open NoCompiler.RV64.Lower (Opaque Aux view)
+open NoCompiler.Machine
+open NoCompiler.ISA.RV64.Lowering (Opaque Aux view)
 
 /-- RV64, as the generic checker's soundness proof sees it. -/
 def mach : Gen.Mach where
   S := State
   step c := Step c Perm.top
-  inDom := Shared.Dom.mem
+  inDom := Machine.Dom.mem
   pc s := s.pc
   live s := s.exit = none
   reg := regN
@@ -149,7 +153,7 @@ theorem regShW_sound (h : Holds ρ q m) {e : VExp 64 LReg} {t : Tm} (ht : regShW
     subst_vars
     cases op <;> simp [regShift] at hop <;> subst hop <;>
       simp [NoCompiler.Rel.nf_W, evalR, VExp.eval, BinOp.eval, ha, hb,
-        NoCompiler.RV64.Lower.and63_toNat, NoCompiler.RV64.Lower.nat_and63]
+        NoCompiler.ISA.RV64.Lowering.and63_toNat, NoCompiler.ISA.RV64.Lowering.nat_and63]
   · cases ht
 
 theorem notArgW_sound (h : Holds ρ q m) {e : VExp 64 LReg} {t : Tm} (ht : notArgW q e = some t) :
@@ -232,7 +236,7 @@ theorem branchOp_sound {c : CExp 64 LReg} {op : BrOp} {a b : VExp 64 LReg}
   unfold branchOp at h
   split at h <;> cases h <;> simp [CExp.eval, evalBr, bne]
 
-theorem cond_sound (h : Holds ρ q m) {c : CExp 64 LReg} {v : Generic.Rel.Cond Tm}
+theorem cond_sound (h : Holds ρ q m) {c : CExp 64 LReg} {v : NoCompiler.Rel.Symbolic.MicroOp.Cond Tm}
     (hc : flowCond q c = some v) :
     (match v with | .known b => b | .term test => test.B ρ) = c.eval m := by
   simp only [flowCond, Option.bind_eq_some_iff, Option.map_eq_some_iff] at hc
@@ -303,7 +307,7 @@ theorem okJump_sound (h : Holds ρ q m) {T : Tm} (hok : okJump T = true) :
     subst hok
     simp only [Tm.W_var]
     rw [and_not_one_of_aligned h.ret]
-    exact (NoCompiler.RV64.Lower.and3_eq_zero _).mpr h.ret
+    exact (NoCompiler.ISA.RV64.Lowering.and3_eq_zero _).mpr h.ret
   | lit w =>
     simp only [okJump, beq_iff_eq] at hok
     simpa using hok
@@ -398,8 +402,8 @@ theorem Holds.setPc (h : Holds ρ q m) {e : VExp 64 LReg} {o : Option Word}
 
 theorem flow_sound {ld : LdOp → Tm → Tm → Tm}
     (hld : ∀ op m a, (ld op m a).eval ρ = (Tm.ld op m a).eval ρ) :
-    @Generic.Rel.Symbolic.Sound 64 LReg Opaque Aux Tm FlowState RV64.Lower.isa.decR (flow ld)
-      RV64.Lower.sem (fun c => c.B ρ) (Holds ρ) where
+    @NoCompiler.Rel.Symbolic.MicroOp.Symbolic.Sound 64 LReg Opaque Aux Tm FlowState NoCompiler.ISA.RV64.Lowering.isa.decR (flow ld)
+      NoCompiler.ISA.RV64.Lowering.sem (fun c => c.B ρ) (Holds ρ) where
   step := by
     intro q q' op m t es h hs hm
     change flowStep ld q op = some q' at hs
@@ -443,14 +447,14 @@ theorem flow_sound {ld : LdOp → Tm → Tm → Tm}
         | none => cases hs; exact h.clear _
         | some r =>
           change (if r.val = 0 then none else (word q a).bind fun A =>
-            (Generic.Rel.loadTerm ld acc q.side.mem A).map fun v =>
+            (NoCompiler.Rel.Symbolic.MicroOp.loadTerm ld acc q.side.mem A).map fun v =>
               setSide q (Gen.set q.side r.val v)) = some q' at hs
           split at hs
           · cases hs
           · obtain ⟨A, hA, hs⟩ := Option.bind_eq_some_iff.mp hs
             obtain ⟨v, hv, rfl⟩ := Option.map_eq_some_iff.mp hs
             refine h.set (by assumption) ?_
-            rw [Generic.Rel.loadTerm_sound hld hv, word_sound h hA, ← h.mem]
+            rw [NoCompiler.Rel.Symbolic.MicroOp.loadTerm_sound hld hv, word_sound h hA, ← h.mem]
       · cases hm
     | store acc a e =>
       simp only [MOp.step] at hm
@@ -509,13 +513,13 @@ theorem holds_init {σ : Side} {s : State} (hrep : Gen.Rep mach 1 ρ σ s)
     (hret : aligned (ρ.w 1) 4) : Holds ρ { side := σ } (view s) where
   pc := hrep.1
   live := hrep.2.1
-  x0 := by simp [view, State.reg]
+  x0 := by simp [view, NoCompiler.ISA.RV64.State.reg]
   regs r hr := by
     have := hrep.2.2.1 r.val r.isLt
     simpa [mach, regN, Gen.get, view] using this
   slot0 := by
     have := hrep.2.2.1 0 (by decide)
-    simpa [mach, regN, Gen.get, State.reg] using this.symm
+    simpa [mach, regN, Gen.get, NoCompiler.ISA.RV64.State.reg] using this.symm
   mem := hrep.2.2.2.2.1
   tmp _ hT := by cases hT
   ret := hret
@@ -526,7 +530,7 @@ theorem rep_of_holds {q : FlowState} {t : State} (h : Holds ρ q (view t)) :
   · intro r hr
     by_cases h0 : r = 0
     · subst h0
-      simpa [mach, regN, Gen.get, State.reg] using h.slot0.symm
+      simpa [mach, regN, Gen.get, NoCompiler.ISA.RV64.State.reg] using h.slot0.symm
     · have := h.regs ⟨r, hr⟩ h0
       simpa [mach, regN, Gen.get, view, hr] using this
   · intro k hk; exact absurd hk (Nat.not_lt_zero _)
@@ -535,7 +539,7 @@ theorem get_W {σ : Side} {s : State} (hrep : Gen.Rep mach 1 ρ σ s) (r : Reg) 
     (σ.get r).W ρ = s.reg r := by
   by_cases h0 : r.val = 0
   · have : r = 0 := Fin.ext h0
-    subst this; simp [Side.get, State.reg]
+    subst this; simp [Side.get, NoCompiler.ISA.RV64.State.reg]
   · have := hrep.2.2.1 r.val r.isLt
     simp only [Side.get, h0, ↓reduceIte]
     simpa [mach, regN, Gen.get] using this.symm
@@ -545,9 +549,9 @@ theorem lowered_sound {ld : LdOp → Tm → Tm → Tm}
     {σ : Side} {s s' : State} {i : Instr} (hrep : Gen.Rep mach 1 ρ σ s)
     (hret : aligned (ρ.w 1) 4) (hx : exec i s = some s') :
     Gen.Covers mach 1 ρ s' (lowered ld i σ) :=
-  Generic.Rel.Result.covers_finish mach (post := fun q => Holds ρ q (view s'))
+  NoCompiler.Rel.Symbolic.MicroOp.Result.covers_finish mach (post := fun q => Holds ρ q (view s'))
     (fun hq hf => Option.some.inj hf ▸ rep_of_holds hq)
-    (Generic.Rel.sym_sound RV64.Lower.isa (flow ld) (flow_sound hld) 16
+    (NoCompiler.Rel.Symbolic.MicroOp.sym_sound NoCompiler.ISA.RV64.Lowering.isa (flow ld) (flow_sound hld) 16
       (holds_init hrep hret) hx)
 
 theorem stepL_sound {ld : LdOp → Tm → Tm → Tm}
@@ -585,6 +589,7 @@ theorem sym : Gen.Sym mach isa where
   sp_lt := by decide
   inDom_iff D p := by simp [isa, mach]
   cutOk_sound _ _ _ _ _ _ _ _ := ⟨trivial, trivial⟩
+  calls_ok _ := ⟨rfl, fun _ _ _ _ _ => trivial⟩
   sound c ld ρ σ s s' p hld hrep hpc hret _ hstep := by
     have hsp : s.pc = p := by
       have := hrep.1
@@ -601,4 +606,4 @@ theorem sym : Gen.Sym mach isa where
       simp only [symL, hi, stepL]
       trivial
 
-end NoCompiler.Rel.Lowered
+end NoCompiler.ISA.RV64.Rel.Lowered

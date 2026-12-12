@@ -1,0 +1,345 @@
+import NoCompiler.ISA.AArch64.Rel.Replacement.MultiRegion
+import NoCompiler.Deployment.Analysis.Scan
+import NoCompiler.Deployment.Replacement.InPlace.RV64.L4
+import NoCompiler.Deployment.Linux.AArch64.Coupled
+open NoCompiler.Deployment.Analysis.ControlFlow.RV64 NoCompiler.Deployment.ELF NoCompiler.Deployment.Replacement.InPlace.RV64
+open NoCompiler.ISA.RV64
+
+/-!
+# AArch64 ELF code images, Linux handoff agreement, and `a64Mach` wrappers
+
+Thin AArch64 counterpart to `Deployment/RV64/Elf/Basic.lean` + `Deployment/RV64/Elf/Multi.lean` built on the shared core:
+- `Deployment/RV64/Elf/Basic.lean` (`PTree`, `file_tree`, `treeBytes`, `patchElf`, `patchOkB`, `byte_patch`,
+  `codeLeBytes`, `toByte`, `textImage_byte`);
+- `Deployment/RV64/L4.lean` (`segCovers`, `segmentAt_of_covers`);
+- `Deployment/Scan.lean` (`fetchW4`, `fetchW4_eq_outside_list`, `wordLeaf`, `wordOk_of_walks`);
+- `ISA/AArch64/Rel/Replacement/MultiRegion.lean` (`a64Mach`, `live`) and `Rel/Replacement/MultiRegion.lean` (`refineMM`, `Seg`, ...);
+- `Deployment/LinuxA64.lean` + `Deployment/CoupledA64.lean` (`NoCompiler.Deployment.Linux.AArch64.initial`, `CoupledA64`).
+
+Unlike RV64 (which has variable-width compressed instructions and straddling `lo - 2` fetches),
+AArch64 instructions are fixed 4-byte little-endian words, so `fetchG` is a 1-line wrapper over
+`NoCompiler.Deployment.Analysis.Scan.fetchW4` + `Arm64.decode` and `fetchG_eq_outside_list` needs no straddling checks.
+-/
+namespace NoCompiler.Deployment.ELF.AArch64
+open NoCompiler.Deployment.Binding NoCompiler.Deployment.ELF.AArch64
+open NoCompiler.Rel
+open NoCompiler NoCompiler.Machine NoCompiler.Core NoCompiler.Deployment NoCompiler.Rel
+open NoCompiler.Rel.Replacement NoCompiler.Rel.Replacement.MultiRegion NoCompiler.ISA.AArch64.Rel.Replacement.MultiRegion
+open NoCompiler.Deployment.Analysis.Scan
+open NoCompiler.Deployment.Analysis.ControlFlow.RV64 (treeGet treePatchGet)
+open NoCompiler.Deployment.ELF.RV64 (PTree getP toByte treeBytes treeBytes_get treeBytes_size
+  patchElf patchBytes patch_size patch_get patchOkB byte_patch codeLeBytes)
+open NoCompiler.Rel.Replacement.Safe (FaultFreeS TermS)
+
+/-! ## AArch64 text images cut from a static ELF -/
+
+/-- A contiguous executable slice of an AArch64 ELF at virtual address `base`. -/
+structure A64Image where
+  base : Word
+  bytes : Array Byte
+
+/-- Fetch and decode an AArch64 instruction from a byte reader `g` relative to `base`. -/
+def fetchG (g : Nat → Option Byte) (base pc : Word) : Option Arm64.Instr :=
+  (fetchW4 g base pc).bind Arm64.decode
+
+/-- Fetch and decode an AArch64 instruction from `img`. -/
+def A64Image.fetch (img : A64Image) (pc : Word) : Option Arm64.Instr :=
+  fetchG (fun j => img.bytes[j]?) img.base pc
+
+theorem fetch_eq_fetchG (img : A64Image) :
+    img.fetch = fetchG (fun j => img.bytes[j]?) img.base := rfl
+
+/-- The `n` bytes at file offset `off`, as an AArch64 image at `base`. -/
+def textImage (b : ByteArray) (base : Word) (off n : Nat) : A64Image :=
+  ⟨base, (((b.data.toList.drop off).take n).map toByte).toArray⟩
+
+theorem textImage_get (b : ByteArray) (base : Word) (off n i : Nat) :
+    (textImage b base off n).bytes[i]? = if i < n then (b.data[off + i]?).map toByte else none :=
+  NoCompiler.Deployment.ELF.RV64.textImage_get b base off n i
+
+theorem textImage_size (b : ByteArray) (base : Word) (off n : Nat) (h : off + n ≤ b.size) :
+    (textImage b base off n).bytes.size = n :=
+  NoCompiler.Deployment.ELF.RV64.textImage_size b base off n h
+
+theorem textImage_byte {elf : Elf} {base : Word} {off n : Nat} {s : Segment}
+    (hseg : ∀ x : Word, base.toNat ≤ x.toNat → x.toNat < base.toNat + n → elf.segmentAt x = some s)
+    (hfm : s.fileSize = s.memorySize) (hf0 : s.fileSize ≠ 0)
+    (hoff : s.fileOffset - s.address % elf.page.size + (base.toNat - s.pageStart elf.page) = off)
+    (hbase : s.pageStart elf.page ≤ base.toNat) (hwrap : base.toNat + n ≤ 2 ^ 64)
+    (hsz : off + n ≤ elf.bytes.size) {i : Nat} (hi : i < n) :
+    elf.byte (base + BitVec.ofNat 64 i) = (textImage elf.bytes base off n).bytes[i]? :=
+  NoCompiler.Deployment.ELF.RV64.textImage_byte hseg hfm hf0 hoff hbase hwrap hsz hi
+
+theorem textImage_tree_get (d FS : Nat) (t : PTree d) (base : Word) (T0 TS : Nat) :
+    (fun j => (textImage (treeBytes d FS t) base T0 TS).bytes[j]?) = treeGet d t T0 TS FS := by
+  funext j
+  simp only [textImage_get, treeBytes_get, treeGet]
+
+theorem textImage_patch_tree_get {d FS fo : Nat} {t : PTree d} {nb : List UInt8}
+    (hs : fo + nb.length ≤ (treeBytes d FS t).size) (base : Word) (T0 TS : Nat) :
+    (fun j => (textImage (patchBytes (treeBytes d FS t) fo nb) base T0 TS).bytes[j]?) =
+      treePatchGet d t T0 TS FS fo nb := by
+  funext j
+  simp only [textImage_get, patch_get hs, treeBytes_get, treePatchGet]
+
+theorem fetch_textImage_tree (d FS : Nat) (t : PTree d) (base : Word) (T0 TS : Nat) :
+    (textImage (treeBytes d FS t) base T0 TS).fetch = fetchG (treeGet d t T0 TS FS) base := by
+  rw [fetch_eq_fetchG, textImage_tree_get]; rfl
+
+theorem fetch_textImage_patch_tree {d FS fo : Nat} {t : PTree d} {nb : List UInt8}
+    (hs : fo + nb.length ≤ (treeBytes d FS t).size) (base : Word) (T0 TS : Nat) :
+    (textImage (patchBytes (treeBytes d FS t) fo nb) base T0 TS).fetch =
+      fetchG (treePatchGet d t T0 TS FS fo nb) base := by
+  rw [fetch_eq_fetchG, textImage_patch_tree_get hs]; rfl
+
+/-- Two AArch64 images whose text bytes agree outside a list of 4-aligned regions `D` fetch the
+    exact same instruction at every `pc ∉ D` (zero straddling cases on fixed-width 4-byte AArch64). -/
+theorem fetchG_eq_outside_list {g h : Nat → Option Byte} {base : Word} {D : Machine.Dom 64}
+    (hbase : base.toNat % 4 = 0)
+    (hwin : ∀ lo len, (lo, len) ∈ D → lo.toNat % 4 = 0 ∧ len % 4 = 0 ∧
+      base.toNat ≤ lo.toNat ∧ lo.toNat + len < 2 ^ 64)
+    (heq : ∀ j, (∀ lo len, (lo, len) ∈ D → ¬ (lo.toNat - base.toNat ≤ j ∧
+      j < lo.toNat - base.toNat + len)) → g j = h j)
+    (pc : Word) (hpc : ¬ Machine.Dom.mem D pc) :
+    fetchG g base pc = fetchG h base pc := by
+  unfold fetchG
+  rw [fetchW4_eq_outside_list hbase hwin heq pc hpc]
+
+/-- Single-region specialization of `fetchG_eq_outside_list`. -/
+theorem fetchG_eq_outside {g h : Nat → Option Byte} {base lo : Word} {JLO len : Nat}
+    (hlo : lo.toNat = base.toNat + JLO) (hjlo : JLO % 4 = 0) (hlen : len % 4 = 0)
+    (hwrap : base.toNat + JLO + len < 2 ^ 64) (hbase : base.toNat % 4 = 0)
+    (heq : ∀ j, ¬ (JLO ≤ j ∧ j < JLO + len) → g j = h j)
+    (pc : Word) (hpc : ¬ Machine.Dom.mem [(lo, len)] pc) :
+    fetchG g base pc = fetchG h base pc :=
+  fetchG_eq_outside_list hbase
+    (fun lo' len' hm => by
+      simp only [List.mem_singleton, Prod.mk.injEq] at hm
+      obtain ⟨rfl, rfl⟩ := hm
+      omega)
+    (fun j hj => heq j (by
+      have h0 := hj lo len (by simp)
+      omega))
+    pc hpc
+
+/-! ## Code binding (`bindB`) -/
+
+/-- Check that every word of `c` is fetched as the same decoded lowered AArch64 instruction
+    (which automatically rules out `svc #0` and extension instructions). -/
+def bindF (fetch : Word → Option Arm64.Instr) (c : Code) : Bool :=
+  (List.range c.words.size).all fun k =>
+    match c.words[k]? with
+    | none => false
+    | some w =>
+      match Arm64.decode w with
+      | none => false
+      | some i => fetch (c.base + BitVec.ofNat 64 (4 * k)) == some i && lowerOk NoCompiler.ISA.AArch64.Lowering.isa i
+
+def bindB (img : A64Image) (c : Code) : Bool := bindF img.fetch c
+
+theorem bindB_eq (img : A64Image) (c : Code) : bindB img c = bindF img.fetch c := rfl
+
+theorem bindB_at {img : A64Image} {c : Code} (h : bindB img c = true) {k : Nat}
+    (hk : k < c.words.size) :
+    ∃ w i, c.words[k]? = some w ∧ Arm64.decode w = some i ∧
+      img.fetch (c.base + BitVec.ofNat 64 (4 * k)) = some i ∧
+      lowerOk NoCompiler.ISA.AArch64.Lowering.isa i = true := by
+  have hall := List.all_eq_true.mp h k (List.mem_range.mpr hk)
+  cases hw : c.words[k]? with
+  | none => simp [hw] at hall
+  | some w =>
+    simp only [hw] at hall
+    cases hd : Arm64.decode w with
+    | none => simp [hd] at hall
+    | some i =>
+      simp only [hd, Bool.and_eq_true, beq_iff_eq] at hall
+      exact ⟨w, i, rfl, hd, hall.1, hall.2⟩
+
+/-- On any PC in `[(c.base, 4 * c.words.size)]`, `bindB` equates `NoCompiler.ISA.AArch64.instrAt c pc` with
+    `img.fetch pc` (on 4-aligned PCs), rules out `extAt` and `svc #0`, and gives `lowerOk`. -/
+theorem bindB_code {img : A64Image} {c : Code} (h : bindB img c = true) {pc : Word}
+    (hmem : Machine.Dom.mem [(c.base, 4 * c.words.size)] pc)
+    (hal : (pc - c.base).toNat % 4 = 0) :
+    ∃ i, NoCompiler.ISA.AArch64.instrAt c pc = some i ∧ img.fetch pc = some i ∧
+      NoCompiler.ISA.AArch64.extAt c pc = none ∧ i ≠ .system false 0#16 ∧ lowerOk NoCompiler.ISA.AArch64.Lowering.isa i = true := by
+  simp only [Machine.Dom.mem, List.any_cons, List.any_nil, Bool.or_false, decide_eq_true_eq] at hmem
+  have hk : (pc - c.base).toNat / 4 < c.words.size := by omega
+  obtain ⟨w, i, hw, hd, hf, hlow⟩ := bindB_at h hk
+  have hpc : c.base + BitVec.ofNat 64 (4 * ((pc - c.base).toNat / 4)) = pc := by
+    have h4 : 4 * ((pc - c.base).toNat / 4) = (pc - c.base).toNat := by omega
+    rw [h4, BitVec.ofNat_toNat, BitVec.setWidth_eq]
+    bv_omega
+  have hcf : c.fetch pc = some w := by
+    unfold Code.fetch
+    dsimp only
+    rw [ite_eq_left_iff.mpr (fun hc => absurd hal hc)]
+    exact hw
+  have hne : i ≠ .system false 0#16 := by
+    intro he; subst he
+    simp [lowerOk, NoCompiler.ISA.AArch64.Lowering.isa, lower_svc_none] at hlow
+  refine ⟨i, ?_, hpc ▸ hf, ?_, hne, hlow⟩
+  · simp [NoCompiler.ISA.AArch64.instrAt, hcf, hd]
+  · simp [NoCompiler.ISA.AArch64.extAt, hcf, NoCompiler.ISA.AArch64.decodeAll, hd]
+
+theorem bindB_aligned_of_fetch {img : A64Image} {c : Code}
+    (hbase : c.base.toNat % 4 = 0) (hbaseI : img.base.toNat % 4 = 0)
+    {pc : Word} (hnone : (pc - c.base).toNat % 4 ≠ 0) :
+    NoCompiler.ISA.AArch64.instrAt c pc = none ∧ img.fetch pc = none := by
+  constructor
+  · unfold NoCompiler.ISA.AArch64.instrAt Code.fetch
+    have hc : (pc - c.base).toNat % 4 ≠ 0 := hnone
+    simp only [hc, ↓reduceIte, Option.bind_none]
+  · unfold A64Image.fetch fetchG fetchW4
+    have hoff : (pc - img.base).toNat % 4 ≠ 0 := by
+      have h1 : (pc - c.base).toNat % 4 = (pc.toNat + 2 ^ 64 - c.base.toNat) % 4 := by
+        rw [BitVec.toNat_sub]; omega
+      have h2 : (pc - img.base).toNat % 4 = (pc.toNat + 2 ^ 64 - img.base.toNat) % 4 := by
+        rw [BitVec.toNat_sub]; omega
+      have hpc := pc.isLt
+      have hcb := c.base.isLt
+      have hib := img.base.isLt
+      omega
+    dsimp only
+    rw [ite_eq_left_iff.mpr (fun hc => absurd hoff hc)]
+    rfl
+
+/-! ## Linux AArch64 processes and coupled initial states -/
+
+/-- The AArch64 process started by the Linux loader. -/
+def initM (elf : Elf) (input : NoCompiler.Deployment.Linux.RV64.Input) (ch : NoCompiler.Deployment.Linux.AArch64.Choice) : Arm64.State :=
+  NoCompiler.Deployment.Linux.AArch64.initial elf input ch
+
+/-- **The code image is loaded**: each byte of `img` is in the process's memory at `img.base + i`. -/
+def ImageLoaded (img : A64Image) (s : Arm64.State) : Prop :=
+  ∀ i (h : i < img.bytes.size), s.mem.read8 (img.base + BitVec.ofNat 64 i) = img.bytes[i]
+
+/-- The Linux loader loads an image whose bytes are the ELF's at their addresses. -/
+theorem imageLoaded_of {elf : Elf} {img : A64Image} {input : NoCompiler.Deployment.Linux.RV64.Input} {ch : NoCompiler.Deployment.Linux.AArch64.Choice}
+    (hb : ∀ i, i < img.bytes.size → elf.byte (img.base + BitVec.ofNat 64 i) = img.bytes[i]?) :
+    ImageLoaded img (initM elf input ch) := by
+  intro i h
+  change elf.overlay (NoCompiler.Deployment.Linux.RV64.initialBacking input ch.toLayout) (img.base + BitVec.ofNat 64 i) = img.bytes[i]
+  unfold Elf.overlay
+  rw [hb i h, Array.getElem?_eq_getElem h]
+  rfl
+
+/-- **Coupled Linux AArch64 handoffs agree outside `Z`** (`AgM NoCompiler.ISA.AArch64.Lowering.isa Z`), generalizing
+    `NoCompiler.Deployment.Linux.AArch64.inPlaceAgreement` to arbitrary `patchElf` chains and arbitrary union zones `Z`. -/
+theorem agm_initial {elfL elfR : Elf} {inL inR : NoCompiler.Deployment.Linux.RV64.Input} {chL chR : NoCompiler.Deployment.Linux.AArch64.Choice}
+    {Z : Word → Prop}
+    (h : NoCompiler.Deployment.Linux.AArch64.CoupledA64 inL inR chL chR) (aux : chL.auxiliary = chR.auxiliary)
+    (hentry : elfL.entry = elfR.entry)
+    (hpage : elfL.page = elfR.page)
+    (hsegs : elfL.segments = elfR.segments)
+    (hsame : ∀ x, ¬ Z x → elfL.byte x = elfR.byte x) :
+    AgM NoCompiler.ISA.AArch64.Lowering.isa Z (initM elfL inL chL) (initM elfR inR chR) := by
+  let s := initM elfL inL chL
+  let t := initM elfR inR chR
+  obtain ⟨nonmem, hpcL, hpcR, hmem, _⟩ := NoCompiler.Deployment.Linux.AArch64.coupled_initial_a64 (elfL := elfL) (elfR := elfR) h
+  have segmentAt (p : Word) : elfL.segmentAt p = elfR.segmentAt p := by
+    simp only [Elf.segmentAt, hpage, hsegs]
+  have erased : NoCompiler.ISA.AArch64.Lowering.eraseBytes s.mem = NoCompiler.ISA.AArch64.Lowering.eraseBytes t.mem := by
+    simp only [s, t, initM, NoCompiler.Deployment.Linux.AArch64.initial, NoCompiler.Deployment.Linux.AArch64.memory, NoCompiler.ISA.AArch64.Lowering.eraseBytes, Arm64.Memory.ofFn]
+    congr 1
+    funext p
+    have hp := NoCompiler.Deployment.Linux.AArch64.bytePerm_coupled (elfL := elfL) (elfR := elfR) h.toLayoutCoupled (x := p)
+      (by simp [Elf.readable, segmentAt p]) (by simp [Elf.writable, segmentAt p])
+      (by simp [Elf.executable, segmentAt p])
+    change some (NoCompiler.Deployment.Linux.AArch64.bytePerm elfL chL.toLayout p, (0 : BitVec 8)) =
+      some (NoCompiler.Deployment.Linux.AArch64.bytePerm elfR chR.toLayout p, 0)
+    rw [hp]
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · intro reg _
+    cases reg with
+    | sp => exact h.sp
+    | _ => rfl
+  · intro flag _
+    rfl
+  · intro p outside
+    exact hmem p (hsame p outside) (by
+      rintro ⟨j, r, _, hne, _⟩
+      exact hne (by simp [NoCompiler.Deployment.Linux.RV64.auxEntries, aux]))
+  · change s.pc = t.pc
+    exact hpcL.trans (hentry.trans hpcR.symm)
+  · let reset (q : Arm64.State) : Arm64.State :=
+      { q with regs := Arm64.RegFile.empty, sp := 0, pstate := {}, pc := 0 }
+    change reset { s with pc := 0, mem := NoCompiler.ISA.AArch64.Lowering.eraseBytes s.mem } =
+      reset { t with pc := 0, mem := NoCompiler.ISA.AArch64.Lowering.eraseBytes t.mem }
+    exact (congrArg (fun m => reset { s with pc := 0, mem := m }) erased).trans
+      (congrArg reset (nonmem (NoCompiler.ISA.AArch64.Lowering.eraseBytes t.mem)))
+
+/-! ## Thin `a64Mach` aliases matching the shared L4 template interface -/
+
+abbrev SysEnv := Arm64.State → Arm64.State
+
+abbrev stepM (E : SysEnv) (img : A64Image) : Arm64.State → Arm64.State → Prop :=
+  a64Mach.step E img.fetch
+
+abbrev inP (P : Dom) : Arm64.State → Prop := NoCompiler.Rel.Replacement.MultiRegion.inP a64Mach P
+
+abbrev fullDom : Dom := NoCompiler.Rel.Replacement.MultiRegion.fullDom 64
+
+theorem fullDom_mem (x : Word) : fullDom.mem x := NoCompiler.Rel.Replacement.MultiRegion.fullDom_mem x
+
+abbrev ReachedM (E : SysEnv) (img : A64Image) (P : Dom) (s0 : Arm64.State) : Arm64.State → Prop :=
+  NoCompiler.Rel.Replacement.MultiRegion.Reached a64Mach E img.fetch P s0
+
+abbrev AtEntry (D : Dom) (e : Word) (s : Arm64.State) : Prop :=
+  NoCompiler.Rel.Replacement.MultiRegion.AtEntry a64Mach D e s
+
+theorem atEntry_of_out {D : Dom} {e : Word} {s : Arm64.State} (h : ¬ D.mem s.pc) :
+    AtEntry D e s := fun _ hD => absurd hD h
+
+abbrev Seg (E : SysEnv) (imgL imgR : A64Image) (Z : Word → Prop) :=
+  NoCompiler.Rel.Replacement.MultiRegion.Seg a64Mach E imgL.fetch imgR.fetch Z
+
+abbrev Disjoint (E : SysEnv) (imgL imgR : A64Image) (Z : Word → Prop)
+    (gs : List (Seg E imgL imgR Z)) : Prop :=
+  NoCompiler.Rel.Replacement.MultiRegion.Disjoint a64Mach gs
+
+abbrev unionD {E : SysEnv} {imgL imgR : A64Image} {Z : Word → Prop}
+    (gs : List (Seg E imgL imgR Z)) : Dom :=
+  NoCompiler.Rel.Replacement.MultiRegion.unionD a64Mach gs
+
+abbrev CfiHyp (E : SysEnv) (img : A64Image) (P : Dom) (s0 : Arm64.State) (D : Dom) (e : Word) :
+    Prop :=
+  NoCompiler.Rel.Replacement.MultiRegion.CfiHyp a64Mach E img.fetch P s0 D e
+
+abbrev CfiHyps (E : SysEnv) (imgL imgR : A64Image) (P : Dom) (s0 : Arm64.State) (Z : Word → Prop)
+    (gs : List (Seg E imgL imgR Z)) : Prop :=
+  NoCompiler.Rel.Replacement.MultiRegion.CfiHyps a64Mach E imgL.fetch imgR.fetch P s0 Z gs
+
+abbrev EntryHyps (E : SysEnv) (imgL imgR : A64Image) (P : Dom) (s0 : Arm64.State)
+    (Z : Word → Prop) (gs : List (Seg E imgL imgR Z)) : Prop :=
+  NoCompiler.Rel.Replacement.MultiRegion.EntryHyps a64Mach E imgL.fetch imgR.fetch P s0 Z gs
+
+abbrev MissHypM (E : SysEnv) (img : A64Image) (P : Dom) (s0 : Arm64.State) (D : Dom)
+    (Z : Word → Prop) : Prop :=
+  NoCompiler.Rel.Replacement.MultiRegion.MissHyp a64Mach E img.fetch P s0 D Z
+
+abbrev SysHypM (E : SysEnv) (imgL imgR : A64Image) (P : Dom) (s0 : Arm64.State)
+    (Z : Word → Prop) : Prop :=
+  NoCompiler.Rel.Replacement.MultiRegion.SysHyp a64Mach E imgL.fetch imgR.fetch P s0 Z
+
+abbrev InvMM (E : SysEnv) (imgL imgR : A64Image) (P : Dom) (s0 : Arm64.State) (Z : Word → Prop)
+    (gs : List (Seg E imgL imgR Z)) : Arm64.State → Arm64.State → Prop :=
+  NoCompiler.Rel.Replacement.MultiRegion.InvMM a64Mach E imgL.fetch imgR.fetch P s0 Z gs
+
+/-- **Multi-region whole-program refinement for AArch64** (specialization of `NoCompiler.Rel.Replacement.MultiRegion.refineMM`). -/
+theorem refineMM {E : SysEnv} {imgL imgR : A64Image} {P : Dom} {s0 r0 : Arm64.State}
+    {Z : Word → Prop} {gs : List (Seg E imgL imgR Z)}
+    (hdisj : Disjoint E imgL imgR Z gs)
+    (hfetch : ∀ pc, ¬ (unionD gs).mem pc → imgL.fetch pc = imgR.fetch pc)
+    (hsub : ∀ g ∈ gs, ∀ pc, g.D.mem pc → P.mem pc)
+    (ag0 : AgM NoCompiler.ISA.AArch64.Lowering.isa Z s0 r0)
+    (hsafe : FaultFreeS (stepM E imgL) (inP P) s0)
+    (hterm : TermS (stepM E imgL) (inP P) s0)
+    (hcfi : CfiHyps E imgL imgR P s0 Z gs)
+    (hentry : EntryHyps E imgL imgR P s0 Z gs)
+    (hmiss : MissHypM E imgL P s0 (unionD gs) Z)
+    (hsys : SysHypM E imgL imgR P s0 Z) :
+    Core.TotalRefine (stepM E imgL) (stepM E imgR) (inP P) (inP P)
+      (InvMM E imgL imgR P s0 Z gs) s0 r0 :=
+  NoCompiler.Rel.Replacement.MultiRegion.refineMM a64Mach hdisj hfetch hsub ag0 hsafe hterm hcfi hentry hmiss hsys
+
+end NoCompiler.Deployment.ELF.AArch64

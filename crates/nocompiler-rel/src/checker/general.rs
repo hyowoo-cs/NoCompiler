@@ -2,10 +2,10 @@
 
 #![allow(unused_imports)]
 
-use crate::{rules, sigpre};
-use nocompiler_typed::{
+use crate::{checker::sigpre, isa::rv64::rules};
+use nocompiler_proof::{
+    axioms::{AxiomPolicy, Evidence},
     lean_runtime::{self, Completion, Limits, Mode, Run},
-    prove::{AxiomPolicy, Evidence},
 };
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -15,10 +15,10 @@ use std::process::Command;
 use std::time::Instant;
 
 #[allow(unused_imports)]
-use crate::prove::*;
+use crate::equivalence::*;
 
 // ---------------------------------------------------------------------------------------------
-// The general (path-based) checker: certificates with cut points (`Rel.check`)
+// The general (path-based) checker: certificates with cut points (`NoCompiler.ISA.RV64.Rel.check`)
 
 /// The certificate with its table entries as separate definitions `ref_i` (for kernel proofs).
 pub(crate) fn split_table(cert: &str) -> Result<(String, Vec<String>), String> {
@@ -201,7 +201,7 @@ pub(crate) fn goals_head(head: &str, goals: &[GoalItem]) -> Result<String, Strin
             }
         }
         bodies.push_str(&format!(
-            "namespace RelGoalProof{i}\nopen NoCompiler NoCompiler.Rel\n{body}\nend RelGoalProof{i}\n\n"
+            "namespace RelGoalProof{i}\nopen NoCompiler NoCompiler.ISA.RV64 NoCompiler.Rel NoCompiler.ISA.RV64.Rel\n{body}\nend RelGoalProof{i}\n\n"
         ));
     }
     let autos: Vec<&str> = goals
@@ -213,7 +213,7 @@ pub(crate) fn goals_head(head: &str, goals: &[GoalItem]) -> Result<String, Strin
         .collect();
     if !autos.is_empty() {
         bodies.push_str(&format!(
-            "section\nopen NoCompiler NoCompiler.Rel\n{}\nend\n\n",
+            "section\nopen NoCompiler NoCompiler.ISA.RV64 NoCompiler.Rel NoCompiler.ISA.RV64.Rel\n{}\nend\n\n",
             autos.join("\n")
         ));
     }
@@ -272,7 +272,8 @@ pub(crate) fn write_goal_files(
             text += &format!(
                 "; {why}; {}\n; {}\n(goal {}\n  (lits {}))\n\n",
                 g.proof.how(),
-                crate::relcert::explain_text(&g.lits).replace('\n', " "),
+                crate::certificate::explain_text(crate::certificate::Target::Riscv64, &g.lits)
+                    .replace('\n', " "),
                 g.name,
                 g.lits
             );
@@ -289,14 +290,15 @@ pub(crate) fn write_goal_files(
         "`(proof lean FILE THEOREM)`; a goal may drop literals (it then settles every path that".into(),
         "contains the rest). `prove … --lemmas goals.lem` checks that each theorem states its goal. -/".into(),
         String::new(),
-        "open NoCompiler NoCompiler.Rel".into(),
+        "open NoCompiler NoCompiler.ISA.RV64 NoCompiler.Rel NoCompiler.ISA.RV64.Rel".into(),
         String::new(),
     ];
     for g in goals {
         if let GoalProof::Open(why) = &g.proof {
             parts.push(format!(
                 "-- {}\n-- tried: {}\ntheorem {} : HandGoal {} := by\n  goal_unfold\n  sorry\n",
-                crate::relcert::explain_text(&g.lits).replace('\n', " "),
+                crate::certificate::explain_text(crate::certificate::Target::Riscv64, &g.lits)
+                    .replace('\n', " "),
                 why.join("; "),
                 g.name,
                 g.lits
@@ -336,7 +338,7 @@ impl Gen<'_> {
         if o.kernel {
             let (main, ents) = split_table(cert)?;
             for (k, e) in ents.iter().enumerate() {
-                thms += &format!("def ref_{k} : List (Tm × Bool) × List Typed.Cert := {e}\n");
+                thms += &format!("def ref_{k} : List (Tm × Bool) × List Logic.Cert := {e}\n");
             }
             thms += &format!("\n    def cert : Cert := {main}\n\n    ");
             // the library tactics (NoCompiler.Tactic): one kernel check per table entry, one for
@@ -417,7 +419,7 @@ theorem uni_ok : cert.uniOkWith fnL fnR = true := (and5 all_ok).2.2.2.2
                 thms += "
 
     /-- Both functions finish, meet their signatures, and agree on what the caller observes. -/
-    theorem total_equiv (T : Typed.TokEnv) (s : State) (a b : Typed.Val × Typed.TokFp)
+    theorem total_equiv (T : Typed.TokEnv) (s : State) (a b : Logic.Val × Typed.TokFp)
         (heL : Entry DL eL s) (hpL : fnL.sig.Pre T a.1 a.2 s)
         (heR : Entry DR eR (s.setPc eR)) (hpR : fnR.sig.Pre T b.1 b.2 (s.setPc eR)) :
         (∃ sL sR, Run codeL DL s sL ∧ Run codeR DR (s.setPc eR) sR) ∧
@@ -433,7 +435,7 @@ theorem uni_ok : cert.uniOkWith fnL fnR = true := (and5 all_ok).2.2.2.2
     theorem weaker_ok : sigWeaker fnL.sig fnR.sig = true := by {dec}
 
     /-- On every input of the left function: the right one asks no more. -/
-    theorem total_equiv_left (T : Typed.TokEnv) (s : State) (a : Typed.Val × Typed.TokFp)
+    theorem total_equiv_left (T : Typed.TokEnv) (s : State) (a : Logic.Val × Typed.TokFp)
         (heL : Entry DL eL s) (hpL : fnL.sig.Pre T a.1 a.2 s) (heR : Entry DR eR (s.setPc eR)) :
         (∃ sL sR, Run codeL DL s sL ∧ Run codeR DR (s.setPc eR) sR) ∧
         (∀ sL, Run codeL DL s sL → (fnL.sig.spec T).Done a s sL) ∧
@@ -450,7 +452,7 @@ theorem uni_ok : cert.uniOkWith fnL fnR = true := (and5 all_ok).2.2.2.2
 
     /-- The same from a right entry `t` that differs from `s` in the `cert.entryZone` bytes below
         `sp`: equal wherever the two entry memories agree, outside the compared zone. -/
-    theorem total_equiv_left_zone (T : Typed.TokEnv) (s t : State) (a : Typed.Val × Typed.TokFp)
+    theorem total_equiv_left_zone (T : Typed.TokEnv) (s t : State) (a : Logic.Val × Typed.TokFp)
         (heL : Entry DL eL s) (hpL : fnL.sig.Pre T a.1 a.2 s) (heR : Entry DR eR t)
         (zt : ZoneEntry cert.entryZone eR s t) :
         (∃ sL sR, Run codeL DL s sL ∧ Run codeR DR t sR) ∧
@@ -484,7 +486,7 @@ theorem uni_ok : cert.uniOkWith fnL fnR = true := (and5 all_ok).2.2.2.2
         {fnR.sig with inRegs := fnL.sig.inRegs, pre := fnL.sig.pre} = fnL.sig := by rfl
     theorem replacement_obs : cert.obs = replacementObs fnL.sig := by rfl
 
-    theorem verified_replacement (T : Typed.TokEnv) (s : State) (a : Typed.Val × Typed.TokFp)
+    theorem verified_replacement (T : Typed.TokEnv) (s : State) (a : Logic.Val × Typed.TokFp)
         (heL : Entry DL eL s) (hpL : fnL.sig.Pre T a.1 a.2 s) :
         Exec codeR ((fnL.sig.spec T).perm a (s.setPc eR)) DR
           ((fnL.sig.spec T).Done a (s.setPc eR)) (s.setPc eR) ∧
@@ -495,7 +497,7 @@ theorem uni_ok : cert.uniOkWith fnL fnR = true := (and5 all_ok).2.2.2.2
           (replacementObs fnL.sig).Eq s sL sR) := by
       have heR := replacementEntry (eR := eR) replacement_domain heL
       have hpR := sigWeaker_sound replacement_pre hpL eR
-      have safeR := Typed.Fn.check_sound_leaf fnR codeR T chkR rfl (by decide) a (s.setPc eR) heR hpR
+      have safeR := ISA.RV64.Typed.Fn.check_sound_leaf fnR codeR T chkR rfl (by decide) a (s.setPc eR) heR hpR
       obtain ⟨runs, doneL, doneR, obs⟩ := equiv_of_typed_left chkL chkR rfl rfl
         (by decide) (by decide) rel_equiv pre_ok uni_ok replacement_pre s a heL hpL
         heR
@@ -521,7 +523,9 @@ theorem uni_ok : cert.uniOkWith fnL fnR = true := (and5 all_ok).2.2.2.2
         };
         let module = format!("{}{thms}\nend RelCheck\n", self.head);
         let module = if o.replacement {
-            format!("import NoCompiler.Rel.Replacement\n{module}")
+            format!(
+                "import NoCompiler.Rel.Replacement\nimport NoCompiler.ISA.RV64.Rel.Replacement.Spec\n{module}"
+            )
         } else {
             module
         };
@@ -538,7 +542,12 @@ theorem uni_ok : cert.uniOkWith fnL fnR = true := (and5 all_ok).2.2.2.2
         let lr = run_lean_with_mem(&f2, !o.kernel, None, o.replacement);
         res.insert("kernel_seconds".into(), json!(lr.secs));
         if let Some(c) = rel_cert(&lr.out) {
-            match crate::relcert::cert_to_text(&c, Some(&self.l.labels), Some(&self.r.labels)) {
+            match crate::certificate::format_certificate(
+                &c,
+                crate::certificate::Target::Riscv64,
+                Some(&self.l.labels),
+                Some(&self.r.labels),
+            ) {
                 Ok(t) => {
                     let p = self.tmp.join("cert.txt");
                     write(&p, &t)?;
@@ -672,11 +681,16 @@ pub(crate) fn general(
     } else {
         load_goals(o, tmp)?
     };
-    let mut base_head = header(l, r, typed, "NoCompiler.Rel.Certificate.InferTyped");
+    let mut base_head = header(
+        l,
+        r,
+        typed,
+        "NoCompiler.ISA.RV64.Rel.Certificate.InferTyped",
+    );
     // the proofs use the library tactics; native mode checks each part by `native_decide`
     base_head = base_head.replacen(
-        "import NoCompiler.Rel.Certificate.InferTyped\n",
-        "import NoCompiler.Rel.Certificate.InferTyped\nimport NoCompiler.Tactic\n",
+        "import NoCompiler.ISA.RV64.Rel.Certificate.InferTyped\n",
+        "import NoCompiler.ISA.RV64.Rel.Certificate.InferTyped\nimport NoCompiler.Tactic\n",
         1,
     );
     if !o.kernel {
@@ -741,7 +755,8 @@ pub(crate) fn general(
         if text.starts_with('{') {
             given = Some(with_ez(text));
         } else {
-            match crate::relcert::text_to_cert(
+            match crate::certificate::parse_certificate_lean(
+                crate::certificate::Target::Riscv64,
                 &text,
                 Some(outs64.clone()),
                 Some(zone),
@@ -762,7 +777,7 @@ pub(crate) fn general(
             "let X0 : Cert := {x0}\n  let A := {auto_pre}\n  let X0 := {{ X0 with pre := X0.pre ++ A, cuts := X0.cuts.map fun (C : Cut) => {{ C with facts := A ++ C.facts }} }}\n"
         )
     };
-    if let (Some(gv), true, false, true) = (&given, o.prove, o.kernel, all_proved) {
+    if let (Some(gv), true, false, true) = (&given, o.proves(), o.kernel, all_proved) {
         // annotations given: straight to the proof (one compiled check); stage 1 only for the
         // reasons of a rejection
         let fast = format!(
@@ -787,7 +802,7 @@ pub(crate) fn general(
             + "  let ok := chk X"
     } else if o.infer != "lean" {
         let t0 = Instant::now();
-        let mut cmd = self_command("infer")?;
+        let mut cmd = self_command(&["cert", "infer"])?;
         cmd.arg("--left")
             .arg(format!("{}:{:#x}:{:#x}", l.elf, l.entry, l.size))
             .arg("--right")
@@ -833,7 +848,8 @@ pub(crate) fn general(
             .split("---\n")
             .filter(|t| !t.trim().is_empty())
             .filter_map(|t| {
-                crate::relcert::text_to_cert(
+                crate::certificate::parse_certificate_lean(
+                    crate::certificate::Target::Riscv64,
                     t,
                     Some(outs64.clone()),
                     Some(zone),
@@ -861,7 +877,7 @@ pub(crate) fn general(
         }
         // the entry facts given (`--pre`, `--sext`, `--range`) and the signatures' bounds join
         // each candidate's precondition and its cuts' facts, as in the Lean proposer
-        if o.prove && !o.kernel {
+        if o.proves() && !o.kernel {
             // one Lean run: the proof module picks the candidate (Houdini, check) and proves it
             let pick = format!(
                 "(pickCert codeL DL eL codeR DR eR {pre} {uni} {} [{}] {base}).1",
@@ -911,7 +927,7 @@ pub(crate) fn general(
         let stage1 = format!(
         "{}
 #eval do
-  let log ← GoalLog.new
+  let log ← NoCompiler.ISA.RV64.Rel.GoalLog.new
   let stop ← IO.mkRef false
   {watch}
   let chk := fun (Y : Cert) => checkG hand log codeL DL eL codeR DR eR Y
@@ -1054,7 +1070,10 @@ pub(crate) fn general(
                     .map(|x| format!(
                         "{}: {} ({}; {})",
                         x.name,
-                        crate::relcert::explain_text(&x.lits),
+                        crate::certificate::explain_text(
+                            crate::certificate::Target::Riscv64,
+                            &x.lits
+                        ),
                         x.found.as_deref().unwrap_or_default(),
                         x.proof.how()
                     ))
@@ -1132,13 +1151,18 @@ pub(crate) fn general(
         .out
         .lines()
         .filter_map(|x| x.strip_prefix("REL why "))
-        .map(crate::relcert::explain_text)
+        .map(|w| crate::certificate::explain_text(crate::certificate::Target::Riscv64, w))
         .collect();
     res.insert("why".into(), json!(why));
     let cert_lean = tmp.join("cert.lean");
     write(&cert_lean, &format!("{cert}\n"))?;
     // the certificate as text: what to edit when it is rejected (then `--cert cert.txt`)
-    match crate::relcert::cert_to_text(&cert, Some(&l.labels), Some(&r.labels)) {
+    match crate::certificate::format_certificate(
+        &cert,
+        crate::certificate::Target::Riscv64,
+        Some(&l.labels),
+        Some(&r.labels),
+    ) {
         Ok(t) => {
             let p = tmp.join("cert.txt");
             write(&p, &t)?;
@@ -1148,7 +1172,7 @@ pub(crate) fn general(
             res.insert("cert_text_error".into(), json!(e));
         }
     }
-    if !ok || !o.prove {
+    if !ok || !o.proves() {
         if ok {
             res.insert("cert".into(), json!(cert_lean.to_string_lossy()));
         }

@@ -10,9 +10,9 @@ use crate::{
     memory::{Region, Regions, Requirements},
     target::Target,
 };
+use nocompiler_logic::integer::checked::lin::{Lin, Var};
 use nocompiler_typed::{
-    isa::Reg,
-    lin::{Lin, Var},
+    language::Reg,
     thumb::parse::{AddrMode, Func, Instr, ShiftKind},
 };
 use serde_json::json;
@@ -369,7 +369,7 @@ impl ThumbState {
 }
 
 fn mem_access(instr: &Instr) -> Option<(&AddrMode, i128, i128, bool)> {
-    // Lean's Armv7em lowering (`Lower.Memory`) checks natural alignment (`size.bytes`) on
+    // Lean's Armv7EM lowering (`Lowering.Memory`) checks natural alignment (`size.bytes`) on
     // single loads/stores and 4-byte alignment on `ldrd`/`strd`.
     match instr {
         Instr::Load {

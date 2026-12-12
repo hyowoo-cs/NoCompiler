@@ -16,12 +16,15 @@ if ! files=$(git diff --name-only "$base"...HEAD) || [ -z "$files" ]; then
   printf 'code=true\nlean=true\n'; exit 0
 fi
 code=false lean=false
-if printf '%s\n' "$files" | grep -qvE '(\.md$|^docs/)' || printf '%s\n' "$files" | grep -qE '^docs/audit/'; then
+# grep reads a here-string, not a pipe: with pipefail, `printf … | grep -q` fails when grep exits at
+# the first match while printf is still writing (SIGPIPE), which a large diff makes likely, and the
+# job would then be skipped as if nothing had changed.
+if grep -qvE '(\.md$|^docs/)' <<<"$files" || grep -qE '^docs/audit/' <<<"$files"; then
   code=true
 fi
 # The Lake build's inputs (lean/lakefile.toml: the `Examples` and `LeanExamples` srcDirs, the `deployExamples`
 # input_dir) and CI itself.
-if printf '%s\n' "$files" | grep -qE '^(lean/|examples/deploy/|examples/lean/|benchmarks/memory-safety/musl-rv64/lean/|\.github/|scripts/ci/)'; then
+if grep -qE '^(lean/|examples/deployment/|examples/equivalence/|tests/regression/equivalence/|benchmarks/optimization/person/elf/|examples/lean/|benchmarks/memory-safety/musl-rv64/lean/|\.github/|scripts/ci/)' <<<"$files"; then
   lean=true
 fi
 printf 'code=%s\nlean=%s\n' "$code" "$lean"

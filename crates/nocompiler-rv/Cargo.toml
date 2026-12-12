@@ -8,5 +8,7 @@ license.workspace = true
 repository.workspace = true
 readme.workspace = true
 
-# No dependencies: small enough to read, and nothing here is trusted by a proof.
+# One dependency, the dependency-free ELF64 reader (nocompiler_format::elf64); nothing here is
+# trusted by a proof.
 [dependencies]
+nocompiler-format = { workspace = true }

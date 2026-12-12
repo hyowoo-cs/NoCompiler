@@ -11,18 +11,18 @@ with the memories differing in crc32's bytes), and the 52 bitfield moves whose d
 register may differ (`bf_agree`).
 -/
 namespace NoCompiler.Unzip.Prog
-open NoCompiler NoCompiler.Shared NoCompiler.Core NoCompiler.Rel.Replace NoCompiler.Unzip
-open NoCompiler.A64.Lower (Slot view)
+open NoCompiler NoCompiler.Machine NoCompiler.Core NoCompiler.Rel.Replacement NoCompiler.Unzip
+open NoCompiler.ISA.AArch64.Lowering (Slot view)
 
 attribute [local instance] IsaLowering.decR
 
 /-! ## The context step against the region proofs' step -/
 
 theorem step_iff {c : _} {cW : Word → Option Arm64.Instr} {s t : Arm64.State}
-    (hc : cW s.pc = A64.instrAt c s.pc) (hx : A64.extAt c s.pc = none)
-    (hs : A64.instrAt c s.pc ≠ some (.system false 0#16)) :
-    Ctx.step L cW P s t ↔ A64.Step c P s t := by
-  cases hi : A64.instrAt c s.pc with
+    (hc : cW s.pc = NoCompiler.ISA.AArch64.instrAt c s.pc) (hx : NoCompiler.ISA.AArch64.extAt c s.pc = none)
+    (hs : NoCompiler.ISA.AArch64.instrAt c s.pc ≠ some (.system false 0#16)) :
+    NoCompiler.Rel.Replacement.Ctx.step L cW P s t ↔ NoCompiler.ISA.AArch64.Step c P s t := by
+  cases hi : NoCompiler.ISA.AArch64.instrAt c s.pc with
   | none =>
     constructor
     · rintro ⟨i, h, -⟩
@@ -34,14 +34,14 @@ theorem step_iff {c : _} {cW : Word → Option Arm64.Instr} {s t : Arm64.State}
       | ext _ h' => rw [hx] at h'; cases h'
       | svc _ h' => rw [hi] at h'; cases h'
   | some i =>
-    rw [NoCompiler.Rel.ReplaceCtxA64.checkedStep_iff hi (fun e => hs (by rw [hi, e]))]
-    unfold Ctx.step
-    rw [NoCompiler.Rel.ReplaceCtxA64.pc_eq, hc]
+    rw [NoCompiler.ISA.AArch64.Rel.Replacement.Context.checkedStep_iff hi (fun e => hs (by rw [hi, e]))]
+    unfold NoCompiler.Rel.Replacement.Ctx.step
+    rw [NoCompiler.ISA.AArch64.Rel.Replacement.Context.pc_eq, hc]
 
 theorem run_of {c : _} {cW : Word → Option Arm64.Instr} {D : Arm64.State → Prop}
-    (h : ∀ s, D s → cW s.pc = A64.instrAt c s.pc ∧ A64.extAt c s.pc = none ∧
-      A64.instrAt c s.pc ≠ some (.system false 0#16))
-    {s t : Arm64.State} (run : Run (Ctx.step L cW P) D s t) : Run (A64.Step c P) D s t := by
+    (h : ∀ s, D s → cW s.pc = NoCompiler.ISA.AArch64.instrAt c s.pc ∧ NoCompiler.ISA.AArch64.extAt c s.pc = none ∧
+      NoCompiler.ISA.AArch64.instrAt c s.pc ≠ some (.system false 0#16))
+    {s t : Arm64.State} (run : Run (NoCompiler.Rel.Replacement.Ctx.step L cW P) D s t) : Run (NoCompiler.ISA.AArch64.Step c P) D s t := by
   induction run with
   | done h => exact .done h
   | step hs st _ ih =>
@@ -49,9 +49,9 @@ theorem run_of {c : _} {cW : Word → Option Arm64.Instr} {D : Arm64.State → P
     exact .step hs ((step_iff a b c).1 st) ih
 
 theorem run_to {c : _} {cW : Word → Option Arm64.Instr} {D : Arm64.State → Prop}
-    (h : ∀ s, D s → cW s.pc = A64.instrAt c s.pc ∧ A64.extAt c s.pc = none ∧
-      A64.instrAt c s.pc ≠ some (.system false 0#16))
-    {s t : Arm64.State} (run : Run (A64.Step c P) D s t) : Run (Ctx.step L cW P) D s t := by
+    (h : ∀ s, D s → cW s.pc = NoCompiler.ISA.AArch64.instrAt c s.pc ∧ NoCompiler.ISA.AArch64.extAt c s.pc = none ∧
+      NoCompiler.ISA.AArch64.instrAt c s.pc ≠ some (.system false 0#16))
+    {s t : Arm64.State} (run : Run (NoCompiler.ISA.AArch64.Step c P) D s t) : Run (NoCompiler.Rel.Replacement.Ctx.step L cW P) D s t := by
   induction run with
   | done h => exact .done h
   | step hs st _ ih =>
@@ -62,14 +62,14 @@ theorem run_to {c : _} {cW : Word → Option Arm64.Instr} {D : Arm64.State → P
 def loopCodeL : Bool :=
   (List.range 0xf8).all fun k =>
     let p := 0x21cb30#64 + BitVec.ofNat 64 k
-    decide (cWL p = A64.instrAt Code.codeL p) && (A64.extAt Code.codeL p).isNone &&
-      decide (A64.instrAt Code.codeL p ≠ some (.system false 0#16))
+    decide (cWL p = NoCompiler.ISA.AArch64.instrAt Code.codeL p) && (NoCompiler.ISA.AArch64.extAt Code.codeL p).isNone &&
+      decide (NoCompiler.ISA.AArch64.instrAt Code.codeL p ≠ some (.system false 0#16))
 
 def loopCodeR : Bool :=
   (List.range 0x48).all fun k =>
     let p := 0x21cb30#64 + BitVec.ofNat 64 k
-    decide (cWR p = A64.instrAt Code.codeR p) && (A64.extAt Code.codeR p).isNone &&
-      decide (A64.instrAt Code.codeR p ≠ some (.system false 0#16))
+    decide (cWR p = NoCompiler.ISA.AArch64.instrAt Code.codeR p) && (NoCompiler.ISA.AArch64.extAt Code.codeR p).isNone &&
+      decide (NoCompiler.ISA.AArch64.instrAt Code.codeR p ≠ some (.system false 0#16))
 
 theorem loopCodeL_ok : loopCodeL = true := by decide +kernel
 theorem loopCodeR_ok : loopCodeR = true := by decide +kernel
@@ -79,18 +79,18 @@ theorem dom_off {n : Nat} {p : Word} (h : Dom.mem [(0x21cb30#64, n)] p) :
   refine ⟨?_, by simpa [Dom.mem] using h⟩
   rw [BitVec.ofNat_toNat, BitVec.setWidth_eq, BitVec.add_comm, BitVec.sub_add_cancel]
 
-theorem codeL_at {s : Arm64.State} (h : A64.InD Code.DL s) :
-    cWL s.pc = A64.instrAt Code.codeL s.pc ∧ A64.extAt Code.codeL s.pc = none ∧
-      A64.instrAt Code.codeL s.pc ≠ some (.system false 0#16) := by
+theorem codeL_at {s : Arm64.State} (h : NoCompiler.ISA.AArch64.InD Code.DL s) :
+    cWL s.pc = NoCompiler.ISA.AArch64.instrAt Code.codeL s.pc ∧ NoCompiler.ISA.AArch64.extAt Code.codeL s.pc = none ∧
+      NoCompiler.ISA.AArch64.instrAt Code.codeL s.pc ≠ some (.system false 0#16) := by
   obtain ⟨e, hk⟩ := dom_off h.1
   have := List.all_eq_true.mp loopCodeL_ok _ (List.mem_range.mpr hk)
   simp only [Bool.and_eq_true, decide_eq_true_eq, Option.isNone_iff_eq_none] at this
   rw [e]
   exact ⟨this.1.1, this.1.2, this.2⟩
 
-theorem codeR_at {s : Arm64.State} (h : A64.InD Code.DR s) :
-    cWR s.pc = A64.instrAt Code.codeR s.pc ∧ A64.extAt Code.codeR s.pc = none ∧
-      A64.instrAt Code.codeR s.pc ≠ some (.system false 0#16) := by
+theorem codeR_at {s : Arm64.State} (h : NoCompiler.ISA.AArch64.InD Code.DR s) :
+    cWR s.pc = NoCompiler.ISA.AArch64.instrAt Code.codeR s.pc ∧ NoCompiler.ISA.AArch64.extAt Code.codeR s.pc = none ∧
+      NoCompiler.ISA.AArch64.instrAt Code.codeR s.pc ≠ some (.system false 0#16) := by
   obtain ⟨e, hk⟩ := dom_off h.1
   have := List.all_eq_true.mp loopCodeR_ok _ (List.mem_range.mpr hk)
   simp only [Bool.and_eq_true, decide_eq_true_eq, Option.isNone_iff_eq_none] at this
@@ -101,12 +101,12 @@ theorem codeR_at {s : Arm64.State} (h : A64.InD Code.DR s) :
 
 theorem row_cb0c : T.row 0x21cb0c#64 = none ∧ bfMask.lookup 0x21cb0c#64 = none := by decide +kernel
 theorem row_cb30 : T.row 0x21cb30#64 = none ∧ bfMask.lookup 0x21cb30#64 = none := by decide +kernel
-theorem row_cb10 : T.row 0x21cb10#64 = some 1536 ∧ Ctx.okPt C 0x21cb10#64 = true := by
+theorem row_cb10 : T.row 0x21cb10#64 = some 1536 ∧ NoCompiler.Rel.Replacement.Ctx.okPt C 0x21cb10#64 = true := by
   decide +kernel
 /-- At each of crc32's return sites: only x9 and x10 may differ, the point is admitted, and it
     lies outside both loop regions. -/
 def retSitesOk : Bool :=
-  returnSites.all fun q => decide (T.row q = some 1536) && Ctx.okPt C q &&
+  returnSites.all fun q => decide (T.row q = some 1536) && NoCompiler.Rel.Replacement.Ctx.okPt C q &&
     !decide (Code.DL.mem q) && !decide (Code.DR.mem q) &&
     !decide (q = 0x21cb0c#64) && !decide (q = 0x21cc28#64) && !decide (q = 0x21cc2c#64) &&
     !decide (q = 0x21cb78#64) && !decide (q = 0x21cb7c#64)
@@ -114,7 +114,7 @@ def retSitesOk : Bool :=
 theorem retSitesOk_eq : retSitesOk = true := by decide +kernel
 
 theorem rows_ret (q : Word) (h : q ∈ returnSites) :
-    T.row q = some 1536 ∧ Ctx.okPt C q = true := by
+    T.row q = some 1536 ∧ NoCompiler.Rel.Replacement.Ctx.okPt C q = true := by
   have := List.all_eq_true.mp retSitesOk_eq q h
   simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true', decide_eq_false_iff_not] at this
   exact ⟨this.1.1.1.1.1.1.1.1, this.1.1.1.1.1.1.1.2⟩
@@ -132,14 +132,14 @@ theorem ret_ne (q : Word) (h : q ∈ returnSites) : q ≠ 0x21cb0c#64 ∧ q ≠ 
 
 theorem agr_none {q : Word} (h : T.row q = none) :
     C.agr q = dec ((bfMask.lookup q).getD x9x10) := by
-  simp only [C, SegTable.cert, h]; rfl
+  simp only [C, NoCompiler.Rel.Replacement.SegTable.cert, h]; rfl
 
 theorem agr_x9x10 {q : Word} (h : T.row q = none ∧ bfMask.lookup q = none) :
     C.agr q = dec x9x10 := by
   rw [agr_none h.1, h.2]; rfl
 
 theorem agr_1536 {q : Word} (h : T.row q = some 1536) : C.agr q = dec x9x10 := by
-  simp only [C, SegTable.cert, h]; rfl
+  simp only [C, NoCompiler.Rel.Replacement.SegTable.cert, h]; rfl
 
 theorem decF : (dec x9x10).2 = allF := by funext f; rfl
 
@@ -147,7 +147,7 @@ theorem decF' {m : Nat} (hm : m.testBit 31 = false) : (dec m).2 = allF := by
   funext f; simp [dec, hm, allF]
 
 theorem live_iff {s : Arm64.State} : live (view s).aux = true ↔ s.status = .Running := by
-  simp only [live, NoCompiler.Rel.ReplaceCtxA64.live, view]
+  simp only [live, NoCompiler.ISA.AArch64.Rel.Replacement.Context.live, view]
   exact ⟨of_decide_eq_true, decide_eq_true⟩
 
 theorem kvIn_of {q : Word} (h : T.row q = some 1536) : C.kvIn q = [] := by
@@ -161,7 +161,7 @@ theorem kvIn_of {q : Word} (h : T.row q = some 1536) : C.kvIn q = [] := by
 
 /-- A related pair at a point whose row is `x9x10`. -/
 theorem rel_of {G : Arm64.State → Prop} {l r : Arm64.State} (g : G l) (hr : T.row l.pc = some 1536)
-    (hp : Ctx.okPt C l.pc = true) (hk : C.kv l.pc = []) (ag : MAgree (dec x9x10).1 allF Zc (view l) (view r)) :
+    (hp : NoCompiler.Rel.Replacement.Ctx.okPt C l.pc = true) (hk : C.kv l.pc = []) (ag : MAgree (dec x9x10).1 allF Zc (view l) (view r)) :
     Rel G l r := by
   refine ⟨g, ?_, ?_⟩
   · change MAgree (C.agr l.pc).1 (C.agr l.pc).2 Zc (view l) (view r)
@@ -222,7 +222,7 @@ theorem regionLoop (G : Arm64.State → Prop) (hc : Closed G) (h : Hyps G) : Reg
     · rw [← hpc]; exact (St_self l).symm
     · rw [← hpc]; exact eq_of_agree ag
     · exact (congrArg (fun s : Arm64.State => s.mem) ag.aux).symm
-  refine ⟨A64.InD Code.DL, A64.InD Code.DR, ⟨by rw [hpc]; decide, hs⟩, ?_, ?_, ?_⟩
+  refine ⟨NoCompiler.ISA.AArch64.InD Code.DL, NoCompiler.ISA.AArch64.InD Code.DR, ⟨by rw [hpc]; decide, hs⟩, ?_, ?_, ?_⟩
   · intro u hu
     exact ⟨text_of_dom (by decide) hu.1, live_iff.2 hu.2⟩
   · intro u hu
@@ -237,24 +237,24 @@ theorem regionLoop (G : Arm64.State → Prop) (hc : Closed G) (h : Hyps G) : Reg
 /-! ## One context step at a known instruction -/
 
 theorem step_eq {cW : Word → Option Arm64.Instr} {s t : Arm64.State} {i : Arm64.Instr}
-    (hc : cW s.pc = some i) (h : Ctx.step L cW P s t) : t = A64.exec i s := by
+    (hc : cW s.pc = some i) (h : NoCompiler.Rel.Replacement.Ctx.step L cW P s t) : t = NoCompiler.ISA.AArch64.exec i s := by
   obtain ⟨j, hj, -, he⟩ := h
   change cW s.pc = some j at hj
   rw [hc] at hj; cases hj
-  change A64.Lower.execute i s = some t at he
-  unfold A64.Lower.execute at he
+  change NoCompiler.ISA.AArch64.Lowering.execute i s = some t at he
+  unfold NoCompiler.ISA.AArch64.Lowering.execute at he
   split at he
   · cases he; rfl
   · cases he
 
 theorem step_mk {cW : Word → Option Arm64.Instr} {s : Arm64.State} {i : Arm64.Instr}
-    (hc : cW s.pc = some i) (hs : s.status = .Running) (hp : A64.access i s = .pure)
-    (ht : (A64.exec i s).status = .Running) : Ctx.step L cW P s (A64.exec i s) := by
+    (hc : cW s.pc = some i) (hs : s.status = .Running) (hp : NoCompiler.ISA.AArch64.access i s = .pure)
+    (ht : (NoCompiler.ISA.AArch64.exec i s).status = .Running) : NoCompiler.Rel.Replacement.Ctx.step L cW P s (NoCompiler.ISA.AArch64.exec i s) := by
   refine ⟨i, hc, ?_, ?_⟩
-  · change A64.InstrOk P i s
-    unfold A64.InstrOk; rw [hp]; trivial
-  · change A64.Lower.execute i s = some (A64.exec i s)
-    simp [A64.Lower.execute, hs, ht]
+  · change NoCompiler.ISA.AArch64.InstrOk P i s
+    unfold NoCompiler.ISA.AArch64.InstrOk; rw [hp]; trivial
+  · change NoCompiler.ISA.AArch64.Lowering.execute i s = some (NoCompiler.ISA.AArch64.exec i s)
+    simp [NoCompiler.ISA.AArch64.Lowering.execute, hs, ht]
 
 section
 variable {V : Slot → Bool} {F : FlagBit → Bool} {Z : Word → Prop} {l r : Arm64.State}
@@ -296,7 +296,7 @@ theorem codeA : cWL 0x21cb0c#64 = some (.cbz .W64 false (.gpr 1#5) 0x11c#64) ∧
     cWR 0x21cb78#64 = some iZero ∧ cWR 0x21cb7c#64 = some (.ret (.gpr 30#5)) := by
   decide +kernel
 
-theorem exec_zero (s : Arm64.State) : A64.exec iZero s = (setR s 0#5 0#64).advancePC := by
+theorem exec_zero (s : Arm64.State) : NoCompiler.ISA.AArch64.exec iZero s = (setR s 0#5 0#64).advancePC := by
   step_simp []
 
 /-- The null path's end: x0 cleared, at the return address. -/
@@ -381,7 +381,7 @@ theorem regionEntry (G : Arm64.State → Prop) (hc : Closed G) (h : Hyps G) : Re
     have q2 : ((setR (r.setPC (r.pc + 0x6c#64)) 0#5 0#64).advancePC).pc = 0x21cb7c#64 := by
       simp [Arm64.State.setPC, Arm64.State.advancePC, setR, hpcr]
     have hz' : rg r 1#5 = 0#64 := h1 ▸ hz
-    have s1 : A64.exec (.cbz .W64 false (.gpr 1#5) 0x6c#64) r = r.setPC (r.pc + 0x6c#64) := by
+    have s1 : NoCompiler.ISA.AArch64.exec (.cbz .W64 false (.gpr 1#5) 0x6c#64) r = r.setPC (r.pc + 0x6c#64) := by
       rw [exec_cbz r 1#5 0x6c#64 (by decide)]; simp only [hz', ↓reduceIte]
     have s3 := null_end r (r.pc + 0x6c#64)
     refine ⟨(setR r 0#5 0#64).setPC (rg r 30#5), ?_, ?_⟩
@@ -422,7 +422,7 @@ theorem regionEntry (G : Arm64.State → Prop) (hc : Closed G) (h : Hyps G) : Re
     | step hin' _ _ => exact absurd hin' hout
     | done _ =>
     have hz' : ¬ rg r 1#5 = 0#64 := h1 ▸ hz
-    have s1 : A64.exec (.cbz .W64 false (.gpr 1#5) 0x6c#64) r = r.advancePC := by
+    have s1 : NoCompiler.ISA.AArch64.exec (.cbz .W64 false (.gpr 1#5) 0x6c#64) r = r.advancePC := by
       rw [exec_cbz r 1#5 0x6c#64 (by decide)]; simp only [hz', ↓reduceIte]
     have q1 : r.advancePC.pc = 0x21cb10#64 := by simp [Arm64.State.advancePC, hpcr]
     refine ⟨r.advancePC, ?_, ?_⟩
@@ -447,7 +447,7 @@ def bfOk (e : Word) : Bool :=
       srcOk (dec m).1 rn && decide (T.row e = none) && !m.testBit 31 && inText e &&
       regs.all (fun x => !(C.agr (e + 4#64)).1 x || (dec m).1 x ||
         decide (slotOf rd = some x)) &&
-      Ctx.okPt C (e + 4#64) && decide (e + 4#64 ≠ 0x21cb0c#64)
+      NoCompiler.Rel.Replacement.Ctx.okPt C (e + 4#64) && decide (e + 4#64 ≠ 0x21cb0c#64)
   | _ => false
 
 theorem bfOk_all : bfEntries.all bfOk = true := by decide +kernel
@@ -458,7 +458,7 @@ theorem bfOk_spec {e : Word} (h : bfOk e = true) :
       cWR e = some (.bitfield w op rd rn immr imms) ∧ op ≠ .BFM ∧ srcOk (dec m).1 rn = true ∧
       T.row e = none ∧ m.testBit 31 = false ∧ inText e = true ∧
       (∀ x, (C.agr (e + 4#64)).1 x = true → (dec m).1 x = true ∨ slotOf rd = some x) ∧
-      Ctx.okPt C (e + 4#64) = true ∧ e + 4#64 ≠ 0x21cb0c#64 := by
+      NoCompiler.Rel.Replacement.Ctx.okPt C (e + 4#64) = true ∧ e + 4#64 ≠ 0x21cb0c#64 := by
   intro m
   unfold bfOk at h
   split at h
@@ -473,7 +473,7 @@ theorem bfOk_spec {e : Word} (h : bfOk e = true) :
   · cases h
 
 theorem pc_bf (w : Arm64.Width) (op : Arm64.BitfieldOp) (rd rn : Arm64.Reg) (immr imms : Nat)
-    (s : Arm64.State) : (A64.exec (.bitfield w op rd rn immr imms) s).pc = s.pc + 4#64 := by
+    (s : Arm64.State) : (NoCompiler.ISA.AArch64.exec (.bitfield w op rd rn immr imms) s).pc = s.pc + 4#64 := by
   rw [exec_bitfield]
   simp only [Arm64.execBitfield, Arm64.State.advancePC]
   cases rd <;> simp [Arm64.State.writeReg, Arm64.State.writeReg64] <;> split <;> rfl
@@ -512,37 +512,37 @@ theorem regionBf (G : Arm64.State → Prop) (hc : Closed G) {e : Word} (hm : e �
   have e1 := step_eq (by rw [hpc]; exact cL) st
   subst e1
   have ag' := bf_agree (w := w) (immr := immr) (imms := imms) hop ag hrn hV
-  have hl1 : (A64.exec (.bitfield w op rd rn immr imms) l).pc = e + 4#64 := by rw [pc_bf, hpc]
+  have hl1 : (NoCompiler.ISA.AArch64.exec (.bitfield w op rd rn immr imms) l).pc = e + 4#64 := by rw [pc_bf, hpc]
   cases run with
   | step hd _ _ => exact absurd (hl1 ▸ hd.1) ne4
   | done _ =>
-  have hr1 : (A64.exec (.bitfield w op rd rn immr imms) r).pc = e + 4#64 := by rw [pc_bf, hpcr]
-  have hst : (A64.exec (.bitfield w op rd rn immr imms) r).status = .Running := by
+  have hr1 : (NoCompiler.ISA.AArch64.exec (.bitfield w op rd rn immr imms) r).pc = e + 4#64 := by rw [pc_bf, hpcr]
+  have hst : (NoCompiler.ISA.AArch64.exec (.bitfield w op rd rn immr imms) r).status = .Running := by
     have := congrArg (fun s : Arm64.State => s.status) ag'.aux
     simp only [view] at this
     rw [← this]
     have := st
     obtain ⟨j, hj, -, hx⟩ := this
-    change A64.Lower.execute j l = some _ at hx
+    change NoCompiler.ISA.AArch64.Lowering.execute j l = some _ at hx
     change cWL l.pc = some j at hj
     rw [hpc, cL] at hj; cases hj
-    unfold A64.Lower.execute at hx
+    unfold NoCompiler.ISA.AArch64.Lowering.execute at hx
     split at hx
     · rename_i hh; exact hh.2
     · cases hx
   refine ⟨_, .step ⟨hpcr, hsr⟩ (step_mk (by rw [hpcr]; exact cR) hsr rfl hst) (.done ?_), ?_⟩
   · rintro ⟨hu, -⟩; rw [hr1] at hu; exact ne4 hu
   refine ⟨hc _ _ g st, ?_, ?_⟩
-  · change MAgree (C.agr (A64.exec _ l).pc).1 (C.agr (A64.exec _ l).pc).2 Zc _ _
+  · change MAgree (C.agr (NoCompiler.ISA.AArch64.exec _ l).pc).1 (C.agr (NoCompiler.ISA.AArch64.exec _ l).pc).2 Zc _ _
     rw [hl1]
     exact ⟨ag'.reg, fun f _ => ag'.flag f rfl, ag'.mem, ag'.pc, ag'.aux⟩
   · intro _
-    change Ctx.okPt C (A64.exec _ l).pc = true ∧ _
+    change NoCompiler.Rel.Replacement.Ctx.okPt C (NoCompiler.ISA.AArch64.exec _ l).pc = true ∧ _
     rw [hl1]
     refine ⟨hp, fun _ => ⟨?_, ?_⟩⟩
-    · intro rv hrv; change rv ∈ C.kv (A64.exec _ l).pc at hrv; rw [hl1, kv_bf hm] at hrv; cases hrv
+    · intro rv hrv; change rv ∈ C.kv (NoCompiler.ISA.AArch64.exec _ l).pc at hrv; rw [hl1, kv_bf hm] at hrv; cases hrv
     · intro rv hrv
-      change rv ∈ kvInF (A64.exec _ l).pc at hrv
+      change rv ∈ kvInF (NoCompiler.ISA.AArch64.exec _ l).pc at hrv
       rw [hl1] at hrv; unfold kvInF at hrv; rw [if_neg hk] at hrv; cases hrv
 
 /-- **Every region entry of the table is proved.** -/

@@ -63,7 +63,7 @@ runs:
       uses: actions/cache/restore@v4
       with:
         path: lean/.lake/build
-        key: ${{ inputs.build-cache }}-${{ runner.os }}-${{ hashFiles('lean/lean-toolchain') }}-${{ hashFiles('lean/lakefile.toml', 'lean/**/*.lean', 'lean/RelTests/deployment-fixtures/**') }}
+        key: ${{ inputs.build-cache }}-${{ runner.os }}-${{ hashFiles('lean/lean-toolchain') }}-${{ hashFiles('lean/lakefile.toml', 'lean/**/*.lean', 'lean/Tests/deployment-fixtures/**') }}
         # Any build of the same toolchain will do, even one with another lakefile: a
         # pull request runs on its merge with main, which may have changed since.
         restore-keys: |

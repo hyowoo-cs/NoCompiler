@@ -1,13 +1,14 @@
 import NoCompiler.ISA.RV64.Typed.Sem
 import NoCompiler.Typed.Interface
+open NoCompiler.ISA.RV64
 
-/-! RV64's `Sig.Pre`/`Sig.Post` are `Typed.Machine.Pre`/`Post` at `machine` (by `rfl`). -/
+/-! RV64's `Sig.Pre`/`Sig.Post` are `Typed.MachineView.Pre`/`Post` at `machine` (by `rfl`). -/
 namespace NoCompiler.ISA.RV64.Typed
 
-open NoCompiler.Typed
+open NoCompiler.Typed NoCompiler.Logic NoCompiler.ISA.RV64.Typed
 
-/-- RV64 as a `Typed.Machine`: 64-bit words, 8-byte fields, sp = x2. -/
-def machine : Machine where
+/-- RV64 as a `Typed.MachineView`: 64-bit words, 8-byte fields, sp = x2. -/
+def machine : MachineView where
   w := 64
   k := 8
   State := State

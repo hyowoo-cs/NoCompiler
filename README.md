@@ -119,9 +119,9 @@ Main commands:
 ```sh
 ########## From Source Code (RV64) ######################
 # Source → checked RV64 binary (checker only); add --prove for a Lean proof. Needs clang (C/C++)
-# or nightly-2026-09-17 (Rust, see examples/rust-typed/README.md). Writes out/current/linked.elf, out/current/annotated.s, out/current/report.json.
-nocompiler compile examples/sum.c --function sum -o out/
-nocompiler compile --manifest-path examples/rust-typed/fixtures/word_ops/Cargo.toml \
+# or nightly-2026-09-17 (Rust, see examples/typed/rust/README.md). Writes out/current/linked.elf, out/current/annotated.s, out/current/report.json.
+nocompiler compile examples/typed/src/sum.c --function sum -o out/
+nocompiler compile --manifest-path examples/typed/rust/fixtures/word_ops/Cargo.toml \
     --bin word_ops --function word_ops::read_word -o out/ --prove
 
 ########## Memory Safety Verification ###################
@@ -136,7 +136,7 @@ nocompiler typed verify-text foo.s foo.o
 
 ########## Functional Equivalence Verification ##########
 # Request a Lean equivalence proof for two functions.
-nocompiler equiv prove examples/rel/sum.s examples/rel/sum_endptr.s --prove --kernel-only
+nocompiler equiv prove examples/equivalence/sum.s examples/equivalence/sum_endptr.s --prove --kernel-only
 # Prove a linked program with FUNC replaced by a candidate (program scope).
 nocompiler equiv prove ORIG.elf CAND.s --function FUNC
 
@@ -153,7 +153,7 @@ nocompiler analyze diff /bin/true /bin/false
 
 **Memory Safety Verification:** We evaluate NoCompiler on compiler-generated machine code from `musl` libc, verifying memory safety without modifying the original machine instructions.
 
-<p align="center"><img src="media/bench-memory-safety.gif" alt="musl 1.2.5 functions accepted by the Rust checker and checked in Lean on linked code: RV64 23 of 29, AArch64 20 of 29." width="800"></p>
+<p align="center"><img src="media/bench-memory-safety.gif" alt="libc functions accepted by the Rust checker and checked in Lean on linked code: musl 1.2.5 RV64 23 of 29, AArch64 20 of 29; relibc RV64 20 of 29 (18 with the musl contracts as copied)." width="800"></p>
 
 **Machine-Code Equivalence & AI-Driven Optimization:** AI agents can optimize machine code beyond `-O3`, cutting estimated cycles by up to 62%, and NoCompiler formally proves each rewrite equivalent to the original.
 

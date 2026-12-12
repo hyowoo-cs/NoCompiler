@@ -8,10 +8,10 @@ in the kernel), one lookup per byte. Here the file is one number instead: `pNat`
 in order as a little-endian number (each leaf is 8 bytes), and the segment's bytes are the window
 `pNat / 256 ^ off % 256 ^ (4 * n)`. The words are the little-endian number `wNat`. One `Nat.beq`
 (GMP in the kernel) compares the two (`winOk`), and `wordsOk_of_win` gives `wordsOk`, so
-`rvBind_of` and upstream's `Image.rvBind` follow as before.
+`rvBind_of` and upstream's `NoCompiler.Deployment.Binding.rvBind` follow as before.
 -/
 namespace NoCompiler.Unzip.Prog
-open NoCompiler NoCompiler.Rel.ReplaceMixedElf
+open NoCompiler NoCompiler.Deployment.ELF.RV64
 
 /-- The tree's bytes as a little-endian number. -/
 def pNat : (d : Nat) → PTree d → Nat

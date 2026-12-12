@@ -1,18 +1,19 @@
 import Examples.Musl.MemcpyCerts
 import Examples.Musl.MemcpySpec
-import NoCompiler.Typed.Checker.Soundness.TrackArgs
+import NoCompiler.ISA.RV64.Typed.Checker.Soundness.TrackArgs
+open NoCompiler.ISA.RV64
 
 /-!
 # musl `memcpy`: functional correctness on top of the type check (hand-written part, T)
 
-`memcpy(d, s, n)` as compiled (`tests/typed/corpus/musl/memcpy.s`, linked image). From the type
+`memcpy(d, s, n)` as compiled (`tests/corpus/typed/musl/memcpy.s`, linked image). From the type
 check (`fn_memcpy.check code = true`, a hypothesis until the kernel check lands) and the
 generated table (`MemcpyTable`, checked by `tabOk`), the core theorem `Fn.check_sound_track`
 gives ⟦σ⟧ plus `Copied`. This file only supplies what memcpy's signature says about the
 arguments: `a0, a1, a2` hold `d, s, n`, and `d[0, n)` and `s[0, n)` are disjoint.
 -/
 namespace NoCompiler.Examples.Musl.Memcpy
-open NoCompiler NoCompiler.Typed NoCompiler.Typed.Track NoCompiler.Typed.Export.memcpy
+open NoCompiler NoCompiler.Typed NoCompiler.Typed.Track NoCompiler.ISA.RV64.Typed.Track NoCompiler.Typed.Export.memcpy NoCompiler.ISA.RV64.Typed
 open NoCompiler.Examples.Musl.MemcpyTable
 
 theorem ofInt_of_hasInt {w : Word} {v : Int} (h : (w.toNat : Int) % 2 ^ 64 = v % 2 ^ 64) :

@@ -1,0 +1,125 @@
+import NoCompiler.ISA.AArch64.Model.Adequacy
+import NoCompiler.Deployment.Binding.Target
+import NoCompiler.ISA.RV64.Rel.Dag.Signature
+import NoCompiler.ISA.RV64.Rel.Checker.Soundness
+import NoCompiler.ISA.AArch64.Rel.SigPre
+import NoCompiler.ISA.AArch64.Rel.Main
+import NoCompiler.ISA.RV64.Typed.Checker.Soundness.Prog
+open NoCompiler.Deployment.Binding
+open NoCompiler.ISA.RV64
+
+/-! Deployment coverage is distinct from checker acceptance. Signatures
+must hold at the actual entry in every permitted placement. Facts that the
+checker cannot derive can be supplied only through a separately proved
+`Target.Covers` theorem. -/
+namespace NoCompiler.Deployment.Replacement
+open NoCompiler.Typed NoCompiler.Logic NoCompiler.ISA.RV64.Typed
+
+theorem pathCoverage {I W : Type} {target : Target I W State}
+    {σ : Sig} {T : TokEnv} {X : Rel.Cert}
+    (entry : target.Covers fun _ s => ∃ args resources, σ.Pre T args resources s)
+    (checked : NoCompiler.Rel.sigPreOk σ X.pre = true) :
+    target.Covers fun _ s => X.Pre s := by
+  intro a w legal
+  obtain ⟨_,_,hs⟩ := entry a w legal
+  exact NoCompiler.ISA.RV64.Rel.sigPre_sound checked hs
+
+theorem dagCoverage {I W : Type} {target : Target I W State}
+    {σ : Sig} {T : TokEnv} {C : NoCompiler.ISA.RV64.Rel.DagN.DagCertN}
+    (entry : target.Covers fun _ s => ∃ args resources, σ.Pre T args resources s)
+    (regions : NoCompiler.ISA.RV64.Rel.DagSig.sigRegionsOk σ C.regions = true)
+    (inputs : C.inputs.all (NoCompiler.ISA.RV64.Rel.DagSig.sigInputOk σ) = true) :
+    target.Covers fun _ s => NoCompiler.ISA.RV64.Rel.DagN.PreN C s := by
+  intro a w legal
+  obtain ⟨_,_,hs⟩ := entry a w legal
+  exact ⟨NoCompiler.ISA.RV64.Rel.DagSig.sigRegions_ok regions hs,NoCompiler.ISA.RV64.Rel.DagSig.sigInputs_ok inputs hs⟩
+
+theorem a64PathCoverage {I W : Type} {target : Target I W Arm64.State}
+    {σL σR : Sig} {T : TokEnv} {X : Rel.Cert} {otherEntry : Word}
+    (entry : target.Covers fun _ s => ∃ args resources, NoCompiler.ISA.AArch64.Typed.Sig.Pre σL T args resources s)
+    (weaker : NoCompiler.ISA.AArch64.Rel.sigWeaker σL σR = true)
+    (checked : NoCompiler.ISA.AArch64.Rel.sigPreOk2 σL σR X.pre = true) :
+    target.Covers fun _ s => NoCompiler.ISA.AArch64.Rel.Pre X s := by
+  intro a w legal
+  obtain ⟨_,_,hs⟩ := entry a w legal
+  exact NoCompiler.ISA.AArch64.Rel.sigPre2_sound checked hs (NoCompiler.ISA.AArch64.Rel.sigWeaker_sound weaker hs otherEntry)
+
+theorem checkedProgramCoverage {I W : Type} {target : Target I W State}
+    {c : Code} {D : Dom} {entry : Word} {T : TokEnv} {σ : Sig} {fs : List Fn}
+    (checked : Prog.check c [] fs = true) (registered : (entry,σ,D) ∈ Prog.env [] fs)
+    (deployed : target.Covers fun _ s => Entry D entry s ∧
+      ∃ args resources, σ.Pre T args resources s) :
+    target.Covers fun _ s => ∃ args resources, Exec c ((σ.spec T).perm (args,resources) s)
+      D ((σ.spec T).Done (args,resources) s) s := by
+  intro a w legal
+  obtain ⟨atEntry,args,resources,pre⟩ := deployed a w legal
+  exact ⟨args,resources,Prog.check_sound_closed checked _ registered _ _ atEntry pre⟩
+
+/-- Apply the ordinary RV64 relational checker to a supported input at every
+legal placement. Both runs use the same initial memory. A separate ELF
+image on the right needs its own code binding and run correspondence. -/
+theorem checkedPathAtEntry {I W : Type} {target : Target I W State} {a : I}
+    {cL cR : Code} {DL DR : Dom} {eL eR : Word} {X : Rel.Cert}
+    (checked : NoCompiler.ISA.RV64.Rel.check cL DL eL cR DR eR X = true) (noUnary : X.noUni = true)
+    (starts : target.CoversInput a fun s => s.pc = eL ∧ NoCompiler.ISA.RV64.Rel.RelEntry DL DR s ∧ X.Pre s) :
+    (∃ w, target.legal a w) ∧ ∀ w, target.legal a w →
+      let s := target.initial a w
+      ∀ l r, NoCompiler.ISA.RV64.Rel.Run cL DL s l → NoCompiler.ISA.RV64.Rel.Run cR DR (s.setPc eR) r → X.obs.Eq s l r := by
+  refine ⟨starts.1, fun w legal l r left right => ?_⟩
+  obtain ⟨pc, entry, pre⟩ := starts.2 w legal
+  exact NoCompiler.ISA.RV64.Rel.check_sound checked noUnary _ _ _ pc entry pre left right
+
+/-- Apply the AArch64 checker with the same initial memory on both sides.
+A separate ELF image on the right needs its own code binding and run correspondence. -/
+theorem checkedA64PathAtEntry {I W : Type} {target : Target I W Arm64.State} {a : I}
+    {cL cR : Code} {DL DR : Dom} {eL eR : Word} {X : Rel.Cert}
+    (checked : NoCompiler.ISA.AArch64.Rel.check cL DL eL cR DR eR X = true)
+    (starts : target.CoversInput a fun s =>
+      s.pc = eL ∧ NoCompiler.ISA.AArch64.Rel.RelEntry DL DR s ∧ NoCompiler.ISA.AArch64.Rel.Pre X s) :
+    (∃ w, target.legal a w) ∧ ∀ w, target.legal a w →
+      let s := target.initial a w
+      ∀ l r, Core.Run (NoCompiler.ISA.AArch64.Step cL Perm.top) (NoCompiler.ISA.AArch64.InD DL) s l →
+        Core.Run (NoCompiler.ISA.AArch64.Step cR Perm.top) (NoCompiler.ISA.AArch64.InD DR) (s.setPC eR) r →
+        (NoCompiler.ISA.AArch64.Rel.obsOf X).Eq s l r := by
+  refine ⟨starts.1, fun w legal l r left right => ?_⟩
+  exact NoCompiler.ISA.AArch64.Rel.check_sound checked _ _ _ (starts.2 w legal) left right
+
+/-- A finished hardware run can be used directly with an RV64 relational
+certificate once the loaded image and unary execution proof are available. -/
+theorem rvRunOfHardware {c : Code} {D : Dom} {P : Perm} {Q : State → Prop} {s t : State}
+    (safe : Exec c P D Q s) (loaded : c.Loaded s.mem) (protect : Protected c P)
+    (run : HwRun D s t) (final : Final D t) :
+    NoCompiler.ISA.RV64.Rel.Run c D s t := by
+  induction run with
+  | refl => exact .done final
+  | step inside hw _ ih =>
+    cases safe with
+    | done hq =>
+      rcases hq.1 with outside | exited
+      · exact absurd inside outside
+      · cases hw <;> contradiction
+    | step _ next rest =>
+      obtain ⟨_, witness⟩ := next
+      have step := hw.toStep loaded witness
+      exact .step inside (step.mono (Machine.Perm.le_top P))
+        (ih (rest _ step) (step.loaded protect loaded) final)
+
+/-- The corresponding bridge for AArch64, under the existing SVC contract. -/
+theorem armRunOfHardware {c : Code} {D : Dom} {P : Perm}
+    {Q : Arm64.State → Prop} {svc : Arm64.State → Arm64.State} {s t : Arm64.State}
+    (handler : NoCompiler.ISA.AArch64.Adequacy.HandlerOk svc)
+    (safe : NoCompiler.ISA.AArch64.Exec c P D Q s) (loaded : c.LoadedA s.mem) (protect : Protected c P)
+    (run : NoCompiler.ISA.AArch64.HwRun svc D s t) (final : ¬ NoCompiler.ISA.AArch64.InD D t) :
+    NoCompiler.ISA.AArch64.Rel.Run c D s t := by
+  induction run with
+  | refl => exact .done final
+  | step inside hw _ ih =>
+    cases safe with
+    | done hq => exact absurd inside hq.1
+    | step _ next rest =>
+      obtain ⟨_, witness⟩ := next
+      have step := NoCompiler.ISA.AArch64.Adequacy.hwStep_toStep handler loaded witness hw
+      exact .step inside (NoCompiler.ISA.AArch64.Rel.step_top step)
+        (ih (rest _ step) (NoCompiler.ISA.AArch64.Adequacy.step_loaded step protect loaded) final)
+
+end NoCompiler.Deployment.Replacement

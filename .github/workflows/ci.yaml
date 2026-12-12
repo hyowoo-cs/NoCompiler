@@ -59,10 +59,10 @@ jobs:
   # exit 143, 18-24 min in), so its "Save the Lean build" never ran and every run started
   # Lean from scratch again. Now:
   #   lean           lake build NoCompiler; saves it (on main) and hands it on as an artifact
-  #   lean-tests     the other default Lake targets (TypedTests; GuideExamples), each with its
-  #                  own build cache
-  #   rel-tests      RelTests, and the statement audit, which reads its modules
-  #   negatives      tests/negative/cases.toml, beside rel-tests (needs only the lean artifact)
+  #   lean-tests     the other default Lake target (LeanExamples), with its own build cache
+  #   rel-tests      Tests (lean/Tests: typed, relational, deployment), and the statement
+  #                  audit, which reads its modules
+  #   negatives      tests/regression/negative/cases.toml, beside rel-tests (needs only the lean artifact)
   #   rv-oracles     machine-model and typed-checker oracle tests, safety proof oracles
   #   rel-regressions  proof runtime, RV64 replacement and AArch64 inference regressions
   #   core           passes when all of the above passed (the old required check's name)
@@ -108,7 +108,7 @@ jobs:
           retention-days: 1
           compression-level: 1
 
-  # The default Lake targets other than NoCompiler and RelTests, on top of
+  # The default Lake targets other than NoCompiler and Tests, on top of
   # the `lean` job's build. Each group keeps its own build cache (saved on main), restored
   # first and then overwritten by the artifact, so only the group's own modules are rebuilt.
   lean-tests:
@@ -121,10 +121,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # one leg: GuideExamples is one module and LeanExamples a few small files, not
-          # worth a runner of their own
-          - group: typed
-            targets: TypedTests GuideExamples LeanExamples
+          # one leg: LeanExamples is a few small files
+          - group: examples
+            targets: LeanExamples
     steps:
       - uses: actions/checkout@v4
       - name: Lean (elan and this group's cached build)
@@ -153,9 +152,9 @@ jobs:
           path: lean/.lake/build
           key: ${{ steps.lean.outputs.build-key }}
 
-  # RelTests, and the checks that read its modules: the statement audit runs Lean on
-  # RelTests.* and NoCompiler.* statements; Lean negative cases are RelTests/TypedTests
-  # modules whose kernel `example`s state the rejections (TypedTests: job lean-tests).
+  # Tests (lean/Tests), and the checks that read its modules: the statement audit runs Lean
+  # on Tests.* and NoCompiler.* statements; Lean negative cases are Tests modules whose
+  # kernel `example`s state the rejections.
   rel-tests:
     needs: lean
     runs-on: ubuntu-24.04
@@ -171,7 +170,7 @@ jobs:
         run: |
           sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update -q
           sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y --no-install-recommends clang jq lld llvm qemu-user
-      - name: Lean (elan and the RelTests cached build)
+      - name: Lean (elan and the Tests cached build)
         id: lean
         uses: ./.github/actions/lean
         with:
@@ -182,13 +181,13 @@ jobs:
           path: ${{ runner.temp }}/lean-build
       - run: scripts/ci/lean-build-artifact.sh unpack "$RUNNER_TEMP/lean-build"
       - name: Check deployment ELF fixture identities
-        working-directory: lean/RelTests/deployment-fixtures
+        working-directory: lean/Tests/deployment-fixtures
         run: sha256sum --check --strict SHA256SUMS
-      - name: Relational test modules
+      - name: Test modules
         id: lake
         working-directory: lean
-        run: ../scripts/ci/lake.sh build RelTests
-      - name: Save the RelTests Lean build
+        run: ../scripts/ci/lake.sh build Tests
+      - name: Save the Tests Lean build
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.lake.outcome == 'success' && steps.lean.outputs.build-hit != 'true' }}
         uses: actions/cache/save@v4
         with:
@@ -201,8 +200,8 @@ jobs:
         # (the crate's own unit tests are pure Rust and run in `test`)
         run: cargo run --locked --release -p nocompiler-audit -- statements
 
-  # tests/negative/cases.toml: semantic negatives must be rejected, positive controls accepted
-  # (tests/negative/README.md). Needs only the NoCompiler library from the lean job, so it runs
+  # tests/regression/negative/cases.toml: semantic negatives must be rejected, positive controls accepted
+  # (tests/regression/negative/README.md). Needs only the NoCompiler library from the lean job, so it runs
   # beside rel-tests. Lean cases are the modules the Lake builds of rel-tests and lean-tests build.
   negatives:
     needs: lean
@@ -423,6 +422,12 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo fmt --all --check
       - run: cargo clippy --release --workspace --all-targets -- -D warnings
+      # checked-in generated files their recorded command reproduces (the script lists them)
+      - name: clang and ld.lld (regen-check rebuilds person's typed-export objects)
+        run: |
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y --no-install-recommends clang lld
+      - run: cargo build --locked --release -p nocompiler-rel -p nocompiler-typed && scripts/ci/regen-check.sh
 
   # macOS: the release ships darwin binaries and `cargo install` builds there,
   # so the workspace has to build there and its unit tests pass. Unit tests
@@ -561,7 +566,7 @@ jobs:
       - name: Recall (G8)
         run: |
           # only the portable fixtures: the system binaries are not gated here (--portable-only)
-          mapfile -t bins < <(jq -r '.binaries | to_entries[] | select(.value.portable) | "fixtures/build/" + .key' benchmarks/reverse-engineering/toolkit/bench-budget.json)
+          mapfile -t bins < <(jq -r '.binaries | to_entries[] | select(.value.portable) | "tests/fixtures/build/" + .key' benchmarks/reverse-engineering/toolkit/bench-budget.json)
           RUNS=1 SKIP=rizin OUT="$GITHUB_WORKSPACE/target/recall.json" ./benchmarks/reverse-engineering/toolkit/compare-tools.sh "${bins[@]}"
           ./benchmarks/reverse-engineering/toolkit/check-bench-budget.py "$GITHUB_WORKSPACE/target/recall.json" --portable-only --no-timing
 
@@ -587,7 +592,8 @@ jobs:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          if [ "$EVENT" != pull_request ] || git diff --name-only "$BASE"...HEAD | grep -qE '^(install\.sh|docs/install\.sh|scripts/toolkit/(build-release|check-installer)\.sh|Cargo\.(toml|lock)|crates/nocompiler-cli/)'; then
+          # grep reads a here-string, not a pipe (pipefail + SIGPIPE on a large diff, see scripts/ci/changes.sh)
+          if [ "$EVENT" != pull_request ] || grep -qE '^(install\.sh|docs/install\.sh|scripts/toolkit/(build-release|check-installer)\.sh|Cargo\.(toml|lock)|crates/nocompiler-cli/)' <<<"$(git diff --name-only "$BASE"...HEAD)"; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
@@ -651,7 +657,7 @@ jobs:
           if [ "$EVENT" != pull_request ] || [ "$FULL_LABEL" = true ]; then
             echo "relevant=true" >> "$GITHUB_OUTPUT"; echo "full=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
-          if git diff --name-only "$BASE"...HEAD | grep -qE '^(crates/(nocompiler-frontend|nocompiler-typed|nocompiler-format|nocompiler-rel|nocompiler-cli)/|lean/|scripts/(ci/(typed-|lake\.sh|lean-build-artifact\.sh)|compile/)|examples/|benchmarks/memory-safety/(rust-crates/probes/|(musl-rv64|musl-a64|c-toy|rust-toy)/)|tests/typed/|Cargo\.lock$|\.github/workflows/ci\.yaml$|\.github/actions/)'; then
+          if grep -qE '^(crates/(nocompiler-frontend|nocompiler-typed|nocompiler-format|nocompiler-rel|nocompiler-cli)/|lean/|scripts/(ci/(typed-|lake\.sh|lean-build-artifact\.sh)|compile/)|examples/|benchmarks/memory-safety/(rust-crates/probes/|(musl-rv64|musl-a64|c-toy|rust-toy)/)|tests/corpus/|Cargo\.lock$|\.github/workflows/ci\.yaml$|\.github/actions/)' <<<"$(git diff --name-only "$BASE"...HEAD)"; then
             echo "relevant=true" >> "$GITHUB_OUTPUT"
           else
             echo "relevant=false" >> "$GITHUB_OUTPUT"

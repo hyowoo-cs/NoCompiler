@@ -10,7 +10,7 @@
 #   scripts/ci/local.sh all     the three above
 #
 # Which to run before landing: always `check`; `core` when lean/**, crates/nocompiler-typed/**,
-# crates/nocompiler-rel/**, tests/typed/** or examples/** change; `test` when any crate changes.
+# crates/nocompiler-rel/**, tests/corpus/** or examples/** change; `test` when any crate changes.
 # Lean runs under a memory cap (MEMCAP, default 6G), as everywhere on the shared machine.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
@@ -20,6 +20,8 @@ cap() { systemd-run --user --scope -q -p MemoryMax="$MEMCAP" -p MemorySwapMax=0 
 job_check() {
   cargo fmt --all --check
   cargo clippy --release --workspace --all-targets -- -D warnings
+  cargo build --release -p nocompiler-rel && scripts/ci/regen-check.sh
+  python3 scripts/ci/lean-reach.py
 }
 
 job_core() {

@@ -1,12 +1,12 @@
-import NoCompiler.ISA.AArch64.Machine
-import NoCompiler.Typed.Checker.Bytes
+import NoCompiler.ISA.AArch64.Model.Machine
+import NoCompiler.Machine.Bytes
 
 /-!
 Facts about upstream's evaluator in the terms of the relational checker (Rel/Term.lean's word
 operations): the flags of an add or subtract as comparisons, and memory as bytes
 (`Memory.readSized` is `loadVal`, `Memory.writeSized` is `writeLE`).
 -/
-namespace NoCompiler.A64.Rel
+namespace NoCompiler.ISA.AArch64.Rel
 open Arm64
 
 /-! ## Memory -/
@@ -47,7 +47,7 @@ theorem byte_of (v : Word) (i : Nat) (h : 8 * i + 8 ≤ 64) :
 theorem view_writeSized (m : Memory) (sz : MemWidth) (a v : Word) :
     view (m.writeSized sz a v) = writeLE (view m) a v.toNat sz.bytes := by
   funext p
-  rw [Typed.Bytes.writeLE_apply _ _ _ (by cases sz <;> decide)]
+  rw [Machine.Bytes.writeLE_apply _ _ _ (by cases sz <;> decide)]
   have hd := (p - a).isLt
   generalize hd' : (p - a).toNat = d at *
   cases sz
@@ -261,4 +261,4 @@ theorem add32_nv (x y : BitVec 32) :
   rw [e2]
   omega
 
-end NoCompiler.A64.Rel
+end NoCompiler.ISA.AArch64.Rel

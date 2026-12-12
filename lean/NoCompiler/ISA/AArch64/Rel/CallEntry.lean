@@ -1,10 +1,11 @@
-import NoCompiler.Rel.Composition
+import NoCompiler.ISA.AArch64.Rel.Link
 
 /-! Check the concrete register and permission contract at an AArch64 call boundary.
 The actual transfer remains a `Reach` proof, including the loads for a PLT route.
 Resource checks and call composition delegate directly to the shared `Core.CallProof`
 and `Rel.CallProof` abstractions. -/
-namespace NoCompiler.A64.Rel
+namespace NoCompiler.ISA.AArch64.Rel
+open NoCompiler.ISA.AArch64.Typed
 
 structure CallEntry where
   target : Word
@@ -14,8 +15,8 @@ structure CallEntry where
 
 def CallEntry.checkResources (c : CallEntry) (parent : Perm) (sp : Word) : Bool :=
   decide (aligned sp 16) &&
-    NoCompiler.Rel.checkStack parent sp c.stackBytes &&
-    NoCompiler.Rel.checkLoans c.loans parent
+    NoCompiler.Machine.checkStack parent sp c.stackBytes &&
+    NoCompiler.Machine.checkLoans c.loans parent
 
 def CallEntry.check (c : CallEntry) (parent : Perm) (s : Arm64.State) : Bool :=
   (s.pc == c.target) && decide (s.status = .Running) &&
@@ -34,8 +35,8 @@ theorem CallEntry.sound {c : CallEntry} {P : Perm} {s : Arm64.State}
     (h : c.check P s = true) : c.Holds P s := by
   simp only [check, checkResources, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
   obtain ⟨⟨⟨target, live⟩, args⟩, ⟨⟨align, stk⟩, loans⟩⟩ := h
-  refine ⟨target, live, ?_, align, NoCompiler.Rel.checkStack_sound stk,
-    NoCompiler.Rel.checkLoans_sound loans⟩
+  refine ⟨target, live, ?_, align, NoCompiler.Machine.checkStack_sound stk,
+    NoCompiler.Machine.checkLoans_sound loans⟩
   intro r v member
   exact eq_of_beq (List.all_eq_true.1 args (r, v) member)
 
@@ -53,4 +54,4 @@ theorem CallEntry.call {image : Code} {P : Perm} {caller callee : Dom}
     let holds := sound hu
     a64Target.call (.done holds) inside holds.loans body resume
 
-end NoCompiler.A64.Rel
+end NoCompiler.ISA.AArch64.Rel

@@ -1,5 +1,6 @@
 import NoCompiler.Tactic
-import Examples.SumCorrect
+import LeanExamples.SumCorrect
+open NoCompiler.ISA.RV64
 
 /-!
 # Functional correctness on top of the typed proof
@@ -7,13 +8,13 @@ import Examples.SumCorrect
 **Proves**: `sum` meets its signature *and* returns `Σ_{i<n} mem[ρ + 8i] mod 2^64` in `a0`, on
 every run from an entry its signature admits.
 
-The typed part is the tactic (`nocompiler_safe`, inside `Examples.SumCorrect.sum_safe`); the
-value is a hand proof (`Examples.SumCorrect.sum_correct_nat`: an invariant carried along every
+The typed part is the tactic (`nocompiler_safe`, inside `LeanExamples.SumCorrect.sum_safe`); the
+value is a hand proof (`LeanExamples.SumCorrect.sum_correct_nat`: an invariant carried along every
 step of the run the typed theorem gives). It is about the machine code itself; no specification
 replaces the program.
 -/
 namespace LeanExamples.Functional
-open NoCompiler NoCompiler.Typed Examples.SumCorrect
+open NoCompiler NoCompiler.Typed LeanExamples.SumCorrect NoCompiler.Logic NoCompiler.ISA.RV64.Typed
 
 theorem sum_safe_and_correct (T : TokEnv) :
     Meets code D fn.entry T sig ∧

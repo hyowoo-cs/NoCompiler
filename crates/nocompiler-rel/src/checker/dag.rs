@@ -2,10 +2,10 @@
 
 #![allow(unused_imports)]
 
-use crate::{rules, sigpre};
-use nocompiler_typed::{
+use crate::{checker::sigpre, isa::rv64::rules};
+use nocompiler_proof::{
+    axioms::{AxiomPolicy, Evidence},
     lean_runtime::{self, Completion, Limits, Mode, Run},
-    prove::{AxiomPolicy, Evidence},
 };
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -15,10 +15,10 @@ use std::process::Command;
 use std::time::Instant;
 
 #[allow(unused_imports)]
-use crate::prove::*;
+use crate::equivalence::*;
 
 // ---------------------------------------------------------------------------------------------
-// The shared-graph checker (`Rel.Dag`)
+// The shared-graph checker (`ISA.RV64.Rel.Dag`)
 
 pub(crate) fn prove_dag(
     o: &Opts,
@@ -60,13 +60,13 @@ pub(crate) fn prove_dag(
         vec![false]
     } {
         let import = if safe {
-            "NoCompiler.Rel.Symbolic.DagSig"
+            "NoCompiler.ISA.RV64.Rel.Dag.Signature"
         } else {
-            "NoCompiler.Rel.Symbolic.DagSound"
+            "NoCompiler.ISA.RV64.Rel.Dag.Sound"
         };
         let mut body = header(l, r, safe, import)
             + &format!(
-                "open NoCompiler.Rel.Dag
+                "open NoCompiler.ISA.RV64.Rel.Dag
 
 def C : DagCert := {{ outs := {outs}, zone := {zone}, regions := [{}] }}
 
@@ -224,7 +224,10 @@ pub(crate) fn auto_prove(
         let f = tmp.join(format!("{stem}_{tname}.lean"));
         write(
             &f,
-            &evidence.module(&format!("{}\nopen NoCompiler\n\n{thm}", imports.join("\n"))),
+            &evidence.module(&format!(
+                "{}\nopen NoCompiler NoCompiler.ISA.RV64\n\n{thm}",
+                imports.join("\n")
+            )),
         )?;
         let lr = run_lean(&f, false, Some(secs));
         let errs: Vec<&str> = lr
@@ -281,10 +284,10 @@ pub(crate) fn write_slots(
         "that `bv_decide` and `omega` did not prove. Replace each `sorry` with a proof, put this"
             .into(),
         format!("file next to `{base}`, and add `(proof lean {fname} NAME)`"),
-        "to each lemma; `nocompiler-rel lemmas FILE.lem --lean-check` checks the statements. -/"
+        "to each lemma; `nocompiler equiv dev lemmas FILE.lem --lean-check` checks the statements. -/"
             .into(),
         String::new(),
-        "open NoCompiler".into(),
+        "open NoCompiler NoCompiler.ISA.RV64".into(),
         String::new(),
     ];
     for (name, prop, why) in open {
@@ -360,7 +363,7 @@ pub(crate) fn load_lemma_file(f: &str) -> Result<Vec<rules::Lemma>, String> {
     Ok(lemmas)
 }
 
-/// The normalizing shared-graph checker (`Rel.DagN`) with the rules of `--lemmas`: "proved" (a
+/// The normalizing shared-graph checker (`ISA.RV64.Rel.DagN`) with the rules of `--lemmas`: "proved" (a
 /// theorem through `dagN_sound`), "accepted" (the checker accepts; some lemma has no Lean proof),
 /// or None.
 #[allow(clippy::too_many_arguments)]
@@ -435,7 +438,11 @@ pub(crate) fn check_dagn(
                     imps.push(i);
                 }
             }
-            let text = format!("{}\n\nopen NoCompiler\n\n{}", proofs.1, auto.join("\n"));
+            let text = format!(
+                "{}\n\nopen NoCompiler NoCompiler.ISA.RV64\n\n{}",
+                proofs.1,
+                auto.join("\n")
+            );
             head = imps.join("\n")
                 + "\n"
                 + &head.replacen(
@@ -448,7 +455,7 @@ pub(crate) fn check_dagn(
     };
     let terms: Vec<&str> = rs.iter().map(|r| r.term.as_str()).collect();
     let core = format!(
-            "open NoCompiler.Rel.DagN
+            "open NoCompiler.ISA.RV64.Rel.DagN
 
 def rules : List Rule := [{}]
 def C : DagCertN := {{ outs := {outs}, zone := {zone}, regions := [{}], inputs := [{}], rules := rules }}
@@ -474,7 +481,7 @@ theorem partial_equiv : PartialEquiv codeL DL eL codeR DR eR (PreN C) ⟨C.outs,
         && sig_regions(l).is_some()
         && safe_size_ok(l, r, res)
     {
-        let body = mk_head(true, "NoCompiler.Rel.Symbolic.DagSig")
+        let body = mk_head(true, "NoCompiler.ISA.RV64.Rel.Dag.Signature")
             + &core
             + &rules_valid(&rs)
             + partial
@@ -510,7 +517,7 @@ theorem partial_equiv : PartialEquiv codeL DL eL codeR DR eR (PreN C) ⟨C.outs,
             res.insert("safe_error".into(), json!(e));
         }
     }
-    let mut body = mk_head(false, "NoCompiler.Rel.Symbolic.DagNRun") + &core;
+    let mut body = mk_head(false, "NoCompiler.ISA.RV64.Rel.Dag.NRun") + &core;
     if theorem {
         body += &rules_valid(&rs);
         body += partial;

@@ -1,8 +1,8 @@
 //! `link`: the whole-program checks across files (S5 over all files, declarations against
 //! definitions).
 
-use nocompiler_typed::check::{Options, Rule};
 use nocompiler_typed::link::link;
+use nocompiler_typed::rv64::check::{Options, Rule};
 
 fn f(name: &str, src: &str) -> (String, String) {
     (name.to_string(), src.to_string())
@@ -48,7 +48,7 @@ fn declarations_must_match_and_exist() {
 
 #[test]
 fn only_reachable_calls_require_a_contract() {
-    use nocompiler_typed::{asm, check, export};
+    use nocompiler_typed::{rv64::asm, rv64::check, rv64::export};
 
     let source = "#: fn f [x] in a0: int(x) where x = 0 stack 0
 f:
@@ -84,7 +84,7 @@ fn thumb_direct_call_across_files() {
     let directory = tempfile::tempdir().unwrap();
     let caller = directory.path().join("caller.s");
     let callee = directory.path().join("callee.s");
-    let source = include_str!("../../../tests/typed/corpus/thumb/direct_call.s");
+    let source = include_str!("../../../tests/corpus/typed/thumb/direct_call.s");
     let (declarations, code) = source.split_once(".syntax unified").unwrap();
     let (caller_sig, callee_sig) = declarations.split_once("#: fn inc [x]").unwrap();
     let (caller_code, callee_code) = code.split_once(".globl inc").unwrap();

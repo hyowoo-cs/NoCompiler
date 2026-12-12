@@ -1,16 +1,17 @@
-import NoCompiler.Typed.Checker.Assuming
+import NoCompiler.Logic.Integer.Operations
 import NoCompiler.ISA.AArch64.Typed.Api
 
 /-!
 # Residual obligations on AArch64
 
-As on RV64 (`NoCompiler/Typed/Checker/Assuming.lean`): the queries `qs` are proved outside the
+As on RV64 (`NoCompiler/ISA/RV64/Typed/Checker/Assuming.lean`): the queries `qs` are proved outside the
 checker and become lemmas of the function (`Fn.lemmas`, used by every entailment through
 `STy.byLemma`); `Fn.check_sound*_assuming` hold for every proof of the queries, so the check is
 evaluated before they are proved (`nocompiler_safe … assuming qs`).
 -/
-namespace NoCompiler.A64
-open NoCompiler.Typed (Query Lemma TokEnv)
+namespace NoCompiler.ISA.AArch64.Typed
+open NoCompiler.Typed (Lemma TokEnv)
+open NoCompiler.Logic (Query)
 
 /-- `f` with the lemmas `ls`. Signature, entry, size, callees and record are `f`'s. -/
 def Fn.assuming (f : Fn) (ls : List Lemma) : Fn := { f with lemmas := f.lemmas ++ ls }
@@ -41,7 +42,7 @@ theorem Fn.check_soundP0_assuming (f : Fn) (c : Code) (T : TokEnv) (qs : List Qu
 theorem Fn.check_soundIn_assuming (f : Fn) (c : Code) (T : TokEnv) (qs : List Query)
     (h : ∀ hv : Query.AllValid qs, (f.assuming (Lemma.ofValid qs hv)).check c = true)
     (hv : Query.AllValid qs) {D : Dom} (hp : f.sig.isPartial = false)
-    (hD : Shared.Dom.sub [(f.entry, 4 * f.size)] D) (hcall : f.CalleesOk c D T) :
+    (hD : Machine.Dom.sub [(f.entry, 4 * f.size)] D) (hcall : f.CalleesOk c D T) :
     MeetsF c D f.entry T f.sig :=
   Fn.check_soundIn (f.assuming (Lemma.ofValid qs hv)) c T hp hD hcall (h hv)
 
@@ -49,8 +50,8 @@ theorem Fn.check_soundIn_assuming (f : Fn) (c : Code) (T : TokEnv) (qs : List Qu
 theorem Fn.check_soundP_assuming (f : Fn) (c : Code) (T : TokEnv) (qs : List Query)
     (h : ∀ hv : Query.AllValid qs, (f.assuming (Lemma.ofValid qs hv)).check c = true)
     (hv : Query.AllValid qs) {D : Dom}
-    (hD : Shared.Dom.sub [(f.entry, 4 * f.size)] D) (hcall : f.CalleesOk c D T) :
+    (hD : Machine.Dom.sub [(f.entry, 4 * f.size)] D) (hcall : f.CalleesOk c D T) :
     MeetsFP c D f.entry T f.sig :=
   Fn.check_soundP (f.assuming (Lemma.ofValid qs hv)) c T hD hcall (h hv)
 
-end NoCompiler.A64
+end NoCompiler.ISA.AArch64.Typed

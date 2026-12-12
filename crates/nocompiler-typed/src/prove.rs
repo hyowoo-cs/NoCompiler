@@ -3,18 +3,12 @@
 //! records `proved` only when this succeeds with the axioms the proof mode accepts (ledger.rs `Proof`;
 //! docs/trust.md "Proof modes": native by default, `--kernel-only` the standard axioms only).
 
+use nocompiler_proof::axioms::{
+    AXIOM_REPORT, accepted, axiom_command, parse_axiom_report, run_module,
+};
 use std::path::Path;
 
-// Moved to `nocompiler-proof` (the old paths stay).
-pub use nocompiler_proof::axioms::{
-    AXIOM_REPORT, AxiomPolicy, Evidence, KERNEL_ONLY_ENV, KERNEL_ONLY_FLAG, NATIVE_KINDS,
-    STANDARD_AXIOMS, accepted, axiom_command, decide_tactic, extra_axioms, kernel_only,
-    native_option_in, parse_axiom_report, reported_axioms, run_lean, run_module, set_kernel_only,
-    standard, take_kernel_only_flag,
-};
-pub use nocompiler_proof::lean_dir::default_lean_dir;
-
-/// The certificate path (docs/implementation/checker.md "Certificates"): the exported module's record and
+/// The certificate path (docs/implementation/typed.md "Certificates"): the exported module's record and
 /// `def code` (cut before its search-mode theorems) go through compiled Lean evaluation.
 /// This records the search's certificates and writes the
 /// program's theorem D with one kernel theorem per point (`prog_meets`, in the root namespace).
@@ -40,7 +34,7 @@ impl PartialLeaf {
         Self {
             theorem: format!("{prefix}meets_{id}"),
             expected_type: format!(
-                "(T : NoCompiler.Typed.TokEnv) → NoCompiler.Typed.MeetsP {module}.code \
+                "(T : NoCompiler.Typed.TokEnv) → NoCompiler.ISA.RV64.Typed.MeetsP {module}.code \
                  [({record}.entry, 4 * {record}.size)] {record}.entry T {module}.sig_{id}"
             ),
             body,
@@ -90,7 +84,7 @@ impl PartialProofModule {
         ids: impl IntoIterator<Item = String>,
         certs: bool,
     ) -> Result<Self, String> {
-        use crate::export::{write_partial_leaf, write_search_check};
+        use crate::rv64::export::{write_partial_leaf, write_search_check};
         let (shared, end, leaves, text) = if certs {
             let input = rv64_cert_input(&text, module)?;
             let crate::certgen::Rv64Certificates { shared, checks } =
@@ -206,7 +200,7 @@ fn audit_partial_job(
 
 fn rv64_shared(module_text: &str) -> Result<&str, String> {
     module_text
-        .split_once(crate::export::SEARCH_CHECK_START)
+        .split_once(crate::rv64::export::SEARCH_CHECK_START)
         .map(|(shared, _)| shared)
         .ok_or_else(|| {
             "no per-function theorems in the module (needs --image and the linked code)".into()
@@ -216,7 +210,7 @@ fn rv64_shared(module_text: &str) -> Result<&str, String> {
 fn rv64_cert_input(module_text: &str, module: &str) -> Result<String, String> {
     let shared = rv64_shared(module_text)?;
     Ok(format!(
-        "{shared}end {module}\n\nopen {module}\nopen NoCompiler NoCompiler.Typed\n"
+        "{shared}end {module}\n\nopen {module}\nopen NoCompiler NoCompiler.ISA.RV64 NoCompiler.Typed NoCompiler.ISA.RV64.Typed\nopen NoCompiler.Logic\n"
     ))
 }
 
@@ -229,7 +223,7 @@ pub fn certify_a64(lean_dir: &Path, module_text: &str, module: &str) -> Result<S
         .map(|i| &module_text[..i])
         .ok_or("no end of the record's namespace")?;
     let input = format!(
-        "{body}{end}\n\nopen {module}\nopen NoCompiler NoCompiler.A64\nopen NoCompiler.Typed (Sig TokEnv CertMode Constr rangeAll_succ rangeAll_zero)\n"
+        "{body}{end}\n\nopen {module}\nopen NoCompiler NoCompiler.ISA.AArch64 NoCompiler.ISA.AArch64.Typed\nopen NoCompiler.Typed (Sig TokEnv CertMode rangeAll_succ rangeAll_zero)\nopen NoCompiler.Logic (Constr)\n"
     );
     crate::certgen::generate_a64(lean_dir, &input)
 }
@@ -247,7 +241,7 @@ mod partial_audit_tests {
     fn partial_leaf_audit_rejects_wrong_types_and_sorry() {
         let lean = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../lean");
         if !lean
-            .join(".lake/build/lib/lean/NoCompiler/Typed/Checker/Soundness/Prog.olean")
+            .join(".lake/build/lib/lean/NoCompiler/ISA/RV64/Typed/Checker/Soundness/Prog.olean")
             .is_file()
         {
             assert!(
@@ -259,8 +253,8 @@ mod partial_audit_tests {
             return;
         }
         let shared = r#"
-import NoCompiler.Typed.Checker.Soundness.Prog
-open NoCompiler NoCompiler.Typed
+import NoCompiler.ISA.RV64.Typed.Checker.Soundness.Prog
+open NoCompiler NoCompiler.ISA.RV64 NoCompiler.Typed NoCompiler.ISA.RV64.Typed
 namespace Audit
 def code : Code := ⟨0x1000#64, #[0x00008067#32]⟩
 def otherCode : Code := ⟨0x1000#64, #[0x0000006f#32]⟩
@@ -291,7 +285,7 @@ def fn_leaf : Fn := {
             ("4 * Audit.fn_leaf.size", "8"),
             ("] Audit.fn_leaf.entry", "] 0x1004"),
             ("Audit.sig_leaf", "Audit.otherSig"),
-            ("Typed.MeetsP", "Typed.Meets"),
+            ("ISA.RV64.Typed.MeetsP", "ISA.RV64.Typed.Meets"),
         ] {
             let statement = leaf.expected_type.replace(expected, wrong);
             assert_ne!(statement, leaf.expected_type);

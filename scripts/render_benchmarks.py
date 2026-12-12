@@ -11,7 +11,9 @@ Numbers below must be kept in sync with the README.
 from __future__ import annotations
 
 import math
+import os
 import pathlib
+import sys
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -35,10 +37,12 @@ CLANG23 = "#8b949e"
 SONNET = "#f0883e"
 GPT = "#58a6ff"
 
-INTER = "/usr/share/fonts/opentype/inter/Inter-{}.otf"
-MONO = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"
-MONO_B = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf"
-SYM = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+INTER_DIR = os.environ.get("INTER_DIR", "/usr/share/fonts/opentype/inter")
+DEJAVU_DIR = os.environ.get("DEJAVU_DIR", "/usr/share/fonts/truetype/dejavu")
+INTER = INTER_DIR + "/Inter-{}.otf"
+MONO = DEJAVU_DIR + "/DejaVuSansMono.ttf"
+MONO_B = DEJAVU_DIR + "/DejaVuSansMono-Bold.ttf"
+SYM = DEJAVU_DIR + "/DejaVuSans-Bold.ttf"
 
 
 def font(path: str, size: float) -> ImageFont.FreeTypeFont:
@@ -113,31 +117,44 @@ def save_gif(frames: list[Image.Image], hold_ms: int, path: pathlib.Path):
 
 
 # ======================================================= 2.1 memory safety
+NOTO_DIR = os.environ.get("NOTO_DIR", "/usr/share/fonts/truetype/noto")
+
+
+def noto(weight: str, size: float) -> ImageFont.FreeTypeFont:
+    return font(f"{NOTO_DIR}/NotoSans-{weight}.ttf", size)
+
+
 def memory_safety():
-    H = 360
+    H = 360  # keep the height: the README embeds the GIF at a fixed width
     total = 29
+    # (label, accepted, mark); from benchmarks/memory-safety/{musl,relibc}-rv64/README.md
     rows = [
-        ("RV64", 23),
-        ("AArch64", 20),
+        ("musl RV64", 23, ""),
+        ("musl AArch64", 20, ""),
+        ("relibc RV64", 20, ""),
     ]
-    cell, gap = 21, 6
-    grid_x = 260
-    n_frames = 62
+    cell, gap = 22, 6
+    grid_x = 222
+    top, pitch, bar_h = 146, 50, 36
+    stagger = 7
+    n_frames = 6 + stagger * (len(rows) - 1) + int((total - 1) * 1.1) + 8
 
     frames = []
     for fi in range(n_frames):
         c = Canvas(H)
-        header(
-            c,
-            "BENCHMARK 2.1",
-            "Memory safety of compiler-generated musl libc",
-            "musl 1.2.5 functions accepted by the Rust checker and checked in Lean on linked code.",
+        c.text((56, 66), "Memory safety of compiler-generated libc", noto("Bold", 30), anchor="ls")
+        c.text(
+            (56, 106),
+            "Functions accepted by the Rust checker and checked in Lean on linked code.",
+            noto("Regular", 16),
+            MUTED,
+            anchor="ls",
         )
 
-        for ri, (name, ok) in enumerate(rows):
-            y = 180 + ri * 78
-            c.text((56, y + 20), name, inter("SemiBold", 19), anchor="lm")
-            start = 6 + ri * 10
+        for ri, (name, ok, mark) in enumerate(rows):
+            y = top + ri * pitch
+            c.text((56, y + bar_h / 2), name, noto("SemiBold", 19), anchor="lm")
+            start = 6 + ri * stagger
             lit = 0
             for k in range(total):
                 x = grid_x + k * (cell + gap)
@@ -148,14 +165,22 @@ def memory_safety():
                         lit += 1
                 else:
                     fill = mix(GRID, "#30363d", ease_out(t))
-                c.rrect(x, y, x + cell, y + cell * 2, 5, fill)
+                c.rrect(x, y, x + cell, y + bar_h, 5, fill)
             done = fi - start - (total - 1) * 1.1 > 6
-            num = ok if done else lit
+            num = f"{ok}{mark}" if done else f"{lit}"
             right = grid_x + total * (cell + gap) + 18
-            c.text((right, y - 4), f"{num}", inter("Bold", 34), TEXT)
-            nx = right + c.width(f"{num}", inter("Bold", 34))
-            c.text((nx + 6, y + 10), f"/ {total}", inter("Medium", 18), MUTED)
+            c.text((right, y + bar_h / 2), num, noto("Bold", 32), TEXT, anchor="lm")
+            nx = right + c.width(num, noto("Bold", 32))
+            c.text((nx + 6, y + bar_h / 2 + 3), f"/ {total}", noto("Medium", 16), MUTED, anchor="lm")
 
+        c.text(
+            (56, 326),
+            "musl 1.2.5: 29 functions, allocator contracts excluded · relibc (Redox's Rust libc): "
+            "the 29 of musl's 31 contracts it provides",
+            noto("Regular", 15),
+            MUTED,
+            anchor="ls",
+        )
         frames.append(c.frame())
     save_gif(frames, 5000, OUT / "bench-memory-safety.gif")
 
@@ -255,5 +280,8 @@ def equivalence():
 
 if __name__ == "__main__":
     OUT.mkdir(exist_ok=True)
-    memory_safety()
-    equivalence()
+    which = sys.argv[1:] or ["memory", "equivalence"]
+    if "memory" in which:
+        memory_safety()
+    if "equivalence" in which:
+        equivalence()

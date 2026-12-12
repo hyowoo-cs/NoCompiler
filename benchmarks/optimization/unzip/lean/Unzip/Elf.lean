@@ -6,18 +6,18 @@ import Unzip.Equiv
 
 The original unzip (`build.sh`, generic) and the in-place patched one (`patch.py`), read by the
 kernel from the files in `lean/elf/` (`elf.sh`; sha256 in the README). Each parses as an ELF image
-(`Image.parse`, upstream's L2 reading) and holds the crc32 words the proof is about
-(`Image.rvBind`), so memory holding the image holds the code (`Code.LoadedA`). A different file
+(`NoCompiler.Deployment.ELF.Image.parse`, upstream's L2 reading) and holds the crc32 words the proof is about
+(`NoCompiler.Deployment.Binding.rvBind`), so memory holding the image holds the code (`Code.LoadedA`). A different file
 fails these `decide`s.
 -/
 namespace NoCompiler.Unzip.Elf
 
-open NoCompiler NoCompiler.Deployment NoCompiler.Rel.ReplaceMixedElf
+open NoCompiler NoCompiler.Deployment NoCompiler.Deployment.ELF.RV64
 
 namespace Orig
 /-- The original unzip (`elf.sh` copies it to `lean/elf/`), as a tree of 8-byte leaves. -/
-noncomputable def tree : PTree 15 := file_tree "../elf/unzip.orig" 15
-theorem size_file : file_size "../elf/unzip.orig" = 178856 := rfl
+noncomputable def tree : PTree 15 := file_tree "repo:benchmarks/optimization/unzip/lean/elf/unzip.orig" 15
+theorem size_file : file_size "repo:benchmarks/optimization/unzip/lean/elf/unzip.orig" = 178856 := rfl
 noncomputable def bytes : ByteArray := treeBytes 15 178856 tree
 theorem bytes_def : bytes = treeBytes 15 178856 tree := rfl
 attribute [irreducible] tree bytes
@@ -25,7 +25,7 @@ attribute [irreducible] tree bytes
 theorem size_eq : bytes.size = 178856 := by
   rewrite [bytes_def]
   exact treeBytes_size 15 178856 tree (by decide)
-theorem le_fun : Image.le bytes = ElfRead.leT 15 178856 tree := by
+theorem le_fun : NoCompiler.Deployment.ELF.Image.le bytes = ElfRead.leT 15 178856 tree := by
   funext o n
   rewrite [bytes_def]
   exact ElfRead.le_tree 15 178856 tree n o
@@ -35,40 +35,40 @@ theorem data_fun : (fun i => bytes.data[i]?) = fun i => if i < 178856 then getP 
   exact treeBytes_get 15 178856 tree i
 
 /-- The parsed image. -/
-noncomputable def image : Image.Image := Image.decode bytes
+noncomputable def image : NoCompiler.Deployment.ELF.Image.Image := NoCompiler.Deployment.ELF.Image.decode bytes
 theorem image_eq : image = ElfRead.decodeR (ElfRead.leT 15 178856 tree) bytes := by
   unfold image
   rewrite [ElfRead.decode_eq, le_fun]
   rfl
 
-theorem valid : Image.valid image = true := by
+theorem valid : NoCompiler.Deployment.ELF.Image.valid image = true := by
   unfold image
   rewrite [ElfRead.valid_eq, size_eq, le_fun]
   decide +kernel
 
-/-- **The file parses** (`Image.parse`, the L2 reading of an ELF file). -/
-theorem parsed : Image.parse bytes = some image := by
-  unfold Image.parse
-  show (if Image.valid image then some image else none) = some image
+/-- **The file parses** (`NoCompiler.Deployment.ELF.Image.parse`, the L2 reading of an ELF file). -/
+theorem parsed : NoCompiler.Deployment.ELF.Image.parse bytes = some image := by
+  unfold NoCompiler.Deployment.ELF.Image.parse
+  show (if NoCompiler.Deployment.ELF.Image.valid image then some image else none) = some image
   rewrite [valid]
   rfl
 
 /-- **The binding**: the file's executable bytes at `0x21cb0c` are `NoCompiler.Unzip.Code.codeL`'s words. -/
-theorem binding : Image.rvBind image 0x21cb0c NoCompiler.Unzip.Code.codeL = true := by
-  unfold Image.rvBind
+theorem binding : NoCompiler.Deployment.Binding.rvBind image 0x21cb0c NoCompiler.Unzip.Code.codeL = true := by
+  unfold NoCompiler.Deployment.Binding.rvBind
   rewrite [ElfRead.bindCheck_eq, image_eq, ElfRead.decodeR_bytes, data_fun]
   decide +kernel
 
 /-- Memory holding the image (at load base 0: `ET_EXEC`) holds `NoCompiler.Unzip.Code.codeL`, executable. -/
-theorem loaded {m : Arm64.Memory} (h : Image.Holds image 0 (A64.Rel.view m))
-    (hx : Image.HoldsExec image 0 m) : NoCompiler.Unzip.Code.codeL.LoadedA m :=
-  Image.a64Bind_loaded binding h hx rfl
+theorem loaded {m : Arm64.Memory} (h : NoCompiler.Deployment.Binding.Holds image 0 (NoCompiler.ISA.AArch64.Rel.view m))
+    (hx : NoCompiler.Deployment.Binding.HoldsExec image 0 m) : NoCompiler.Unzip.Code.codeL.LoadedA m :=
+  NoCompiler.Deployment.Binding.a64Bind_loaded binding h hx rfl
 end Orig
 
 namespace Patched
 /-- The patched unzip (`elf.sh` copies it to `lean/elf/`), as a tree of 8-byte leaves. -/
-noncomputable def tree : PTree 15 := file_tree "../elf/unzip.patched" 15
-theorem size_file : file_size "../elf/unzip.patched" = 178856 := rfl
+noncomputable def tree : PTree 15 := file_tree "repo:benchmarks/optimization/unzip/lean/elf/unzip.patched" 15
+theorem size_file : file_size "repo:benchmarks/optimization/unzip/lean/elf/unzip.patched" = 178856 := rfl
 noncomputable def bytes : ByteArray := treeBytes 15 178856 tree
 theorem bytes_def : bytes = treeBytes 15 178856 tree := rfl
 attribute [irreducible] tree bytes
@@ -76,7 +76,7 @@ attribute [irreducible] tree bytes
 theorem size_eq : bytes.size = 178856 := by
   rewrite [bytes_def]
   exact treeBytes_size 15 178856 tree (by decide)
-theorem le_fun : Image.le bytes = ElfRead.leT 15 178856 tree := by
+theorem le_fun : NoCompiler.Deployment.ELF.Image.le bytes = ElfRead.leT 15 178856 tree := by
   funext o n
   rewrite [bytes_def]
   exact ElfRead.le_tree 15 178856 tree n o
@@ -86,34 +86,34 @@ theorem data_fun : (fun i => bytes.data[i]?) = fun i => if i < 178856 then getP 
   exact treeBytes_get 15 178856 tree i
 
 /-- The parsed image. -/
-noncomputable def image : Image.Image := Image.decode bytes
+noncomputable def image : NoCompiler.Deployment.ELF.Image.Image := NoCompiler.Deployment.ELF.Image.decode bytes
 theorem image_eq : image = ElfRead.decodeR (ElfRead.leT 15 178856 tree) bytes := by
   unfold image
   rewrite [ElfRead.decode_eq, le_fun]
   rfl
 
-theorem valid : Image.valid image = true := by
+theorem valid : NoCompiler.Deployment.ELF.Image.valid image = true := by
   unfold image
   rewrite [ElfRead.valid_eq, size_eq, le_fun]
   decide +kernel
 
-/-- **The file parses** (`Image.parse`, the L2 reading of an ELF file). -/
-theorem parsed : Image.parse bytes = some image := by
-  unfold Image.parse
-  show (if Image.valid image then some image else none) = some image
+/-- **The file parses** (`NoCompiler.Deployment.ELF.Image.parse`, the L2 reading of an ELF file). -/
+theorem parsed : NoCompiler.Deployment.ELF.Image.parse bytes = some image := by
+  unfold NoCompiler.Deployment.ELF.Image.parse
+  show (if NoCompiler.Deployment.ELF.Image.valid image then some image else none) = some image
   rewrite [valid]
   rfl
 
 /-- **The binding**: the file's executable bytes at `0x21cb0c` are `NoCompiler.Unzip.Code.codeR`'s words. -/
-theorem binding : Image.rvBind image 0x21cb0c NoCompiler.Unzip.Code.codeR = true := by
-  unfold Image.rvBind
+theorem binding : NoCompiler.Deployment.Binding.rvBind image 0x21cb0c NoCompiler.Unzip.Code.codeR = true := by
+  unfold NoCompiler.Deployment.Binding.rvBind
   rewrite [ElfRead.bindCheck_eq, image_eq, ElfRead.decodeR_bytes, data_fun]
   decide +kernel
 
 /-- Memory holding the image (at load base 0: `ET_EXEC`) holds `NoCompiler.Unzip.Code.codeR`, executable. -/
-theorem loaded {m : Arm64.Memory} (h : Image.Holds image 0 (A64.Rel.view m))
-    (hx : Image.HoldsExec image 0 m) : NoCompiler.Unzip.Code.codeR.LoadedA m :=
-  Image.a64Bind_loaded binding h hx rfl
+theorem loaded {m : Arm64.Memory} (h : NoCompiler.Deployment.Binding.Holds image 0 (NoCompiler.ISA.AArch64.Rel.view m))
+    (hx : NoCompiler.Deployment.Binding.HoldsExec image 0 m) : NoCompiler.Unzip.Code.codeR.LoadedA m :=
+  NoCompiler.Deployment.Binding.a64Bind_loaded binding h hx rfl
 end Patched
 
 end NoCompiler.Unzip.Elf
@@ -121,7 +121,7 @@ end NoCompiler.Unzip.Elf
 /-! ## The patch is in place -/
 
 namespace NoCompiler.Unzip.Elf
-open NoCompiler NoCompiler.Rel.ReplaceMixedElf
+open NoCompiler NoCompiler.Deployment.ELF.RV64
 
 /-- The two files' 8-byte leaves agree except leaves `0x1961 ..< 0x1986` (bytes `0xcb08 ..< 0xcc30`,
     which cover crc32's 292 bytes at file offset `0xcb0c`). -/
@@ -163,7 +163,7 @@ def contract : Core.RegionContract Arm64.State where
 
 /-- **The patched region refines the original's** (`Core.RegionRefines`): the form a region
     proof takes in a replacement (`Rel/Replacement`). -/
-theorem crc32_regionRefines : Core.RegionRefines SL SR (A64.InD DL) (A64.InD DR) contract := by
+theorem crc32_regionRefines : Core.RegionRefines SL SR (NoCompiler.ISA.AArch64.InD DL) (NoCompiler.ISA.AArch64.InD DR) contract := by
   rintro s t ⟨rfl, h⟩
   refine ⟨fun _ sL sR _ runL runR => crc32_region_equiv s sL sR h runL runR, fun totL => ?_⟩
   exact Core.Exec.mono (fun _ _ => trivial) (crc32_region_refines h totL)
@@ -172,11 +172,11 @@ theorem crc32_regionRefines : Core.RegionRefines SL SR (A64.InD DL) (A64.InD DR)
     region theorem is about; they differ only in crc32's bytes; and the patched region refines
     the original's. -/
 theorem crc32_elf :
-    (Image.parse Orig.bytes = some Orig.image ∧ Image.rvBind Orig.image 0x21cb0c codeL = true) ∧
-    (Image.parse Patched.bytes = some Patched.image ∧
-      Image.rvBind Patched.image 0x21cb0c codeR = true) ∧
+    (NoCompiler.Deployment.ELF.Image.parse Orig.bytes = some Orig.image ∧ NoCompiler.Deployment.Binding.rvBind Orig.image 0x21cb0c codeL = true) ∧
+    (NoCompiler.Deployment.ELF.Image.parse Patched.bytes = some Patched.image ∧
+      NoCompiler.Deployment.Binding.rvBind Patched.image 0x21cb0c codeR = true) ∧
     (∀ i, (i < 0xcb0c ∨ 0xcc30 ≤ i) → Orig.bytes.data[i]? = Patched.bytes.data[i]?) ∧
-    Core.RegionRefines SL SR (A64.InD DL) (A64.InD DR) contract :=
+    Core.RegionRefines SL SR (NoCompiler.ISA.AArch64.InD DL) (NoCompiler.ISA.AArch64.InD DR) contract :=
   ⟨⟨Orig.parsed, Orig.binding⟩, ⟨Patched.parsed, Patched.binding⟩, same_outside,
     crc32_regionRefines⟩
 

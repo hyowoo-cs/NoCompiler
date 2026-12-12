@@ -1,40 +1,29 @@
-//! nocompiler-rel: relational (equivalence) checking of RISC-V functions.
+//! nocompiler-rel: relational (equivalence) checking of machine-code functions (RV64, AArch64,
+//! ARMv7E-M), and the generators of the deployment theorems.
 //!
-//! The command line is `cli::run` (the `nocompiler-rel` binary, and `nocompiler equiv`).
+//! The command line is `cli::run` (the `nocompiler-rel` binary, and `nocompiler equiv`); the
+//! library entries of `nocompiler proof` are [`api`]. Modules follow Lean's `NoCompiler.Rel`
+//! and `NoCompiler.Deployment`:
+//! - `checker`: the Rust relational checkers (straight-line, DAG, general, bit-vector) and the
+//!   precondition read off a typed signature;
+//! - `certificate`: the certificate text format, its Lean terms, inference from samples, edits;
+//! - `symbolic`, `reorder` (with `reorder::summary`): what Rust recomputes for Lean's
+//!   `Rel.Symbolic`, `Rel.Reorder` and `Rel.Summary`;
+//! - `equivalence`: the Stage 1 / Stage 2 pipeline and its Lean export;
+//! - `composition`: replay bundles and derivation segments;
+//! - `deployment`: ELF reading, image binding, scans, replacement theorem generators;
+//! - `isa`: per-ISA pipelines (`aarch64`, `armv7em`) and RV64-only pieces (`rv64`);
+//! - `smt`, `linalg`: the SMT back end and ℤ/2^64 linear algebra.
 
-pub mod a64;
-mod a64_infer;
 pub mod api;
-pub mod check;
-pub mod checker;
+pub(crate) mod certificate;
+pub(crate) mod checker;
 pub mod cli;
-pub mod deploy;
-pub mod emu;
-pub mod equivalence;
-pub mod infer;
-/// `safe prove` moved to `nocompiler_typed::safe_prove`; this path stays.
-pub mod kernel {
-    pub use nocompiler_typed::safe_prove::*;
-}
-pub mod l4gen;
-pub mod l4multi;
-pub mod linalg;
-mod linked_region;
-pub mod prove;
-pub mod relcert;
-pub mod replacement;
-pub mod rules;
-pub mod sigpre;
-pub mod smt;
-pub mod thumb;
-mod thumb_infer;
-
-/// The relational certificate (layout name of `relcert`, P10).
-pub mod certificate {
-    pub use crate::relcert::*;
-}
-
-/// Certificate inference (layout name of `infer`, P10).
-pub mod inference {
-    pub use crate::infer::*;
-}
+pub(crate) mod composition;
+pub(crate) mod deployment;
+pub(crate) mod equivalence;
+pub(crate) mod isa;
+pub(crate) mod linalg;
+pub(crate) mod reorder;
+pub(crate) mod smt;
+pub(crate) mod symbolic;

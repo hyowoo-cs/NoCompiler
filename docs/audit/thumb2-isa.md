@@ -2,7 +2,7 @@
 
 An independent audit compared the Lean model of ARMv7E-M (decoder, instruction semantics, step relation, signature meaning and adequacy) with three references: the ARMv7-M Architecture Reference Manual (DDI0403E), `qemu-arm` with `-cpu cortex-m4` and `-cpu cortex-m7`, and `llvm-mc` / `llvm-objdump` for `thumbv7em-none-eabi`. The model is trusted (an ISA-model bug can make a wrong proof go through), so this audit is part of what supports it ([trust.md](../trust.md)). Finding IDs (C1–C5, N1–N2, M1–M4) are cited by the regression tests.
 
-## Method and coverage
+## 1. Method and coverage
 
 ```mermaid
 flowchart LR
@@ -15,7 +15,7 @@ flowchart LR
 - **Execution vs QEMU:** 1,041 tests (arithmetic and logic, every shift kind at edge amounts, carry and overflow boundaries, IT blocks under all conditions, saturation and Q, bitfields, multiply and divide, all six DSP classes, every addressing mode, `LDM`/`STM`/`PUSH`/`POP`, PC-relative loads at both alignments, branches, and 120 random mixed programs), comparing all registers, flags and 512 bytes of RAM. 1,020 agreed bit for bit; the 21 differences are C1, C2 and M1–M3. Cortex-M4 and Cortex-M7 never differed: their differences (FPU, caches, TCM, pipeline) lie outside the modelled subset.
 - **Profiles:** the base profile refuses all DSP instructions and the DSP profile accepts them; FP and system encodings are refused under both.
 
-## Findings
+## 2. Findings
 
 Critical findings are cases where the model accepted wrong semantics or `UNPREDICTABLE` code. All are fixed, and each has a kernel-checked regression theorem; C1 also has a QEMU differential test.
 
@@ -38,7 +38,7 @@ Known limitations, not fixed. Each is sound: it is unreachable, or it makes the 
 | M3 | `SDIV`/`UDIV` by zero has no step (the processor returns 0 when `CCR.DIV_0_TRP` is clear) |
 | M4 | encodings outside the model (among them `TEQ`, `RRX`, `ADC`/`SBC` immediate, `SEL`, other parallel DSP, `PKHBT`, extend-and-add, general `LDMDB`/`STMDB`, FPU, system, barrier and exclusive instructions) do not decode |
 
-## Reproducing
+## 3. Reproducing
 
 The routine check is the QEMU differential test of the Thumb-2 semantics in the typed checker's test suite; it skips with a message when clang, ld.lld, lake or `qemu-arm` ≥ 8 is missing. The full audit harness (a Lean runner and a Rust driver) is measurement tooling that CI does not run; it lives on the `audit/thumb2-isa` branch at commit `442dc1aa`. Checked out onto the current tree:
 

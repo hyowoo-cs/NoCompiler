@@ -13,7 +13,7 @@ flowchart LR
   N["annotation log (asserted facts)"] --> C
 ```
 
-## Principles
+## 1. Principles
 
 - **Wrong and missing are different.** A wrong answer is a bug, and tests assert zero of them. A missing answer is a gap, counted in the results, and the count may only go down.
 - **Test against an external oracle.** Decoder against `objdump` / `llvm-objdump`, lifter against a real processor (x86-64 under QEMU), demangler against `c++filt`, debug info against `readelf`, merges against `git merge`, the decompiler against running its own output.
@@ -26,7 +26,7 @@ flowchart LR
 | `inferred` | implied by the code: call target, jump table, import thunk |
 | `heuristic` | suggested by a pattern: prologue, linear sweep, pointer in data |
 
-## How each stage works
+## 2. How each stage works
 
 **Loading.** A file becomes an address space with sections, symbols, imports, exports and relocations (ELF, PE/COFF, Mach-O, raw images; DWARF 4 and 5, `.eh_frame`, Go, Rust and Objective-C metadata, PDB). Nothing is executed. Archives and Bun module graphs are listed, never loaded as one program. Counts and sizes read from a file are untrusted: each is clamped to what fits, capped per kind, and added to addresses with checked arithmetic; every loop over variable-length records must advance. A mutation fuzzer over every reader asserts no panic, bounded time and caps respected.
 
@@ -40,7 +40,7 @@ flowchart LR
 
 **Annotations.** Assertions are identified by content (byte hash, then an instruction-shape fingerprint stable across relinks, then the address), stored one per line sorted by content id, so a git union merge is correct. Only facts people assert are stored, not analysis results. Patches and signatures use the same anchors.
 
-## Install
+## 3. Install
 
 ```bash
 curl -fsSL https://nocompiler.dev/install.sh | sh
@@ -55,29 +55,35 @@ cosign verify-blob --signature SHA256SUMS.sig --certificate SHA256SUMS.pem \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
 ```
 
-## Commands
+## 4. Commands
 
-Prefix each with `nocompiler analyze`. A `TARGET` is an address (`0x401000`), a symbol name, or `all` where supported. Most commands accept `--json`. Exit codes: `0` success, `1` nothing found, `2` bad usage, `3` bad input.
+A `TARGET` is an address (`0x401000`), a symbol name, or `all` where supported. Most commands accept `--json`. Exit codes: `0` success, `1` nothing found, `2` bad usage, `3` bad input.
 
 ```
-info FILE                      container, architecture, entry, loader warnings
-sections | symbols | imports | exports | strings | stats FILE
-funcs FILE [--no-scan]         recovered functions and their evidence
-disasm FILE TARGET
-xrefs FILE TARGET [--from]
-decompile FILE TARGET          pseudo-C
-emulate FILE TARGET [ARGS...]  run a function in the IR interpreter
-shapes FILE TARGET             offsets touched through each pointer argument
-vtables FILE
-classes FILE [--members]       C++ hierarchy from RTTI or vtables (Itanium and MSVC)
-diff OLD NEW [--all]           functions matched by instruction shape, not address
-query FILE 'QUERY'
-sig FILE create -o LIB | apply LIB
-archive FILE.a [--symbols]     list ar members
-bun FILE [--extract PATH]      list or extract a Bun standalone module graph
-overlay FILE                   appended data and per-section entropy
-repl FILE                      the commands above without FILE, analysis paid once
-batch FILE --command C ...     several commands, one JSON document
+nocompiler analyze info FILE                      container, architecture, entry, loader warnings
+nocompiler analyze {sections | symbols | imports | exports | strings | stats} FILE
+nocompiler analyze funcs FILE [--no-scan]         recovered functions and their evidence
+nocompiler analyze disasm FILE TARGET
+nocompiler analyze xrefs FILE TARGET [--from]
+nocompiler analyze decompile FILE TARGET          pseudo-C
+nocompiler analyze emulate FILE TARGET [ARGS...]  run a function in the IR interpreter
+nocompiler analyze shapes FILE TARGET             offsets touched through each pointer argument
+nocompiler analyze vtables FILE
+nocompiler analyze classes FILE [--members]       C++ hierarchy from RTTI or vtables (Itanium and MSVC)
+nocompiler analyze diff OLD NEW [--all]           functions matched by instruction shape, not address
+nocompiler analyze query FILE 'QUERY'
+nocompiler analyze sig FILE create -o LIB | apply LIB
+nocompiler analyze archive FILE.a [--symbols]     list ar members
+nocompiler analyze bun FILE [--extract PATH]      list or extract a Bun standalone module graph
+nocompiler analyze overlay FILE                   appended data and per-section entropy
+nocompiler analyze repl FILE                      the commands above without FILE, analysis paid once
+nocompiler analyze batch FILE --command C ...     several commands, one JSON document
+nocompiler analyze notes FILE name|comment|type|list|undo|redo
+                                                  annotation log (see below)
+nocompiler analyze patch FILE record|show|preview|apply|revert|invert
+                                                  byte patches (see below)
+nocompiler analyze project new|show|verify|list|task|record|...
+                                                  saved sessions (see below)
 ```
 
 Queries range over `functions`, `strings`, `symbols`, `imports`, `exports`, `sections` and `xrefs` with `= != < <= > >= ~ !~`, `and`, `or`, `not`:
@@ -93,7 +99,7 @@ nocompiler analyze query prog 'functions where insns > 100 and name ~ "crypt"'
 | `--threads N` | parallelism; output does not depend on it |
 | `--budget SECONDS`, `--limit N` | stop early; the output says so (`truncation` in JSON) |
 
-## Annotations and patches
+## 5. Annotations and patches
 
 ```
 nocompiler analyze notes prog name 0x400144 parse_header
@@ -104,7 +110,7 @@ nocompiler analyze patch prog apply fix.nocompiler-patch -o prog.patched
 
 Notes go to `prog.nocompiler`; a `type` note changes the next `decompile`. Merge the file with `echo '*.nocompiler merge=union' >> .gitattributes`. Patch edits keep their length, apply all or nothing, conflict when they overlap, and refuse an edit resolved by address alone unless `--allow-address-only` is given.
 
-## Projects
+## 6. Projects
 
 A project records a binary by path and content (a rebuilt binary is reported, a moved one accepted), with its signatures, patches, tasks and findings, for sharing an investigation between people and agents.
 

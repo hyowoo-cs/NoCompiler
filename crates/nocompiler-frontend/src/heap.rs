@@ -1,7 +1,8 @@
 use crate::{flow::calls, target::Target};
+use nocompiler_typed::rv64::isa::Rv64Reg;
 use nocompiler_typed::{
-    asm::Func,
-    isa::{IOp, Instr, Reg},
+    rv64::asm::Func,
+    rv64::isa::{IOp, Instr, Reg},
 };
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};

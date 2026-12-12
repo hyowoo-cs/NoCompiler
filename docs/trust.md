@@ -21,7 +21,7 @@ flowchart TD
   untrusted -.->|"produce certificates that Lean re-checks"| thm
 ```
 
-## Where a result comes from
+## 1. Where a result comes from
 
 | Source | Trusts |
 | --- | --- |
@@ -32,9 +32,9 @@ flowchart TD
 
 A Rust checker, an inference procedure or a solver only proposes certificates: a Lean checker that is proved sound (`check_sound`) re-checks them, and a wrong certificate is rejected, not believed. Proved results are therefore independent of the Rust code.
 
-## Proof modes
+## 2. Proof modes
 
-A checker verdict becomes a theorem by evaluating a Boolean checker on the program and its certificate (`Fn.check f code = true`, `Rel.checkVH … = true`, the ELF binding checks). Two modes:
+A checker verdict becomes a theorem by evaluating a Boolean checker on the program and its certificate (`Fn.check f code = true`, `ISA.RV64.Rel.checkVH … = true`, the ELF binding checks). Two modes:
 
 | Mode | Selected by | The check runs as | Axioms accepted |
 | --- | --- | --- | --- |
@@ -45,7 +45,7 @@ Native mode trusts, beyond the kernel, the Lean compiler and runtime: the compil
 
 Native evaluation is sound only for definitions whose compiled code is their definition. A check run by `native_decide` must therefore not reach an `@[implemented_by]` or `@[extern]` definition outside Lean's core. The library tactics refuse such a goal before evaluating it, and a test checks every checker the tools evaluate natively. The certificate searches (inference, the SMT bridge) do use `implemented_by`; they run only to produce certificates, never inside a native check.
 
-## Trusted base
+## 3. Trusted base
 
 | Component | RV64 | AArch64 | ARMv7E-M (Thumb-2) | How it is checked |
 | --- | --- | --- | --- | --- |
@@ -53,13 +53,39 @@ Native evaluation is sound only for definitions whose compiled code is their def
 | Lean compiler (native mode) | ✓ | ✓ | ✓ | — |
 | Instruction decoding | own decoder | vendored DeepMind Arm model, unmodified | own decoder | RV64: `decode_encode` proved, compared with llvm-mc over a word sweep. AArch64: upstream's proofs and differential tests (LLVM, Unicorn, Sail). Thumb-2: compared with llvm-mc and an independent audit ([audit](audit/thumb2-isa.md)) |
 | Instruction semantics | own model (RV64IM + Zba + Zbb, compressed) | vendored model; a small extension layer (dot product) of its own | own model | tested, not proved: random programs against QEMU and the Sail emulator (RV64), QEMU and LLVM (AArch64 extension, Thumb-2) |
-| The machine step | fetch, decode, execute or system call | `HwStepUp` = upstream's `Arm64.Step` without hooks (proved equal against a pinned upstream) | `Armv7em.Step` | by reading |
+| The machine step | fetch, decode, execute or system call | `HwStepUp` = upstream's `Arm64.Step` without hooks (proved equal against a pinned upstream) | `ISA.Armv7EM.Step` | by reading |
 | System-call model | Linux `read`/`write`/`exit` with a trace | `SysContract`, Linux an instance | none | by reading ([memory-safety.md](specification/memory-safety.md)) |
 | Result definitions | `Reach`, `Exec`, `Spec`, `VerifiedImg`, ⟦σ⟧ (`Meets`), `PartialEquiv`, `TotalRefine` | same shape | same shape | by reading ([specification/](specification/memory-safety.md)) |
 | Shared memory and capability meaning | bytes little-endian, wrapping; regions and permissions byte by byte; one capability meaning parameterised by address width | same | same | by reading |
 | Token definitions (`TokDef`) of an unsafe module | each is a claim about what the token's memory holds | | | by reading |
 
-## Not trusted
+### 3.1 Trusted files
+
+The rows above are these Lean files. Everything under `lean/isa/` is model: read it. Outside it, only the
+definitions named here are trusted; the lemmas in the same files are checked by the kernel.
+
+| Files | What to read |
+| --- | --- |
+| `lean/isa/shared/NoCompiler/Machine/Memory/Basic.lean`, `Machine/Memory/Access.lean` | bytes, little-endian `readLE`/`writeLE`, `Region`/`Perm`/`Dom` for an address width |
+| `lean/isa/shared/NoCompiler/Machine/Word64.lean` | 64-bit `Word`/`Byte`/`Reg`, the operation vocabulary and its meaning (`evalR` … `loadVal`; also the vocabulary of the relational checker's terms), 64-bit `Region`/`Perm`/`Dom`/`Code`, `fetchMem` |
+| `lean/isa/rv64/NoCompiler/ISA/RV64/{Isa,Machine}.lean` | RV64 instructions, decoder, state and `exec` |
+| `lean/isa/armv7em/NoCompiler/ISA/Armv7EM/Isa.lean` | Thumb-2 instructions and decoder |
+| `lean/isa/aarch64/Arm64/Trusted/ISA/*` | vendored Arm model (unmodified, pinned commit) |
+| `lean/isa/aarch64/NoCompiler/ISA/AArch64/Ext/{Dot,Instr}.lean` | the AArch64 extension layer |
+| `lean/NoCompiler/ISA/RV64/{Step,Env}.lean` | `Code.instr`, `Step`, `Final`, `Exec`; the system calls (`Sys`) |
+| `lean/NoCompiler/ISA/AArch64/{Machine,Adequacy,Env}.lean` | `Step`, `Exec`, `HwStepUp`, `SysContract` |
+| `lean/NoCompiler/ISA/Armv7EM/Model/Machine.lean` | `Step`, `Exec` |
+| `lean/NoCompiler/Core/{Reach,Equiv,Refine}.lean` | `Reach`, `Exec`, `Run`, `PartialEquiv`, `TotalRefine` for any step relation |
+| `lean/NoCompiler/ISA/<ISA>/Spec.lean` | `Spec`, `VerifiedImg` |
+| `lean/NoCompiler/ISA/<ISA>/Typed/Sem.lean`, `lean/NoCompiler/Typed/Semantics/CapabilityW.lean` | `Meets` (⟦σ⟧), the meaning of capabilities, `TokDef` |
+| `lean/NoCompiler/ISA/RV64/Rel/Equiv.lean`, `ISA/{AArch64,Armv7EM}/Rel/Spec.lean` | RV64 `Run`, `Obs.Eq`, `PartialEquiv`; the AArch64 and Thumb-2 forms |
+| `lean/NoCompiler/Deployment/Linux/RV64/Process.lean` (+ `Linux/Common/Effects.lean`) | the Linux process step, for deployment theorems only |
+
+Not in the list, so not trusted: `Rel/` (checkers, symbolic execution, certificates, reordering, summaries), `Typed/` checkers,
+`ISA/<ISA>/{Lowering,Typed,Rel}` apart from the files above, and `Deployment/` apart from the process model: each is
+used only through a soundness theorem whose statement is in the trusted definitions.
+
+## 4. Not trusted
 
 - **Compilers and assemblers** (clang/LLVM, rustc, GNU as): results are about the instructions in the image, whatever produced them.
 - **Annotations and whoever wrote them**: the checker re-checks them; a wrong one causes rejection.
@@ -69,7 +95,7 @@ Native evaluation is sound only for definitions whose compiled code is their def
 - **The program logic, checker soundness and adequacy theorems**: proved from the definitions.
 - **The binary analysis toolkit** (`nocompiler analyze`): nothing it computes is an input to a proof.
 
-## Assumptions a theorem keeps
+## 5. Assumptions a theorem keeps
 
 What a theorem cannot prove it states as hypotheses, and the report lists each one with its kind and Lean statement:
 
@@ -84,7 +110,7 @@ What a theorem cannot prove it states as hypotheses, and the report lists each o
 
 Obligations about the programs (`original-program-obligation`, `candidate-obligation`) can be discharged by further proofs, for example from a typed certificate of the original; `checked-by-tool` hypotheses can be re-checked in Lean; the rest are assumptions about the world. [replacement.md](specification/replacement.md) lists the hypotheses of whole-program theorems in detail.
 
-## Known gaps
+## 6. Known gaps
 
 - Checker-accepted results trust the Rust implementation, and so do `checked-by-tool` hypotheses (image scans of whole-program replacement, unless `--kernel-scans`).
 - The ISA semantics are tested against QEMU, Sail and LLVM, not proved equal to an official specification.

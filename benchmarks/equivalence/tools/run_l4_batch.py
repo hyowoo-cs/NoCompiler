@@ -15,7 +15,7 @@ from typed_copy import labels
 
 ROOT = Path(__file__).resolve().parents[3]
 CORPUS = ROOT / "benchmarks/equivalence/corpus/rv64"
-ELF_LAYOUT = ROOT / "examples/deploy/layout.ld"
+ELF_LAYOUT = ROOT / "examples/deployment/layout.ld"
 BOUNDARY = re.compile(r"^\s*(?:\.(?:globl|global|section|text|data|rodata)\b|[A-Za-z_]\w*:)")
 
 
@@ -293,12 +293,13 @@ def run_pair(pair, group, index, args):
         return row | {"result": "manifest alias contract", "detail": detail}
 
     name = f"C1Batch{index:03}"
-    # `l4 --build` builds the modules and runs the trusted proof audit (axioms in kernel mode,
-    # the generated statement, the input hashes): `verified` is the only success.
-    command_line = ["nc-lean", "-t", str(2 * args.timeout + 60), "--", str(args.rel), "l4",
-                    f"{image}:{lf}", f"{candidate}:{rf}", "--name", name, "--lean",
-                    str(args.lean), "--keep", str(directory), "--infer", args.infer, "--overwrite",
-                    "--build"]
+    # `prove ORIG.elf CAND --function F` builds the modules and runs the trusted proof audit
+    # (axioms in kernel mode, the generated statement, the input hashes): `proved` is the only
+    # success.
+    command_line = ["nc-lean", "-t", str(2 * args.timeout + 60), "--", str(args.rel), "prove",
+                    str(image), f"{candidate}:{rf}", "--function", lf, "--name", name,
+                    "--lean-dir", str(args.lean), "--keep", str(directory), "--infer", args.infer,
+                    "--overwrite"]
     certificate = args.certs / f"{pair['id']}.rel"
     if certificate.is_file():
         command_line += ["--cert", str(certificate)]
@@ -309,16 +310,18 @@ def run_pair(pair, group, index, args):
     result = command(command_line, env={**os.environ, "REL_TIMEOUT": str(args.timeout)})
     log = result.stdout + result.stderr
     log_path.write_text(log)
-    if result.returncode == 0:
-        proof = json.loads(result.stdout)
-        if proof.get("verified") is True:
-            return row | {"result": "proved", "detail": proof["theorem"]}
-        return row | {"result": "axiom audit", "detail": "built without an accepted proof audit"}
+    try:
+        proof = json.loads(result.stdout.strip().splitlines()[-1])
+    except (IndexError, ValueError):
+        proof = {}
+    if proof.get("status") == "proved":
+        return row | {"result": "proved", "detail": proof["theorem"]}
+    error = str(proof.get("error") or "")
+    if result.returncode == 0 or proof.get("reason") == "audit-failed":
+        return row | {"result": "axiom audit",
+                      "detail": error or "built without an accepted proof audit"}
     build_log = directory / "build.log"
-    if "proof audit failed" in result.stderr:
-        detail = next(line for line in result.stderr.splitlines() if "proof audit failed" in line)
-        return row | {"result": "axiom audit", "detail": detail.removeprefix("nocompiler-rel l4: ")}
-    if "lake build" in result.stderr and build_log.exists():
+    if "lake build" in result.stderr + error and build_log.exists():
         lines = build_log.read_text().splitlines()
         failures = [line for line in lines
                     if line.startswith("error:") and "build failed" not in line]
@@ -330,8 +333,7 @@ def run_pair(pair, group, index, args):
                       "detail": (failures or ["lake build failed"])[0]}
     if result.returncode in (124, 137, 143):
         return row | {"result": "resource limit", "detail": f"runner exited {result.returncode}"}
-    details = [line.removeprefix("nocompiler-rel l4: ") for line in result.stderr.splitlines()
-               if line.startswith("nocompiler-rel l4:")]
+    details = error.splitlines()
     if not details:
         details = result.stderr.splitlines()
     proof_log = directory / "prove.stderr"
@@ -356,7 +358,7 @@ def main():
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--lean", type=Path, default=ROOT / "lean")
     parser.add_argument("--prepare-only", action="store_true")
-    parser.add_argument("--certs", type=Path, default=ROOT / "examples/rel/l4-batch",
+    parser.add_argument("--certs", type=Path, default=ROOT / "examples/equivalence/l4-batch",
                         help="directory of PAIR-ID.rel certificates")
     parser.add_argument("--infer", choices=("lean", "rust"), default="lean")
     parser.add_argument("--timeout", type=int, default=90)

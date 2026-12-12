@@ -4,7 +4,7 @@
 //! (every instruction of the profile, interesting operands), linked at the
 //! Sail emulator's RAM base, are run by `sail_riscv_sim`, the C emulator
 //! generated from the Sail model, and by the executable Lean semantics
-//! (`NoCompiler.runToEcall`). Each program stores every register into a buffer and
+//! (`NoCompiler.ISA.RV64.runToEcall`). Each program stores every register into a buffer and
 //! then writes `tohost`, which stops Sail; the Lean run stops at the `ecall`
 //! after it. Sail writes the buffer out as a test signature
 //! (`begin_signature` to `end_signature`), and the two must be identical.
@@ -57,7 +57,9 @@ fn lean_semantics_agree_with_sail() {
     std::fs::create_dir_all(&dir).unwrap();
     let ld = dir.join("link.ld");
     std::fs::write(&ld, LINK).unwrap();
-    let mut lean = String::from("import NoCompiler.ISA.RV64.Run\nopen NoCompiler\n\n");
+    let mut lean = String::from(
+        "import NoCompiler.ISA.RV64.Model.Run\nopen NoCompiler NoCompiler.ISA.RV64\n\n",
+    );
     let mut want = Vec::new();
     for p in 0..n {
         let asm = dir.join(format!("p{p}.S"));
@@ -126,7 +128,7 @@ fn lean_semantics_agree_with_sail() {
         let bytes = std::fs::read(&elf).unwrap();
         let bin =
             nocompiler_rv::Text::of_elf(&bytes).expect("generated programs are RV64 without C");
-        let e = nocompiler_rv::elf::Elf::parse(&bytes).unwrap();
+        let e = nocompiler_format::elf64::Elf::parse(&bytes).unwrap();
         let data = e.section(".data").expect(".data");
         let words: Vec<String> = bin.text.iter().map(|w| format!("0x{w:08x}#32")).collect();
         writeln!(

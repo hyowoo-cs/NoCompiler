@@ -285,17 +285,20 @@ mod tests {
 
     fn spec() -> AuditSpec {
         AuditSpec {
-            imports: vec!["L4Gen.X.Main".into()],
-            trusted: vec!["NoCompiler.Rel.Replacement.Mixed.Miss".into()],
+            imports: vec!["Tests.Generated.X.Main".into()],
+            trusted: vec!["NoCompiler.Deployment.Analysis.Address.RV64.Miss".into()],
             untrusted: vec!["Hand.Proof".into()],
-            theorem: Some(("L4Gen.X.Main.l4_contracts".into(), "L4Gen.X.Main".into())),
+            theorem: Some((
+                "Tests.Generated.X.Main.l4_contracts".into(),
+                "Tests.Generated.X.Main".into(),
+            )),
             expected: None,
         }
     }
 
     fn line(axioms: &str, deps: &str, violations: &str) -> String {
         format!(
-            r#"NOCOMPILER_AUDIT {{"theorem":"L4Gen.X.Main.l4_contracts","found":true,"is_theorem":true,"module":"L4Gen.X.Main","expected_module":"L4Gen.X.Main","axioms":[{axioms}],"statement_deps":[{deps}],"untrusted_modules":["Hand.Proof"],"violations":[{violations}]}}"#
+            r#"NOCOMPILER_AUDIT {{"theorem":"Tests.Generated.X.Main.l4_contracts","found":true,"is_theorem":true,"module":"Tests.Generated.X.Main","expected_module":"Tests.Generated.X.Main","axioms":[{axioms}],"statement_deps":[{deps}],"untrusted_modules":["Hand.Proof"],"violations":[{violations}]}}"#
         )
     }
 
@@ -305,7 +308,7 @@ mod tests {
     fn source_fills_every_placeholder() {
         let s = audit_source(&spec()).unwrap();
         assert!(!s.contains("@TRUSTED@") && !s.contains("@THEOREM@") && !s.contains("@IMPORTS@"));
-        assert!(s.contains("some `L4Gen.X.Main.l4_contracts"));
+        assert!(s.contains("some `Tests.Generated.X.Main.l4_contracts"));
         assert!(
             audit_source(&AuditSpec {
                 imports: vec!["Bad Name".into()],
@@ -351,13 +354,13 @@ mod tests {
         assert!(parse_audit("NOCOMPILER_AUDIT {").is_none());
         // no axioms field
         let r = parse_audit(
-            r#"NOCOMPILER_AUDIT {"theorem":"L4Gen.X.Main.l4_contracts","found":true,"is_theorem":true,"module":"L4Gen.X.Main","untrusted_modules":[],"violations":[]}"#,
+            r#"NOCOMPILER_AUDIT {"theorem":"Tests.Generated.X.Main.l4_contracts","found":true,"is_theorem":true,"module":"Tests.Generated.X.Main","untrusted_modules":[],"violations":[]}"#,
         )
         .unwrap();
         assert!(r.verdict(&s, AxiomPolicy::Kernel).is_err());
         // another theorem, another module, not found
         let other = l.replace(
-            r#""theorem":"L4Gen.X.Main.l4_contracts""#,
+            r#""theorem":"Tests.Generated.X.Main.l4_contracts""#,
             r#""theorem":"Hand.Proof.l4_contracts""#,
         );
         assert!(
@@ -367,7 +370,7 @@ mod tests {
                 .is_err()
         );
         let moved = l.replace(
-            r#""module":"L4Gen.X.Main","expected"#,
+            r#""module":"Tests.Generated.X.Main","expected"#,
             r#""module":"Hand.Proof","expected"#,
         );
         assert!(

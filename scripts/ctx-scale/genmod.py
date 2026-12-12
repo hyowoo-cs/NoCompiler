@@ -6,7 +6,7 @@ lowering (v4/oom-log.md, 2026-12-06 05:09-06:15: 293 x 1024 = 300,032 rows).
   runmod.sh OUT M           # builds Seg*, Table, Chk*, Final one lean process at a time
 
 The library modules Big/{ReplaceCtx,CtxSeg,Toy} are copies of NoCompiler.Rel.ReplaceCtx,
-NoCompiler.Rel.ReplaceCtxSeg and RelTests.CtxScale.Toy (imports renamed), so the run needs only
+NoCompiler.Rel.ReplaceCtxSeg and Tests.Rel.CtxScale.Toy (imports renamed), so the run needs only
 the project's built oleans for their imports. Edit S= in runmod.sh to point at the work dir.
 """
 import sys, os
@@ -28,9 +28,9 @@ def allp(ks, f):
     m = len(ks) // 2
     return f"⟨{f(ks[m])}, {allp(ks[:m], f)}, {allp(ks[m+1:], f)}⟩"
 M = (S + per - 1) // per
-hdr = "set_option maxRecDepth 1000000\nnamespace Big\nopen NoCompiler.Shared NoCompiler.Core NoCompiler.Rel.Replace RelTests.CtxScale\n"
+hdr = "set_option maxRecDepth 1000000\nnamespace Big\nopen NoCompiler.Machine NoCompiler.Core NoCompiler.Rel.Replacement Tests.Rel.CtxScale\n"
 for j in range(M):
-    L = ["import RelTests.CtxScale.Toy", hdr]
+    L = ["import Tests.Rel.CtxScale.Toy", hdr]
     for k in range(j*per, min(S, (j+1)*per)):
         b = base + 4*n*k
         L.append(f"def code{k} : ITree TI := {tree(list(range(n)), lambda i: ins(k*n+i))}")

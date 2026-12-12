@@ -501,7 +501,7 @@ mod tests {
     #[test]
     fn proved_needs_a_theorem_and_accepted_axioms() {
         let ok = legacy(json!({"status": "verified-l4", "verified": true,
-            "theorem": "L4Gen.X.Main.l4_contracts", "axioms": ["propext"], "trust": "kernel",
+            "theorem": "Tests.Generated.X.Main.l4_contracts", "axioms": ["propext"], "trust": "kernel",
             "artifacts": {"original_elf": {"path": "a.elf", "sha256": "00"}},
             "assumptions": [{"name": "hsafe", "kind": "original-program-obligation"},
                             {"name": "hloc", "kind": "environment"}]}));

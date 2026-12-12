@@ -3,11 +3,11 @@ import NoCompiler.ISA.AArch64.Typed.Checker.Soundness.Mem
 
 /-!
 The stack below the entry sp (`Spec.stackRegion`): an access the rules place there
-(`Fn.stackFor`) is allowed and mapped, its address is `sp₀ + c` when the rules know `c`
+(`NoCompiler.ISA.AArch64.Typed.Fn.stackFor`) is allowed and mapped, its address is `sp₀ + c` when the rules know `c`
 (`Fn.offOf`), and its bytes miss the slots it does not overlap.
 -/
-namespace NoCompiler.A64
-open NoCompiler.Typed Arm64
+namespace NoCompiler.ISA.AArch64.Typed
+open NoCompiler.Typed Arm64 NoCompiler.Logic
 
 theorem sum_terms_on {ι : Val} {x : Var} :
     ∀ (ts : List (Int × Var)), ts.all (fun t => t.2 == x) = true →
@@ -43,7 +43,7 @@ theorem stackFor_sound {f : Fn} {E : Env} {P : Perm} {S : Ty} {s : Arm64.State} 
     (reg E.s0 Reg.sp).toNat - f.sig.stack ≤ w.toNat ∧ w.toNat + n ≤ (reg E.s0 Reg.sp).toNat ∧
       (w.toNat : Int) = e.eval ι ∧
       (∀ i < n, (Spec.stackRegion E.s0 f.sig.stack).mem (w + BitVec.ofNat 64 i)) := by
-  unfold Fn.stackFor at hc
+  unfold NoCompiler.ISA.AArch64.Typed.Fn.stackFor at hc
   cases hx : f.spVar with
   | none => rw [hx] at hc; cases hc
   | some x =>
@@ -58,7 +58,7 @@ theorem stackFor_sound {f : Fn} {E : Env} {P : Perm} {S : Ty} {s : Arm64.State} 
     have hb := C.spBound
     have he : (w.toNat : Int) = e.eval ι := hw.toNat_eq (by omega) (by omega)
     refine ⟨by omega, by omega, he, fun i hi => ?_⟩
-    simp only [Shared.Region.mem, Spec.stackRegion]
+    simp only [Machine.Region.mem, Spec.stackRegion]
     rw [BitVec.toNat_sub, BitVec.toNat_add, BitVec.toNat_sub, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
     have : w.toNat + i < 2 ^ 64 := by omega
     rw [Nat.mod_eq_of_lt (show i < 2 ^ 64 by omega), Nat.mod_eq_of_lt this,
@@ -119,4 +119,4 @@ theorem ne_of_apart {a b : Word} {i j m n : Nat} (hi : i < m) (hj : j < n)
     Nat.mod_eq_of_lt (show b.toNat + j < 2 ^ 64 by omega)] at this
   omega
 
-end NoCompiler.A64
+end NoCompiler.ISA.AArch64.Typed

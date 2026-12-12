@@ -6,13 +6,13 @@ set -euo pipefail
 cd "$(dirname "$0")/../../lean"
 
 groups=(
-  "rv64-typed:NoCompiler/Typed/Checker/Soundness"
+  "rv64-typed:NoCompiler/ISA/RV64/Typed/Checker/Soundness"
   "a64-typed:NoCompiler/ISA/AArch64/Typed/Checker/Soundness NoCompiler/ISA/AArch64/Adequacy.lean"
   "armv7em-typed:NoCompiler/ISA/Armv7EM/Typed/Checker/Soundness NoCompiler/ISA/Armv7EM/Adequacy.lean"
   "rv64-rel:NoCompiler/Rel NoCompiler/ISA/RV64/Rel"
   "a64-rel:NoCompiler/ISA/AArch64/Rel"
   "armv7em-rel:NoCompiler/ISA/Armv7EM/Rel"
-  "shared:NoCompiler/Core isa/shared NoCompiler/Shared NoCompiler/Generic NoCompiler/Rel/Checker/Gen"
+  "shared:NoCompiler/Core isa/shared NoCompiler/Machine NoCompiler/Typed/Point NoCompiler/Rel/Checker/Gen"
 )
 
 files() { for p in $1; do [ -e "$p" ] && find "$p" -name '*.lean'; done | sort -u; }

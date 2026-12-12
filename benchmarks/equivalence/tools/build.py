@@ -1,5 +1,5 @@
 """Assemble and link a corpus .s (or compile a .c) the way the checker's driver does
-(crates/nocompiler-rel/src/prove.rs: clang + ld.lld, no relaxation), and read back the code words
+(crates/nocompiler-typed/src/toolchain.rs: clang + ld.lld, no relaxation), and read back the code words
 and function symbols."""
 
 import os

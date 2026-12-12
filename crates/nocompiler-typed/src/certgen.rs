@@ -1,6 +1,6 @@
 //! Collect untrusted certificates from compiled Lean evaluation and render the
 //! per-point kernel checks used by the proof command.
-use crate::lean_runtime::{self, Completion, Limits, Mode};
+use nocompiler_proof::lean_runtime::{self, Completion, Limits, Mode};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt::Write as _,
@@ -86,6 +86,7 @@ def fnlog_{f} : Fn :=
 
 fn short(text: &str) -> String {
     text.replace("NoCompiler.Typed.", "")
+        .replace("NoCompiler.Logic.", "")
 }
 
 enum Hint {
@@ -319,7 +320,7 @@ def progc : List Fn := [{instances}]
 
 {DEPTH}
 theorem prog_checked : Prog.check code {environment} progc = true := by
-  simp only [progc, Prog.check, NoCompiler.Generic.Typed.checkProgram, {checks}, Bool.true_and]
+  simp only [progc, Prog.check, NoCompiler.Typed.checkProgram, {checks}, Bool.true_and]
   decide +kernel
 "#
     );
@@ -349,7 +350,7 @@ theorem prog_meets (T : TokEnv) :
 
 /// The AArch64 certificate path: the record of an AArch64 file (`a64::export`, with its `def
 /// code`) gets, per function, the per-point kernel theorems over `fnc_<f>` (the same logging
-/// and tables as RISC-V) and `meets_<f>` from `A64.Fn.check_sound`, in place of RISC-V's
+/// and tables as RISC-V) and `meets_<f>` from `ISA.AArch64.Typed.Fn.check_sound`, in place of RISC-V's
 /// whole-program theorem.
 pub fn generate_a64(lean_dir: &Path, input: &str) -> Result<String, String> {
     let input = input.split_once("\n#eval").map_or(input, |(base, _)| base);
@@ -452,7 +453,7 @@ def progc : List Fn := [{}]
 
 set_option maxRecDepth 100000 in
 theorem progc_checked : Prog.check code ext progc = true := by
-  simp only [progc, Prog.check, NoCompiler.Generic.Typed.checkProgram, {}, Bool.true_and]
+  simp only [progc, Prog.check, NoCompiler.Typed.checkProgram, {}, Bool.true_and]
   decide +kernel
 "#,
             names.join(", "),
@@ -472,6 +473,44 @@ theorem meets_{function} (T : TokEnv){hyp} :
         }
     }
     Ok(module)
+}
+
+/// The certificates a log run prints for one function (function index 0, so a tag is the point):
+/// `module` evaluates the function's checks with every type in `CertMode.log k` (point `k`; the
+/// entry edge `999999`) and prints `DONE <function> …`. For a module that is not the record's own
+/// check (e.g. a copy table's `pointOk`, benchmarks/memory-safety/musl-rv64 `tabcerts.py`).
+pub struct LogTables {
+    /// The run's `DONE <function> …` line, after the function name.
+    pub done: String,
+    /// Per point (`None` = the entry edge), the `CertMode` literal `.table [..] [..] [..]`.
+    pub tables: BTreeMap<Option<usize>, String>,
+}
+
+/// Run `module` (`lake lean`, `LEAN_TIMEOUT` / `CERTGEN_MEM` as for `generate`) and collect
+/// [`LogTables`] for `function` of `size` points.
+pub fn log_tables(
+    lean_dir: &Path,
+    module: &str,
+    function: &str,
+    size: usize,
+) -> Result<LogTables, String> {
+    if size > ENTRY {
+        return Err(format!("certgen: {function}: size exceeds tag space"));
+    }
+    let output = evaluate(lean_dir, module).map_err(|e| format!("certgen: {e}"))?;
+    let prefix = format!("DONE {function} ");
+    let done = output
+        .lines()
+        .find_map(|line| line.strip_prefix(&prefix))
+        .ok_or_else(|| format!("certgen: the run printed no `DONE {function}` line"))?
+        .to_owned();
+    let tables = read_tables(&output, &[(function, size)])
+        .pop()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(point, table)| ((point != ENTRY).then_some(point), table.render()))
+        .collect();
+    Ok(LogTables { done, tables })
 }
 
 pub fn generate(lean_dir: &Path, input: &str) -> Result<String, String> {
@@ -555,4 +594,44 @@ fn evaluate(lean_dir: &Path, module: &str) -> Result<String, Box<dyn std::error:
     }
     // A failed search for one point is not evidence. The kernel checks the resulting module.
     Ok(job.out)
+}
+
+#[cfg(test)]
+mod log_table_tests {
+    use super::*;
+
+    /// The tables the retired lean/scripts/certgen.py (`parse_log` + `table`) wrote for this log, which
+    /// `safe cert-tables` replaces: duplicates dropped, a broken line ignored, the entry tag.
+    #[test]
+    fn tables_match_the_python_generator() {
+        let log = "CERT 3 2 NoCompiler.Typed.STy.le x y ::: [0, 1] ::: [CStep.a 1]\n\
+                   CERT 3 2 NoCompiler.Typed.STy.le x y ::: [0, 1] ::: [CStep.a 1]\n\
+                   CERT 3 1 goal2 ::: [0] ::: [CStep.b]\n\
+                   CERT 5 1 broken ::: [0]\n\
+                   SPLIT 3 1 [none, some 2] NoCompiler.Typed.g3\n\
+                   ENT 3 NoCompiler.Typed.e3\n\
+                   SPLIT 6 0 [none] g6\n\
+                   ENT 7 e7\n\
+                   CERT 999999 0 entrygoal ::: [] ::: [CStep.c]\n\
+                   DONE f true [true, true]\n";
+        let tables = read_tables(log, &[("f", 8)]).pop().unwrap();
+        let rendered: Vec<_> = tables.iter().map(|(k, t)| (*k, t.render())).collect();
+        assert_eq!(
+            rendered,
+            [
+                (
+                    3,
+                    ".table [(STy.le x y, 2, [0, 1], [CStep.a 1]), (goal2, 1, [0], [CStep.b])] \
+                     [(g3, 1, [none, some 2])] [e3]"
+                        .to_owned()
+                ),
+                (6, ".table [] [(g6, 0, [none])] []".to_owned()),
+                (7, ".table [] [] [e7]".to_owned()),
+                (
+                    ENTRY,
+                    ".table [(entrygoal, 0, [], [CStep.c])] [] []".to_owned()
+                ),
+            ]
+        );
+    }
 }

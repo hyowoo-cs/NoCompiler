@@ -13,12 +13,12 @@ run() {
     local name=$1 expected=$2 assertion=$3
     shift 3
     local rc=0
-    local route=(--no-dag)
+    local route=(--strategy path)
     if [[ $name == dag-* ]]; then
         route=()
     fi
     /usr/bin/time -f '%e' -o "$tmp/$name.time" "$bin" equiv prove "$@" \
-        "${route[@]}" --kernel --prove --keep "$tmp/$name" >"$tmp/$name.json" || rc=$?
+        "${route[@]}" --kernel-only --keep "$tmp/$name" >"$tmp/$name.json" || rc=$?
     if [[ $rc != "$expected" ]] || ! jq -e "$assertion" "$tmp/$name.json" >/dev/null; then
         cat "$tmp/$name.json" >&2
         return 1
@@ -29,7 +29,8 @@ run() {
         "$tmp/$name.json"
 }
 
-a64=examples/rel/a64
+a64=examples/equivalence/a64
+neon=benchmarks/equivalence/a64/neon
 proved='.status == "proved" and .mode == "kernel"'
 rust_loop="$proved and .inference == \"rust\" and .nodes > 0 and .candidates > 0"
 run pair-rust 0 "$rust_loop" \
@@ -109,7 +110,7 @@ run leaf-path 0 "$cut_free and .dag_seconds == null" \
 run stack-read-path 0 "$cut_free" \
     "$tmp/cases.s:stack_read" "$tmp/cases.s:stack_read" --target aarch64 --infer rust
 run fp-path 0 "$cut_free" \
-    "$a64/neon/fp_O2.s:axpy3" "$a64/neon/fp_a53.s:axpy3" --target aarch64 --infer rust --outs ''
+    "$neon/fp_O2.s:axpy3" "$neon/fp_a53.s:axpy3" --target aarch64 --infer rust --outs ''
 
 failure='.status == "unknown" and .verdict == "reject" and .inference == "rust"
     and .candidates == 0 and .infer_seconds == null and (.inference_failure.message | length > 0)'
@@ -131,6 +132,6 @@ reject='.status == "unknown" and .verdict == "reject" and .candidates == 1 and .
 run wrong-typed 1 "$reject" \
     "$a64/const1.s:cst" "$a64/const2.s:cst" --target aarch64 --infer rust --outs ''
 run wrong-fp 1 "$reject" \
-    "$a64/neon/fp_swap.s:axpy3" "$a64/neon/fp_O2.s:axpy3" --target aarch64 --infer rust --outs ''
+    "$neon/fp_swap.s:axpy3" "$neon/fp_O2.s:axpy3" --target aarch64 --infer rust --outs ''
 run rv64-default 0 "$proved and .candidates > 0" \
-    examples/rel/sum.s:sum examples/rel/sum_endptr.s:sum_endptr --target riscv64
+    examples/equivalence/sum.s:sum examples/equivalence/sum_endptr.s:sum_endptr --target riscv64

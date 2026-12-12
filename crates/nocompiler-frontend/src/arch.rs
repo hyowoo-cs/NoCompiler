@@ -7,10 +7,12 @@ use crate::{
     a64_arch, abi::Layout, chc, contract_ir::Summary, contracts, flow, heap, llvm, loops,
     machine::MachineFunc, memory, target::Target, thumb_arch,
 };
+use nocompiler_logic::integer::checked::lin::{Names, Var};
+use nocompiler_typed::rv64::isa::Rv64Reg;
 use nocompiler_typed::{
-    a64, asm,
-    isa::{Instr, RA, Reg, ZERO},
-    lin::{Names, Var},
+    a64,
+    rv64::asm,
+    rv64::isa::{Instr, RA, Reg, ZERO},
     thumb,
 };
 use std::{

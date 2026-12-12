@@ -4,7 +4,7 @@
 //! the safety theorems and exits 0 only when every requested theorem was established.
 //!
 //! Both are front ends: the checker's own parser (`nocompiler-typed check|link`) and the
-//! per-function prover (`nocompiler_rel::kernel`) still define what each option means. This
+//! per-function prover (`nocompiler_typed::safe_prove`) still define what each option means. This
 //! module only decides which of them a command line goes to, so the same option keeps one name
 //! across the routes.
 
@@ -27,6 +27,63 @@ pub enum SafeCommand {
     /// machine code (all targets); without `--image`, each function of `FILE.s[:F1,F2]` is
     /// proved on its own (RV64).
     Prove(ProveArgs),
+    /// Tooling: run LOG.lean, whose point types carry `CertMode.log k`, and print the recorded
+    /// certificates per point as JSON (`{"done", "tables": {POINT|"entry": ".table …"}}`).
+    #[command(hide = true)]
+    CertTables(CertTablesArgs),
+}
+
+#[derive(Args)]
+pub struct CertTablesArgs {
+    /// The log module: types in `CertMode.log k` for point k (the entry edge 999999), and an
+    /// `#eval` printing `DONE NAME …`.
+    #[arg(value_name = "LOG.lean")]
+    pub log: std::path::PathBuf,
+    /// The function the tags belong to, and its number of points.
+    #[arg(long, value_name = "NAME:SIZE")]
+    pub function: String,
+    /// The Lean project (default: the installed or source-tree lean/).
+    #[arg(long, value_name = "DIR")]
+    pub lean_dir: Option<std::path::PathBuf>,
+}
+
+impl CertTablesArgs {
+    fn run(self) -> ExitCode {
+        let Some((name, size)) = self
+            .function
+            .rsplit_once(':')
+            .and_then(|(n, s)| Some((n, s.parse::<usize>().ok()?)))
+        else {
+            return usage("cert-tables", "--function expects NAME:SIZE");
+        };
+        let module = match std::fs::read_to_string(&self.log) {
+            Ok(m) => m,
+            Err(e) => return usage("cert-tables", format!("{}: {e}", self.log.display())),
+        };
+        let lean_dir = self
+            .lean_dir
+            .unwrap_or_else(nocompiler_proof::lean_dir::default_lean_dir);
+        match nocompiler_typed::certgen::log_tables(&lean_dir, &module, name, size) {
+            Ok(t) => {
+                let tables: serde_json::Map<String, serde_json::Value> = t
+                    .tables
+                    .into_iter()
+                    .map(|(point, table)| {
+                        (
+                            point.map_or_else(|| "entry".to_owned(), |p| p.to_string()),
+                            table.into(),
+                        )
+                    })
+                    .collect();
+                println!("{}", serde_json::json!({"done": t.done, "tables": tables}));
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("nocompiler safe cert-tables: {e}");
+                ExitCode::from(1)
+            }
+        }
+    }
 }
 
 /// Options of the typed checker shared by `safe check` and `safe prove`.
@@ -51,7 +108,7 @@ pub struct CheckerOptions {
     #[arg(long, value_name = "DIR")]
     pub lean_dir: Option<String>,
     /// Also export the functions the checker rejected (definitions only), for hand-written
-    /// region proofs (`proof export`, `l4 --region-proof`, which call `safe check` with it).
+    /// region proofs (`proof export`, `equiv prove --region-proof`, which call `safe check` with it).
     #[arg(long, hide = true, requires = "export_lean")]
     pub export_rejected: bool,
 }
@@ -75,7 +132,7 @@ pub struct SingleFileOptions {
 
 #[derive(Args)]
 pub struct CheckArgs {
-    /// Typed assembly files (`.s`; Thumb-2 also `.lean` `Armv7em.Fn` modules). Several files are
+    /// Typed assembly files (`.s`; Thumb-2 also `.lean` `ISA.Armv7EM.Typed.Fn` modules). Several files are
     /// checked as one group, with direct calls resolved across them.
     #[arg(required = true, value_name = "FILE")]
     pub files: Vec<String>,
@@ -202,7 +259,7 @@ impl CheckArgs {
 #[command(name = "nocompiler safe prove", no_binary_name = true)]
 struct KernelCli {
     #[command(flatten)]
-    args: nocompiler_rel::kernel::Args,
+    args: nocompiler_typed::safe_prove::Args,
 }
 
 impl ProveArgs {
@@ -274,7 +331,7 @@ impl ProveArgs {
 pub enum Route {
     /// `nocompiler-typed check|link … --prove`: theorems about the linked image.
     Linked(Vec<String>),
-    /// `nocompiler_rel::kernel`: one theorem per function of the source.
+    /// `nocompiler_typed::safe_prove`: one theorem per function of the source.
     PerFunction(Vec<String>),
 }
 
@@ -283,11 +340,13 @@ impl SafeCommand {
         let (files, checker) = match &self {
             Self::Check(a) => (&a.files, &a.checker),
             Self::Prove(a) => (&a.files, &a.checker),
+            Self::CertTables(_) => (&Vec::new(), &CheckerOptions::default()),
         };
         crate::commands::precheck::warn(files, checker.target.as_deref(), checker.image.as_deref());
         match self {
             Self::Check(args) => args.run(),
             Self::Prove(args) => args.run(),
+            Self::CertTables(args) => args.run(),
         }
     }
 }

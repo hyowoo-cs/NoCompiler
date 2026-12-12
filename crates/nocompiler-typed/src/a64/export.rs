@@ -1,14 +1,14 @@
 //! The Lean record of a checked AArch64 file (the counterpart of `export.rs`): one
-//! `NoCompiler.A64.Fn` per safe function, with its signature, the type before every point,
+//! `NoCompiler.ISA.AArch64.Typed.Fn` per safe function, with its signature, the type before every point,
 //! the loops and the variable numbering; and, with a linked image, the code and the theorems
 //! `chk_<f> : fn_<f>.check code = true` and `<f>_meets`.
 //!
 //! Not trusted: the Lean checker re-checks the record against the decoded image.
 
 use super::check::{FnResult, Report, Ty};
-use crate::certificate::{lean_bindings, lean_formula, lean_held, lean_lin, lean_sig};
-use crate::export::lean_ident;
-use crate::syntax::FnKind;
+use crate::checker::certificate::{lean_bindings, lean_formula, lean_held, lean_lin, lean_sig};
+use crate::language::syntax::FnKind;
+use crate::rv64::export::lean_ident;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
@@ -62,7 +62,7 @@ fn lean_types(f: &FnResult, id: &str, out: &mut String) -> Vec<String> {
         .iter()
         .enumerate()
         .filter_map(|(i, ty)| ty.as_ref().map(|ty| (i, ty)));
-    crate::certificate::point_table(out, id, "Ty", points, |out, ty| {
+    crate::checker::certificate::point_table(out, id, "Ty", points, |out, ty| {
         let facts: Vec<_> = ty.facts.iter().map(lean_formula).collect();
         let mut tail = None;
         for block in facts.rchunks(BLOCK) {
@@ -79,7 +79,7 @@ fn lean_types(f: &FnResult, id: &str, out: &mut String) -> Vec<String> {
                 .collect::<String>();
             let _ = writeln!(
                 out,
-                "def facts_{id}_{index} : List NoCompiler.Typed.Constr := {prefix}{suffix}"
+                "def facts_{id}_{index} : List NoCompiler.Logic.Constr := {prefix}{suffix}"
             );
             blocks.insert(key, index);
             tail = Some(index);
@@ -223,11 +223,11 @@ fn program_order<'a>(
             .any(|g| g.name == c && g.kind == FnKind::Safe);
         !safe && rep.callees.contains_key(c) && image.contains_key(c) && sized(c)
     };
-    let (order, _) = crate::cfg::callee_order(
+    let (order, _) = crate::checker::cfg::callee_order(
         &known,
         |name| ok[name].callees.iter().map(String::as_str).collect(),
         external,
-        crate::cfg::CalleeOrder::Passes,
+        crate::checker::cfg::CalleeOrder::Passes,
     );
     let order: Vec<_> = order.into_iter().map(|name| ok[name]).collect();
     let mut ext = Vec::new();
@@ -262,10 +262,13 @@ pub fn to_lean(
     s.push('\n');
     let _ = writeln!(
         s,
-        "/-! Exported by `nocompiler safe check --export-lean` (AArch64). The record is a hint:\n    `A64.Fn.check` re-checks it against the decoded image. -/\n"
+        "/-! Exported by `nocompiler safe check --export-lean` (AArch64). The record is a hint:\n    `ISA.AArch64.Typed.Fn.check` re-checks it against the decoded image. -/\n"
     );
     let _ = writeln!(s, "namespace {module}");
-    let _ = writeln!(s, "open NoCompiler NoCompiler.A64");
+    let _ = writeln!(
+        s,
+        "open NoCompiler NoCompiler.ISA.AArch64 NoCompiler.ISA.AArch64.Typed"
+    );
     let _ = writeln!(
         s,
         "open NoCompiler.Typed (Sig TokEnv rangeAll_succ rangeAll_zero)\n"
@@ -337,7 +340,7 @@ pub fn to_lean(
             // `nocompiler_check`: one guarded `native_decide` by default; under kernel-only one
             // kernel check for the structure and one per point (a whole-function `decide` of a
             // large -O0 function needs > 12 GB)
-            let native = crate::prove::native_option_in();
+            let native = nocompiler_proof::axioms::native_option_in();
             let _ = writeln!(
                 s,
                 "set_option maxRecDepth 100000 in\n{native}theorem chk_{id} : fn_{id}.check code = true := by\n  nocompiler_check\n"
@@ -362,9 +365,9 @@ pub fn to_lean(
                 .collect();
             let _ = writeln!(
                 s,
-                "set_option maxRecDepth 100000 in\ntheorem prog_checked : Prog.check code ext prog = true := by\n  simp only [prog, Prog.check, NoCompiler.Generic.Typed.checkProgram, {}, Bool.true_and]\n  {}\n",
+                "set_option maxRecDepth 100000 in\ntheorem prog_checked : Prog.check code ext prog = true := by\n  simp only [prog, Prog.check, NoCompiler.Typed.checkProgram, {}, Bool.true_and]\n  {}\n",
                 chks.join(", "),
-                crate::prove::decide_tactic()
+                nocompiler_proof::axioms::decide_tactic()
             );
             let hyp = if ext.is_empty() {
                 ("", "(Lib.ok_nil code T)")
@@ -389,7 +392,7 @@ pub fn to_lean(
 /// numbering, the loops and the type before every point (as the Lean record has them).
 pub fn to_json(rep: &Report) -> serde_json::Value {
     let names = &rep.names;
-    let lin = |e: &crate::lin::Lin| e.display(names).to_string();
+    let lin = |e: &nocompiler_logic::integer::checked::lin::Lin| e.display(names).to_string();
     let funcs: Vec<serde_json::Value> = rep
         .funcs
         .iter()

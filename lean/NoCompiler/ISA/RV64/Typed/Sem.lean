@@ -1,4 +1,8 @@
-import NoCompiler.Typed.Signature
+import NoCompiler.Typed.Semantics.Signature
+import NoCompiler.ISA.RV64.Model.Spec
+open NoCompiler.ISA.RV64
+
+open NoCompiler.Logic
 
 /-
 The meaning ⟦σ⟧ of a signature (D1–D5) on RV64,
@@ -18,16 +22,16 @@ During the run: the permission is one region per capability (read-only for `ro`,
 writable for `rw` and for the regions of a token) and the stack region (M7). Every
 access stays in it (decision 10: byte by byte), as `Step` enforces.
 
-Exit (Q1–Q4), at the return address: sp, gp, tp, s0–s11 as on entry (`Spec.Done`); a
+Exit (Q1–Q4), at the return address: sp, gp, tp, s0–s11 as on entry (`NoCompiler.ISA.RV64.Spec.Done`); a
 valuation extending the entry one on the `out` variables under which the `out`
 registers have their types and the exit constraint holds; the borrowed capabilities,
 with their exit fields, and the given ones valid and separated; every byte of a token
 or a given capability one of the bytes of the `take` capabilities and borrowed tokens
 (the Pool). A run that ends the process promises nothing more.
 -/
-namespace NoCompiler.Typed
-
-namespace Sig
+/- `Sig.RegsHave/Pre/Post/spec` extend the shared `NoCompiler.Typed.Sig` (dot notation `σ.spec`),
+   so they keep its namespace; `Meets` is RV64's. -/
+namespace NoCompiler.Typed.Sig
 variable (σ : Sig)
 
 def RegsHave (ι : Val) (s : State) (rs : List (Reg × IExpr)) : Prop :=
@@ -37,10 +41,10 @@ def RegsHave (ι : Val) (s : State) (rs : List (Reg × IExpr)) : Prop :=
 def Pre (T : TokEnv) (ι : Val) (F : TokFp) (s : State) : Prop :=
   RegsHave ι s σ.inRegs ∧ σ.pre.holds ι ∧
     (∀ c ∈ σ.entryCaps, c.valid T ι F s.mem) ∧ Separated ι F σ.entryCaps ∧
-    (∀ c ∈ σ.entryCaps, ∀ x, c.fp ι F x → ¬ (Spec.stackRegion s σ.stack).mem x) ∧
+    (∀ c ∈ σ.entryCaps, ∀ x, c.fp ι F x → ¬ (NoCompiler.ISA.RV64.Spec.stackRegion s σ.stack).mem x) ∧
     σ.stack ≤ (s.reg Reg.sp).toNat
 
-/-- The exit conditions Q2–Q4 (Q1 is `Spec.Done`'s `Preserved`). -/
+/-- The exit conditions Q2–Q4 (Q1 is `NoCompiler.ISA.RV64.Spec.Done`'s `Preserved`). -/
 def Post (T : TokEnv) (ι : Val) (F : TokFp) (s : State) (s' : State) : Prop :=
   ∃ ι' : Val, ∃ F' : TokFp, (∀ x, x ∉ σ.outVars → ι' x = ι x) ∧
     RegsHave ι' s' σ.outRegs ∧ σ.post.holds ι' ∧
@@ -48,7 +52,7 @@ def Post (T : TokEnv) (ι : Val) (F : TokFp) (s : State) (s' : State) : Prop :=
     (∀ c ∈ σ.fresh, ∀ x, c.fp ι' F' x → σ.pool ι F x) ∧
     -- Q5: the allocator's units that miss the Pool and the stack survive
     (∀ r, (T heapTok).unit (F heapTok) r → (∀ x, r.mem x → ¬ σ.pool ι F x ∧
-      ¬ (Spec.stackRegion s σ.stack).mem x) → (T heapTok).unit (F' heapTok) r)
+      ¬ (NoCompiler.ISA.RV64.Spec.stackRegion s σ.stack).mem x) → (T heapTok).unit (F' heapTok) r)
 
 /-- The signature as a specification: the logical argument is the valuation of the
     parameters and the footprints of the entry tokens. -/
@@ -60,11 +64,14 @@ def spec (T : TokEnv) : Spec (Val × TokFp) where
   writes a _ := σ.writeRegions a.1 a.2
   stack := σ.stack
 
-end Sig
+end NoCompiler.Typed.Sig
+
+namespace NoCompiler.ISA.RV64.Typed
+open NoCompiler.Typed
 
 /-- ⟦σ⟧, total: the function at `entry`, with code region `D` in image `c`, meets its
     signature under the token meanings `T`. -/
 def Meets (c : Code) (D : Dom) (entry : Word) (T : TokEnv) (σ : Sig) : Prop :=
   VerifiedImg c D entry (σ.spec T)
 
-end NoCompiler.Typed
+end NoCompiler.ISA.RV64.Typed

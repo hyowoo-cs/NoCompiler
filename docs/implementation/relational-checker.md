@@ -1,14 +1,19 @@
 # The relational checker
 
-How equivalence of two functions is established. The statements are in [equivalence.md](../specification/equivalence.md); the commands in [cli.md](../reference/cli.md).
+How equivalence of two functions is established. The statements are in
+[equivalence.md](../specification/equivalence.md); the commands in [cli.md](../reference/cli.md).
 
-The design rule: everything that searches is untrusted and only proposes; a Lean checker that is proved sound decides. A proposal that is wrong is rejected, never believed.
+The design rule:
+
+- everything that searches is untrusted and only proposes;
+- a Lean checker that is proved sound decides;
+- a proposal that is wrong is rejected, never believed.
 
 ```mermaid
 flowchart LR
   pair["two linked functions"] --> route{"route"}
   route -->|"straight-line"| dag["shared-graph checker"]
-  route -->|"loop-free with branches (--bv)"| bv["path-pair bv_decide"]
+  route -->|"loop-free with branches (--strategy bitvector)"| bv["path-pair bv_decide"]
   route -->|"otherwise"| inf["certificate inference (Rust or Lean, untrusted)"]
   inf --> cert["certificate: cuts + invariants"]
   cert --> path["general path checker (Lean, proved sound)"]
@@ -20,11 +25,21 @@ flowchart LR
   path --> thm
 ```
 
-Straight-line pairs go to the shared-graph checker (untyped pairs always, typed ones with `--dag` or above 64 instructions each); `--bv` selects the branch checker; `--no-dag` forces the path checker; everything else goes to the path checker.
+## 1. Choosing a checker (`--strategy`)
 
-## Certificates and the path checker
+| `--strategy` | Checker |
+| --- | --- |
+| `auto` (default) | Straight-line pairs go to the shared-graph checker: untyped pairs always, typed ones above 64 instructions each. Everything else goes to the path checker. |
+| `dag` | The shared-graph checker only, for typed pairs too |
+| `path` | The path checker only |
+| `bitvector` | The branch checker |
 
-A certificate says which program points of the two functions correspond (cuts) and what holds between their states there:
+## 2. Certificates
+
+A certificate says:
+
+- which program points of the two functions correspond (**cuts**);
+- what holds between their states there.
 
 ```
 cut L .LBB0_1 R .LBB0_1         # label, label+offset, or 0x… address
@@ -37,49 +52,478 @@ cut L .LBB0_1 R .LBB0_1         # label, label+offset, or 0x… address
   fact k != 0                   # proved on arrival, assumed after
 ```
 
-Other lines: `pre` (entry facts), `sep A, LA, B, LB` (the byte ranges `[A, A+LA)` and `[B, B+LB)` neither wrap nor overlap; a precondition of the theorem like `pre`, which lets a load pass a store at a symbolic distance), `slot` (a stack slot's value), `uni` (a fact about one side, from its type), `k 2 1` (visits per side, for unrolled loops). On rejection the reasons come back in the same notation.
+Other lines:
 
-`use L t1, …` lines are nonlinear lemma hints. The arithmetic is linear, so a product of two unknowns is an opaque atom, and a row-major bound such as `p·D + oc < P·D` from `p < P` and `oc < D` is out of reach. A hint names a lemma proved once in Lean and its terms; when a condition stays open and a hint's conclusion mentions one of its products, the checker proves the hint's premises under the path and retries with the conclusions as facts. A wrong hint is just not used.
+| Line | Meaning |
+| --- | --- |
+| `pre` | Entry facts |
+| `sep A, LA, B, LB` | The byte ranges `[A, A+LA)` and `[B, B+LB)` neither wrap nor overlap. A precondition of the theorem like `pre`; it lets a load pass a store at a symbolic distance. |
+| `slot` | A stack slot's value |
+| `uni` | A fact about one side, from its type |
+| `k 2 1` | Visits per side, for unrolled loops |
 
-| hint | premises | conclusions |
+On rejection the reasons come back in the same notation.
+
+### 2.1 Nonlinear lemma hints (`use`)
+
+`use L t1, …` lines are nonlinear lemma hints.
+
+- The arithmetic is linear, so a product of two unknowns is an opaque atom.
+- So a row-major bound such as `p·D + oc < P·D` from `p < P` and `oc < D` is out of reach.
+- A hint names a lemma proved once in Lean, and its terms.
+
+| Hint | Premises | Conclusions |
 |---|---|---|
 | `use mulLe a, b, c, d, B, D` | `a ≤ b`, `c ≤ d`, `b ≤ B`, `d ≤ D` | `a·c ≤ b·d` |
 | `use rowMajor a, b, c, d, B, D` | `a < b`, `c < d`, `b ≤ B`, `d ≤ D` | `a·d + c < b·d` |
 | `use mulBound a, b, A, B` | `a ≤ A`, `b ≤ B` | `a·b ≤ A·B` |
+| `use addwExact a, b, A, B` | `a ≤ A`, `b ≤ B` | `addw(a, b) = a + b` |
+| `use mulwExact a, b, A, B` | `a ≤ A`, `b ≤ B` | `mulw(a, b) = a·b` |
 
-Comparisons are unsigned; the constant bounds' product must be below 2^64, so nothing overflows. The Rust inferrer proposes `rowMajor` hints at cuts with two strict bounds on their variables.
+- Comparisons are unsigned.
+- The constant bounds' product must be below 2^64, so nothing overflows.
+- For `addwExact` (`mulwExact`), their sum (product) is below 2^31, so the 32-bit result is exact.
 
-The checker runs every left path from the entry or a cut to a return or a cut, then the right side under that path's conditions. Paired ends must both return with equal results and memory, or both reach the same cut and establish its invariant. Symbolic terms are compared after normalisation: linear forms mod 2^64 (products of atoms are atoms with ordered operands, so `(i + 1)·k` and `i·k + k` meet), congruence, loads resolved through stores when the footprints are provably disjoint. Path conditions are decided by the Presburger procedure of the type checker, which produces certificates the Lean side re-checks; searches run beforehand and leave tables Lean re-checks. Stack slots in the invariant let `-O0` code meet register-allocated code. With many conditional branches, block-level cuts avoid an exponential number of paths.
+How a hint is used (`decLem`, `Rel/Symbolic/LemmaSound.lean`):
 
-Non-linear facts are decided without leaving the kernel-checkable route by an extended query that adds proved facts for atoms the linear encoding leaves opaque: shifts as quotients by powers of two, the range of 32-bit operations and of products of 32-bit values, masks as remainders, case splits on `ite`, zero tests of `or`/`xor`. A shift by a variable amount the path bounds to few values is split into one case per value (`decSplit_sound`).
+- The decision leaves a condition open, and a hint's conclusion mentions one of its products.
+- The checker proves the hint's premises under the path.
+- It retries with the hint's conclusions as facts.
+- A wrong hint is just not used.
 
-## Certificate inference
+The Rust inferrer proposes `rowMajor` hints at cuts with two strict bounds on their variables.
 
-Two interchangeable proposers, selected with `--infer rust|lean`; the same Lean check decides whatever either proposes.
+## 3. The path checker
 
-- **Rust** runs both functions on random inputs, places cuts at loop latches with visit ratios taken from the sampled visit counts (k:1 for unrolled loops), solves each register as an affine term mod 2^64 (and degree-2 terms of a counter and an argument register), and keeps candidate facts that hold in every sample. A sampled discrepancy is diagnostic evidence only. When it proposes nothing, the report gives an `inference_failure.code` (`unsupported_cfg`, `different_loop_structures`, `unsupported_sampling`, `sampling_fuel_exhausted`, `insufficient_usable_samples`, `no_loop_cut_alignment`).
-- **Lean** proposes cuts at loop heads and latches from a fixed list of ratios filtered by how the segments end, prunes non-inductive facts (Houdini), and keeps the first certificate the checker accepts.
+### 3.1 What it checks
 
-Callees reached by direct calls and tail calls are run as part of the function: their code is added to the domain, so the theorem speaks of runs that include them.
+- It runs every left path from the entry or a cut to a return or a cut.
+- It then runs the right side under that path's conditions.
+- Paired ends must either:
+  - both return, with equal results and memory; or
+  - both reach the same cut and establish its invariant.
 
-## Type-guided facts
+### 3.2 Comparing terms
 
-When both sides are typed, the typed checker's per-point types supply facts the symbolic state cannot derive: loop-invariant index ranges at cuts, values loaded from capabilities, and `where` relations between inputs. Candidates are generated from the type at a cut (address links between a pointer register and its capability, no-wrap of a capability, separation of an exclusive capability from the others), and each is kept only if the type entails it by one Presburger query (`uniCheck_sound` on RV64, `TyView.entails` on the shared view for AArch64 and Thumb-2). The facts then join the path, so a load through a store into a different capability resolves. Soundness rests on the typed checker's per-point invariant: the type at a pc holds at every reachable state there (`equiv_of_sigU` on AArch64 and Thumb-2). Width matters: on Thumb-2 an address link holds modulo 2^32, which a 64-bit fact cannot state, so it is dropped.
+Symbolic terms are compared after normalisation:
 
-## Straight-line code: the shared graph
+- linear forms mod 2^64;
+- products of atoms are atoms with ordered operands, so `(i + 1)·k` and `i·k + k` meet;
+- congruence;
+- loads resolved through stores when the footprints are provably disjoint.
 
-Loop-free pairs without conditional branches (for example Fiat-Crypto field arithmetic) need no cuts. Both sides run into one graph of linear forms mod 2^64, with carries as atoms (`dag_sound`). The precondition (regions, separation, input ranges) comes from the left `#:` signature; an input range is a `where` fact `0 ≤ f ≤ M` on a field. For typed pairs `dag_equiv_of_typed` gives total equivalence (`"safe": true`); otherwise the result is partial.
+### 3.3 Deciding path conditions
 
-## Loop-free code with branches (`--bv`)
+- Path conditions are decided by the Presburger procedure of the type checker.
+- It produces certificates the Lean side re-checks.
+- Searches run beforehand and leave tables Lean re-checks.
 
-Each side's paths are enumerated symbolically; paths may not store or loop. Every pair of paths whose conditions can hold together must agree on the outputs, one `bv_decide` theorem per pair (`bv_equiv`). `--sext` and `--range` become part of the precondition. RV64 only.
+Two further points:
 
-## Hand-supplied lemmas and goals
+- Stack slots in the invariant let `-O0` code meet register-allocated code.
+- With many conditional branches, block-level cuts avoid an exponential number of paths.
+
+### 3.4 Non-linear facts
+
+These are decided without leaving the kernel-checkable route. An extended query adds proved facts for atoms
+the linear encoding leaves opaque:
+
+- shifts, as quotients by powers of two;
+- the range of 32-bit operations and of products of 32-bit values;
+- masks, as remainders;
+- case splits on `ite`;
+- zero tests of `or` / `xor`.
+
+A shift by a variable amount that the path bounds to few values is split into one case per value
+(`decSplit_sound`).
+
+### 3.5 Exits (`exit ADDR`)
+
+`exit ADDR` names an address or label outside both regions. A jump there is a path end: a tail call, or a
+hot patch's fallback.
+
+- Two ends at the same exit are compared like two returns: registers in `outs`, memory outside the zone.
+- Ends at different exits do not pair.
+- An exit inside either region is rejected.
+
+References: `Cert.exits`, `checkWith_sound_with`.
+
+### 3.6 Partial and total equivalence
+
+The path checker proves partial equivalence: if both sides finish, they agree.
+
+For loop-free code, `runsV` (`Rel/Checker/Total.lean`) adds that a run exists:
+
+- `Gen.exploreP` explores with each instruction's progress conditions (`Lowered.need`): aligned load and
+  store addresses and jump targets, no `ecall` / `unimp`.
+- It checks that every path's conditions imply them.
+- `total_of_checkV` combines `checkV` with `runsV` on both sides: both runs exist and are observably equal.
+
+Write the facts the conditions need as `pre` lines, in the code's own form (`ra & 3 == 0` for a `ret`).
+
+## 4. Reordering loop iterations (`reorder`)
+
+### 4.1 The problem
+
+Two loop nests may compute the same cells in a different order: forward against backward, or a different
+tiling. They have no common cut: at a head visit the two sides have done different iterations.
+
+A `reorder` block (`Rel/Reorder/`, `ReorderCert`) proves them equal per cell instead.
+
+### 4.2 The block
+
+Each side is a loop head with:
+
+- a one-sided invariant;
+- a rank (which iteration this is);
+- a count;
+- the cells the iteration writes.
+
+All of these are expressions over the registers at the head.
+
+```
+reorder L 0x1004 exit 0x1020 R 0x2004 exit 0x2020
+  vars c
+  L t0 = c                  # head registers, as in a cut (others kept, `free` ones dropped)
+  R t0 = c
+  fact L c <u a2            # head facts; `pre` facts hold on both sides
+  fact R 1 <=u c
+  rank L t0                 # rank R a2 - t0: the backward loop counts down
+  count L a2
+  cell L a0 + t0            # cell R a0 + t0 - 1
+  out a0                    # the iterations write [out, out + len)
+  len a2
+```
+
+### 4.3 Expressions
+
+Rank, count and cells are built from:
+
+- registers, literals, `+`, `-`, `*`;
+- frame words `ld(M0, sp + 120)` (`AExp.slot`): the 8-byte word at a register plus a constant, at the visit.
+  A slot the head declares with `slot L|R <address> <width> = <value>` resolves to its value;
+- the 32-bit operations `addw(a, b)`, `mulw(a, b)`, … (`AExp.rw`), so a cell can be the address exactly as
+  the code computes it.
+
+Ranks and counts may also use the block's `vars` (`AExp.cvar`):
+
+- at this visit, the cut variable;
+- at the next visit, the value the path pins it to.
+
+Cells may not use `vars`: a visit's cells are a function of the machine state.
+
+### 4.4 The checks (`ReorderCert.check`)
+
+Per side:
+
+- Every path of one iteration ends either at the head, with the rank one higher and below the count, or at
+  the exit after the last one.
+- It stores only to its cells or the stack zone (`Spec.check`).
+- The cells lie in `[out, out + len)`, and count · cells = len.
+- Two iterations of different rank have disjoint cells (`visitOk`).
+
+Across the sides (`pairCheck`):
+
+- For each pair of explored iterations and each pair of cells, the path proves the cells different or the
+  byte written equal.
+- Both sides' terms are in one valuation.
+- Right-side loads outside out ∪ zone are redirected to the left start memory.
+
+The theorem: `ReorderCert.sound` (`reorder_full`). Two nests started at their first head visits on the same
+memory reach their exits with memory equal outside the zone.
+
+Each iteration must be loop-free from head to head. An inner loop needs a summary first (below).
+
+Example: `lean/Tests/Rel/Reorder/Basic.lean`, forward against backward copy.
+
+- Rejections: a read after write across iterations, an overlapping cell, a missing cell, a wrong mapping,
+  a wrong rank.
+- relcert.rs `reorder_block` pins the Lean literal the test checks.
+
+### 4.5 Hints in a reorder block
+
+- The certificate's `use` lines are also the `reorder` blocks' hints (`ReorderCert.lemmas`), in the
+  block's cut-variable names.
+- All three checks decide with `decLem`, over the hints and their copies for the second visit's and each
+  side's variable names.
+- A hint holds at every instance, so a copy is sound anywhere.
+
+Example: `lean/Tests/Rel/Reorder/Hint.lean`, a `mulw` index against a 64-bit one. It is rejected without
+the hint, or with an unproved bound.
+
+### 4.6 Inner loops as jumps
+
+A unit may contain inner counter loops. A side's `sum` blocks are its **jumps** (`Spec.jumps`,
+`Rel/Summary/SumJump.lean`).
+
+At a jump's loop head, the unit's exploration:
+
+1. stops;
+2. checks the loop's head cut there (`jumpOk`):
+   - the summary itself is checked as for a `sum` block;
+   - the counter is below the bound;
+   - the exit cut's registers are over its fixed variables and result;
+3. goes on from the loop's exit with:
+   - the fixed variables as pinned at the head;
+   - the result and the other registers as fresh variables (from `2^20·(d+1)` for the `d`-th jump on a
+     path);
+   - the head's memory (the loop stores nothing).
+
+`jump_sound` gives a valuation for the continuation:
+
+- it agrees below the fresh variables;
+- its result equals the fold (`SumSpec.Fact`).
+
+The unit's ends carry these facts (`Spec.SegEnd`).
+
+Example: `lean/Tests/Rel/Reorder/Jump.lean`, a unit with an inner summing loop. It is rejected without the
+jump, or with a wrong exit.
+
+### 4.7 Declarations and links
+
+When a stored value depends on a jump's result, the two sides' results must be related.
+
+**Declarations.** Each side may declare a jump's summary over the unit's start valuation (`SumDecl`,
+`Rel/Reorder/Declarations.lean`):
+
+```
+declare L|R <jump> counter i from <A0> at <k0> count <cnt> term <term>
+```
+
+The checker checks the declaration on every end:
+
+- the head's accumulator and counter equal `A0` and `k0` under the end's path;
+- the count is `N − k0`;
+- the loop's term at a symbolic counter in range equals `term`.
+
+**Links.** `link sum L i == sum R j` lines are literals over the joint valuation. The per-cell comparison
+assumes them.
+
+`ReorderCert.sound` takes one hypothesis, `LinksOk`:
+
+- Given the declared facts, start memories that agree outside out ∪ zone, and the heads' facts, the links
+  hold.
+- It is a statement about the declared terms only (no code).
+- It is proved by hand; trivial without links (`linksOk_nil`).
+
+Example: `lean/Tests/Rel/Reorder/Link.lean`. Both sides add the same inner sum; `rk_links` proves the link.
+It is rejected without the link, or with a wrong declaration.
+
+### 4.8 Frame slots above `sp` (`zone-hi`)
+
+The zone may also cover `[sp, sp + N)` (`zone-hi N`, `Spec.zoneHi`, region `zoneR`). These are frame slots
+that the units write above `sp`.
+
+- Both sides must declare the same zone.
+- Cells must lie outside it.
+- Right loads are redirected to the left start memory only outside it.
+
+Example: `lean/Tests/Rel/Reorder/ZoneHi.lean`. A unit stores its counter to `8(sp)`; it is rejected without
+`zone-hi`.
+
+### 4.9 Sum summaries (`sum`)
+
+An inner loop whose only effect is an accumulation gets a sum summary first (`Rel/Summary/Sum.lean`,
+`SumSpec`):
+
+```
+sum L 0x1008 exit 0x101c
+  vars k a s
+  head t0 = k               # the head's registers (one-sided cut), `head free …` dropped
+  head a3 = a
+  exit a3 = s               # the exit's registers
+  fact k <u a2
+  counter k                 # the counter, the accumulator, the exit's result
+  acc a
+  result s
+  fixed …                   # head variables every iteration keeps
+  term lbu(M1, a1 + k)      # what one iteration adds (fixed variables, k, entry registers, memory)
+  bound a2
+  w32                       # an `addw` accumulator
+```
+
+`SumSpec.check` explores one iteration. There is no store, and it ends either:
+
+- at the head again, with `k + 1 < N`, the fixed variables kept and `a' = a + term` (`addw`); or
+- at the exit, with `s = a + term` and `k + 1 = N`.
+
+`sum_sound`: from a head visit with `k < N`, the run reaches the exit with `s` the fold of the update over
+`term[k := k + i]`, `i < N − k`.
+
+- `wfold_add`: `a + Σ`.
+- `wfold_addw`: the sign extension of the 32-bit sum.
+
+Example: `lean/Tests/Rel/Summary/SumRule.lean`, byte sums with `add` and `addw`.
+
+- Rejections: the wrong width, summand, and bound.
+- relcert.rs `sum_block` pins the literal it checks.
+
+### 4.10 Map summaries (`map`)
+
+An inner loop that fills a buffer gets a map summary (`Rel/Summary/Map.lean`, `MapSpec`).
+
+- Iteration `j` has counter `k0 + j`.
+- It stores `h` at `base + 8j`. `h` is a word over the fixed variables, the counter and the head's memory.
+- The block is written like a `sum` block, with `start <k0>`, `base <b>` and `store <h>` in place of
+  `acc` / `result` / `term`.
+
+`MapSpec.check` explores one iteration: one 8-byte store at `base + 8(k − k0)`, and `h`'s loads miss the
+buffer.
+
+`map_sound`: the exit's memory is the head's outside the buffer, and the stored words inside it.
+
+As a jump in a unit (`Rel/Summary/MapJump.lean`):
+
+- The continuation's memory is the head's stores over a fresh memory variable.
+- The jump's fact describes it.
+- The buffer must lie in the zone (`writesOk`, `bufZone`).
+
+Example: `lean/Tests/Rel/Reorder/Map.lean`.
+
+### 4.11 Buffer invariants (`buf`)
+
+A head may carry buffer invariants (`Spec.bufs`, `Rel/Summary/Buffer.lean`):
+
+```
+buf L|R index j base <b> count <n> word <h>
+```
+
+- The words at `b + 8j`, `j < n`, are `h`.
+- They are part of the head invariant.
+- They are premises of `LinksOk`, so a hand-proved link can read a buffer in the zone.
+
+At every end back at the head, the checker shows that the end memory's word at a fresh index `j < n'` equals
+the end's `h`. Two instances are known at that index:
+
+- the start's invariant;
+- each map jump's stored word.
+
+Loads of a jump's fresh memory outside its buffer read the head's memory.
+
+Example: `lean/Tests/Rel/Reorder/Buffer.lean`. It is rejected with a wrong word, or with a bound past the
+filled part.
+
+### 4.12 A reorder block as one cut step of the general checker
+
+`Rel/Checker/Gen/ReorderBlock.lean`, `checkWithBlocks`:
+
+- At a cut whose pcs are a block's start points, the general checker checks the block instead of a segment.
+- It then goes on from the block's exit cut.
+- `checkWithBlocks_sound` has the general checker's conclusion, given each block's `LinksOk`.
+
+A `reorder` block with `block` becomes a `Reorder.Block` (`Rel/Reorder/Block.lean`):
+
+```
+  block
+  bind sp = sp - 2384       # a block variable as a term over the entry registers (else fresh)
+  keep R sp - 8 = s0        # an 8-byte frame word R keeps (saved register), over entry registers
+  wzone R 0 2296            # where the side writes, within the zone (below sp, above sp)
+  prelude R at 0x10e2f0     # code from the block's start to the first head visit:
+  prelude R free t0 t1      #   its start cut (registers, `slot`, `fact`, `fuel`), rank 0 of 1
+  exit vars n               # the exit cuts' own variables
+  exit L sp = sp + 2032     # each side's exit cut (`Spec.exitC`): registers, `slot`, `fact`
+  exit R ra = ra
+```
+
+Entry:
+
+- The block's variables (`var i`, `i < 32`) are the registers at the start, not the entry registers.
+- The entry link renames them: `bind`, else fresh variables pinned at the cut (`Block.entryOk`).
+- It checks both start cuts and the kept words against the general cut's sides.
+
+Memory:
+
+- Each side leaves its memory unchanged outside its write zone and the out region.
+- So a kept word outside the write zone still holds at the exit.
+
+Exit cut (`Block.exitCut`, `exit_holds`) carries:
+
+- the exit cuts, renamed;
+- the kept words;
+- the right side's zone, as fresh words over the left memory.
+
+Example: `lean/Tests/Rel/Reorder/Block.lean`, `fwd` / `bwd` as whole functions.
+
+- Rejections: without the block, or with a wrong cell.
+- relcert.rs `reorder_gen_block` pins its `BT`.
+
+## 5. Certificate inference
+
+There are two interchangeable proposers, selected with `--infer rust|lean`. The same Lean check decides
+whatever either proposes.
+
+| Proposer | How it proposes |
+| --- | --- |
+| Rust | Runs both functions on random inputs. Places cuts at loop latches, with visit ratios taken from the sampled visit counts (k:1 for unrolled loops). Solves each register as an affine term mod 2^64, and degree-2 terms of a counter and an argument register. Keeps candidate facts that hold in every sample. |
+| Lean | Proposes cuts at loop heads and latches from a fixed list of ratios, filtered by how the segments end. Prunes non-inductive facts (Houdini). Keeps the first certificate the checker accepts. |
+
+On the Rust side:
+
+- A sampled discrepancy is diagnostic evidence only.
+- When it proposes nothing, the report gives an `inference_failure.code`: `unsupported_cfg`,
+  `different_loop_structures`, `unsupported_sampling`, `sampling_fuel_exhausted`,
+  `insufficient_usable_samples`, `no_loop_cut_alignment`.
+
+Callees reached by direct calls and tail calls are run as part of the function. Their code is added to the
+domain, so the theorem speaks of runs that include them.
+
+## 6. Type-guided facts
+
+When both sides are typed, the typed checker's per-point types supply facts the symbolic state cannot
+derive:
+
+- loop-invariant index ranges at cuts;
+- values loaded from capabilities;
+- `where` relations between inputs.
+
+Candidates are generated from the type at a cut:
+
+- address links between a pointer register and its capability;
+- no-wrap of a capability;
+- separation of an exclusive capability from the others.
+
+Each is kept only if the type entails it, by one Presburger query:
+
+- `uniCheck_sound` on RV64;
+- `TyView.entails` on the shared view, for AArch64 and Thumb-2.
+
+The facts then join the path, so a load through a store into a different capability resolves.
+
+Soundness rests on the typed checker's per-point invariant: the type at a pc holds at every reachable state
+there (`equiv_of_sigU` on AArch64 and Thumb-2).
+
+Width matters: on Thumb-2 an address link holds modulo 2^32. A 64-bit fact cannot state that, so it is
+dropped.
+
+## 7. Straight-line code: the shared graph
+
+Loop-free pairs without conditional branches (for example Fiat-Crypto field arithmetic) need no cuts.
+
+- Both sides run into one graph of linear forms mod 2^64, with carries as atoms (`dag_sound`).
+- The precondition (regions, separation, input ranges) comes from the left `#:` signature.
+- An input range is a `where` fact `0 ≤ f ≤ M` on a field.
+
+| Pair | Result |
+| --- | --- |
+| Typed | Total equivalence, `dag_equiv_of_typed` (`"safe": true`) |
+| Otherwise | Partial |
+
+## 8. Loop-free code with branches (`--strategy bitvector`)
+
+- Each side's paths are enumerated symbolically. Paths may not store or loop.
+- Every pair of paths whose conditions can hold together must agree on the outputs.
+- That is one `bv_decide` theorem per pair (`bv_equiv`).
+- `--sext` and `--range` become part of the precondition.
+- RV64 only.
+
+## 9. Hand-supplied lemmas and goals
 
 One lemma file (`--lemmas FILE`) holds both kinds of hand-supplied facts:
 
-- **rewrite lemmas** `(lemma …)` for the shared graph: equalities the normal forms cannot reach, typically products of shifted operands;
-- **goals** `(goal …)` for the path checker: a condition the checker cannot decide (or decides too slowly), stated as literals no environment satisfies.
+| Kind | Used by | What it is |
+| --- | --- | --- |
+| `(lemma …)` rewrite lemmas | Shared graph | Equalities the normal forms cannot reach, typically products of shifted operands |
+| `(goal …)` goals | Path checker | A condition the checker cannot decide (or decides too slowly), stated as literals no environment satisfies |
 
 ```
 (lemma mul_pre13
@@ -92,16 +536,92 @@ One lemma file (`--lemmas FILE`) holds both kinds of hand-supplied facts:
 abbrev HandGoal (e : List (Tm × Bool)) : Prop := ∀ ρ : Env, (∀ q ∈ e, q.1.B ρ = q.2) → False
 ```
 
-Each is proved by the Lean theorem the file names, else `bv_decide` (native mode only), else `omega`, else not at all. A named proof is checked against the statement (`theorem hg_NAME_ok : HandGoal hg_NAME := @PROOF`), so it counts only if it proves exactly that goal. If one stays open, the verdict is `accept (checker)`: the checker accepts assuming it, and there is no theorem; the run writes `sorry` slots to fill.
+### 9.1 How each is proved
 
-`prove` collects goals as it goes: the condition left open on a rejection, and conditions still undecided after `--goal-secs N` seconds. With `--goal-rounds N` it assumes an open goal and checks again, so one run collects them all into `goals.lem`. A proved goal also acts as a fact: on a path that contains all but one of its literals, the negation of the last joins the path, so a hand-proved bound feeds the checker's own arithmetic. Hand proofs may be partial or written for any goal; they never replace the comparison of the two functions with a specification of one.
+Each is proved by, in order:
 
-`nocompiler-rel check` is an untrusted Rust version of the checker (with SMT sweeping through z3 and Bitwuzla) for millisecond verdicts while rewriting; it never yields a theorem.
+1. the Lean theorem the file names;
+2. else `bv_decide` (native mode only);
+3. else `omega`;
+4. else not at all.
 
-## Linked code ranges and slices
+A named proof is checked against the statement (`theorem hg_NAME_ok : HandGoal hg_NAME := @PROOF`). So it
+counts only if it proves exactly that goal.
 
-`nocompiler typed image-proof program.elf --start 0x1000 --end 0x1020 --namespace NS -o NS.lean` exports a virtual address range of an RV64 or AArch64 ELF as literal instruction words with kernel-checked decoding and one step lemma per instruction. `binds` checks that the same words sit at the same addresses in a larger image; `slice` then lifts a theorem about the range to the containing image and domain without restating it (`Slice.rv64Exec`, `Slice.a64Exec`; `Slice.ofSegments` decides from the layout so large images with gaps are cheap). A changed word, a misplaced range or a domain outside the containing one makes the check false. RV64 ranges with compressed instructions use the byte-addressed mixed-width model.
+If one stays open:
 
-The image export also gives reusable facts about linked code: both edges of a conditional branch, the effective address of an `auipc`-relative load with its read-only literal data, the target and return address of a direct call, and argument-register writes. A proof about one linked layout can thus be replayed against another layout of the same code by supplying the address correspondence; callee entry permissions and return behaviour stay separate obligations.
+- the verdict is `accept (checker)`: the checker accepts assuming it;
+- there is no theorem;
+- the run writes `sorry` slots to fill.
 
-Calls compose through one interface, `Core.CallTarget`, with a thin adapter per ISA (step relation, pc, link register, stack and link alignment). `Core.CallContract` records target, return address, callee domain, argument registers, frame size and the loans delegated to the callee; `checkedCallReturn` runs the callee proof under the loans alone and resumes the caller at the checked return address (`reach_of_call` per ISA).
+### 9.2 Collecting goals
+
+`prove` collects goals as it goes:
+
+- the condition left open on a rejection;
+- conditions still undecided after `--goal-secs N` seconds.
+
+With `--goal-rounds N` it assumes an open goal and checks again. So one run collects them all into
+`goals.lem`.
+
+A proved goal also acts as a fact. On a path that contains all but one of its literals, the negation of the
+last joins the path. So a hand-proved bound feeds the checker's own arithmetic.
+
+Hand proofs may be partial or written for any goal. They never replace the comparison of the two functions
+with a specification of one.
+
+### 9.3 The Rust checker
+
+`nocompiler-rel check` is an untrusted Rust version of the checker, with SMT sweeping through z3 and
+Bitwuzla. It gives millisecond verdicts while rewriting. It never yields a theorem.
+
+## 10. Linked code ranges and slices
+
+### 10.1 Exporting a range
+
+```
+nocompiler typed image-proof program.elf --start 0x1000 --end 0x1020 --namespace NS -o NS.lean
+```
+
+This exports a virtual address range of an RV64 or AArch64 ELF as:
+
+- literal instruction words, with kernel-checked decoding;
+- one step lemma per instruction.
+
+RV64 ranges with compressed instructions use the byte-addressed mixed-width model.
+
+### 10.2 Lifting a theorem to the containing image
+
+- `binds` checks that the same words sit at the same addresses in a larger image.
+- `slice` then lifts a theorem about the range to the containing image and domain, without restating it
+  (`Slice.rv64Exec`, `Slice.a64Exec`).
+- `Slice.ofSegments` decides from the layout, so large images with gaps are cheap.
+- A changed word, a misplaced range or a domain outside the containing one makes the check false.
+
+### 10.3 Facts about linked code
+
+The image export also gives reusable facts:
+
+- both edges of a conditional branch;
+- the effective address of an `auipc`-relative load, with its read-only literal data;
+- the target and return address of a direct call;
+- argument-register writes.
+
+A proof about one linked layout can thus be replayed against another layout of the same code, by supplying
+the address correspondence. Callee entry permissions and return behaviour stay separate obligations.
+
+### 10.4 Calls
+
+Calls compose through one interface, `Core.CallTarget`, with a thin adapter per ISA: step relation, pc,
+link register, stack and link alignment.
+
+`Core.CallContract` records:
+
+- target and return address;
+- callee domain;
+- argument registers;
+- frame size;
+- the loans delegated to the callee.
+
+`checkedCallReturn` runs the callee proof under the loans alone, and resumes the caller at the checked return
+address (`reach_of_call` per ISA).

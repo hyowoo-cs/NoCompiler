@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # AArch64 equivalence (`nocompiler equiv prove` on AArch64 pairs, docs/specification/equivalence.md "AArch64"): each case is
-# two functions of examples/rel/a64 and the expected verdict. `accept` cases must end with a
+# two functions of examples/equivalence/a64 and the expected verdict. `accept` cases must end with a
 # theorem whose axioms are the standard ones (and `native_decide`'s in native mode); `reject`
 # cases must be rejected. The pairs: clang 15 at different levels and CPU models of the same C
 # (src/pairs.c), hand-written rewrites, typed pairs (total equivalence from both signatures),
@@ -18,12 +18,12 @@ BIN=$TARGET/release/nocompiler-rel
 export NOCOMPILER_TYPED=$TARGET/release/nocompiler-typed
 command -v jq > /dev/null || { echo "a64: jq is missing" >&2; exit 2; }
 MODE=()
-if [ "${1:-}" = --kernel ]; then MODE=(--kernel); shift; fi
+if [ "${1:-}" = --kernel ]; then MODE=(--kernel-only); shift; fi
 FILTER=${1:-}
 CASE=${REL_CASE_SECS:-120}
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
-cd "$ROOT/examples/rel/a64" || exit 2
+cd "$ROOT/examples/equivalence/a64" || exit 2
 ok=0
 bad=0
 # -O0 against an optimised version: the -O0 frame (32 or 48 bytes) must miss the buffers
@@ -41,7 +41,7 @@ run() {
     local d=$TMP/$ok-$bad
     local t0=$SECONDS
     local j
-    j=$(REL_TIMEOUT=$CASE timeout $((CASE * 3)) "$BIN" prove "$l" "$r" --prove --keep "$d" \
+    j=$(REL_TIMEOUT=$CASE timeout $((CASE * 3)) "$BIN" prove "$l" "$r" --keep "$d" \
         "${MODE[@]}" "$@" 2> /dev/null | tail -1)
     local v p
     v=$(printf '%s' "$j" | jq -r '.verdict // "none"' 2> /dev/null)
@@ -98,9 +98,9 @@ run reject pairs_O1.s:absdiff pairs_O1.s:clamp
 # vector code (neon/neon.c): clang -O2's NEON against the same C with general registers only
 # (neon_scalar.s), and SDOT/UDOT (-march=armv8.2-a+dotprod, neon_dot.s) against both; the
 # output buffer misses the inputs where the scalar code stores before it has loaded them all
-cd neon || exit 2
-run accept ld1r.s:replicate ld1r.s:replicate_scalar --no-dag --outs ""
-run accept ld1r.s:store_s32 ld1r.s:store_w32 --no-dag --outs ""
+cd "$ROOT/benchmarks/equivalence/a64/neon" || exit 2
+run accept ld1r.s:replicate ld1r.s:replicate_scalar --strategy path --outs ""
+run accept ld1r.s:store_s32 ld1r.s:store_w32 --strategy path --outs ""
 NSEP=(--pre "x0 <=u x0 + 32" --pre "x1 <=u x1 + 32" --pre "x2 <=u x2 + 32"
   --pre "x0 + 32 <=u x1 || x1 + 32 <=u x0" --pre "x0 + 32 <=u x2 || x2 + 32 <=u x0")
 for f in add4 mla4; do
@@ -136,7 +136,7 @@ run accept fp_O0.s:dbl fp_O2.s:dbl --outs "" --pre "x0 + 8 <=u sp - 32 || sp <=u
 run reject fp_contract.s:axpy3 fp_O2.s:axpy3 --outs ""
 run reject fp_swap.s:axpy3 fp_O2.s:axpy3 --outs ""
 run reject fp_O2.s:sel fp_O2.s:axpy3 --outs ""
-cd ..
+cd "$ROOT/examples/equivalence/a64" || exit 2
 
 echo "a64: $ok ok, $bad failed"
 [ "$bad" -eq 0 ]

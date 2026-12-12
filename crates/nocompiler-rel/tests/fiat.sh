@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Regression set for the relational checker on Fiat-Crypto field multiplication
-# (examples/rel/fiat): hand-optimized variants must be shown equal to the compiler's output,
+# (benchmarks/equivalence/fiat): hand-optimized variants must be shown equal to the compiler's output,
 # broken ones must be rejected.
 #
 #   crates/nocompiler-rel/tests/fiat.sh            (from anywhere; builds the release binary)
@@ -16,8 +16,8 @@
 # budget is spent fails as "suite budget", and no case runs past it.
 set -u
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
-EX=$ROOT/examples/rel/fiat
-LEM=$ROOT/examples/rel/lemmas
+EX=$ROOT/benchmarks/equivalence/fiat
+LEM=$ROOT/examples/equivalence/lemmas
 BIN=$ROOT/target/release/nocompiler-rel
 CASE=${FIAT_TIMEOUT:-${REL_CASE_SECS:-60}}
 LEAN_CASE=${REL_LEAN_CASE_SECS:-300}
@@ -32,7 +32,7 @@ link() { # SRC.s:FUNC TAG -> elf:entry:size (signature lines dropped: only the b
     local src=${1%:*} fn=${1##*:}
     mkdir -p "$TMP/$2"
     grep -v '^#:' "$src" > "$TMP/$2/src.s"
-    "$BIN" link "$TMP/$2/src.s:$fn" "$TMP/$2" "$2"
+    "$BIN" dev link "$TMP/$2/src.s:$fn" "$TMP/$2" "$2"
 }
 
 fail=0 nok=0 nfail=0
@@ -99,7 +99,7 @@ thm() { # left right function [relcheck args…]
     local out t0 t1 got
     budget "$LEAN_CASE" "$(basename "$left") vs $(basename "$right") (Lean theorem)" || return
     t0=$(date +%s.%N)
-    out=$(timeout "$LIM" "$BIN" prove "$left:$fn" "$right:$fn" --outs '' "$@" 2>&1 | tail -1)
+    out=$(timeout "$LIM" "$BIN" check "$left:$fn" "$right:$fn" --outs '' "$@" 2>&1 | tail -1)
     t1=$(date +%s.%N)
     # prove prints one line of JSON; its "verdict" (no verdict: an error)
     got=$(printf '%s' "$out" | grep -o '"verdict": *"[^"]*"' | head -1 | sed 's/.*: *"\(.*\)"/\1/')

@@ -1,10 +1,10 @@
 //! The AArch64 counterpart of `exec.rs`: every function the AArch64
 //! checker accepts is run on the linked image, from random entry states that satisfy its
-//! signature, by upstream's evaluator under nocompiler's step relation (`A64.Step c P`, the
-//! relation the theorems are about; `lean/tools/A64Exec.lean`, built as `lake build a64exec`).
+//! signature, by upstream's evaluator under nocompiler's step relation (`ISA.AArch64.Step c P`, the
+//! relation the theorems are about; `lean/Tests/ISA/AArch64/Exec.lean`, built as `lake build a64exec`).
 //! `P` is the signature's permission (the capabilities' ranges, `rw` for writes, the stack below
 //! the entry `sp`), the memory `P` names is mapped with the matching hardware permission
-//! (`A64.Mapped`), and the run must stay in the code region of the function and its callees.
+//! (`ISA.AArch64.Mapped`), and the run must stay in the code region of the function and its callees.
 //! A step that does not exist (an instruction outside the profile, an access outside `P`, a
 //! fault status), leaving the code region, a run that does not end, or a return that breaks the
 //! signature (x19 to x29, sp, the low halves of v8 to v15, `out`, the exit constraint, exit
@@ -22,11 +22,11 @@
 
 mod oracle;
 
+use nocompiler_logic::integer::checked::formula::Formula;
+use nocompiler_logic::integer::checked::lin::{Lin, TWO64, Var};
 use nocompiler_typed::a64;
-use nocompiler_typed::formula::Formula;
-use nocompiler_typed::lin::{Lin, TWO64, Var};
-use nocompiler_typed::sig::{CapKind, Sig};
-use nocompiler_typed::syntax::{FnKind, Mode};
+use nocompiler_typed::language::sig::{CapKind, Sig};
+use nocompiler_typed::language::syntax::{FnKind, Mode};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -63,6 +63,7 @@ fn eval_f(f: &Formula, v: &BTreeMap<Var, i128>) -> Option<bool> {
         Formula::Ge(e) => eval_lin(e, v)? >= 0,
         Formula::Eq(e) => eval_lin(e, v)? == 0,
         Formula::Dvd(c, e) => eval_lin(e, v)?.rem_euclid(*c) == 0,
+        Formula::Mul(z, x, y) => eval_lin(z, v)? == eval_lin(x, v)?.checked_mul(eval_lin(y, v)?)?,
         Formula::And(g) => {
             for h in g {
                 if !eval_f(h, v)? {
@@ -239,7 +240,7 @@ fn sample(
 }
 
 // ---------------------------------------------------------------------------------------------
-// the machine (lean/tools/A64Exec.lean)
+// the machine (lean/Tests/ISA/AArch64/Exec.lean)
 
 struct Driver {
     _child: Child,
@@ -334,7 +335,7 @@ const RET_MAGIC: u64 = 0xdead_0000;
 const STUB_BASE: u64 = 0x0800_0000;
 const STACK_TOP: u64 = 0x7000_0000;
 const MAX_STEPS: u64 = 100_000;
-/// x19 to x29 and sp (AAPCS64's callee-saved general registers, `A64.preservedRegs`).
+/// x19 to x29 and sp (AAPCS64's callee-saved general registers, `ISA.AArch64.preservedRegs`).
 const PRESERVED: [u8; 12] = [19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 31];
 
 // ---------------------------------------------------------------------------------------------
@@ -496,9 +497,9 @@ fn build(
         return None;
     }
     let bytes = std::fs::read(&elf).unwrap();
-    let syms = nocompiler_typed::object::symbol_addresses(&bytes).ok()?;
-    let sizes = nocompiler_typed::object::symbol_sizes_any(&bytes).ok()?;
-    let text = nocompiler_typed::object::text_words(&bytes).ok()?;
+    let syms = nocompiler_typed::rv64::object::symbol_addresses(&bytes).ok()?;
+    let sizes = nocompiler_typed::rv64::object::symbol_sizes_any(&bytes).ok()?;
+    let text = nocompiler_typed::rv64::object::text_words(&bytes).ok()?;
     let data = data_sections(&bytes);
     Some(Image {
         syms,
@@ -1116,8 +1117,8 @@ fn load(dir: &Path, file: &Path, tmp: &Path, bodies: bool) -> Result<Loaded, Str
 fn corpus_files() -> Vec<(PathBuf, PathBuf)> {
     let mut out = Vec::new();
     let mut dirs = vec![
-        root().join("tests/typed/corpus/a64"),
-        root().join("tests/typed/corpus/musl-a64"),
+        root().join("tests/corpus/typed/a64"),
+        root().join("tests/corpus/typed/musl-a64"),
         root().join("examples/typed/a64"),
     ];
     if let Ok(extra) = std::env::var("NC_A64_EXEC_DIR") {
@@ -1311,7 +1312,7 @@ fn a64_rejected_functions_survey() {
 /// the stack, static data, a 32-bit index, pairs, a callee-saved register or sp not restored,
 /// a wrong result, a loop that does not end, an instruction outside the profile, and a real
 /// bug of C code (gk reads before p). The list comes from `a64_rejected_functions_survey`.
-/// (neg_computed_jump is not in it: `br` is a step of `A64.Step`, and with the image's jump
+/// (neg_computed_jump is not in it: `br` is a step of `ISA.AArch64.Step`, and with the image's jump
 /// table the run is fine; the checker rejects it because it cannot follow it.)
 #[test]
 fn a64_tester_finds_the_known_holes() {
@@ -1347,7 +1348,7 @@ fn a64_tester_finds_the_known_holes() {
     let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
     let mut missed = Vec::new();
     for (sub, stem, name) in cases {
-        let dir = root().join("tests/typed/corpus").join(sub);
+        let dir = root().join("tests/corpus/typed").join(sub);
         let l = load(&dir, &dir.join(format!("{stem}.s")), tmp.path(), false).unwrap();
         send_code(&mut d, &l.img);
         let fr = l.rep.funcs.iter().find(|f| f.name == name).unwrap();

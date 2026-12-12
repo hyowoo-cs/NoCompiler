@@ -8,10 +8,10 @@ checker's side `σt` (tree terms, environment `ρ`) have the same register value
 memory. `dStep_agree` preserves agreement between the graph step and the instruction formula.
 DagRun.lean connects the formula to the machine step.
 -/
-namespace NoCompiler.A64.Rel.Dag
+namespace NoCompiler.ISA.AArch64.Rel.Dag
+open NoCompiler.ISA.AArch64.Typed
 open NoCompiler NoCompiler.Rel Arm64
-open NoCompiler.Rel.Dag (Lin insT sumT carryW wrOf memOf eval_const eval_atom eval_add eval_scale
-  eval_sub eval_isConst carry_ult carryW_comm)
+open NoCompiler.Rel.Dag (eval_const eval_atom eval_add eval_scale eval_sub Lin insT sumT carryW wrOf memOf eval_isConst carry_ult carryW_comm)
 
 /-- The general checker's step with loads kept as they are. -/
 abbrev tld : LdOp → Tm → Tm → Tm := fun op m a => Tm.ld op m a
@@ -43,9 +43,9 @@ theorem wr64_regs_lt (σt : Side) (r : Arm64.Reg) (t : Tm) (q : Nat) :
   | gpr i =>
     simp only [wr64]
     split
-    · rename_i hi; simp only [Rel.Gen.set]; by_cases hq : q = i.toNat <;> simp [hq, hi]
+    · rename_i hi; simp only [NoCompiler.Rel.Gen.set]; by_cases hq : q = i.toNat <;> simp [hq, hi]
     · rename_i hi; simp [hi]
-  | sp => simp only [wr64, Rel.Gen.set]
+  | sp => simp only [wr64, NoCompiler.Rel.Gen.set]
   | xzr => rfl
 
 theorem wr64_mem (σt : Side) (r : Arm64.Reg) (t : Tm) : (wr64 σt r t).mem = σt.mem := by
@@ -87,15 +87,15 @@ theorem Agree.setW64 (h : Agree V ρ σ σt) {x : Lin} {t : Tm} (hx : x.eval V =
 /-- Setting the flags: the registers and memory stay, the carry is the given condition's. -/
 theorem Agree.setFl (h : Agree V ρ σ σt) {cd : Lin} {n z c v lt hi gt : Tm} (hc : c.isB = true)
     (hv : cd.eval V = bool64 (c.B ρ)) :
-    Agree V ρ { σ with carry := some cd } (NoCompiler.A64.Rel.setFl σt n z c v lt hi gt) := by
+    Agree V ρ { σ with carry := some cd } (NoCompiler.ISA.AArch64.Rel.setFl σt n z c v lt hi gt) := by
   obtain ⟨hr, _, hm⟩ := h
   refine ⟨fun q hq => ?_, fun c' hc' => ?_, hm⟩
-  · simp only [NoCompiler.A64.Rel.setFl, slotN, slotZ, slotC, slotV, slotLT, slotHI, slotGT]
+  · simp only [NoCompiler.ISA.AArch64.Rel.setFl, slotN, slotZ, slotC, slotV, slotLT, slotHI, slotGT]
     rw [if_neg (by omega), if_neg (by omega), if_neg (by omega), if_neg (by omega),
       if_neg (by omega), if_neg (by omega), if_neg (by omega)]
     exact hr q hq
   · simp only [Option.some.injEq] at hc'; subst hc'
-    simp only [NoCompiler.A64.Rel.setFl, slotN, slotZ, slotC]
+    simp only [NoCompiler.ISA.AArch64.Rel.setFl, slotN, slotZ, slotC]
     simp only [show (34 : Nat) ≠ 32 by decide, show (34 : Nat) ≠ 33 by decide, if_false, if_true]
     exact ⟨hc, hv⟩
 
@@ -326,13 +326,13 @@ variable (s0 : Arm64.State) {F : Array Atom} {B : Array Nat} (hw : wfTab F B = t
 include hw hR
 
 local notation "VV" => avals (eOf s0) (mOf s0) F
-local notation "ρ0" => Rel.Gen.entryEnv (M := mach) s0
+local notation "ρ0" => NoCompiler.Rel.Gen.entryEnv (M := mach) s0
 
 /-- The conclusion of `dStep_agree` for one instruction. -/
 def StepOk (F : Array Atom) (pc : Word) (i : Arm64.Instr) (σ σ' : ASide) : Prop :=
-  ∀ σt, Agree (avals (eOf s0) (mOf s0) F) (Rel.Gen.entryEnv (M := mach) s0) σ σt →
+  ∀ σt, Agree (avals (eOf s0) (mOf s0) F) (NoCompiler.Rel.Gen.entryEnv (M := mach) s0) σ σt →
     ∃ σt', step1 tld pc i σt = .next σt' ∧ σt'.pc = some (pc + 4) ∧
-      Agree (avals (eOf s0) (mOf s0) F) (Rel.Gen.entryEnv (M := mach) s0) σ' σt'
+      Agree (avals (eOf s0) (mOf s0) F) (NoCompiler.Rel.Gen.entryEnv (M := mach) s0) σ' σt'
 
 theorem dStep_addSubImm {ds ds' : DS} {pc : Word} {σ σ' : ASide} {op rd rn imm sh}
     (h : dStep ds R pc σ (.addSubImm .W64 op rd rn imm sh) = some (ds', σ')) :
@@ -774,4 +774,4 @@ theorem dStep_agree {ds ds' : DS} {pc : Word} {σ σ' : ASide} {i : Arm64.Instr}
 
 end
 
-end NoCompiler.A64.Rel.Dag
+end NoCompiler.ISA.AArch64.Rel.Dag

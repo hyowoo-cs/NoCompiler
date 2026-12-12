@@ -1,4 +1,4 @@
-import NoCompiler.Rel.Spec.Equiv
+import NoCompiler.Machine.Word64
 
 /-
 Symbolic values for the relational checker: one term language for words, conditions and
@@ -145,5 +145,12 @@ def cmp : Tm → Tm → Ordering
   | a, b => compare a.tag b.tag
 
 end Tm
+
+/-- `a = b` as a condition. -/
+def eqT (a b : Tm) : Tm := .br .beq a b
+
+theorem eqT_B (ρ : Env) (a b : Tm) : (eqT a b).B ρ = (a.W ρ == b.W ρ) := by
+  show evalBr .beq (a.W ρ) (b.W ρ) = _
+  simp [evalBr]
 
 end NoCompiler.Rel

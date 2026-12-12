@@ -1,5 +1,6 @@
 import NoCompiler.ISA.AArch64.Rel.SoundVecDot
 import NoCompiler.ISA.AArch64.Rel.SoundFp
+import NoCompiler.ISA.AArch64.Rel.SoundVecAcross
 
 /-!
 Saturating and narrowing vector lanes (VecExec.lean, "Saturating and narrowing lanes"): each lane
@@ -225,6 +226,48 @@ theorem eval_sat (q u : Bool) (size : BitVec 2) (opc : BitVec 5) (vd vn vm : Bit
       .ok (zipSimdLanes q (8 <<< size.toNat) vn vm (satF u opc (8 <<< size.toNat))) := by
   rcases bv2_cases size with rfl | rfl | rfl | rfl <;> cases q <;> cases u <;>
     rcases ho with ⟨rfl | rfl, h⟩ | ⟨rfl | rfl, h⟩ <;> first | rfl | (exfalso; simp_all)
+
+/-! ## Across-lanes minimum and maximum -/
+
+/-- Upstream's `smaxv`/`umaxv`/`sminv`/`uminv` loop over the lanes `k`, …, `n - 1` from `start`. -/
+def accB (isMin u : Bool) (e : Nat) (vn start : BitVec 128) (k n : Nat) : BitVec 128 :=
+  (List.range' k (n - k)).foldl (fun cur i => bestStep isMin u e cur (getSimdLane vn e i)) start
+
+theorem forIn_ite_foldl (l : List Nat) (init : BitVec 128) (c : Nat → BitVec 128 → Bool)
+    (g : Nat → BitVec 128) :
+    (forIn (m := Id) l init fun i x => if c i x = true then pure (ForInStep.yield (g i))
+      else pure (ForInStep.yield x)).run = l.foldl (fun x i => if c i x = true then g i else x) init := by
+  induction l generalizing init with
+  | nil => rfl
+  | cons a l ih =>
+    simp only [List.forIn_cons, List.foldl_cons]
+    split <;> exact ih _
+
+theorem exec_minmaxv (s : Arm64.State) (q u : Bool) (size : BitVec 2) (opc rn rd : BitVec 5)
+    (hs : ¬ (size = 3#2 ∨ (size = 2#2 ∧ q = false))) (ho : opc = 0b01010#5 ∨ opc = 0b11010#5) :
+    exec (.simdAcrossLanes q u size opc rn rd) s =
+      (s.writeVReg128 rd (if u ∧ decide (opc = 0b11010#5) = false then
+        accB false true (8 <<< size.toNat) (s.readVReg128 rn) 0#128 0 ((if q then 128 else 64) / (8 <<< size.toNat))
+      else accB (decide (opc = 0b11010#5)) u (8 <<< size.toNat) (s.readVReg128 rn)
+        (getSimdLane (s.readVReg128 rn) (8 <<< size.toNat) 0) 1
+        ((if q then 128 else 64) / (8 <<< size.toNat)))).advancePC := by
+  rcases bv2_cases size with rfl | rfl | rfl | rfl <;> cases q <;> simp at hs <;>
+    rcases ho with rfl | rfl <;> cases u <;>
+    simp [NoCompiler.ISA.AArch64.exec, execInstWithSvc, Std.Legacy.Range.forIn_eq_forIn_range',
+      Std.Legacy.Range.size, accB, bestStep, getSimdLane, lmask] <;>
+    rw [forIn_ite_foldl]
+
+theorem and_lmask_of_lt {e : Nat} (he : e < 128) {R : BitVec 128} (h : R.toNat < 2 ^ e) :
+    R &&& lmask e = R := by
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_and, lmask_toNat he, Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt h]
+
+theorem bestStep_lt {e : Nat} (isMin u : Bool) {A B : BitVec 128} (hA : A.toNat < 2 ^ e)
+    (hB : B.toNat < 2 ^ e) : (bestStep isMin u e A B).toNat < 2 ^ e := by
+  have : bestStep isMin u e A B = A ∨ bestStep isMin u e A B = B := by
+    unfold bestStep; dsimp only; repeat' split
+    all_goals simp
+  rcases this with h | h <;> rw [h] <;> assumption
 
 section
 variable {ld : LdOp → Tm → Tm → Tm} {ρ : Env} {σ : Side} {s : Arm64.State} {p : Word}
@@ -470,6 +513,111 @@ theorem cov_simdThreeSame (C : Ctx ld ρ σ s p) (q u : Bool) (size : BitVec 2) 
       cases hv
       exact cov_vThreeSame C q u size rm opc rn rd hx
     · exact cov_vSatSame C q u size rm opc rn rd hv
+  · trivial
+
+theorem bestT_fold (C : Ctx ld ρ σ s p) {op size : Nat} (ho : op < 32) (hs : size < 4) (isMin u : Bool)
+    (hop : ∀ A B, vlaneR op (8 <<< size) 0 A B = bestStep isMin u (8 <<< size) A B)
+    {v : BitVec 128} {L : Nat → Tm} {n : Nat}
+    (hL : ∀ i, i < n → (L i).W ρ = laneN v (8 <<< size) i) :
+    ∀ (l : List Nat), (∀ i ∈ l, i < n) → ∀ (acc : Tm) (X : BitVec 128), X.toNat < 2 ^ (8 <<< size) →
+      acc.W ρ = BitVec.ofNat 64 X.toNat →
+      (l.foldl (fun cur i => bestStep isMin u (8 <<< size) cur (getSimdLane v (8 <<< size) i)) X).toNat
+        < 2 ^ (8 <<< size) ∧
+      (l.foldl (fun t i => vlaneT op size 0 t (L i)) acc).W ρ = BitVec.ofNat 64
+        (l.foldl (fun cur i => bestStep isMin u (8 <<< size) cur (getSimdLane v (8 <<< size) i)) X).toNat
+  | [], _, acc, X, hX, hacc => ⟨hX, hacc⟩
+  | i :: l, hl, acc, X, hX, hacc => by
+    have he : 8 <<< size ≤ 64 := by
+      have : size = 0 ∨ size = 1 ∨ size = 2 ∨ size = 3 := by omega
+      rcases this with rfl | rfl | rfl | rfl <;> decide
+    have hi := hl i (List.mem_cons_self ..)
+    have hlane : (getSimdLane v (8 <<< size) i).toNat < 2 ^ (8 <<< size) := by
+      rw [getSimdLane_laneN he]; exact laneN_lt v he i
+    have hX' := bestStep_lt isMin u hX hlane
+    apply bestT_fold C ho hs isMin u hop hL l (fun j hj => hl j (List.mem_cons_of_mem _ hj)) _ _ hX'
+    rw [vlaneT_W C 0 ho hs, hacc, hL i hi, ← getSimdLane_zext he, hop]
+    have hz : (BitVec.ofNat 64 X.toNat).zeroExtend 128 = X := by
+      apply BitVec.eq_of_toNat_eq
+      have : X.toNat < 2 ^ 64 := Nat.lt_of_lt_of_le hX (Nat.pow_le_pow_right (by omega) he)
+      simp [Nat.mod_eq_of_lt this, Nat.mod_eq_of_lt (show X.toNat < 2 ^ 128 by omega)]
+    rw [hz, Nat.mod_eq_of_lt hX']
+
+theorem cov_vMinMaxV (C : Ctx ld ρ σ s p) (q u : Bool) (size : BitVec 2) (opc rn rd : BitVec 5)
+    {σ' : Side} (hv : vMinMaxV σ q u size opc rn rd = some σ') :
+    Cov ρ (exec (.simdAcrossLanes q u size opc rn rd) s) (.next { σ' with pc := some (p + 4) }) := by
+  unfold vMinMaxV at hv
+  split at hv
+  · cases hv
+  rename_i hs
+  split at hv
+  · cases hv
+  rename_i ho
+  have ho : opc = 0b01010#5 ∨ opc = 0b11010#5 := Classical.byContradiction ho
+  simp only [Option.some.injEq] at hv
+  subst hv
+  rw [exec_minmaxv s q u size opc rn rd hs ho]
+  have he := okE_size size
+  have hsz : size.toNat < 4 := size.isLt
+  have hle := okE_le he
+  generalize hn : (if q then 128 else 64) / (8 <<< size.toNat) = n
+  have hn128 : n ≤ 128 / (8 <<< size.toNat) := by
+    subst hn; split
+    · exact Nat.le_refl _
+    · exact Nat.div_le_div_right (by omega)
+  have hL : ∀ i, i < n → (rdL σ rn.toNat (8 <<< size.toNat) i).W ρ =
+      laneN (s.readVReg128 rn) (8 <<< size.toNat) i :=
+    fun i hi => rdL_V C rn he (by omega)
+  have hpos : 0 < 8 <<< size.toNat := okE_pos he
+  have hall : ∀ k, ∀ i ∈ List.range' k (n - k), i < n := by
+    intro k i hi; rw [List.mem_range'_1] at hi; omega
+  -- the best lane `R` and its term `B`
+  suffices H : ∀ (B : Tm) (R : BitVec 128), R.toNat < 2 ^ (8 <<< size.toNat) →
+      B.W ρ = BitVec.ofNat 64 R.toNat →
+      Cov ρ ((s.writeVReg128 rd R).advancePC)
+        (.next { wrV σ rd.toNat (8 <<< size.toNat) (fun i => if i = 0 then B else .lit 0)
+          with pc := some (p + 4) }) by
+    have hop : ∀ (isMin u' : Bool), (∀ A B, vlaneR (19 + (if isMin then 2 else 0) + (if u' then 1 else 0))
+        (8 <<< size.toNat) 0 A B = bestStep isMin u' (8 <<< size.toNat) A B) := by
+      intro isMin u' A B; cases isMin <;> cases u' <;> rfl
+    have hopl : ∀ (isMin u' : Bool), 19 + (if isMin then 2 else 0) + (if u' then 1 else 0) < 32 := by
+      intro isMin u'; cases isMin <;> cases u' <;> decide
+    split
+    · rename_i hu
+      obtain ⟨rfl, hm⟩ := hu
+      simp only [hm] at *
+      obtain ⟨h1, h2⟩ := bestT_fold C (hopl false true) hsz false true (hop false true) hL _ (hall 0)
+        (.lit 0) 0#128 (by simp; exact Nat.two_pow_pos _) (by simp [Tm.W_lit])
+      exact H _ _ h1 h2
+    · have hlane0 : (getSimdLane (s.readVReg128 rn) (8 <<< size.toNat) 0).toNat < 2 ^ (8 <<< size.toNat) := by
+        rw [getSimdLane_laneN hle]; exact laneN_lt _ hle 0
+      have hn0 : 0 < n := by subst hn; split <;> rcases okE_cases he with h | h | h | h <;> rw [h] <;> decide
+      obtain ⟨h1, h2⟩ := bestT_fold C (hopl _ u) hsz _ u (hop _ u) hL _ (hall 1)
+        (rdL σ rn.toNat (8 <<< size.toNat) 0) _ hlane0
+        (by rw [hL 0 hn0, ← BitVec.toNat_inj, BitVec.toNat_ofNat, getSimdLane_laneN hle,
+          Nat.mod_eq_of_lt (by have := (laneN (s.readVReg128 rn) (8 <<< size.toNat) 0).isLt; omega)])
+      exact H _ _ h1 h2
+  intro B R hR hB
+  apply cov_wrV C rd he
+  intro i hi
+  conv => rhs; rw [← and_lmask_of_lt (by omega) hR]
+  rw [laneN_and_lmask he, Nat.mod_eq_of_lt hR]
+  split
+  · exact hB
+  · rfl
+
+theorem cov_simdAcrossLanes (C : Ctx ld ρ σ s p) (q u : Bool) (size : BitVec 2) (opc : BitVec 5)
+    (rn rd : BitVec 5) :
+    Cov ρ (exec (.simdAcrossLanes q u size opc rn rd) s)
+      (step1 ld p (.simdAcrossLanes q u size opc rn rd) σ) := by
+  simp only [step1]
+  split
+  · rename_i σ' hv
+    unfold vAcrossAll at hv
+    split at hv
+    · rename_i x hx
+      cases hv
+      exact cov_vAcross C q u size opc rn rd hx
+    · exact cov_vMinMaxV C q u size opc rn rd hv
   · trivial
 
 end

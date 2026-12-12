@@ -105,14 +105,10 @@ theorem laneArg_sx {ρ : Env} {e : Nat} (he : okE e = true) (he32 : e ≤ 32) {t
 section
 variable {ld : LdOp → Tm → Tm → Tm} {ρ : Env} {σ : Side} {s : Arm64.State} {p : Word}
 
-theorem cov_simdAcrossLanes (C : Ctx ld ρ σ s p) (q u : Bool) (size : BitVec 2) (opc : BitVec 5)
-    (rn rd : BitVec 5) :
-    Cov ρ (exec (.simdAcrossLanes q u size opc rn rd) s)
-      (step1 ld p (.simdAcrossLanes q u size opc rn rd) σ) := by
-  simp only [step1]
-  split
-  · rename_i σ' hv
-    unfold vAcross at hv
+theorem cov_vAcross (C : Ctx ld ρ σ s p) (q u : Bool) (size : BitVec 2) (opc : BitVec 5)
+    (rn rd : BitVec 5) {σ' : Side} (hv : vAcross σ q u size opc rn rd = some σ') :
+    Cov ρ (exec (.simdAcrossLanes q u size opc rn rd) s) (.next { σ' with pc := some (p + 4) }) := by
+  · unfold vAcross at hv
     split at hv
     · cases hv
     rename_i hs
@@ -160,7 +156,6 @@ theorem cov_simdAcrossLanes (C : Ctx ld ρ σ s p) (q u : Bool) (size : BitVec 2
         have hle : e ≤ o := by subst ho'; split <;> omega
         exact laneArg_of' he (okE_le hlong) hrd
     · rfl
-  · trivial
 
 end
 

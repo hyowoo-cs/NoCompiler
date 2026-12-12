@@ -334,7 +334,7 @@ id = "lean-deployment-fixtures"
 label = "semantic-negative"
 plan = "§4 binding: an old proof on a changed ELF; changed segment permissions"
 what = "codeCheck fails for a changed code word; overlapping or executable-writable mappings fail mappingsOk"
-lean = "Tests.Rel.DeploymentFixtures"
+lean = "Tests.Deployment.Fixtures"
 
 [[case]]
 id = "lean-a64-typed-audit"
@@ -699,21 +699,21 @@ lean = "Tests.Rel.ReplaceMixedSafe"
 id = "rv64-prove-goal-parity-kernel"
 label = "positive"
 what = "RV64: low bit of x*x ~ low bit of x, the nonlinear goal proved by hand (examples/equivalence/goals/parity.lem), kernel"
-run = ["{bin}/nocompiler-rel", "prove", "examples/equivalence/goals/parity_l.s:parity_l", "examples/equivalence/goals/parity_r.s:parity_r", "--outs", "a0", "--no-dag", "--kernel-only", "--lemmas", "examples/equivalence/goals/parity.lem"]
+run = ["{bin}/nocompiler-rel", "prove", "examples/equivalence/goals/parity_l.s:parity_l", "examples/equivalence/goals/parity_r.s:parity_r", "--outs", "a0", "--strategy", "path", "--kernel-only", "--lemmas", "examples/equivalence/goals/parity.lem"]
 accept_json = { verdict = "accept" }
 
 [[case]]
 id = "rv64-prove-goal-parity-open"
 label = "semantic-negative"
 what = "RV64: the same pair without the goal's proof: the checker cannot decide it (the goal is written to goals.lem)"
-run = ["{bin}/nocompiler-rel", "prove", "examples/equivalence/goals/parity_l.s:parity_l", "examples/equivalence/goals/parity_r.s:parity_r", "--outs", "a0", "--no-dag", "--kernel-only"]
+run = ["{bin}/nocompiler-rel", "prove", "examples/equivalence/goals/parity_l.s:parity_l", "examples/equivalence/goals/parity_r.s:parity_r", "--outs", "a0", "--strategy", "path", "--kernel-only"]
 accept_json = { verdict = "accept" }
 
 [[case]]
 id = "rv64-prove-goal-wrong-statement"
 label = "semantic-negative"
 what = "RV64: a goal whose named proof states another goal (a0*a1 for a0*a0): Lean rejects the proof"
-run = ["{bin}/nocompiler-rel", "prove", "examples/equivalence/goals/parity_l.s:parity_l", "examples/equivalence/goals/parity_r.s:parity_r", "--outs", "a0", "--no-dag", "--kernel-only", "--lemmas", "examples/equivalence/goals/parity_wrong.lem"]
+run = ["{bin}/nocompiler-rel", "prove", "examples/equivalence/goals/parity_l.s:parity_l", "examples/equivalence/goals/parity_r.s:parity_r", "--outs", "a0", "--strategy", "path", "--kernel-only", "--lemmas", "examples/equivalence/goals/parity_wrong.lem"]
 accept_json = { verdict = "accept" }
 
 # ---------------------------------------------------------------------------------------------

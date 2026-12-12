@@ -563,7 +563,7 @@ pub(super) fn rank_bound_fact(
     {
         eprintln!(
             "rank comparison after boundary normalization: {}",
-            text(&simplified, &BTreeMap::new(), 0)
+            text_in(Target::Riscv64, &simplified, &BTreeMap::new(), 0)
         );
         return false;
     }

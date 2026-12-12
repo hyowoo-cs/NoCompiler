@@ -236,10 +236,13 @@ impl CertCommand {
             Self::Infer(args) => args.run(),
             Self::Replay(args) => args.run(),
             Self::Explore(args) => print(args.run()),
-            Self::Explain(FileArgs { file }) => print(
-                read(&file)
-                    .map(|src| src.lines().map(explain_text).collect::<Vec<_>>().join("\n") + "\n"),
-            ),
+            Self::Explain(FileArgs { file }) => print(read(&file).map(|src| {
+                src.lines()
+                    .map(|l| explain_text(Target::Riscv64, l))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+                    + "\n"
+            })),
             Self::Convert(args) => print(args.run()),
             Self::Pack(args) => print(args.run()),
             Self::Relocate(args) => print(args.run()),

@@ -1090,7 +1090,7 @@ pub(super) fn values(
                 return Err(format!(
                     "unproved replay fact at {:#x} ({reason}): {}",
                     end.pc,
-                    text(&goal, &cx.names, 0)
+                    text_in(Target::Riscv64, &goal, &cx.names, 0)
                 ));
             }
             replay_difference(&premises, &goal, &mut rank_checks);

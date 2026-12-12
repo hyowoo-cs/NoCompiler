@@ -128,7 +128,7 @@ pub(in crate::reorder) fn map_read_checks(spec: &SumBlock) -> Result<Vec<String>
         if !smt_replay_fact(&spec.facts, &goal, &mut facts) {
             return Err(format!(
                 "unproved map bound: {}",
-                text(&goal, &BTreeMap::new(), 0)
+                text_in(Target::Riscv64, &goal, &BTreeMap::new(), 0)
             ));
         }
     }
@@ -142,7 +142,7 @@ pub(in crate::reorder) fn map_read_checks(spec: &SumBlock) -> Result<Vec<String>
         {
             return Err(format!(
                 "unproved map read footprint: {}",
-                text(&byte, &BTreeMap::new(), 0)
+                text_in(Target::Riscv64, &byte, &BTreeMap::new(), 0)
             ));
         }
     }

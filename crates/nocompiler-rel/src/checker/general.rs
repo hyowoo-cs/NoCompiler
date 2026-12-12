@@ -272,7 +272,8 @@ pub(crate) fn write_goal_files(
             text += &format!(
                 "; {why}; {}\n; {}\n(goal {}\n  (lits {}))\n\n",
                 g.proof.how(),
-                crate::certificate::explain_text(&g.lits).replace('\n', " "),
+                crate::certificate::explain_text(crate::certificate::Target::Riscv64, &g.lits)
+                    .replace('\n', " "),
                 g.name,
                 g.lits
             );
@@ -296,7 +297,8 @@ pub(crate) fn write_goal_files(
         if let GoalProof::Open(why) = &g.proof {
             parts.push(format!(
                 "-- {}\n-- tried: {}\ntheorem {} : HandGoal {} := by\n  goal_unfold\n  sorry\n",
-                crate::certificate::explain_text(&g.lits).replace('\n', " "),
+                crate::certificate::explain_text(crate::certificate::Target::Riscv64, &g.lits)
+                    .replace('\n', " "),
                 why.join("; "),
                 g.name,
                 g.lits
@@ -521,7 +523,9 @@ theorem uni_ok : cert.uniOkWith fnL fnR = true := (and5 all_ok).2.2.2.2
         };
         let module = format!("{}{thms}\nend RelCheck\n", self.head);
         let module = if o.replacement {
-            format!("import NoCompiler.Rel.Replacement\n{module}")
+            format!(
+                "import NoCompiler.Rel.Replacement\nimport NoCompiler.ISA.RV64.Rel.Replacement.Spec\n{module}"
+            )
         } else {
             module
         };
@@ -1066,7 +1070,10 @@ pub(crate) fn general(
                     .map(|x| format!(
                         "{}: {} ({}; {})",
                         x.name,
-                        crate::certificate::explain_text(&x.lits),
+                        crate::certificate::explain_text(
+                            crate::certificate::Target::Riscv64,
+                            &x.lits
+                        ),
                         x.found.as_deref().unwrap_or_default(),
                         x.proof.how()
                     ))
@@ -1144,7 +1151,7 @@ pub(crate) fn general(
         .out
         .lines()
         .filter_map(|x| x.strip_prefix("REL why "))
-        .map(crate::certificate::explain_text)
+        .map(|w| crate::certificate::explain_text(crate::certificate::Target::Riscv64, w))
         .collect();
     res.insert("why".into(), json!(why));
     let cert_lean = tmp.join("cert.lean");

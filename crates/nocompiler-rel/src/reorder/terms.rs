@@ -384,8 +384,18 @@ pub(super) fn bad_writes(st: &St8, head0: &St8, cells: &[T], zh: u64, pf: &[T]) 
                             if !ok {
                                 eprintln!(
                                     "  write {} vs cell {}",
-                                    text(&add(w_exact(&a2), i), &BTreeMap::new(), 0),
-                                    text(&rw_facts(&fold_k(c), pf), &BTreeMap::new(), 0)
+                                    text_in(
+                                        Target::Riscv64,
+                                        &add(w_exact(&a2), i),
+                                        &BTreeMap::new(),
+                                        0
+                                    ),
+                                    text_in(
+                                        Target::Riscv64,
+                                        &rw_facts(&fold_k(c), pf),
+                                        &BTreeMap::new(),
+                                        0
+                                    )
                                 );
                             }
                             if ok {
@@ -401,7 +411,10 @@ pub(super) fn bad_writes(st: &St8, head0: &St8, cells: &[T], zh: u64, pf: &[T]) 
                 })
             });
             if !ok {
-                bad.push(format!("store {w} at {}", text(a, &BTreeMap::new(), 0)));
+                bad.push(format!(
+                    "store {w} at {}",
+                    text_in(Target::Riscv64, a, &BTreeMap::new(), 0)
+                ));
             }
         }
         cur = m;

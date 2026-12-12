@@ -16,7 +16,7 @@ mod summary;
 mod terms;
 
 use crate::certificate::SubCut;
-use crate::certificate::{Raw, Reorder, SumBlock, T, text};
+use crate::certificate::{Raw, Reorder, SumBlock, T, Target, text_in};
 use crate::smt::term::{sat, smt_script};
 use diagnostics::*;
 pub(crate) use explore::{explore, head_as_exit};

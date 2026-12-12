@@ -58,6 +58,9 @@ abbrev replayDec := decOr sumDec (decN verifiedSpec.decX)
 def smtRow (e : Path × Tm × Bool) : Bool :=
   !(decOk Path.lookup [e]) && !(rewriteCheck e) && !(polyRewriteCheck e)
 def certPairs := (pool.zip smtCerts).filterMap fun (e, c) => if smtRow e then c.map (e, ·) else none
+/-- `smtCerts` has one entry per row of `pool`: a shorter list would make `zip` drop the
+    last rows' certificates silently. -/
+theorem certs_cover : smtCerts.length = pool.length := by native_decide
 def certifiedRows : TabN := certPairs.map Prod.fst
 theorem certifiedValid : TabNOk certifiedRows :=
   certRowsOk_sound (cs := certPairs.map Prod.snd) (by native_decide)

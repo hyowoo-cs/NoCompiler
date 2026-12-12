@@ -8,7 +8,8 @@ NoCompiler has two halves. The Lean library states and proves the theorems; its 
 | --- | --- |
 | `lean/isa/` | the machine models (decoders, semantics, step relations): trusted |
 | `lean/NoCompiler/` | the library: everything proved |
-| `lean/Tests`, `lean/L4Gen`, `examples/lean` | Lean tests (`Tests.{Typed,Rel,Deployment,ISA}`), `nocompiler-rel l4` output, examples built with the library |
+| `lean/Tests/` | Lean tests: `Tests.{Typed,Rel,Deployment,ISA}` and committed generated replacement instances (`Tests.Generated.<Name>`, regression tests of the generator) |
+| `examples/lean/` | Lean examples built with the library |
 | `crates/` | the Rust crates (below) and the `nocompiler` CLI |
 | `examples/` | small user-facing examples: `typed/`, `equivalence/`, `deployment/`, `lean/` |
 | `benchmarks/` | evaluations on real programs: `memory-safety/`, `equivalence/`, `optimization/`, `reverse-engineering/` |
@@ -27,7 +28,7 @@ flowchart BT
   rel["Rel: relational spec, symbolic execution, certificates, checker, summaries, reorder, replacement (abstract)"]
   isaAd["ISA/<ISA>/{Lowering, Typed, Rel}: per-ISA instances"]
   dep["Deployment: ELF, binding, patching, Linux, bare metal"]
-  users["Person, Tests, L4Gen, examples"]
+  users["Tests, examples, benchmarks (Person, Unzip, musl)"]
   isa --> machine
   machine --> core
   logic --> typed
@@ -89,7 +90,9 @@ the theorems. What holds today:
   - ARMv7E-M: `ISA/Armv7EM/Typed/Checker/Soundness/*` (4 modules; its step proof goes through the shared
     transfer, `Soundness/Transfer`).
 
-Lake libraries: `NoCompiler` (default) and the ISA model libraries; tests (`Tests`), `L4Gen` and the benchmark libraries (e.g. `Person`, built per target: `lake build Person.Targets.Function`) are not default targets. Person's whole-program conv theorems were removed: their per-pc dead stack window (`DeadStackJumpHyp`) is context-insensitive, so the hypothesis is false on the current scan data (benchmarks/optimization/person/README.md, "Building").
+`lean/` holds only the library and its tests: `NoCompiler/`, `isa/`, `Tests/`, `lakefile.toml`, `lean-toolchain`.
+
+Lake libraries: `NoCompiler` and the ISA model libraries; `Tests` and `LeanExamples` (`examples/lean`) are default targets too; `TestsGenerated` (`Tests.Generated.+`, built by the tests that import it) and the benchmark libraries (e.g. `Person`, built per target: `lake build Person.Targets.Function`) are not default targets. Person's whole-program conv theorems were removed: their per-pc dead stack window (`DeadStackJumpHyp`) is context-insensitive, so the hypothesis is false on the current scan data (benchmarks/optimization/person/README.md, "Building").
 
 ## Rust crates
 

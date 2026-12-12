@@ -29,6 +29,20 @@ import NoCompiler
 open NoCompiler
 ```
 
+Generated proofs belong to your project, not to NoCompiler's tree. Give your lakefile a library for them, e.g.
+
+```toml
+[[require]]
+name = "nocompiler"
+path = "../nocompiler/lean"   # or git = "…", subDir = "lean"
+
+[[lean_lib]]
+name = "Generated"
+globs = ["Generated.+"]
+```
+
+and point the generators at it: `nocompiler equiv prove ORIG.elf CAND.s --function FUNC --name NAME --lean-dir YOUR_PROJECT [--module-root ROOT]` writes the replacement modules `<ROOT>.<NAME>.*` (default root `Generated`) into `YOUR_PROJECT` and refuses a root that no `lean_lib` covers; `proof check … --for ORIG.elf:FUNC --module-root ROOT --lean-dir YOUR_PROJECT` checks a theorem against them. NoCompiler's own `lean/` holds only the library (`NoCompiler/`, the trusted models `isa/`) and its tests (`Tests/`); its `Tests.Generated.*` are committed generator outputs kept as regression tests.
+
 The definitions (`Code`, `Dom`, `Exec`, `Sig`, ⟦σ⟧, `Meets`, `PartialEquiv`, `TotalRefine`) are explained in [specification/memory-safety.md](../specification/memory-safety.md), [specification/equivalence.md](../specification/equivalence.md) and [specification/replacement.md](../specification/replacement.md).
 
 ## 2. The program as Lean data

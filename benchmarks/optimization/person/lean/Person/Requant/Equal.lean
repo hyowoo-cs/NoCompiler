@@ -13,7 +13,7 @@ with a0 = `uR 110` (`rqR0_sem`), and the region equivalence says the two a0 agre
 namespace Person.Requant.Equal
 open Person.Requant.Contract Person.Requant.ContractCandidate
 open NoCompiler NoCompiler.Rel NoCompiler.Rel.Gen NoCompiler.ISA.RV64.Rel.Gen NoCompiler.ISA.RV64.Rel.Replacement.Context
-  NoCompiler.Deployment.RV64
+  NoCompiler.Deployment.Analysis.Liveness.RV64
 
 /-- requant's precondition on its arguments (the signature's `where`). -/
 def PreW (a b x : Word) : Prop :=

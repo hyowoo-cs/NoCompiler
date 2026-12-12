@@ -102,8 +102,9 @@ finds none of 6,618). It also checks a negative.
 
 ## Checks outside CI
 
-CI job `person` builds `Person.Targets.Function` when the person files or the library change
-(`scripts/ci/changes.sh`); not the kernel scans, the program theorem or the audit. Run locally:
+Pull-request CI does not build person: it is an example, not part of the library. The by-hand
+workflow `person` (`.github/workflows/person.yaml`) builds `Person.Targets.Function` and regenerates
+the replay data; not the kernel scans, the program theorem or the audit. Run locally:
 - `cargo run --release -p nocompiler-audit -- statements --file benchmarks/optimization/person/statements.toml`
   after `lake build Person.Targets.Function` (the audit runs Lean on the built module);
 - the kernel negatives are `example`s in `Person.Program.Original` and `Person.Requant.Image` (a patch one byte off, the images'

@@ -1,0 +1,43 @@
+name: person
+
+# The person benchmark (benchmarks/optimization/person) is an example, not part of the library,
+# so pull requests do not build it (ci.yaml). Run this by hand to check it:
+#   build   lake build Person.Targets.Function (the roots of person/statements.toml)
+#   replay  regenerate Person/Generated/Replay from conv/cert/replay.cert (~8 min of SMT)
+# The kernel scans (Person.Targets.Scans) and the program theorem stay local (person README).
+on:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Lean (elan and this job's cached build)
+        id: lean
+        uses: ./.github/actions/lean
+        with:
+          build-cache: person
+      - name: lake build Person.Targets.Function
+        working-directory: lean
+        run: ../scripts/ci/lake.sh build Person.Targets.Function
+
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: false
+      - name: clang, ld.lld and z3
+        run: |
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y --no-install-recommends clang lld z3
+      - run: cargo build --locked --release -p nocompiler-rel -p nocompiler-typed && REGEN_REPLAY=1 scripts/ci/regen-check.sh

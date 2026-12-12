@@ -70,6 +70,7 @@ import NoCompiler.ISA.AArch64.Rel.SoundVec3
 import NoCompiler.ISA.AArch64.Rel.SoundVecAcross
 import NoCompiler.ISA.AArch64.Rel.SoundVecDiff
 import NoCompiler.ISA.AArch64.Rel.SoundVecDot
+import NoCompiler.ISA.AArch64.Rel.SoundVecMulElem
 import NoCompiler.ISA.AArch64.Rel.SoundVecIns
 import NoCompiler.ISA.AArch64.Rel.SoundVecInt
 import NoCompiler.ISA.AArch64.Rel.SoundVecMove

@@ -1,4 +1,5 @@
 import NoCompiler.ISA.AArch64.Rel.SoundVecSat
+import NoCompiler.ISA.AArch64.Rel.SoundVecMulElem
 import NoCompiler.ISA.AArch64.Rel.SoundFp
 import NoCompiler.ISA.AArch64.Rel.VecMem
 import NoCompiler.ISA.AArch64.Lowering.Extension
@@ -231,6 +232,8 @@ private def flowStep (ld : LdOp → Tm → Tm → Tm) (q : FlowSide) : Lowering.
   | .store access addr value => (flowWord q addr).bind fun a =>
     (flowWord q value).map fun v => { q with side := { q.side with mem := storeWord q access value a v } }
   | .opaque (.dot d) [] _ => some { q with side := vDot q.side d }
+  | .opaque (.mulElem d) [] _ =>
+    if d.index.val < 128 / meEsz d then some { q with side := vMulElem q.side d } else none
   | .opaque (.value op) dsts srcs => flowValue q op dsts srcs
   | .opaque (.splitVector vt) ds _ =>
     if ds = [.scratch, .pairSecond] then some (readHalves q vt) else none
@@ -636,6 +639,16 @@ private theorem dot_sound {ρ : Env} {q : FlowSide} {m : MState 64 NoCompiler.IS
   have restored := rep_pc covered q.side.pc m.pc h.1.1
   exact ⟨restored, h.2⟩
 
+private theorem mulElem_sound {ρ : Env} {q : FlowSide} {m : MState 64 NoCompiler.ISA.AArch64.Lowering.Slot Arm64.State}
+    (h : FlowRep ρ q m) (hu : ρ.u = fpU) (d : NoCompiler.ISA.AArch64.Ext.MulElem.Instr)
+    (hix : d.index.val < 128 / meEsz d) :
+    FlowRep ρ { q with side := vMulElem q.side d }
+      { m with aux := { m.aux with vregs := (NoCompiler.ISA.AArch64.Ext.MulElem.exec d m.aux).vregs } } := by
+  have covered : Rep ρ { vMulElem q.side d with pc := some (m.pc + 4) } (NoCompiler.ISA.AArch64.Ext.MulElem.exec d (byteView m)) :=
+    cov_mulElem (ld := Tm.ld) ⟨fun _ _ _ => rfl, h.1, rfl, hu⟩ d hix
+  have restored := rep_pc covered q.side.pc m.pc h.1.1
+  exact ⟨restored, h.2⟩
+
 private theorem laneAddress_W (ρ : Env) (ea : Tm) (k : Nat) : (laneAddress ea k).W ρ = ea.W ρ + BitVec.ofNat 64 k := by
   simp [laneAddress, nf_W, Tm.W_rop, evalR, Tm.W_lit]
 
@@ -896,6 +909,12 @@ private theorem flow_sound (ρ : Env) (ld : LdOp → Tm → Tm → Tm)
         simp only [MOp.step, Lowering.sem, MState.setRegs, Prod.mk.injEq, Out.ok.injEq] at hstep
         rcases hstep with ⟨rfl, _⟩
         exact dot_sound h hu d
+      case mulElem d =>
+        cases ds <;> simp [flowStep, clearsTemp] at hflow
+        obtain ⟨hix, rfl⟩ := hflow
+        simp only [MOp.step, Lowering.sem, MState.setRegs, Prod.mk.injEq, Out.ok.injEq] at hstep
+        rcases hstep with ⟨rfl, _⟩
+        exact mulElem_sound h hu d hix
       all_goals
         simp only [flowStep] at hflow
         split at hflow

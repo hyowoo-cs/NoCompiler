@@ -448,4 +448,35 @@ def dotLane (σ : Side) (d : NoCompiler.ISA.AArch64.Ext.Dot.Instr) (e : Nat) : T
 def vDot (σ : Side) (d : NoCompiler.ISA.AArch64.Ext.Dot.Instr) : Side :=
   wrV σ d.rd.toNat 32 fun e => if e < (if d.q then 4 else 2) then dotLane σ d e else .lit 0
 
+/-! ## Multiply by element (the extension layer's `MUL`/`MLA`/`MLS`, `S/UMULL`, `S/UMLAL`,
+`S/UMLSL`, `Ext/MulElem.lean`) -/
+
+/-- The element size of a multiply by element. -/
+def meEsz (d : NoCompiler.ISA.AArch64.Ext.MulElem.Instr) : Nat := if d.wide then 32 else 16
+
+/-- Its result lane width: twice the element for the long forms. -/
+def meW (d : NoCompiler.ISA.AArch64.Ext.MulElem.Instr) : Nat :=
+  if d.long then 2 * meEsz d else meEsz d
+
+/-- Its number of result lanes (the rest are zero). -/
+def meN (d : NoCompiler.ISA.AArch64.Ext.MulElem.Instr) : Nat :=
+  if d.long then 64 / meEsz d else (if d.q then 128 else 64) / meEsz d
+
+/-- Result lane `e`: the old lane, plus or minus (or replaced by) the product of lane `e` of `Vn`
+    (of its upper half for the `2` forms) and the indexed lane of `Vm`, sign-extended for the
+    signed long forms, modulo the lane width. -/
+def mulElemLane (σ : Side) (d : NoCompiler.ISA.AArch64.Ext.MulElem.Instr) (e : Nat) : Tm :=
+  let esz := meEsz d
+  let w := meW d
+  let X := fun t => if d.long && !d.unsigned then sxT esz t else t
+  let hi := if d.long && d.q then 64 / esz else 0
+  let p := nf (.rop .mul (X (rdL σ d.rn.toNat esz (e + hi))) (X (rdL σ d.rm.toNat esz d.index.val)))
+  mskT w (match d.acc with
+    | .set => p
+    | .add => nf (.rop .add (rdL σ d.rd.toNat w e) p)
+    | .sub => nf (.rop .sub (rdL σ d.rd.toNat w e) p))
+
+def vMulElem (σ : Side) (d : NoCompiler.ISA.AArch64.Ext.MulElem.Instr) : Side :=
+  wrV σ d.rd.toNat (meW d) fun e => if e < meN d then mulElemLane σ d e else .lit 0
+
 end NoCompiler.ISA.AArch64.Rel

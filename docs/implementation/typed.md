@@ -26,7 +26,7 @@ flowchart LR
   T -->|"Fn.check_sound / Prog.check_sound"| M["Meets c D entry T σ (proved)"]
 ```
 
-## The type language
+## 1. The type language
 
 The type language is independent of the instruction set. An ISA fixes only two numbers:
 
@@ -61,7 +61,7 @@ The meaning ⟦σ⟧ of a signature is a `Spec` (pre-condition, post-condition a
 machine. `Meets c D entry T σ` says the function at `entry` in code image `c` meets it
 ([memory-safety.md](../specification/memory-safety.md)).
 
-## Main theorems
+## 2. Main theorems
 
 | Theorem | Says |
 | --- | --- |
@@ -79,7 +79,7 @@ Each ISA has the same theorems over its own step relation.
 - **Still proved per ISA:** the checker's own soundness (per-instruction steps, memory, calls)
   ([soundness.md](soundness.md)).
 
-## Where it lives
+## 3. Where it lives
 
 | Lean module | What |
 | --- | --- |
@@ -99,7 +99,7 @@ The Rust side mirrors it ([architecture.md](../architecture.md)):
 - `nocompiler-typed`: parser, inference, checker, export to Lean;
 - `nocompiler-frontend`: C/C++/Rust to typed assembly.
 
-## What a check is
+## 4. What a check is
 
 A function is checked in one pass over its instructions, in a loop-contiguous order.
 
@@ -113,7 +113,7 @@ The state type at each point records:
 
 Capability validity is assumed in every query: `0 ≤ base`, `0 ≤ len`, `base + len ≤ 2^w`, field positions.
 
-### Structure
+### 4.1 Structure
 
 - Only the supported instructions occur.
 - The only indirect jump is the return, or a register call whose target is provably one of a listed set.
@@ -123,7 +123,7 @@ Capability validity is assumed in every query: `0 ≤ base`, `0 ≤ len`, `base 
 - `sp` moves only by the declared frame.
 - There is no call cycle among safe functions.
 
-### Joins and loops
+### 4.2 Joins and loops
 
 - A point's type is the join of its forward in-edges.
 - At an annotated `inv`/`join` label, the type is the annotation instead. Every in-edge must entail it
@@ -131,20 +131,20 @@ Capability validity is assumed in every query: `0 ≤ base`, `0 ≤ len`, `base 
 - A back edge is checked against the loop head under the edge's substitution.
 - Its measure must decrease. `partial` functions skip the measure.
 
-### Side conditions
+### 4.3 Side conditions
 
 - Every obligation is an entailment `facts ⊢ goal` in Presburger arithmetic.
 - The Rust checker decides it with the Omega test. The Lean checker checks it from a cutting-plane certificate.
 - Running out of budget means "not proved", never "proved".
 
-### Memory
+### 4.4 Memory
 
 - A load or store must lie inside a held capability (writable for a store) or the current stack frame.
 - It must have the required alignment.
 - A store drops the fields it overlaps.
 - Fields of other capabilities survive, because writable capabilities are separated.
 
-### Calls
+### 4.5 Calls
 
 - A callee's `borrow`/`take` clauses are lent from held capabilities. A `take` removes them. Fields must match.
 - After the call the caller:
@@ -153,29 +153,29 @@ Capability validity is assumed in every query: `0 ≤ base`, `0 ≤ len`, `base 
   - gains what the callee gives.
 - `give` at return must be covered by distinct held exclusive capabilities.
 
-### System calls
+### 4.6 System calls
 
 - The number register must be a known constant: `write`, `read`, `exit`, `exit_group`.
 - The buffer must be covered by a held capability (writable for `read`).
 - The result is a fresh value, related as the environment model says.
 
-### Static data
+### 4.7 Static data
 
 - In a linked image, each data symbol becomes a read-only borrow, with its linked address as an entry fact.
 - So `auipc`/`adrp`-formed addresses meet the data capability.
 - Writable symbols must be lent explicitly.
 
-### Tokens and heap
+### 4.8 Tokens and heap
 
 - Opaque tokens are borrowed unguarded and returned at depth 0.
 - A `heap` capability is a live unit of the heap token. It is lent only whole.
 - Other heap blocks survive a call.
 
-### Untyped points
+### 4.9 Untyped points
 
 Edges to untyped points are accepted only when the source facts are contradictory.
 
-## The Lean checker and its soundness
+## 5. The Lean checker and its soundness
 
 `Fn.check` runs on the decoded code image (the `.text` words), not on the assembly.
 
@@ -197,7 +197,7 @@ theorem Fn.check_sound (f : Fn) (c : Code) (T : TokEnv) (h : f.check c = true)
 - `D` holds the function's code and its callees' domains.
 - Each callee is assumed to meet its own signature.
 
-### Theorem D
+### 5.1 Theorem D
 
 Theorem D composes a program.
 
@@ -207,13 +207,13 @@ Theorem D composes a program.
 - `partial` functions get the partial meaning (`MeetsP` / `MeetsFP`) from `check_soundP`. Theorem D composes
   total functions only.
 
-### Hardware and other ISAs
+### 5.2 Hardware and other ISAs
 
 - `VerifiedImg.hw` carries `Meets` to the hardware step when the image is loaded and writable memory does not
   overlap the code ([memory-safety.md](../specification/memory-safety.md)).
 - AArch64 and ARMv7E-M have the same theorems over their own machines ([isa.md](isa.md)).
 
-### What is trusted
+### 5.3 What is trusted
 
 **Trusted:**
 
@@ -229,7 +229,7 @@ Theorem D composes a program.
 - Entailments come from an untrusted search whose certificates are checked (`Query.check_sound`).
 - Every shortcut the checker takes (normal-form matching, folding, case splits) has its own soundness lemma.
 
-## From Rust to Lean
+## 6. From Rust to Lean
 
 The Rust checker exports what it inferred as Lean definitions:
 
@@ -244,7 +244,7 @@ match definitions in another by equality.
 
 Everything except the code image is a hint.
 
-### Linking
+### 6.1 Linking
 
 | Input | What the Lean checker gets |
 | --- | --- |
@@ -260,7 +260,7 @@ The generated module then proves one of two theorems:
 
 Several files linked into one image are proved as one program.
 
-### Certificates
+### 6.2 Certificates
 
 Running the Presburger search inside the proof would be slow. So the record can instead carry its results:
 
@@ -284,7 +284,7 @@ With certificates, the proof is split into one theorem per point (or chunks of p
 nocompiler proof replay Record.lean.certs.lean replay
 ```
 
-## How the checkers are tested
+## 7. How the checkers are tested
 
 - The Rust Presburger procedure is tested against brute force.
 - Every typed corpus program must get its expected verdict and rule from both checkers.

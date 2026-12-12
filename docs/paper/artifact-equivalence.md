@@ -9,6 +9,7 @@ The paper refers to it once; Lean names, namespaces and commands live here, not 
 - Relational checkers (shared part): `lean/NoCompiler/Rel/`; RV64 instances: `lean/NoCompiler/ISA/RV64/Rel/`.
 - Type system (memory-safety paper): `lean/NoCompiler/ISA/RV64/Typed/`.
 - Whole-program refinement and replacement: `lean/NoCompiler/Deployment/`.
+- Unzip case study: `benchmarks/optimization/unzip/` (README: hypotheses and build; `lean/elf.sh`, then `lake build Unzip.Prog.Proc` one module at a time).
 - Examples used in the overview: `examples/equivalence/sum.s`, `examples/equivalence/sum_endptr.s`.
 - Benchmarks and results: `benchmarks/equivalence/`.
 
@@ -51,12 +52,17 @@ The labels below are the LaTeX labels of the paper (e.g. `thm:total` is "Theorem
 | reordered nests | Theorem `thm:reorder` | `ReorderCert`, `ReorderCert.check`, `ReorderCert.sound`, `SumSpec`, `MapSpec` |
 | modular gaps, tables | Section `sec:reorder` | `GapRow.ok`, `gapRows_ok`, `TabNOk` |
 | whole program | Theorem `thm:whole` | `wholeProgramRefinement`, `refineMR`, `refineMM`, `Core.TotalRefine`, `stepM`, `EnvLocal` |
+| generic core and instances | Section `sec:replace` | `Rel.Replacement.MixedMach`, `refineMM` (`lean/NoCompiler/Rel/Replacement/MultiRegion.lean`); instances `ISA/AArch64/Rel/Replacement/MultiRegion.lean`, `ISA/Armv7EM/Rel/Replacement/MultiRegion.lean`, `Deployment/Replacement/InPlace/RV64/`; start-up: `Deployment/Linux/RV64/Coupled.lean`, `Deployment/Linux/AArch64/Coupled.lean`, `Deployment/BareMetal/Armv7EM/Reset.lean` |
+| generated whole-program theorems | Section `sec:replace` | RV64/AArch64 Linux: `l4_contracts` (e.g. `lean/Tests/Generated/Caller2A64/Main.lean`); AArch64 certificate / Thumb-2 firmware: `RelCheck.deployed_l4` (`crates/nocompiler-rel/src/deployment/image/thumb-verify-l4.lean.in`, `Tests.Rel.ThumbTypedReplacement.typed_l4`); see `docs/specification/replacement.md` §8 |
+| unzip crc32 region | Section `sec:unzip` | `NoCompiler.Unzip.Code.crc32_region_equiv`, `crc32_region_refines` (`benchmarks/optimization/unzip/lean/Unzip/Equiv.lean`) |
+| unzip linked files | Section `sec:unzip` | `NoCompiler.Unzip.Elf.crc32_elf` (`Unzip/Elf.lean`) |
+| unzip `.text` and process | Section `sec:unzip` | `NoCompiler.Unzip.Prog.unzip_text`, `unzip_text_elf`, `unzip_proc`, `unzip_proc_elf`; opt-in kernel binding `unzip_text_elf_bound`, `unzip_proc_elf_bound` (`UnzipBind/Final.lean`) |
 | lockstep | Appendix `app:elf` | `lockstep_step`, `lockstep_steps`, `lockstep_refine` |
 | control-flow scan | Appendix `app:elf` | `cfiOk`, `DynHyp`, `cfiHyp_of_scan`, `avoid_of_cfi` |
 | placement | Appendix `app:elf` | `Seg.ofOutOfPlace`, `typedSegOutOfPlace`, `PhdrHyp`, `totalRefine_trans`, `scanR_of_avoid`, `DynAvoid` |
 | remaining hypotheses | Appendix `app:elf` | `stackOk`, `deadWStepHyp_of_scan`, `FaultFreeS`, `TermS`, `CallHyp`, `MissRestM`, `SysMissHyp`, `PairJumpCoverage`, `JumpEdgesCover` |
 | object link | Section `sec:replace` | `link_words_congr`, `callPair_exec` |
-| convolution | Theorem `thm:conv` | `conv_fn`, `conv_fn_obj`, `convObj_link`, `fast_same`, `fallback_fast`, `fallback_orig`, `hand_over` |
+| convolution | Theorem `thm:conv` (Appendix `app:conv`) | `conv_fn`, `conv_fn_obj`, `convObj_link`, `fast_same`, `fallback_fast`, `fallback_orig`, `hand_over` |
 
 ## Axioms
 

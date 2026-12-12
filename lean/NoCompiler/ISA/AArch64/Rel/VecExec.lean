@@ -256,6 +256,14 @@ Each such lane is an interpreted function of the lane words (`Tm.uf`, tag 9 of `
 SoundStep.lean): `vlaneU f` is upstream's lane function, so equal operations on equal lanes are
 equal, and the soundness proof reads the lane off upstream's evaluator (SoundVecSat.lean). -/
 
+/-- One step of upstream's `smaxv`/`umaxv`/`sminv`/`uminv` loop: the lane replaces the best so far
+    when it is greater (smaller for `isMin`), signed unless `u`. -/
+def bestStep (isMin u : Bool) (e : Nat) (cur lane : BitVec 128) : BitVec 128 :=
+  let signBit : BitVec 128 := 1#128 <<< (e - 1)
+  let key (x : BitVec 128) : BitVec 128 := if u then x else x ^^^ signBit
+  if (if isMin then BitVec.ult (key lane) (key cur) else BitVec.ult (key cur) (key lane)) then lane
+  else cur
+
 /-- The lane functions tag 9 stands for, on 128-bit lanes: `e` the result lane size, `sh` a
     shift. Narrowing operations (`op` 0–10) read one lane of size `2 e`. -/
 def vlaneR (op e sh : Nat) (A B : BitVec 128) : BitVec 128 :=
@@ -279,6 +287,10 @@ def vlaneR (op e sh : Nat) (A B : BitVec 128) : BitVec 128 :=
   | 16 => intToSimdLane e (max (simdLaneUInt e A) (simdLaneUInt e B))
   | 17 => intToSimdLane e (min (simdLaneSInt e A) (simdLaneSInt e B))
   | 18 => intToSimdLane e (min (simdLaneUInt e A) (simdLaneUInt e B))
+  | 19 => bestStep false false e A B
+  | 20 => bestStep false true e A B
+  | 21 => bestStep true false e A B
+  | 22 => bestStep true true e A B
   | _ => 0
 
 /-- The lane function `f = op + 32 * size + 128 * sh` of two words: the result lane
@@ -356,6 +368,29 @@ def vThreeSameAll (σ : Side) (q u : Bool) (size : BitVec 2) (rm : VReg) (opc : 
   match vThreeSame σ q u size rm opc rn rd with
   | some σ' => some σ'
   | none => vSatSame σ q u size rm opc rn rd
+
+/-- The best lane of `L k`, …, `L (n - 1)` from `acc`, one `vlaneT op` step per lane. -/
+def bestT (op size : Nat) (L : Nat → Tm) (acc : Tm) (k n : Nat) : Tm :=
+  (List.range' k (n - k)).foldl (fun t i => vlaneT op size 0 t (L i)) acc
+
+/-- `smaxv`/`umaxv` (`01010`), `sminv`/`uminv` (`11010`): upstream's loop, the best lane in lane 0.
+    `umaxv` starts from zero and lane 0, the others from lane 0 and lane 1. -/
+def vMinMaxV (σ : Side) (q u : Bool) (size : BitVec 2) (opc rn rd : BitVec 5) : Option Side :=
+  if size = 3#2 ∨ (size = 2#2 ∧ q = false) then none else
+  if ¬ (opc = 0b01010#5 ∨ opc = 0b11010#5) then none else
+  let e := 8 <<< size.toNat
+  let n := (if q then 128 else 64) / e
+  let isMin := decide (opc = 0b11010#5)
+  let op := 19 + (if isMin then 2 else 0) + (if u then 1 else 0)
+  let L := fun i => rdL σ rn.toNat e i
+  let B := if u ∧ isMin = false then bestT op size.toNat L (.lit 0) 0 n
+    else bestT op size.toNat L (L 0) 1 n
+  some (wrV σ rd.toNat e fun i => if i = 0 then B else .lit 0)
+
+def vAcrossAll (σ : Side) (q u : Bool) (size : BitVec 2) (opc rn rd : BitVec 5) : Option Side :=
+  match vAcross σ q u size opc rn rd with
+  | some σ' => some σ'
+  | none => vMinMaxV σ q u size opc rn rd
 
 /-! ## Dot product (the extension layer's `SDOT`/`UDOT`, `Ext/Dot.lean`) -/
 

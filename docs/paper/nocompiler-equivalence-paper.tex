@@ -123,44 +123,27 @@ Optimizing machine code is no longer only the compiler's job. Shown a function a
 \item \emph{Every candidate must be checked quickly, yet the verdict must be a theorem.} Untrusted tools search, including the language model, which may write certificates and lemma proofs. Small checkers proved sound in Lean~\cite{lean} decide. A fast untrusted checker gives verdicts in 0.01--60\,s while the model iterates, and the Lean checkers turn the accepted rewrites into theorems about the machine code.
 \end{itemize}
 
-\begin{figure*}[t]
+\begin{figure}[t]
 \centering
-\begin{tikzpicture}[font=\scriptsize,>=Latex,
- box/.style={draw,rounded corners=1.5pt,align=center,minimum height=8mm,inner sep=2pt},
- ub/.style={box,text width=36mm,fill=gray!8},
- cb/.style={box,text width=28mm,dashed},
- tb/.style={box,text width=44mm,line width=0.7pt},
- lane/.style={font=\scriptsize\bfseries,align=center}]
-\def\xL{0}\def\xM{4.25}\def\xR{8.6}\def\xP{13.7}
-\node[ub] (llm) at (\xL,0) {rewriter (language model, search, or hand) produces the right image $c_R$};
-\node[ub] (inf) at (\xL,-1.15) {inference: concrete runs, affine relations over $\Z/2^{64}$, Houdini pruning};
-\node[ub] (rust) at (\xL,-2.3) {Rust checker: symbolic execution, normal forms, SMT sweep, verdict in 0.01--60\,s};
-\node[ub] (lem) at (\xL,-3.45) {lemma author (language model or user) writes a statement and a proof attempt};
-\node[cb] (sig) at (\xM,0) {signature $\sigma_L$: buffers, ranges, \texttt{int} arguments};
-\node[cb] (ccut) at (\xM,-1.15) {path certificate $X$: cuts, invariants, facts};
-\node[cb] (cdag) at (\xM,-2.3) {DAG certificate $C$: outputs, zone, regions, inputs, rules};
-\node[cb] (crule) at (\xM,-3.45) {rule $r$ with hypotheses $v_i<N_i$};
-\node[tb] (tbv) at (\xR,0) {path enumeration $+$ bit-blasting (Sec.~\ref{sec:branches})\\ Thm.~\ref{thm:bv}};
-\node[tb] (tcut) at (\xR,-1.15) {path checker $\chk$ (Sec.~\ref{sec:paths})\\ Thm.~\ref{thm:check}};
-\node[tb] (tdag) at (\xR,-2.3) {$\dagc$, $\dagn$ (Sec.~\ref{sec:dag}--\ref{sec:lemmas})\\ Thms.~\ref{thm:dag}, \ref{thm:dagn}};
-\node[tb] (tlem) at (\xR,-3.45) {$r.\Valid$ by a decision procedure, or a proof by hand or by a language model};
-\node[box,text width=33mm,line width=0.9pt] (pe) at (\xP,-0.75) {$\PE(c_L,c_R,\Pre,o)$\\ (Def.~\ref{def:pe})};
-\node[box,text width=33mm] (tot) at (\xP,-2.6) {with $\Meets$ of both sides (type checker): total equivalence (Thm.~\ref{thm:total})};
-\draw[->] (inf)--(ccut); \draw[->] (rust)--(cdag); \draw[->] (lem)--(crule);
-\draw[->] (sig)--(tbv); \draw[->] (ccut)--(tcut); \draw[->] (cdag)--(tdag); \draw[->] (crule)--(tlem);
-\draw[->] (tlem)--node[right,font=\tiny]{hypothesis}(tdag);
-\draw[->] (tbv.east)--(pe.west); \draw[->] (tcut.east)--(pe.west); \draw[->] (tdag.east)--(pe.west);
-\draw[->] (pe)--(tot);
-\node[lane] at (\xL,0.75) {untrusted, fast};
-\node[lane] at (\xM,0.75) {certificates (data)};
-\node[lane] at (\xR,0.75) {trusted: Lean checkers};
-\node[lane] at (\xP,0.75) {theorem};
+\begin{tikzpicture}[font=\footnotesize,>=Latex,node distance=4.5mm,
+ u/.style={draw,align=center,fill=gray!15,inner sep=3pt,minimum height=7mm},
+ t/.style={draw,align=center,line width=0.9pt,inner sep=3pt,minimum height=7mm}]
+\node[t] (orig) {original\\ (\code{-O3})};
+\node[u,right=of orig] (llm) {LLM\\ candidate};
+\node[u,right=of llm] (fast) {fast check\\ (untrusted)};
+\node[t,below=7mm of fast] (lean) {Lean checkers:\\ types $+$ relation};
+\node[t,left=16mm of lean] (ok) {verified\\ rewrite};
+\draw[->] (orig)--(llm);
+\draw[->] (llm)--(fast);
+\draw[->] (fast)--node[right,font=\scriptsize]{accepted}(lean);
+\draw[->] (lean)--node[above,font=\scriptsize]{theorem}(ok);
+\draw[->] (fast.north) to[bend right=35] node[above,font=\scriptsize]{counterexample} (llm.north);
 \end{tikzpicture}
-\vspace{-2pt}
-\caption{Overview. Untrusted tools (left) propose certificates (middle), and Lean checkers (right), which are Boolean functions proved to imply partial equivalence, decide. The validity of the rules a DAG certificate carries is a hypothesis of Thm.~\ref{thm:dagn}, discharged by Lean proofs. The Rust tool derives the precondition from the original's signature, but only the path checker's theorems use the type system's soundness in Lean. SMT solvers only search, so no theorem depends on them.}
-\Description{Three columns: untrusted tools on the left, certificates in the middle, trusted Lean checkers on the right. All checkers lead to PartialEquiv, which together with Meets gives total equivalence.}
+\vspace{-4pt}
+\caption{Workflow. The language model proposes a rewrite of the compiler's output. A fast untrusted check returns counterexamples to the model, and Lean checkers proved sound turn an accepted rewrite into a theorem. Shaded boxes are untrusted; thick boxes are the inputs and outputs of the theorem and the checkers it rests on.}
+\Description{A loop: original, LLM candidate, fast check with a counterexample arrow back to the candidate, then Lean checkers and a verified rewrite.}
 \label{fig:overview}
-\end{figure*}
+\end{figure}
 
 \paragraph{Key idea.} Types and relational reasoning answer different questions about two functions $L$ and $R$, and their composition answers the question an optimizer asks:
 \[
@@ -325,6 +308,33 @@ Let $\RelEntry_{D_L,D_R}(s)$ state that $s$ is live and that its return address 
 \end{definition}
 The two modeled entry states differ only in the program counter. In particular they share one initial byte memory $M$, while instruction fetch uses the separate code images $c_L$ and $c_R$. Two loaded binaries, however, may have different initial memories, including different instruction bytes or relocated data. Applying the comparison to such deployments therefore requires justifying the relationship between their initial memories and the modeled call, as well as the loaded-image conditions for the hardware-step interpretation of each run. We abbreviate the statement to $\PE(c_L,c_R,\Pre,o)$ when the domains and entries are clear.
 
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[font=\footnotesize,>=Latex,
+ st/.style={circle,draw,fill=white,inner sep=1.2pt},
+ dot/.style={circle,fill=black,inner sep=0.9pt}]
+\node[st] (s) at (0,0) {$s$};
+% left run: 4 steps
+\foreach \i/\x in {1/1.1,2/2.2,3/3.3}{\node[dot] (l\i) at (\x,0.7) {};}
+\node[st] (sl) at (4.6,0.7) {$s_L$};
+% right run: 2 steps
+\foreach \i/\x in {1/1.6,2/3.1}{\node[dot] (r\i) at (\x,-0.7) {};}
+\node[st] (sr) at (4.6,-0.7) {$s_R$};
+\draw[->] (s)--(l1); \draw[->] (l1)--(l2); \draw[->] (l2)--(l3); \draw[->] (l3)--(sl);
+\draw[->] (s)--(r1); \draw[->] (r1)--(r2); \draw[->] (r2)--(sr);
+\draw[dashed,thick] (sl)--node[right,align=left]{same observable\\ results ($\PE$)}(sr);
+\node[align=center,font=\scriptsize] at (2.3,1.25) {run of $L$: safe, terminates ($\Meets$ of $L$)};
+\node[align=center,font=\scriptsize] at (2.3,-1.25) {run of $R$: safe, terminates ($\Meets$ of $R$)};
+\node[align=right,font=\scriptsize,anchor=east] at (-0.3,0) {admissible\\ input};
+\end{tikzpicture}
+\vspace{-4pt}
+\caption{Why types matter. From one admissible input the two functions may take different paths and different numbers of steps. The type system guarantees that each run is safe and finishes, and partial equivalence guarantees that finished runs agree on what the caller observes. Neither guarantee alone gives total equivalence.}
+\Description{One input state with two runs of different length; the upper and lower runs are labeled safe and terminating; their final states are connected by a dashed line labeled same observable results.}
+\label{fig:types}
+\end{figure}
+
+Fig.~\ref{fig:types} shows how the two kinds of guarantee fit together.
+
 \begin{claim}[Total equivalence; \lean{equiv\_of\_meets}]\label{thm:total}
 If both functions satisfy $\VI$ for their specifications (for instance $\Meets$ of their signatures, established by the type checker), $\PE(c_L,c_R,\Pre,o)$ holds, and an entry state $s$ satisfies both entry conditions, both preconditions and $\Pre$, then both runs from $s$ exist, every run of each side satisfies its own completion condition (including its postcondition on normal return), and any two of them are observably equal.
 \end{claim}
@@ -399,6 +409,34 @@ Section~\ref{sec:sweep} describes what the untrusted explorer does around them.
 \subsection{Relational certificates and symbolic execution}\label{sec:symb}
 \subsubsection{Path certificates}\label{sec:paths}
 For programs with loops, \sys\ checks a product program given by a certificate. Symbolic values are terms $t\in\Ty{Tm}$ built from the machine's own operations (register operations, shifts, loads from a memory term, stores into one, comparisons, and conditionals $\ite(c,t_1,t_2)$) over variables. The variable $\mathit{var}\,r$ for $r<32$ is register $r$ at the entry, larger indices are bound at cut points, and $\mathit{mvar}\,0$ is the entry memory. An environment $\rho$ evaluates terms. A path is a list of conditions with their outcomes, and $P.\mathrm{Holds}(\rho)$ states that each condition has its outcome under $\rho$.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[font=\footnotesize,>=Latex,
+ b/.style={draw,align=center,inner sep=2pt,minimum width=14mm,minimum height=5mm}]
+\node[b] (le) at (0,0) {entry};
+\node[b,line width=0.9pt] (lh) at (0,-1.1) {loop head};
+\node[b] (lb) at (-1.1,-2.2) {body};
+\node[b] (lx) at (0.6,-2.2) {return};
+\draw[->] (le)--(lh); \draw[->] (lh)--(lb); \draw[->] (lh)--(lx);
+\draw[->] (lb.west) to[bend left=50] (lh.west);
+\node[b] (re) at (4.2,0) {entry};
+\node[b,line width=0.9pt] (rh) at (4.2,-1.1) {loop head};
+\node[b] (rb) at (5.3,-2.2) {body};
+\node[b] (rx) at (3.6,-2.2) {return};
+\draw[->] (re)--(rh); \draw[->] (rh)--(rb); \draw[->] (rh)--(rx);
+\draw[->] (rb.east) to[bend right=50] (rh.east);
+\draw[dashed,thick] (lh)--node[above,align=center,font=\scriptsize]{cut: equal pointers\\ and sums}(rh);
+\node[font=\scriptsize] at (0,0.5) {\code{sum}};
+\node[font=\scriptsize] at (4.2,0.5) {\code{sum\_endptr}};
+\end{tikzpicture}
+\vspace{-4pt}
+\caption{A path certificate for Fig.~\ref{fig:sum}. A cut pairs the two loop heads and states how their registers are related. The checker then only compares loop-free segments, from the entry or a cut to the next cut or a return, so it never reasons about a whole loop at once.}
+\Description{Two control-flow graphs with entry, loop head, body and return; the loop heads are connected by a dashed line labeled cut.}
+\label{fig:cuts}
+\end{figure}
+
+Fig.~\ref{fig:cuts} shows a certificate for the summation loops of Section~\ref{sec:overview}.
 
 \begin{definition}[Cut and certificate]\label{def:cut}
 A cut pairs a program point of each side with the visit $k_L,k_R$ at which a segment ends there, so that a loop unrolled twice meets the original. It also carries a relational invariant, which consists of a term for each register of each side over the entry registers and the cut's variables, facts, and a memory given as one common memory with each side's stack slots stored on top. A certificate $X$ consists of the observation, entry facts $X.\mathit{pre}$, and a list of cuts, and $X.\Pre(s)$ states that the entry facts hold under the environment of $s$.
@@ -650,26 +688,8 @@ Three rules relate \code{sh13} to clang's output.
 In column 0 of \code{sh13}, $\mathsf{mulhu}$ of the forms $64a_1$ and $2432b_4=128\cdot(19b_4)$ matches the first rule with $x=a_1$ and $y=19b_4$, whose bounds are input bounds of the precondition (Example~\ref{ex:sig}). Its right side contains $\mulhu(a_1,19b_4)$ and $\mul(a_1,19b_4)$, which are atoms of clang's column. The other two rules turn the low half into $m_i\band\Mk{51}$. Summing gives $H_0=\sum_i(2^{13}h_i+(m_i\srl 51))$ and $L_0=\sum_i(m_i\band\Mk{51})$, so $q_0=H_0+(L_0\srl 51)$ and $r_0=L_0\band\Mk{51}$ are the forms of Example~\ref{ex:col} (the split of $L_0\srl 51$ folds away by the bounds). Hence the outputs of both sides are the same graph nodes (Fig.~\ref{fig:dag}).
 \end{example}
 
-\begin{figure}[t]
-\centering
-\begin{tikzpicture}[font=\scriptsize,>=Latex,node distance=3.2mm,
- b/.style={draw,rounded corners=1pt,align=center,text width=58mm,inner sep=2pt,minimum height=5mm}]
-\node[b] (l) {lemma in the certificate's file: \code{(lemma NAME (vars x y) (when (< x N)) (lhs \ldots) (rhs \ldots))}};
-\node[b,below=of l,dashed] (s) {SMT portfolio (z3 $\parallel$ Bitwuzla) at load time drops a refuted lemma (untrusted filter)};
-\node[b,below=of s] (st) {generated Lean statement $\forall x\,y{:}\,\Ty{BitVec}\,64.\ \un{x}<N\to\cdots\to\mathit{lhs}=\mathit{rhs}$};
-\node[b,below=of st] (t) {in order, each a separate capped Lean job: the named proof, the bit-blaster, linear arithmetic};
-\node[b,below=5mm of t,xshift=-15.5mm,text width=27mm,line width=0.8pt] (ok) {proved: $r.\Valid$ holds, so Thm.~\ref{thm:dagn} gives the theorem};
-\node[b,below=5mm of t,xshift=15.5mm,text width=27mm] (no) {open: a statement for a person or a language model to prove, and the checker's verdict only};
-\draw[->] (l)--(s); \draw[->] (s)--(st); \draw[->] (st)--(t); \draw[->] (t)--(ok); \draw[->] (t)--(no);
-\draw[->] (no.east) -- ++(2mm,0) |- node[pos=0.25,right,font=\tiny,align=left]{proof\\ filled in} (st.east);
-\end{tikzpicture}
-\vspace{-4pt}
-\caption{Who vouches for a lemma. Only the solid path produces a theorem, whereas the SMT check only saves Lean jobs on wrong lemmas.}
-\Description{A vertical flow: lemma, SMT filter, generated Lean statement, Lean proof attempts, then either proved or an open slot that loops back once filled.}
-\label{fig:lemma}
-\end{figure}
 
-\paragraph{Who proves a lemma.} Fig.~\ref{fig:lemma} shows the pipeline. A lemma file states each rule as an S-expression. The Rust tool first checks it with an SMT portfolio that races z3 and Bitwuzla, but this check only filters wrong lemmas early. For the theorem, the driver generates the statement
+\paragraph{Who proves a lemma.} Fig.~\ref{fig:lemma} in Appendix~\ref{app:details} shows the pipeline. A lemma file states each rule as an S-expression. The Rust tool first checks it with an SMT portfolio that races z3 and Bitwuzla, but this check only filters wrong lemmas early. For the theorem, the driver generates the statement
 \[
 \forall x\,y:\Ty{BitVec}\,64.\ \un{x}<N_x\to\un{y}<N_y\to\mathit{lhs}=\mathit{rhs},
 \]
@@ -965,6 +985,25 @@ Let $F$ be well formed, let its bounds hold, and let every rule be valid. Then f
 \end{claim}
 
 \paragraph{Rule matching.} When the checker is about to build the operation at the head of a rule's left side, it matches the operands. A pattern $k\cdot v$ matches a linear form that $k$ divides exactly. To find the quotient, the checker inverts the odd part of $k$ modulo $B$ and re-multiplies the candidate to check it. Commutative operations match either way. If the bounds show $\un{v_i}<N_i$ for every hypothesis, the right side is built instead, through the normalizers. Matching is heuristic and outside the trusted base, because its specification states only that a picked rule's right side has the head's value when the rule is valid.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[font=\scriptsize,>=Latex,node distance=3.2mm,
+ b/.style={draw,rounded corners=1pt,align=center,text width=58mm,inner sep=2pt,minimum height=5mm}]
+\node[b] (l) {lemma in the certificate's file: \code{(lemma NAME (vars x y) (when (< x N)) (lhs \ldots) (rhs \ldots))}};
+\node[b,below=of l,dashed] (s) {SMT portfolio (z3 $\parallel$ Bitwuzla) at load time drops a refuted lemma (untrusted filter)};
+\node[b,below=of s] (st) {generated Lean statement $\forall x\,y{:}\,\Ty{BitVec}\,64.\ \un{x}<N\to\cdots\to\mathit{lhs}=\mathit{rhs}$};
+\node[b,below=of st] (t) {in order, each a separate capped Lean job: the named proof, the bit-blaster, linear arithmetic};
+\node[b,below=5mm of t,xshift=-15.5mm,text width=27mm,line width=0.8pt] (ok) {proved: $r.\Valid$ holds, so Thm.~\ref{thm:dagn} gives the theorem};
+\node[b,below=5mm of t,xshift=15.5mm,text width=27mm] (no) {open: a statement for a person or a language model to prove, and the checker's verdict only};
+\draw[->] (l)--(s); \draw[->] (s)--(st); \draw[->] (st)--(t); \draw[->] (t)--(ok); \draw[->] (t)--(no);
+\draw[->] (no.east) -- ++(2mm,0) |- node[pos=0.25,right,font=\tiny,align=left]{proof\\ filled in} (st.east);
+\end{tikzpicture}
+\vspace{-4pt}
+\caption{Who vouches for a lemma. Only the solid path produces a theorem, whereas the SMT check only saves Lean jobs on wrong lemmas.}
+\Description{A vertical flow: lemma, SMT filter, generated Lean statement, Lean proof attempts, then either proved or an open slot that loops back once filled.}
+\label{fig:lemma}
+\end{figure}
 
 \section{The explorer's sweep}\label{app:sweep}
 Where neither normal forms nor rules make two outputs the same node, the Rust checker sweeps, as combinational equivalence checkers do~\cite{kuehlmann97}. It simulates the shared graph on 48 random inputs within the bounds and groups values by their signatures. If the outputs already differ on a sample, it stops at once with that sample, so it rejects a broken variant in milliseconds. Otherwise it asks a solver to prove each candidate pair equal, operands first. A query covers only the part where the two cones differ. Values common to both cones become bounded free variables, and earlier merges are passed as equations. Products are 128-bit variables, with $\mul$ and $\mulhu$ as slices, so that the two halves of a product stay related. An undecided pair is retried in a later round with a doubled timeout. Sweeping fails, however, when one side never materializes a value the other computes. For example, \code{sh13} never forms $x\srl 51$ of a column, so no intermediate pair exists to merge, and the query about an output is the whole computation. Normal forms and rules address exactly this case. The sweep has no Lean counterpart, so a pair that needs it gets the Rust verdict only.

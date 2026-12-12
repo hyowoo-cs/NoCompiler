@@ -25,7 +25,7 @@ flowchart LR
   path --> thm
 ```
 
-## Choosing a checker (`--strategy`)
+## 1. Choosing a checker (`--strategy`)
 
 | `--strategy` | Checker |
 | --- | --- |
@@ -34,7 +34,7 @@ flowchart LR
 | `path` | The path checker only |
 | `bitvector` | The branch checker |
 
-## Certificates
+## 2. Certificates
 
 A certificate says:
 
@@ -64,7 +64,7 @@ Other lines:
 
 On rejection the reasons come back in the same notation.
 
-### Nonlinear lemma hints (`use`)
+### 2.1 Nonlinear lemma hints (`use`)
 
 `use L t1, …` lines are nonlinear lemma hints.
 
@@ -93,9 +93,9 @@ How a hint is used (`decLem`, `Rel/Symbolic/LemmaSound.lean`):
 
 The Rust inferrer proposes `rowMajor` hints at cuts with two strict bounds on their variables.
 
-## The path checker
+## 3. The path checker
 
-### What it checks
+### 3.1 What it checks
 
 - It runs every left path from the entry or a cut to a return or a cut.
 - It then runs the right side under that path's conditions.
@@ -103,7 +103,7 @@ The Rust inferrer proposes `rowMajor` hints at cuts with two strict bounds on th
   - both return, with equal results and memory; or
   - both reach the same cut and establish its invariant.
 
-### Comparing terms
+### 3.2 Comparing terms
 
 Symbolic terms are compared after normalisation:
 
@@ -112,7 +112,7 @@ Symbolic terms are compared after normalisation:
 - congruence;
 - loads resolved through stores when the footprints are provably disjoint.
 
-### Deciding path conditions
+### 3.3 Deciding path conditions
 
 - Path conditions are decided by the Presburger procedure of the type checker.
 - It produces certificates the Lean side re-checks.
@@ -123,7 +123,7 @@ Two further points:
 - Stack slots in the invariant let `-O0` code meet register-allocated code.
 - With many conditional branches, block-level cuts avoid an exponential number of paths.
 
-### Non-linear facts
+### 3.4 Non-linear facts
 
 These are decided without leaving the kernel-checkable route. An extended query adds proved facts for atoms
 the linear encoding leaves opaque:
@@ -137,7 +137,7 @@ the linear encoding leaves opaque:
 A shift by a variable amount that the path bounds to few values is split into one case per value
 (`decSplit_sound`).
 
-### Exits (`exit ADDR`)
+### 3.5 Exits (`exit ADDR`)
 
 `exit ADDR` names an address or label outside both regions. A jump there is a path end: a tail call, or a
 hot patch's fallback.
@@ -148,7 +148,7 @@ hot patch's fallback.
 
 References: `Cert.exits`, `checkWith_sound_with`.
 
-### Partial and total equivalence
+### 3.6 Partial and total equivalence
 
 The path checker proves partial equivalence: if both sides finish, they agree.
 
@@ -161,16 +161,16 @@ For loop-free code, `runsV` (`Rel/Checker/Total.lean`) adds that a run exists:
 
 Write the facts the conditions need as `pre` lines, in the code's own form (`ra & 3 == 0` for a `ret`).
 
-## Reordering loop iterations (`reorder`)
+## 4. Reordering loop iterations (`reorder`)
 
-### The problem
+### 4.1 The problem
 
 Two loop nests may compute the same cells in a different order: forward against backward, or a different
 tiling. They have no common cut: at a head visit the two sides have done different iterations.
 
 A `reorder` block (`Rel/Reorder/`, `ReorderCert`) proves them equal per cell instead.
 
-### The block
+### 4.2 The block
 
 Each side is a loop head with:
 
@@ -195,7 +195,7 @@ reorder L 0x1004 exit 0x1020 R 0x2004 exit 0x2020
   len a2
 ```
 
-### Expressions
+### 4.3 Expressions
 
 Rank, count and cells are built from:
 
@@ -212,7 +212,7 @@ Ranks and counts may also use the block's `vars` (`AExp.cvar`):
 
 Cells may not use `vars`: a visit's cells are a function of the machine state.
 
-### The checks (`ReorderCert.check`)
+### 4.4 The checks (`ReorderCert.check`)
 
 Per side:
 
@@ -240,7 +240,7 @@ Example: `lean/Tests/Rel/Reorder/Basic.lean`, forward against backward copy.
   a wrong rank.
 - relcert.rs `reorder_block` pins the Lean literal the test checks.
 
-### Hints in a reorder block
+### 4.5 Hints in a reorder block
 
 - The certificate's `use` lines are also the `reorder` blocks' hints (`ReorderCert.lemmas`), in the
   block's cut-variable names.
@@ -251,7 +251,7 @@ Example: `lean/Tests/Rel/Reorder/Basic.lean`, forward against backward copy.
 Example: `lean/Tests/Rel/Reorder/Hint.lean`, a `mulw` index against a 64-bit one. It is rejected without
 the hint, or with an unproved bound.
 
-### Inner loops as jumps
+### 4.6 Inner loops as jumps
 
 A unit may contain inner counter loops. A side's `sum` blocks are its **jumps** (`Spec.jumps`,
 `Rel/Summary/SumJump.lean`).
@@ -279,7 +279,7 @@ The unit's ends carry these facts (`Spec.SegEnd`).
 Example: `lean/Tests/Rel/Reorder/Jump.lean`, a unit with an inner summing loop. It is rejected without the
 jump, or with a wrong exit.
 
-### Declarations and links
+### 4.7 Declarations and links
 
 When a stored value depends on a jump's result, the two sides' results must be related.
 
@@ -309,7 +309,7 @@ assumes them.
 Example: `lean/Tests/Rel/Reorder/Link.lean`. Both sides add the same inner sum; `rk_links` proves the link.
 It is rejected without the link, or with a wrong declaration.
 
-### Frame slots above `sp` (`zone-hi`)
+### 4.8 Frame slots above `sp` (`zone-hi`)
 
 The zone may also cover `[sp, sp + N)` (`zone-hi N`, `Spec.zoneHi`, region `zoneR`). These are frame slots
 that the units write above `sp`.
@@ -321,7 +321,7 @@ that the units write above `sp`.
 Example: `lean/Tests/Rel/Reorder/ZoneHi.lean`. A unit stores its counter to `8(sp)`; it is rejected without
 `zone-hi`.
 
-### Sum summaries (`sum`)
+### 4.9 Sum summaries (`sum`)
 
 An inner loop whose only effect is an accumulation gets a sum summary first (`Rel/Summary/Sum.lean`,
 `SumSpec`):
@@ -358,7 +358,7 @@ Example: `lean/Tests/Rel/Summary/SumRule.lean`, byte sums with `add` and `addw`.
 - Rejections: the wrong width, summand, and bound.
 - relcert.rs `sum_block` pins the literal it checks.
 
-### Map summaries (`map`)
+### 4.10 Map summaries (`map`)
 
 An inner loop that fills a buffer gets a map summary (`Rel/Summary/Map.lean`, `MapSpec`).
 
@@ -380,7 +380,7 @@ As a jump in a unit (`Rel/Summary/MapJump.lean`):
 
 Example: `lean/Tests/Rel/Reorder/Map.lean`.
 
-### Buffer invariants (`buf`)
+### 4.11 Buffer invariants (`buf`)
 
 A head may carry buffer invariants (`Spec.bufs`, `Rel/Summary/Buffer.lean`):
 
@@ -403,7 +403,7 @@ Loads of a jump's fresh memory outside its buffer read the head's memory.
 Example: `lean/Tests/Rel/Reorder/Buffer.lean`. It is rejected with a wrong word, or with a bound past the
 filled part.
 
-### A reorder block as one cut step of the general checker
+### 4.12 A reorder block as one cut step of the general checker
 
 `Rel/Checker/Gen/ReorderBlock.lean`, `checkWithBlocks`:
 
@@ -447,7 +447,7 @@ Example: `lean/Tests/Rel/Reorder/Block.lean`, `fwd` / `bwd` as whole functions.
 - Rejections: without the block, or with a wrong cell.
 - relcert.rs `reorder_gen_block` pins its `BT`.
 
-## Certificate inference
+## 5. Certificate inference
 
 There are two interchangeable proposers, selected with `--infer rust|lean`. The same Lean check decides
 whatever either proposes.
@@ -467,7 +467,7 @@ On the Rust side:
 Callees reached by direct calls and tail calls are run as part of the function. Their code is added to the
 domain, so the theorem speaks of runs that include them.
 
-## Type-guided facts
+## 6. Type-guided facts
 
 When both sides are typed, the typed checker's per-point types supply facts the symbolic state cannot
 derive:
@@ -495,7 +495,7 @@ there (`equiv_of_sigU` on AArch64 and Thumb-2).
 Width matters: on Thumb-2 an address link holds modulo 2^32. A 64-bit fact cannot state that, so it is
 dropped.
 
-## Straight-line code: the shared graph
+## 7. Straight-line code: the shared graph
 
 Loop-free pairs without conditional branches (for example Fiat-Crypto field arithmetic) need no cuts.
 
@@ -508,7 +508,7 @@ Loop-free pairs without conditional branches (for example Fiat-Crypto field arit
 | Typed | Total equivalence, `dag_equiv_of_typed` (`"safe": true`) |
 | Otherwise | Partial |
 
-## Loop-free code with branches (`--strategy bitvector`)
+## 8. Loop-free code with branches (`--strategy bitvector`)
 
 - Each side's paths are enumerated symbolically. Paths may not store or loop.
 - Every pair of paths whose conditions can hold together must agree on the outputs.
@@ -516,7 +516,7 @@ Loop-free pairs without conditional branches (for example Fiat-Crypto field arit
 - `--sext` and `--range` become part of the precondition.
 - RV64 only.
 
-## Hand-supplied lemmas and goals
+## 9. Hand-supplied lemmas and goals
 
 One lemma file (`--lemmas FILE`) holds both kinds of hand-supplied facts:
 
@@ -536,7 +536,7 @@ One lemma file (`--lemmas FILE`) holds both kinds of hand-supplied facts:
 abbrev HandGoal (e : List (Tm × Bool)) : Prop := ∀ ρ : Env, (∀ q ∈ e, q.1.B ρ = q.2) → False
 ```
 
-### How each is proved
+### 9.1 How each is proved
 
 Each is proved by, in order:
 
@@ -554,7 +554,7 @@ If one stays open:
 - there is no theorem;
 - the run writes `sorry` slots to fill.
 
-### Collecting goals
+### 9.2 Collecting goals
 
 `prove` collects goals as it goes:
 
@@ -570,14 +570,14 @@ last joins the path. So a hand-proved bound feeds the checker's own arithmetic.
 Hand proofs may be partial or written for any goal. They never replace the comparison of the two functions
 with a specification of one.
 
-### The Rust checker
+### 9.3 The Rust checker
 
 `nocompiler-rel check` is an untrusted Rust version of the checker, with SMT sweeping through z3 and
 Bitwuzla. It gives millisecond verdicts while rewriting. It never yields a theorem.
 
-## Linked code ranges and slices
+## 10. Linked code ranges and slices
 
-### Exporting a range
+### 10.1 Exporting a range
 
 ```
 nocompiler typed image-proof program.elf --start 0x1000 --end 0x1020 --namespace NS -o NS.lean
@@ -590,7 +590,7 @@ This exports a virtual address range of an RV64 or AArch64 ELF as:
 
 RV64 ranges with compressed instructions use the byte-addressed mixed-width model.
 
-### Lifting a theorem to the containing image
+### 10.2 Lifting a theorem to the containing image
 
 - `binds` checks that the same words sit at the same addresses in a larger image.
 - `slice` then lifts a theorem about the range to the containing image and domain, without restating it
@@ -598,7 +598,7 @@ RV64 ranges with compressed instructions use the byte-addressed mixed-width mode
 - `Slice.ofSegments` decides from the layout, so large images with gaps are cheap.
 - A changed word, a misplaced range or a domain outside the containing one makes the check false.
 
-### Facts about linked code
+### 10.3 Facts about linked code
 
 The image export also gives reusable facts:
 
@@ -610,7 +610,7 @@ The image export also gives reusable facts:
 A proof about one linked layout can thus be replayed against another layout of the same code, by supplying
 the address correspondence. Callee entry permissions and return behaviour stay separate obligations.
 
-### Calls
+### 10.4 Calls
 
 Calls compose through one interface, `Core.CallTarget`, with a thin adapter per ISA: step relation, pc,
 link register, stack and link alignment.

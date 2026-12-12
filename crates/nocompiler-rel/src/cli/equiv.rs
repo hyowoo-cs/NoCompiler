@@ -121,7 +121,8 @@ pub struct EquivArgs {
     /// Write proof artifacts under DIR.
     #[arg(long, value_name = "DIR")]
     keep: Option<String>,
-    /// Certificate proposer (default: Rust on RV64 functions, Lean on AArch64 and for regions).
+    /// Certificate proposer (default: Rust, with Lean as the fallback when no Rust certificate
+    /// checks; `rust`: no fallback; `lean`: the Lean proposer only).
     #[arg(long, value_enum)]
     infer: Option<Inference>,
     /// Read the certificate from FILE instead of inferring one.

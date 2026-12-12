@@ -494,7 +494,8 @@ pub fn general(
     res.insert("zone".into(), json!(zone));
     // straight-line untyped pairs (calls into the image followed): the shared-graph checker
     // first; it fails fast on a branch it cannot follow
-    let rust = o.infer == "rust" && o.cert.is_none();
+    // the Rust proposer by default (`--infer rust` alone: no Lean fallback; `--infer lean`: Lean only)
+    let rust = o.infer != "lean" && o.cert.is_none();
     if matches!(o.strategy, Strategy::Auto | Strategy::Dag) && o.cert.is_none() && !typed(l, r) {
         if let Some(code) = dag(o, l, r, outs, zone, tmp, res)? {
             return Ok(code);
@@ -543,7 +544,8 @@ pub fn general(
     }
     // the Lean proposer: the buffers' entry facts from sample runs (no wrap, no overlap with the
     // stack zone or a written buffer), as the Rust proposers put in their certificates
-    if !rust && o.cert.is_none() {
+    let mut lean_pre = given_pre.clone();
+    if o.infer != "rust" && o.cert.is_none() {
         for f in crate::isa::aarch64::inference::buffer_pre(l, r, outs, zone) {
             let t = crate::certificate::parse_expr(
                 &f,
@@ -551,10 +553,23 @@ pub fn general(
                 nocompiler_typed::target::Target::Aarch64,
             )
             .map_err(|e| format!("buffer fact {f}: {e}"))?;
-            given_pre.push(crate::certificate::lean(&t));
+            lean_pre.push(crate::certificate::lean(&t));
         }
     }
     let pre = format!("(([{}] : List Tm) ++ {auto})", given_pre.join(", "));
+    let pre_lean = format!("(([{}] : List Tm) ++ {auto})", lean_pre.join(", "));
+    // the Lean proposer (`--infer lean`, and the fallback of the default when no Rust
+    // certificate checks): a typed pair gets the types' unary facts at the cuts when `infer`
+    // finds no certificate
+    let lean_infer = format!(
+        "{} codeL DL eL codeR DR eR {outs_lean} {zone} {pre_lean} {}",
+        if typed(l, r) && !o.no_sty {
+            "ISA.AArch64.Rel.inferT fnL fnR"
+        } else {
+            "ISA.AArch64.Rel.infer"
+        },
+        o.kernel
+    );
     // the facts every cut gets: the signatures' (typed), else the given entry facts (entry values
     // are fixed, so the checker re-establishes them at each cut from the entry's)
     let cut_facts = if typed(l, r) || given_pre.is_empty() {
@@ -598,67 +613,73 @@ pub fn general(
             k = o.kernel
         )
     } else if rust {
-        res.insert("inference".into(), json!("rust"));
         let start = std::time::Instant::now();
         let proposed = crate::isa::aarch64::inference::propose(l, r, outs, zone);
         res.insert(
             "propose_seconds".into(),
             json!(start.elapsed().as_secs_f64()),
         );
-        let candidates = match proposed {
-            Ok(candidates) => candidates,
+        match proposed {
             Err(reason) => {
-                res.insert("candidates".into(), json!(0));
-                res.insert("verdict".into(), json!("reject"));
-                res.insert(
-                    "why".into(),
-                    json!([format!("no Rust certificate proposed: {}", reason.message)]),
-                );
                 res.insert(
                     "inference_failure".into(),
                     json!({"code": reason.code, "message": reason.message}),
                 );
-                return Ok(1);
+                if o.infer == "rust" {
+                    res.insert("inference".into(), json!("rust"));
+                    res.insert("candidates".into(), json!(0));
+                    res.insert("verdict".into(), json!("reject"));
+                    res.insert(
+                        "why".into(),
+                        json!([format!("no Rust certificate proposed: {}", reason.message)]),
+                    );
+                    return Ok(1);
+                }
+                res.insert("inference".into(), json!("lean"));
+                format!("let (X, ok) := {lean_infer}")
             }
-        };
-        let candidates = candidates
-            .iter()
-            .map(|text| {
-                crate::certificate::parse_certificate_lean(
-                    nocompiler_typed::target::Target::Aarch64,
-                    text,
-                    Some(outs64.clone()),
-                    Some(zone),
-                    Some(&l.labels),
-                    Some(&r.labels),
-                )
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        res.insert("candidates".into(), json!(candidates.len()));
-        format!(
-            "let candidates : List Cert := [{}]
+            Ok(candidates) => {
+                res.insert("inference".into(), json!("rust"));
+                let candidates = candidates
+                    .iter()
+                    .map(|text| {
+                        crate::certificate::parse_certificate_lean(
+                            nocompiler_typed::target::Target::Aarch64,
+                            text,
+                            Some(outs64.clone()),
+                            Some(zone),
+                            Some(&l.labels),
+                            Some(&r.labels),
+                        )
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                res.insert("candidates".into(), json!(candidates.len()));
+                let fallback = if o.infer == "rust" {
+                    "(XR, false)".to_string()
+                } else {
+                    lean_infer.clone()
+                };
+                format!(
+                    "let candidates : List Cert := [{}]
   let prepare : Cert → Cert := {prepare}
-  let (X0, ok) := candidates.foldl (fun acc cand =>
+  let (XR, okR) := candidates.foldl (fun acc cand =>
     if acc.2 then acc else
     let Y := ISA.AArch64.Rel.houdini (prepare cand) codeL DL eL codeR DR eR 8
     (Y, ISA.AArch64.Rel.check codeL DL eL codeR DR eR Y))
     (prepare {{ outs := [], zone := {zone} }}, false)
-  let X := if ok && {} then ISA.AArch64.Rel.withTable codeL DL eL codeR DR eR X0 else X0",
-            candidates.join(", "),
-            o.kernel,
-        )
+  IO.println s!\"REL inference {{if okR then \"rust\" else \"{}\"}}\"
+  let (X, ok) := if okR then
+      ((if {} then ISA.AArch64.Rel.withTable codeL DL eL codeR DR eR XR else XR), true)
+    else {fallback}",
+                    candidates.join(", "),
+                    if o.infer == "rust" { "rust" } else { "lean" },
+                    o.kernel,
+                )
+            }
+        }
     } else {
         res.insert("inference".into(), json!("lean"));
-        // a typed pair: the types' unary facts at the cuts when `infer` finds no certificate
-        let f = if typed(l, r) && !o.no_sty {
-            "ISA.AArch64.Rel.inferT fnL fnR"
-        } else {
-            "ISA.AArch64.Rel.infer"
-        };
-        format!(
-            "let (X, ok) := {f} codeL DL eL codeR DR eR {outs_lean} {zone} {pre} {}",
-            o.kernel
-        )
+        format!("let (X, ok) := {lean_infer}")
     };
     // native mode keeps the sampled certificate (`minimize` runs only for the kernel's table); a
     // typed pair's theorem needs the signatures to imply its entry facts (`pre_ok`, `sigPreOk2`),
@@ -725,6 +746,9 @@ end RelCheck
         return Ok(2);
     };
     let ok = verdict.trim() == "true";
+    if let Some(inf) = crate::equivalence::rel_line(&lr.out, "inference") {
+        res.insert("inference".into(), json!(inf.trim()));
+    }
     let cert = crate::equivalence::rel_cert(&lr.out).ok_or("no certificate printed")?;
     res.insert(
         "verdict".into(),

@@ -35,8 +35,10 @@ proved='.status == "proved" and .mode == "kernel"'
 rust_loop="$proved and .inference == \"rust\" and .nodes > 0 and .candidates > 0"
 run pair-rust 0 "$rust_loop" \
     "$a64/pair_sum.s:sumL" "$a64/pair_sum.s:sumR" --target aarch64 --infer rust
-run pair-default 0 "$proved and .inference == \"lean\"" \
+run pair-default 0 "$proved and .inference == \"rust\"" \
     "$a64/pair_sum.s:sumL" "$a64/pair_sum.s:sumR" --target aarch64
+run pair-lean 0 "$proved and .inference == \"lean\"" \
+    "$a64/pair_sum.s:sumL" "$a64/pair_sum.s:sumR" --target aarch64 --infer lean
 run spill-rust 0 "$rust_loop and .zone == 16" \
     "$a64/pair_spill.s:spill" "$a64/pair_spill.s:reg" --target aarch64 --infer rust --pre '16 <=u sp'
 rg -q '^  slot L sp - 16 8 =' "$tmp/spill-rust/cert.txt"
@@ -133,5 +135,11 @@ run wrong-typed 1 "$reject" \
     "$a64/const1.s:cst" "$a64/const2.s:cst" --target aarch64 --infer rust --outs ''
 run wrong-fp 1 "$reject" \
     "$neon/fp_swap.s:axpy3" "$neon/fp_O2.s:axpy3" --target aarch64 --infer rust --outs ''
+# The default (no --infer): the Lean proposer when the Rust one proposes nothing, and in the same
+# Lean job when no Rust certificate checks.
+run fallback-none 1 '.inference == "lean" and .infer_seconds != null and .inference_failure.code == "insufficient_usable_samples"' \
+    "$unseeded_loop" "$unseeded_loop" --target aarch64
+run fallback-check 1 '.verdict == "reject" and .candidates == 1 and .inference == "lean"' \
+    "$neon/fp_swap.s:axpy3" "$neon/fp_O2.s:axpy3" --target aarch64 --outs ''
 run rv64-default 0 "$proved and .candidates > 0" \
     examples/equivalence/sum.s:sum examples/equivalence/sum_endptr.s:sum_endptr --target riscv64

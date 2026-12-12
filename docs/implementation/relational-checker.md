@@ -452,6 +452,11 @@ Example: `lean/Tests/Rel/Reorder/Block.lean`, `fwd` / `bwd` as whole functions.
 There are two interchangeable proposers, selected with `--infer rust|lean`. The same Lean check decides
 whatever either proposes.
 
+By default the Rust proposer runs first, on every ISA. When it proposes nothing or none of its
+certificates checks, the Lean proposer runs in the same Lean job, and the report's `inference`
+field says which one produced the certificate. `--infer rust` turns this fallback off, and `--infer lean`
+runs the Lean proposer alone.
+
 | Proposer | How it proposes |
 | --- | --- |
 | Rust | Runs both functions on random inputs. Places cuts at loop latches, with visit ratios taken from the sampled visit counts (k:1 for unrolled loops). Solves each register as an affine term mod 2^64, and degree-2 terms of a counter and an argument register. Keeps candidate facts that hold in every sample. |

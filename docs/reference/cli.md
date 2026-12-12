@@ -154,7 +154,7 @@ nocompiler equiv check examples/equivalence/sum.s examples/equivalence/sum_wrong
 | `--entry-zone N` | the right entry memory may differ from the left one in the N bytes below `sp` (RV64) |
 | `--pre TERM` | extra entry fact (repeatable) |
 | `--cert FILE` | use this certificate |
-| `--infer rust\|lean` | the certificate proposer (RV64 defaults to Rust, AArch64 and Thumb-2 to Lean) |
+| `--infer rust\|lean` | the certificate proposer (default: Rust, falling back to Lean when no Rust certificate checks) |
 | `--lemmas FILE.lem` | rewrite lemmas; its `(goal …)` items are path-checker goals proved by hand (`--goal-secs N`, `--goal-rounds N`) |
 | `--strategy auto\|dag\|path\|bitvector` | the checker: `auto` (default) tries the shared-graph checker, then the path checker; `dag` only the shared graph; `path` only the path checker; `bitvector` the RV64 loop-free bit-vector checker |
 | `--region REG:OFF:LEN[:ro]` | memory regions for the shared-graph checker |

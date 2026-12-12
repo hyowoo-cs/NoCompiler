@@ -283,57 +283,77 @@ pub fn general(
              let ok := ok0",
             k = o.kernel
         )
-    } else if o.infer == "rust" {
-        // the Rust proposer (samples of the lifted code); the Lean check decides
-        res.insert("inference".into(), json!("rust"));
+    } else if o.infer != "lean" {
+        // the Rust proposer (samples of the lifted code) by default; the Lean check decides, and
+        // when no Rust certificate checks the Lean proposer runs (`--infer rust`: no fallback)
+        let lean_infer = format!(
+            "ISA.Armv7EM.Rel.infer prof codeL DL eL codeR DR eR {outs_lean} {zone} {pre} {}",
+            o.kernel
+        );
         let start = std::time::Instant::now();
         let proposed = crate::isa::armv7em::inference::propose(l, r, outs, zone);
         res.insert(
             "propose_seconds".into(),
             json!(start.elapsed().as_secs_f64()),
         );
-        let candidates = match proposed {
-            Ok(candidates) => candidates,
+        match proposed {
             Err(reason) => {
-                res.insert("candidates".into(), json!(0));
-                res.insert("verdict".into(), json!("reject"));
-                res.insert(
-                    "why".into(),
-                    json!([format!("no Rust certificate proposed: {}", reason.message)]),
-                );
                 res.insert(
                     "inference_failure".into(),
                     json!({"code": reason.code, "message": reason.message}),
                 );
-                return Ok(1);
+                if o.infer == "rust" {
+                    res.insert("inference".into(), json!("rust"));
+                    res.insert("candidates".into(), json!(0));
+                    res.insert("verdict".into(), json!("reject"));
+                    res.insert(
+                        "why".into(),
+                        json!([format!("no Rust certificate proposed: {}", reason.message)]),
+                    );
+                    return Ok(1);
+                }
+                res.insert("inference".into(), json!("lean"));
+                format!("let (X, ok) := {lean_infer}")
             }
-        };
-        let candidates = candidates
-            .iter()
-            .map(|text| {
-                crate::certificate::parse_certificate_lean(
-                    crate::certificate::Target::Thumb,
-                    text,
-                    Some(outs64.clone()),
-                    Some(zone),
-                    Some(&l.labels),
-                    Some(&r.labels),
-                )
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        res.insert("candidates".into(), json!(candidates.len()));
-        format!(
-            "let candidates : List Cert := [{}]
+            Ok(candidates) => {
+                res.insert("inference".into(), json!("rust"));
+                let candidates = candidates
+                    .iter()
+                    .map(|text| {
+                        crate::certificate::parse_certificate_lean(
+                            crate::certificate::Target::Thumb,
+                            text,
+                            Some(outs64.clone()),
+                            Some(zone),
+                            Some(&l.labels),
+                            Some(&r.labels),
+                        )
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                res.insert("candidates".into(), json!(candidates.len()));
+                let fallback = if o.infer == "rust" {
+                    "(XR, false)".to_string()
+                } else {
+                    lean_infer.clone()
+                };
+                format!(
+                    "let candidates : List Cert := [{}]
   let prepare : Cert → Cert := {prepare}
-  let (X0, ok) := candidates.foldl (fun acc cand =>
+  let (XR, okR) := candidates.foldl (fun acc cand =>
     if acc.2 then acc else
     let Y := ISA.Armv7EM.Rel.houdini prof (prepare cand) codeL DL eL codeR DR eR 8
     (Y, ISA.Armv7EM.Rel.check prof codeL DL eL codeR DR eR Y))
     (prepare {{ outs := [], zone := {zone} }}, false)
-  let X := if ok && {} then ISA.Armv7EM.Rel.withTable prof codeL DL eL codeR DR eR X0 else X0",
-            candidates.join(", "),
-            o.kernel,
-        )
+  IO.println s!\"REL inference {{if okR then \"rust\" else \"{}\"}}\"
+  let (X, ok) := if okR then
+      ((if {} then ISA.Armv7EM.Rel.withTable prof codeL DL eL codeR DR eR XR else XR), true)
+    else {fallback}",
+                    candidates.join(", "),
+                    if o.infer == "rust" { "rust" } else { "lean" },
+                    o.kernel,
+                )
+            }
+        }
     } else {
         res.insert("inference".into(), json!("lean"));
         format!(
@@ -377,6 +397,9 @@ pub fn general(
         return Ok(2);
     };
     let ok = verdict.trim() == "true";
+    if let Some(inf) = crate::equivalence::rel_line(&lr.out, "inference") {
+        res.insert("inference".into(), json!(inf.trim()));
+    }
     let cert = crate::equivalence::rel_cert(&lr.out).ok_or("no certificate printed")?;
     res.insert(
         "verdict".into(),

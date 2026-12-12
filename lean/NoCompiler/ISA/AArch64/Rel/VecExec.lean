@@ -302,8 +302,29 @@ def vlaneU (f : Nat) (a b : Word) : Word :=
 /-- The uninterpreted-function number of lane function `op` (`fpK 9 false f`, Exec.lean). -/
 def vlaneK (op size sh : Nat) : Nat := 9 + 32 * (op + 32 * size + 128 * sh)
 
+/-- The rounding constant of an unsigned shift right by `sh`. -/
+def rndC (r : Bool) (sh : Nat) : Nat := if r && sh != 0 then 2 ^ (sh - 1) else 0
+
+/-- An unsigned saturating (rounding) narrowing shift right of a `2e`-bit lane to `e` bits as a word
+    term: `min ((lane + rounding) >>> sh, 2^e - 1)`; exact for `2e ≤ 32` (no carry out of the word). -/
+def satNarrowT (e sh : Nat) (r : Bool) (t : Tm) : Tm :=
+  .rop .minu (.sh .srli (.rop .add (mskT (2 * e) t) (.lit (BitVec.ofNat 64 (rndC r sh)))) sh)
+    (.lit (BitVec.ofNat 64 (2 ^ e - 1)))
+
+/-- The lane functions given as word terms instead of uninterpreted functions, so that different
+    instruction sequences computing the same lanes meet (a goal the checker can decide): `uqxtn`
+    (op 1), `uqshrn` (op 9) and `uqrshrn` (op 10) from 16- or 32-bit lanes. -/
+def vlaneI (op size sh : Nat) (a : Tm) : Option Tm :=
+  if 2 * (8 <<< size) ≤ 32 ∧ sh ≤ 32 then
+    if op = 1 then some (satNarrowT (8 <<< size) 0 false a)
+    else if op = 9 then some (satNarrowT (8 <<< size) sh false a)
+    else if op = 10 then some (satNarrowT (8 <<< size) sh true a)
+    else none
+  else none
+
 /-- A lane-function term of one or two lanes. -/
-def vlaneT (op size sh : Nat) (a b : Tm) : Tm := .uf (vlaneK op size sh) a b (.lit 0)
+def vlaneT (op size sh : Nat) (a b : Tm) : Tm :=
+  (vlaneI op size sh a).getD (.uf (vlaneK op size sh) a b (.lit 0))
 
 /-- A narrowing result: the `64 / e` lanes of size `e` from `g` of `vn`'s lanes of size `2 e`, in
     the low half (upper half zero), or with `q` in the upper half (`vd`'s low half kept). -/
@@ -362,12 +383,28 @@ def vImmShiftAll (σ : Side) (q op : Bool) (immh : BitVec 4) (immb : BitVec 3) (
   | some σ' => some σ'
   | none => vNarrowShift σ q op immh immb opc rn rd
 
-/-- Three-same: `vThreeSame`, else the saturating and min/max lanes. -/
+/-- An unsigned halving add (`uhadd`, rounding: `urhadd`) of two `e`-bit lanes as a word term. -/
+def halveT (e : Nat) (r : Bool) (a b : Tm) : Tm :=
+  .sh .srli (.rop .add (.rop .add (mskT e a) (mskT e b)) (.lit (if r then 1 else 0))) 1
+
+/-- Three-same `uhadd` (`1` `00000`) and `urhadd` (`1` `00010`), 8-, 16- or 32-bit lanes. -/
+def vHalve (σ : Side) (q u : Bool) (size : BitVec 2) (rm : VReg) (opc : BitVec 5) (rn rd : VReg) :
+    Option Side :=
+  if u = true ∧ size ≠ 3#2 ∧ (opc = 0b00000#5 ∨ opc = 0b00010#5) then
+    let e := 8 <<< size.toNat
+    some (wrV σ rd.toNat e (lowQ q e fun i =>
+      halveT e (decide (opc = 0b00010#5)) (rdL σ rn.toNat e i) (rdL σ rm.toNat e i)))
+  else none
+
+/-- Three-same: `vThreeSame`, else the saturating and min/max lanes, else the halving adds. -/
 def vThreeSameAll (σ : Side) (q u : Bool) (size : BitVec 2) (rm : VReg) (opc : BitVec 5)
     (rn rd : VReg) : Option Side :=
   match vThreeSame σ q u size rm opc rn rd with
   | some σ' => some σ'
-  | none => vSatSame σ q u size rm opc rn rd
+  | none =>
+    match vSatSame σ q u size rm opc rn rd with
+    | some σ' => some σ'
+    | none => vHalve σ q u size rm opc rn rd
 
 /-- The best lane of `L k`, …, `L (n - 1)` from `acc`, one `vlaneT op` step per lane. -/
 def bestT (op size : Nat) (L : Nat → Tm) (acc : Tm) (k n : Nat) : Tm :=

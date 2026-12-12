@@ -1,5 +1,6 @@
 import NoCompiler.ISA.AArch64.Rel.SoundVecDot
 import NoCompiler.ISA.AArch64.Rel.SoundFp
+import NoCompiler.ISA.AArch64.Rel.SoundVecInterp
 import NoCompiler.ISA.AArch64.Rel.SoundVecAcross
 
 /-!
@@ -308,13 +309,35 @@ theorem vlaneT_W (C : Ctx ld ρ σ s p) {op size : Nat} (sh : Nat) (ho : op < 32
     (a b : Tm) :
     (vlaneT op size sh a b).W ρ = BitVec.ofNat 64 ((vlaneR op (8 <<< size) sh ((a.W ρ).zeroExtend 128)
       ((b.W ρ).zeroExtend 128)).toNat % 2 ^ (8 <<< size)) := by
-  unfold vlaneT vlaneK
-  rw [uf_W C]
-  simp only [fpU, show (9 + 32 * (op + 32 * size + 128 * sh)) % 16 = 9 by omega,
-    show (9 + 32 * (op + 32 * size + 128 * sh)) / 32 = op + 32 * size + 128 * sh by omega, vlaneU,
-    show (op + 32 * size + 128 * sh) / 32 % 4 = size by omega,
-    show (op + 32 * size + 128 * sh) % 32 = op by omega,
-    show (op + 32 * size + 128 * sh) / 128 = sh by omega]
+  unfold vlaneT
+  cases hI : vlaneI op size sh a with
+  | some t =>
+    simp only [Option.getD_some]
+    unfold vlaneI at hI
+    split at hI
+    · rename_i hc
+      have h0 : aslRShr (simdLaneUInt (2 * (8 <<< size)) ((a.W ρ).zeroExtend 128)) 0 false =
+          simdLaneUInt (2 * (8 <<< size)) ((a.W ρ).zeroExtend 128) := by simp [aslRShr]
+      split at hI
+      · rename_i h1; subst h1; cases hI
+        rw [satNarrowT_W ρ hc.1 (by omega), h0]; rfl
+      split at hI
+      · rename_i _ h9; subst h9; cases hI
+        rw [satNarrowT_W ρ hc.1 hc.2]; rfl
+      split at hI
+      · rename_i _ _ h10; subst h10; cases hI
+        rw [satNarrowT_W ρ hc.1 hc.2]; rfl
+      · cases hI
+    · cases hI
+  | none =>
+    simp only [Option.getD_none]
+    unfold vlaneK
+    rw [uf_W C]
+    simp only [fpU, show (9 + 32 * (op + 32 * size + 128 * sh)) % 16 = 9 by omega,
+      show (9 + 32 * (op + 32 * size + 128 * sh)) / 32 = op + 32 * size + 128 * sh by omega, vlaneU,
+      show (op + 32 * size + 128 * sh) / 32 % 4 = size by omega,
+      show (op + 32 * size + 128 * sh) % 32 = op by omega,
+      show (op + 32 * size + 128 * sh) / 128 = sh by omega]
 
 /-! ## Two registers, miscellaneous: `xtn`, `sqxtun`, `sqxtn`, `uqxtn` -/
 
@@ -500,6 +523,35 @@ theorem cov_vSatSame (C : Ctx ld ρ σ s p) (q u : Bool) (size : BitVec 2) (rm o
     cases u <;> exact cov_sat_ok rd (hg _ (fun A B => by simp [vlaneR, satF]) (by decide)) _
   · cases ho
 
+theorem exec_halve (q : Bool) (size : BitVec 2) (opc rm rn rd : BitVec 5) (s : Arm64.State)
+    (hs : size ≠ 3#2) (ho : opc = 0b00000#5 ∨ opc = 0b00010#5) :
+    exec (.simdThreeSame q true size rm opc rn rd) s =
+      (s.writeVReg128 rd (zipSimdLanes q (8 <<< size.toNat) (s.readVReg128 rn) (s.readVReg128 rm)
+        (fun a b => intToSimdLane (8 <<< size.toNat) (aslRShr (simdLaneUInt (8 <<< size.toNat) a +
+          simdLaneUInt (8 <<< size.toNat) b) 1 (decide (opc = 0b00010#5)))))).advancePC := by
+  rcases bv2_cases size with rfl | rfl | rfl | rfl
+  all_goals first
+    | exact absurd rfl hs
+    | (rcases ho with rfl | rfl <;> cases q <;> rfl)
+
+theorem cov_vHalve (C : Ctx ld ρ σ s p) (q u : Bool) (size : BitVec 2) (rm opc rn rd : BitVec 5)
+    {σ' : Side} (hv : vHalve σ q u size rm opc rn rd = some σ') :
+    Cov ρ (exec (.simdThreeSame q u size rm opc rn rd) s) (.next { σ' with pc := some (p + 4) }) := by
+  unfold vHalve at hv
+  split at hv
+  · rename_i h
+    obtain ⟨rfl, hs, ho⟩ := h
+    cases hv
+    have he := okE_size size
+    have he32 : 8 <<< size.toNat ≤ 32 := by
+      rcases bv2_cases size with rfl | rfl | rfl | rfl <;> first | exact absurd rfl hs | decide
+    rw [exec_halve q size opc rm rn rd s hs ho]
+    apply cov_zip C rd he q
+    intro i hi _
+    rw [halveT_W ρ he32, rdL_V C rn he hi, rdL_V C rm he hi,
+      ← getSimdLane_zext (okE_le he), ← getSimdLane_zext (okE_le he)]
+  · cases hv
+
 theorem cov_simdThreeSame (C : Ctx ld ρ σ s p) (q u : Bool) (size : BitVec 2) (rm : BitVec 5)
     (opc : BitVec 5) (rn rd : BitVec 5) :
     Cov ρ (exec (.simdThreeSame q u size rm opc rn rd) s)
@@ -512,7 +564,11 @@ theorem cov_simdThreeSame (C : Ctx ld ρ σ s p) (q u : Bool) (size : BitVec 2) 
     · rename_i x hx
       cases hv
       exact cov_vThreeSame C q u size rm opc rn rd hx
-    · exact cov_vSatSame C q u size rm opc rn rd hv
+    · split at hv
+      · rename_i x hx
+        cases hv
+        exact cov_vSatSame C q u size rm opc rn rd hx
+      · exact cov_vHalve C q u size rm opc rn rd hv
   · trivial
 
 theorem bestT_fold (C : Ctx ld ρ σ s p) {op size : Nat} (ho : op < 32) (hs : size < 4) (isMin u : Bool)

@@ -57,27 +57,33 @@ cosign verify-blob --signature SHA256SUMS.sig --certificate SHA256SUMS.pem \
 
 ## Commands
 
-Prefix each with `nocompiler analyze`. A `TARGET` is an address (`0x401000`), a symbol name, or `all` where supported. Most commands accept `--json`. Exit codes: `0` success, `1` nothing found, `2` bad usage, `3` bad input.
+A `TARGET` is an address (`0x401000`), a symbol name, or `all` where supported. Most commands accept `--json`. Exit codes: `0` success, `1` nothing found, `2` bad usage, `3` bad input.
 
 ```
-info FILE                      container, architecture, entry, loader warnings
-sections | symbols | imports | exports | strings | stats FILE
-funcs FILE [--no-scan]         recovered functions and their evidence
-disasm FILE TARGET
-xrefs FILE TARGET [--from]
-decompile FILE TARGET          pseudo-C
-emulate FILE TARGET [ARGS...]  run a function in the IR interpreter
-shapes FILE TARGET             offsets touched through each pointer argument
-vtables FILE
-classes FILE [--members]       C++ hierarchy from RTTI or vtables (Itanium and MSVC)
-diff OLD NEW [--all]           functions matched by instruction shape, not address
-query FILE 'QUERY'
-sig FILE create -o LIB | apply LIB
-archive FILE.a [--symbols]     list ar members
-bun FILE [--extract PATH]      list or extract a Bun standalone module graph
-overlay FILE                   appended data and per-section entropy
-repl FILE                      the commands above without FILE, analysis paid once
-batch FILE --command C ...     several commands, one JSON document
+nocompiler analyze info FILE                      container, architecture, entry, loader warnings
+nocompiler analyze {sections | symbols | imports | exports | strings | stats} FILE
+nocompiler analyze funcs FILE [--no-scan]         recovered functions and their evidence
+nocompiler analyze disasm FILE TARGET
+nocompiler analyze xrefs FILE TARGET [--from]
+nocompiler analyze decompile FILE TARGET          pseudo-C
+nocompiler analyze emulate FILE TARGET [ARGS...]  run a function in the IR interpreter
+nocompiler analyze shapes FILE TARGET             offsets touched through each pointer argument
+nocompiler analyze vtables FILE
+nocompiler analyze classes FILE [--members]       C++ hierarchy from RTTI or vtables (Itanium and MSVC)
+nocompiler analyze diff OLD NEW [--all]           functions matched by instruction shape, not address
+nocompiler analyze query FILE 'QUERY'
+nocompiler analyze sig FILE create -o LIB | apply LIB
+nocompiler analyze archive FILE.a [--symbols]     list ar members
+nocompiler analyze bun FILE [--extract PATH]      list or extract a Bun standalone module graph
+nocompiler analyze overlay FILE                   appended data and per-section entropy
+nocompiler analyze repl FILE                      the commands above without FILE, analysis paid once
+nocompiler analyze batch FILE --command C ...     several commands, one JSON document
+nocompiler analyze notes FILE name|comment|type|list|undo|redo
+                                                  annotation log (see below)
+nocompiler analyze patch FILE record|show|preview|apply|revert|invert
+                                                  byte patches (see below)
+nocompiler analyze project new|show|verify|list|task|record|...
+                                                  saved sessions (see below)
 ```
 
 Queries range over `functions`, `strings`, `symbols`, `imports`, `exports`, `sections` and `xrefs` with `= != < <= > >= ~ !~`, `and`, `or`, `not`:

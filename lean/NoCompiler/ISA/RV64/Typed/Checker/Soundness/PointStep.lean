@@ -103,6 +103,7 @@ theorem Fn.pt_sound (f : Fn) (c : Code) (T : TokEnv) (h : f.check c = true) {D :
     · simp only [Bool.and_eq_true] at hentry
       exact absurd (hI0.ent hentry.2) (by simp [Constr.holds, Constr.eval])
     · rename_i S0 hS0
+      obtain ⟨_, hentry⟩ := f.edgeTry_ok hentry
       obtain ⟨hk0, hI1, -⟩ :=
         f.edgeOk_sound hst hentry hI0 (ιpre := f.entryVal a.1 s0) (fun _ _ => rfl)
       exact ⟨0, _, a.2, S0, hS0, hk0, by simp [Fn.pcOf, he.pc], hI1, Fn.unitFrame_entry a s0⟩
@@ -118,6 +119,7 @@ theorem Fn.pt_sound (f : Fn) (c : Code) (T : TokEnv) (h : f.check c = true) {D :
         · simp only [Bool.and_eq_true] at he'
           exact absurd (hI1.ent he'.2) (by simp [Constr.holds, Constr.eval])
         · rename_i S2 hS2
+          obtain ⟨_, he'⟩ := f.edgeTry_ok he'
           obtain ⟨hk', hI2, -⟩ := f.edgeOk_sound hst he' hI1 hag
           exact .inr ⟨k', _, F1, S2, hS2, hk', hpc', hI2, hUF1⟩)
 

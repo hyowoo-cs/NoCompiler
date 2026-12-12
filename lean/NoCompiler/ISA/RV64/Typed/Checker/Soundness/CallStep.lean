@@ -33,7 +33,8 @@ theorem Fn.edge_lt {k : Option Nat} {S : STy} {k' : Nat} (h : f.edge k S k' = tr
   unfold Fn.edgeCore at h
   split at h
   · simp only [Bool.and_eq_true, decide_eq_true_eq] at h; exact h.1
-  · unfold Fn.edgeOk at h
+  · obtain ⟨_, h⟩ := f.edgeTry_ok h
+    unfold Fn.edgeOk at h
     simp only [Bool.and_eq_true, decide_eq_true_eq] at h
     exact h.1.1.1
 

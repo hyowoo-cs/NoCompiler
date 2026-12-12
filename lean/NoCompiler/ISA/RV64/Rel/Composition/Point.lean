@@ -131,6 +131,7 @@ theorem runPts (hst : f.StructSpec) (hinstr : ∀ k < f.size, f.instr c k = true
       · simp only [Bool.and_eq_true] at he'
         exact absurd (hI1.ent he'.2) (by simp [Constr.holds, Constr.eval])
       · rename_i S2 hS2
+        obtain ⟨_, he'⟩ := f.edgeTry_ok he'
         obtain ⟨hk', hI2, hrk⟩ := f.edgeOk_sound hst he' hI1 hag
         refine ⟨?_, ih (k', _) (hrk hp k rfl) F1 S2 s' hS2 hk' hpc' hI2 hUF1⟩
         intro _ k'' hk'' hpc'' S' hS'
@@ -154,6 +155,7 @@ theorem reach_inv (h : f.check c = true) (hp : f.sig.isPartial = false) (hnc : f
   · simp only [Bool.and_eq_true] at hentry
     exact absurd (hI0.ent hentry.2) (by simp [Constr.holds, Constr.eval])
   · rename_i S0 hS0
+    obtain ⟨_, hentry⟩ := f.edgeTry_ok hentry
     obtain ⟨hk0, hI1, -⟩ := f.edgeOk_sound hst hentry hI0 (ιpre := f.entryVal a.1 s0) (fun _ _ => rfl)
     have hpc0 : s0.pc = f.pcOf 0 := by simp [Fn.pcOf, he.pc]
     have hA := runPts hst hinstr hp hDf hnc he (fun r x h => f.entryVal_reg hst a.1 s0 h)

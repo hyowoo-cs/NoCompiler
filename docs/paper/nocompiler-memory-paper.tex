@@ -103,7 +103,7 @@
 \begin{document}
 \sloppy
 \begin{abstract}
-Machine code is increasingly produced by compilers, code generators, and language models, and no proof about a source program constrains the bytes they emit. We present \sys, a type system for machine code in which every function carries a signature, and a signature $\sigma$ has a single meaning $\sem{\sigma}$, defined in Lean~4 as a total-correctness judgment over a formal semantics of the instruction set with byte-granular permissions. The types track two kinds of fact. A register holds a linear integer expression modulo $2^{64}$, and a function holds capabilities over byte ranges, with fields, opaque tokens, and ownership transfer through \emph{borrow}, \emph{take}, and \emph{give}. A \emph{safe} function is checked on its decoded instructions; an \emph{unsafe} function states the same kind of signature as a contract. We first develop the machine semantics and the static semantics of index expressions and capabilities. We then define the meaning of signatures and the typing rules. Finally, we present a checker that re-checks an untrusted per-instruction record of state types and establish its soundness. The checker is written in Lean and proved sound against $\sem{\sigma}$. If its callees meet their signatures, an accepted function meets its own. The checker covers arithmetic, branches, loads and stores with fields, loops with ranking functions, stack frames, calls including compiler call sequences, system calls, tokens, ownership transfer, and partial functions; a program-level theorem composes functions without recursion, with external functions as hypotheses. All proofs use only Lean's standard axioms. We present the system for RV64IM+Zba+Zbb. The same signatures and their meaning also cover AArch64 and, experimentally, Armv7E-M (Thumb-2): each instruction set supplies its machine model and a proved lowering of its instructions to shared micro-operations, and its Lean checker, which on Armv7E-M covers a subset of the language, is proved sound against the meaning instantiated for that machine. We evaluate \sys\ on 29 functions from musl libc compiled by Clang at \texttt{-O2} and demonstrate that memory safety can be established by annotating compiler-generated assembly with types, without modifying any machine instructions.
+Machine code is increasingly produced by compilers, code generators, and language models, and no proof about a source program constrains the bytes they emit. We present \sys, a type system for machine code in which every function carries a signature, and a signature $\sigma$ has a single meaning $\sem{\sigma}$, defined in Lean~4 as a total-correctness judgment over a formal semantics of the instruction set with byte-granular permissions. The types track two kinds of fact. A register holds a linear integer expression modulo $2^{64}$, and a function holds capabilities over byte ranges, with fields, opaque tokens, and ownership transfer through \emph{borrow}, \emph{take}, and \emph{give}. A \emph{safe} function is checked on its decoded instructions; an \emph{unsafe} function states the same kind of signature as a contract. We first show on a running example what the guarantee is. We then define the type language, the machine semantics, and the meaning of signatures, and present the typing rules and a checker that re-checks an untrusted per-instruction record of state types. Finally, we establish its soundness. The checker is written in Lean and proved sound against $\sem{\sigma}$. If its callees meet their signatures, an accepted function meets its own. The checker covers arithmetic, branches, loads and stores with fields, loops with ranking functions, stack frames, calls including compiler call sequences, system calls, tokens, ownership transfer, and partial functions; a program-level theorem composes functions without recursion, with external functions as hypotheses. All proofs use only Lean's standard axioms. We present the system for RV64IM+Zba+Zbb. The same signatures and their meaning also cover AArch64 and, experimentally, Armv7E-M (Thumb-2): each instruction set supplies its machine model and a proved lowering of its instructions to shared micro-operations, and its Lean checker, which on Armv7E-M covers a subset of the language, is proved sound against the meaning instantiated for that machine. We evaluate \sys\ on 29 functions from musl libc compiled by Clang at \texttt{-O2} and demonstrate that memory safety can be established by annotating compiler-generated assembly with types, without modifying any machine instructions.
 \end{abstract}
 \keywords{typed assembly language, RISC-V, AArch64, Arm Cortex-M, memory safety, refinement types, capabilities, Presburger arithmetic, Lean 4}
 \maketitle
@@ -113,7 +113,7 @@ A proof about a program's source says nothing about the instructions that run un
 
 \sys\ is a type system for machine code whose guarantee is a theorem about the instruction-set semantics. Its unit is the function. A \emph{safe} function is checked by a type checker on its decoded instructions; an \emph{unsafe} function, such as an allocator or a system-call wrapper, carries a signature of the same form as a contract. Every signature $\sigma$ has one meaning $\sem{\sigma}$ (Definition~\ref{def:meets}), so a checked function, a function proved by hand, and an assumed contract all state the same proposition, and the guarantee for a checked function is conditional only on the signatures of its callees.
 
-The development has two sides joined by one invariant (Fig.~\ref{fig:overview}). The \emph{concrete} side models the machine through states, steps that respect a permission, and executions that terminate in a postcondition (Section~\ref{sec:concrete}). The \emph{static} side describes the objects that the checker manipulates, including valuations of index variables, linear constraints, capabilities, and state types (Sections~\ref{sec:static}--\ref{sec:entail}). Signatures are interpreted on the concrete side (Section~\ref{sec:sigs}); typing rules relate state types (Section~\ref{sec:rules}); the checker applies the rules to an untrusted record (Section~\ref{sec:checker}); and the invariant $\Inv$ relates a machine state to a state type (Section~\ref{sec:inv}). Soundness (Section~\ref{sec:soundness}) is preservation of $\Inv$ along every accepted edge, a ranking function for termination, and the return condition.
+The development has two sides joined by one invariant (Fig.~\ref{fig:overview}). Section~\ref{sec:overview} walks through a running example and states what the theorem gives for it. Section~\ref{sec:static} defines the type language: index expressions, capabilities, state types, and signatures. Section~\ref{sec:concrete} gives the machine semantics and the meaning $\sem{\sigma}$ of a signature, which is the guarantee. Section~\ref{sec:typecheck} gives entailment, the typing rules, and the checker, which applies the rules to an untrusted record. Section~\ref{sec:soundness} relates a machine state to a state type by the invariant $\Inv$ and proves the checker sound: $\Inv$ is preserved along every accepted edge, a ranking function gives termination, and the return condition gives the postcondition. Section~\ref{sec:compose} composes functions into programs and admits unsafe functions; Section~\ref{sec:impl} describes the implementation and the other instruction sets; Section~\ref{sec:eval} evaluates the system on musl libc.
 
 \begin{figure}[t]
 \centering
@@ -140,15 +140,19 @@ The development has two sides joined by one invariant (Fig.~\ref{fig:overview}).
 
 \paragraph{Contributions.}
 \begin{itemize}
-\item A type language for machine code with linear index expressions modulo $2^{64}$, byte capabilities with fields, opaque tokens, and ownership transfer, in which safe and unsafe functions share one signature form (Sections~\ref{sec:static} and~\ref{sec:sigs}).
-\item The meaning $\sem{\sigma}$ as a total-correctness judgment over an instruction-set semantics (RV64 here) with byte-granular permissions, and its partial variant (Section~\ref{sec:sigs}).
-\item Typing rules for the full integer instruction set of the profile, stack frames, calls, compiler call sequences, and system calls, and a checker that re-checks an untrusted per-instruction record on the decoded image (Sections~\ref{sec:rules} and~\ref{sec:checker}).
-\item Machine-checked soundness of that checker, a program-level composition theorem, and transfer to the hardware step, all in Lean with standard axioms only (Sections~\ref{sec:soundness}--\ref{sec:hw}).
+\item A type language for machine code with linear index expressions modulo $2^{64}$, byte capabilities with fields, opaque tokens, and ownership transfer, in which safe and unsafe functions share one signature form (Section~\ref{sec:static}).
+\item The meaning $\sem{\sigma}$ as a total-correctness judgment over an instruction-set semantics (RV64 here) with byte-granular permissions, and its partial variant (Section~\ref{sec:concrete}).
+\item Typing rules for the full integer instruction set of the profile, stack frames, calls, compiler call sequences, and system calls, and a checker that re-checks an untrusted per-instruction record on the decoded image (Section~\ref{sec:typecheck}).
+\item Machine-checked soundness of that checker, a program-level composition theorem, and transfer to the hardware step, all in Lean with standard axioms only (Sections~\ref{sec:concrete}, \ref{sec:soundness}, and~\ref{sec:compose}).
 \item Instantiations for AArch64 and Armv7E-M through a shared, proved lowering of instructions to micro-operations, with their own checker soundness theorems (Section~\ref{sec:isas}).
 \item An evaluation on unmodified compiler output of musl libc, with verdicts predicted before compiling (Section~\ref{sec:eval}).
 \end{itemize}
+\paragraph{Companion paper.} A companion paper on the functional equivalence of machine code uses the same type system, the same machine semantics, and the same meaning of signatures. This paper reasons about one program at a time; the companion combines this unary reasoning with relational reasoning about two programs.
+
 Each definition and theorem names its Lean counterpart; the development is available at the commit cited as~\cite{nocompiler}.
 
+%======================================================================
+\section{Overview}\label{sec:overview}
 \paragraph{Running example.} Fig.~\ref{fig:sum} shows the function \code{sum}, which adds $n$ 64-bit words from address $\rho$, as \code{clang -O2} emits it, with a signature and one loop annotation in assembler comments. We use it throughout the paper. We present its signature in Example~\ref{ex:sig}, its meaning in Example~\ref{ex:meets}, its loop-head type in Example~\ref{ex:tau}, its load in Example~\ref{ex:load}, its back edge and ranking function in Example~\ref{ex:back}, and its theorem in Example~\ref{ex:final}.
 
 \begin{figure*}[t]
@@ -172,165 +176,32 @@ Each definition and theorem names its Lean counterpart; the development is avail
 \label{fig:sum}
 \end{figure*}
 
+\paragraph{The annotations.} The signature in Fig.~\ref{fig:sum} has two index variables, $\rho$ and $n$. On entry, \code{a0} holds the integer $\rho$ and \code{a1} the integer $n$, both modulo $2^{64}$. The function borrows a read-only capability for the $8n$ bytes at $\rho$, and $\rho$ is a multiple of 8. On return, \code{a0} holds an integer. The one annotation in the body, at the loop head, introduces $m$, the number of words still to read: \code{a0} holds $\rho+8n-8m$, \code{a1} holds $m$, $1\le m\le n$, and $m$ decreases on every iteration.
+
+\paragraph{How it is checked.} The checker visits the instructions once. At each point it keeps a state type: an index expression per register, facts over the index variables, and the capabilities held (Section~\ref{sec:static}). Three kinds of obligation carry the argument (Section~\ref{sec:typecheck}).
+\begin{itemize}
+\item On the fall-through edge of \code{beqz}, $n$ is not $0$ modulo $2^{64}$. With the range of the capability this gives $1\le n$, so the loop-head annotation holds with $m=n$ (Example~\ref{ex:beq}).
+\item The load \code{ld a3,0(a0)} must lie inside the borrowed capability and be aligned: $\rho\le\rho+8n-8m$, $\rho+8n-8m+8\le\rho+8n$, and $8\mid\rho+8n-8m$ (Example~\ref{ex:load}).
+\item On the back edge, the annotation must hold again with $m-1$ for $m$, and the measure must decrease: $1\le m-1\le n$, $0\le m$, and $m-1<m$ (Example~\ref{ex:back}).
+\end{itemize}
+Each obligation is an entailment in Presburger arithmetic, checked from a certificate.
+
+\paragraph{What the theorem guarantees.} The Lean checker accepts the nine instruction words of \code{sum}, and the soundness theorem (Theorem~\ref{thm:check}) yields the Lean theorem \lean{sum\_meets}: \code{sum} meets its signature (Example~\ref{ex:final}). By the meaning of signatures (Section~\ref{sec:meaning}), this says the following. Take any entry state in which \code{a0} and \code{a1} hold $\rho$ and $n$, $8\mid\rho$, and $[\rho,\rho+8n)$ lies in the address space. Then every execution
+\begin{itemize}
+\item reads only $[\rho,\rho+8n)$ and writes no memory;
+\item never gets stuck, and terminates;
+\item returns to \code{ra} with the preserved registers intact (Example~\ref{ex:meets}).
+\end{itemize}
+It does not say that the returned value is the sum. That is a functional property for a separate proof, which can assume memory safety, the frame, and termination. When the image is loaded and no writable byte overlaps it, the guarantee carries over to the hardware step (Theorem~\ref{thm:hw}).
+
 %======================================================================
-\section{Concrete semantics}\label{sec:concrete}
-This section gives the RV64 machine; Section~\ref{sec:isas} describes the corresponding models of the other instruction sets.
+\section{Typed assembly}\label{sec:static}
+This section defines the types: index expressions and value types, capabilities, state types, and signatures. Their meaning over the machine follows in Section~\ref{sec:concrete}.
+
 We give mathematical types rather than the exact Lean data-structure encodings. Auxiliary names introduced here are presentation-level notation unless explicitly identified with a Lean definition. In particular, lists, finite maps, and address sets are used to expose the logical content of the definitions. Partial functions are written with $\rightharpoonup$, and optional results with $\Opt$. Where a Boolean checker appears as a proposition, it denotes equality to $\mathit{true}$. We retain the Lean names to identify the corresponding formal definitions.
 Throughout, $B=2^{64}$, $\W=\{0,1\}^{64}$, and $\un{w}\in[0,B)$ is the unsigned value of a word $w$. Addresses are words, and address arithmetic is modulo $B$.
 
-\begin{definition}[Machine state and code image; \lean{State}, \lean{Code}]\label{def:state}
-Let $\Ty{Reg}=\{0,\ldots,31\}$, $\Ty{Byte}=\{0,1\}^8$, $\Ty{Word32}=\{0,1\}^{32}$ and $\Ty{Memory}=\W\to\Ty{Byte}$. We use $\Ty{Event}$ for the abstract type of observable system-call events and $\Ty{ExitCode}$ for the abstract type of process exit codes. These two payload types are left abstract in this presentation; the environment model supplies their concrete representation. The state and code-image types are
-\[
-\begin{aligned}
-\Ty{State}&=\{s\in\Ty{RawState}\mid s.R(0)=0\},\\
-\Ty{RawState}&=\W\times(\Ty{Reg}\to\W)\times\Ty{Memory}\\ &\quad\times\List(\Ty{Event})\times\Opt(\Ty{ExitCode}),\\
-pc&\in\W,\quad R\in\Ty{Reg}\to\W,\quad M\in\Ty{Memory},\\
-E&\in\List(\Ty{Event}),\quad X\in\Opt(\Ty{ExitCode}),\\
-\Ty{Code}&=\W\times\List(\Ty{Word32}).
-\end{aligned}
-\]
-We write $s.pc,s.R,s.M,s.E,s.X$ for the projections of a state and $c.base,c.words$ for those of a code image. The event trace records observable interactions with the execution environment. An exit status of $\mathrm{none}$ means that the process is running. Let $\Ty{Instr}$ denote the decoded instructions supported by the model. Define
-\[
-\begin{aligned}
-\mathrm{decode}&:\Ty{Word32}\to\Opt(\Ty{Instr}),\\
-c.\mathit{instr}&:\W\to\Opt(\Ty{Instr}),\\
-c.\mathit{instr}(a)&=
-\begin{cases}
-\mathrm{decode}(c.words[k]) & 4\mid d\ \land\ k<|c.words|,\\
-\mathrm{none}&\text{otherwise},
-\end{cases}\\
- d&=\un{a-c.base},\qquad k=\lfloor d/4\rfloor.
-\end{aligned}
-\]
-The code image is immutable during the abstract execution, whereas the memory in a state can change. For an optional result, we abbreviate equality to its successful constructor by writing an equality such as $c.\mathit{instr}(a)=i$.
-\end{definition}
-
-\paragraph{Example.} If $c.base=\mathtt{0x1000}$ and $c.words=[\mathtt{0x00500093},\mathtt{0x00008067}]$, then $c.\mathit{instr}(\mathtt{0x1000})$ decodes to \code{addi x1,x0,5}, and $c.\mathit{instr}(\mathtt{0x1004})$ decodes to \code{jalr x0,0(ra)}. The address \texttt{0x1001} is not an instruction boundary, so its result is \textsf{none}.
-
-
-The decoder (\lean{Isa.lean}) supports the modeled RV64I, M, Zba, and Zbb encodings~\cite{riscvspec}, although compressed, atomic, floating-point, CSR, and fence instructions decode to nothing. RV64I provides the basic 64-bit integer instructions. M adds multiplication and division, Zba adds address-generation operations, and Zbb adds basic bit manipulation. An encoder, used only by tests, gives the inverse direction. $\mathit{exec}(i,s)$ (\lean{Machine.lean}) is the effect of instruction $i$; it is undefined on a misaligned access and on a jump to an address that is not a multiple of four. System calls are a relation $\mathrm{Sys}(s,s')$ (\lean{Env.lean}) for \code{read}, \code{write}, \code{exit}, and \code{exit\_group}: a \code{write} of $n\ge1$ bytes either fails with $-e$, $1\le e\le4095$, or transfers $1\le r\le\min(n,\mathtt{0x7ffff000})$ bytes and appends an event; system calls outside the four modeled calls have no successor.
-
-\begin{definition}[Hardware step; \lean{HwStep}]\label{def:hwstep}
-The ordinary instruction semantics is a partial function $\mathit{exec}:\Ty{Instr}\times\Ty{State}\rightharpoonup\Ty{State}$. The environment semantics is a relation $\mathrm{Sys}:\Ty{State}^2\to\Prop$. For $w\in\{4,8\}$, let $\mathrm{load}_{8w}:\Ty{Memory}\times\W\to\{0,1\}^{8w}$ read a little-endian word. Its unsigned value is $\sum_{j=0}^{w-1}2^{8j}\un{M(a+j)}$, where the byte addresses are computed modulo $B$. For $i\in\Ty{Instr}$ define
-\[
-\begin{aligned}
-\mathrm{RunInstr}(i,s,s')\iff{}& (i\ne\mathtt{ecall}\land\mathit{exec}(i,s)=s')\\
- &\lor(i=\mathtt{ecall}\land\mathrm{Sys}(s,s')).
-\end{aligned}
-\]
-The hardware step $\HwStep:\Ty{State}^2\to\Prop$ is the relation
-\[
-\begin{aligned}
-\HwStep(s,s')\iff{}& s.X=\mathrm{none}\land 4\mid\un{s.pc}\\
-&\land\exists i\in\Ty{Instr}.\ \mathrm{decode}(\mathrm{load}_{32}(s.M,s.pc))=i\\
-&\hspace{26mm}\land\mathrm{RunInstr}(i,s,s').
-\end{aligned}
-\]
-\end{definition}
-Ordinary instructions have at most one result in this model. System calls can have multiple results because the environment can choose the bytes returned by a read or the amount transferred. For example, an aligned \code{add x3,x1,x2} updates register $3$ to $s.R(1)+s.R(2)$ modulo $B$ and advances the PC by four. A read can instead produce distinct successor memories even when its initial state is fixed.
-
-\subsection{Permissions}
-We represent a region by $r\in\Ty{Region}=\W\times\N$. Its address set is $A(r)=\{x\in\W\mid\un{x-r.base}<r.size\}$. We extend $A$ to lists of regions by taking the union of their address sets. Because subtraction is modulo $B$, a region may wrap around the address space.
-
-\begin{definition}[Permission; \lean{Perm}, \lean{Perm.canRead}]\label{def:perm}
-The type of permissions is $\Ty{Perm}=\List(\Ty{Region})\times\List(\Ty{Region})$. For $P=(P.rd,P.wr)$ and $x\in\W$, define
-\[
-\begin{aligned}
-\mathrm{readable}(P,x)&\iff x\in A(P.rd)\cup A(P.wr),\\
-\mathrm{writable}(P,x)&\iff x\in A(P.wr),\\
-\canRead(P,a,n)&\iff\forall j\in\N.\ j<n\Rightarrow\mathrm{readable}(P,a+j),\\
-\canWrite(P,a,n)&\iff\forall j\in\N.\ j<n\Rightarrow\mathrm{writable}(P,a+j).
-\end{aligned}
-\]
-The first two predicates have type $\Ty{Perm}\times\W\to\Prop$, and the last two have type $\Ty{Perm}\times\W\times\N\to\Prop$. Permission inclusion is
-\[
-\begin{aligned}P\le Q\iff{}& A(P.rd)\cup A(P.wr)\\ &\subseteq A(Q.rd)\cup A(Q.wr)\\ &\land A(P.wr)\subseteq A(Q.wr).\end{aligned}
-\]
-\end{definition}
-
-\paragraph{Example.} With $P.rd=[(100,8)]$ and $P.wr=[(108,8)]$, $\canRead(P,104,8)$ holds because all eight bytes are readable. In contrast, $\canWrite(P,104,8)$ does not hold because the first four bytes lack write permission.
-
-
-The judgment is byte-wise, so an access need not lie in one region. This matters for ownership transfer, where a capability returned by a callee may span two regions of the receiver's permission (Section~\ref{sec:calls}).
-
-\begin{definition}[Permitted step; \lean{Step}]\label{def:step}
-Define $\mathrm{AccessOk}:\Ty{Perm}\times\Ty{Instr}\times\Ty{State}\to\Prop$. For ordinary instructions, let $a$ be the effective address computed in $s$ and $w$ the byte width, whenever the instruction accesses memory. For system calls let $b=s.R(a_1)$ and $n=\un{s.R(a_2)}$.
-\[
-\begin{gathered}\mathrm{AccessOk}(P,i,s)\iff\\[-2pt]\begin{cases}
-\canRead(P,a,w)&i\text{ is a load},\\
-\canWrite(P,a,w)&i\text{ is a store},\\
-\canRead(P,b,n)&\text{write system call},\\
-\canWrite(P,b,n)&\text{read system call},\\
-\top&\text{otherwise}.\end{cases}\end{gathered}
-\]
-The relation $\Step:\Ty{Code}\times\Ty{Perm}\times\Ty{State}^2\to\Prop$ is
-\[
-\begin{aligned}
-\Step(c,P,s,s')\iff{}&s.X=\mathrm{none}\land\exists i\in\Ty{Instr}.\\
- &c.\mathit{instr}(s.pc)=i\\ &\land\mathrm{RunInstr}(i,s,s')\\ &\land\mathrm{AccessOk}(P,i,s).
-\end{aligned}
-\]
-\end{definition}
-
-\paragraph{Example.} For \code{ld a3,0(a0)} with $s.R(a_0)=104$, the checker requires $\canRead(P,104,8)$ in addition to the instruction's execution semantics. The permission in the preceding example meets this condition. In contrast to $\HwStep$, the instruction is fetched from $c$ rather than from $s.M$.
-
-
-The instruction comes from the image, not from memory; the two agree when the image is loaded, its base is aligned, and no writable byte overlaps it (Section~\ref{sec:hw}). A nonfinal state with no $\Step$ successor is stuck. This can result from a fault, an access outside $P$, an undecodable word, or an unmodeled system call.
-
-\subsection{Executions}
-A domain $D\in\Ty{Domain}=\List(\Ty{Region})$ specifies the code ranges under consideration. We abbreviate $s.pc\in A(D)$ by $s.pc\in D$ and define $\Final_D:\Ty{State}\to\Prop$ by
-\[\Final_D(s)\iff s.pc\notin D\lor s.X\ne\mathrm{none}.\]
-
-\begin{definition}[Reach and Exec; \lean{Reach}, \lean{Exec}]\label{def:exec}
-Both $\Reach$ and $\Exec$ have type
-\[\Ty{Code}\times\Ty{Perm}\times\Ty{Domain}\times(\Ty{State}\to\Prop)\to(\Ty{State}\to\Prop).\]
-For fixed $c,P,D,Q$, $\Reach(c,P,D,Q)$ is the least inductively generated predicate on states closed under the following two rules.
-\begin{mathpar}
-\inferrule{Q(s)}{\Reach(c,P,D,Q)(s)}
-\and
-\inferrule{s.pc\in D \\ \exists s'.\,\Step(c,P,s,s') \\ \forall s'.\ \Step(c,P,s,s')\Rightarrow\Reach(c,P,D,Q)(s')}{\Reach(c,P,D,Q)(s)}
-\end{mathpar}
-We then define the total execution predicate by
-\[\Exec(c,P,D,Q)(s)\triangleq\Reach(c,P,D,\lambda t.\,\Final_D(t)\land Q(t))(s).\]
-\end{definition}
-
-\paragraph{Example.} Suppose a state has two permitted successors. If both successors satisfy the goal, and the initial PC is in $D$, then the second rule establishes $\Reach$ of the initial state. If one successor is stuck before satisfying the goal, the rule cannot establish it. For $\Exec$, the goal additionally requires that the PC has left $D$ or that the process has exited.
-
-
-Because $\Reach$ is inductive, $\Exec(c,P,D,Q)(s)$ requires that every permitted execution from $s$ progresses until it reaches a final state after finitely many steps and that $Q$ holds at that state. In particular, a nonfinal state cannot be stuck. This property concerns the permitted-step model; Theorem~\ref{thm:hw} subsequently transfers it to hardware steps under additional assumptions. Every choice of the environment (how many bytes a \code{write} accepts, what a \code{read} returns) is covered. The formal development proves monotonicity, sequential composition into a larger domain and permission (\lean{Reach.bind}), invariants, a loop rule with a decreasing measure, and a frame property, by which memory outside the writable bytes of $P$ is unchanged (\lean{VerifiedImg.frame}).
-
-\begin{definition}[Partial execution; \lean{ReachP}, \lean{ExecP}]\label{def:execp}
-The type of $\mathrm{ReachP}$ is $\Ty{Code}\times\Ty{Perm}\times\Ty{Domain}\times(\Ty{State}\to\Prop)\times\N\to(\Ty{State}\to\Prop)$. Fix $c,P,D,Q$ and abbreviate its value at index $n$ by $R_n(s)$. Its recursive equations are
-\[
-\begin{aligned}
-R_0(s)&\iff\top,\\
-R_{n+1}(s)&\iff Q(s)\lor\big(s.pc\in D\land (\exists t.\ \Step(c,P,s,t))\\
-&\hspace{27mm}\land (\forall t.\ \Step(c,P,s,t)\Rightarrow R_n(t))\big).
-\end{aligned}
-\]
-The partial execution predicate has the same type as $\Exec$ and is defined by
-\[\begin{aligned}\Exec^{\mathrm p}(c,P,D,Q)(s)\iff{}&\forall n\in\N.\\ &\mathrm{ReachP}(c,P,D,\\ &\quad\lambda t.\ \Final_D(t)\land Q(t),n)(s).\end{aligned}\]
-\end{definition}
-
-This predicate asserts safety of every finite prefix and the postcondition whenever execution reaches a final state. It does not require termination. For example, a valid jump to itself inside $D$ satisfies $\Exec^{\mathrm p}$ by induction on the index, but does not satisfy $\Exec$ if no final state is reached.
-\begin{figure*}[t]
-\centering
-\begin{tikzpicture}[>=Latex, node distance=7mm and 13mm, every node/.style={font=\small}, b/.style={draw,rounded corners,align=center,inner sep=5pt}]
-\node[b] (s) {State and Code\\Def.~\ref{def:state}};
-\node[b,right=of s] (p) {Permission\\Def.~\ref{def:perm}};
-\node[b,below=of s] (h) {Hardware step\\Def.~\ref{def:hwstep}};
-\node[b,right=of h] (st) {Permitted step\\Def.~\ref{def:step}};
-\node[b,below=of st] (e) {Reach and Exec\\Def.~\ref{def:exec}};
-\node[b,right=of e] (ep) {ReachP and ExecP\\Def.~\ref{def:execp}};
-\draw[->] (s)--(h); \draw[->] (s)--(st); \draw[->] (p)--(st); \draw[->] (st)--(e); \draw[->] (st.east)-| (ep.north); \draw[->,dashed] (e)--node[above,font=\scriptsize]{implies} (ep);
-\end{tikzpicture}
-\caption{The concrete definitions share the instruction semantics. The permitted step additionally uses the fixed image and permission. Total execution implies partial execution. The hardware connection requires the hypotheses of Theorem~\ref{thm:hw}.}
-\Description{A dependency graph for the concrete semantics.}
-\end{figure*}
-
-
-%======================================================================
-\section{Static semantics}\label{sec:static}
+\subsection{Index expressions and value types}
 \begin{definition}[Index expressions and constraints; \lean{IExpr}, \lean{Constr}, \lean{Val}]\label{def:index}
 Let $\Ty{Var}=\N$ and $\Ty{Val}=\Ty{Var}\to\Z$. An index expression belongs to the set of finite linear integer expressions
 \[\Ty{IExpr}=\{c_0+\textstyle\sum_{j=1}^m c_jx_j\mid m\in\N,\ c_j\in\Z,\ x_j\in\Ty{Var}\}.\]
@@ -351,9 +222,6 @@ The satisfaction relation $\models\ \subseteq\Ty{Val}\times\Ty{Constr}$ is defin
 For $\Psi\in\List(\Ty{Constr})$, define $\iota\models\Psi\iff\forall\psi\in\Psi.\ \iota\models\psi$. We abbreviate $B\mid(e_1-e_2)$ by $e_1\eqB e_2$.
 \end{definition}
 
-\paragraph{Example.} If $\iota(x)=100$, $\iota(y)=8$ and $\iota(z)=3$, then $\ev{x+8y-8z}{\iota}=140$. The constraint $z\le y$ holds under this valuation. A product $xy$ is not an index expression unless one factor is a constant.
-
-
 Index variables are logical rather than machine registers. The proof preserves input variables and uses fresh variables or substitutions to interpret successive state types. Constraints are quantifier-free Presburger formulas, so their validity is decidable.
 
 \begin{definition}[Value type; \lean{HasInt}]\label{def:hasint}
@@ -362,9 +230,6 @@ The value-type judgment $\mathrm{HasInt}:\W\times\Ty{Val}\times\Ty{IExpr}\to\Pro
 \boxed{\;w\models_\iota\inttype{e}\iff\un{w}\equiv\ev{e}{\iota}\pmod{B}.\;}
 \]
 \end{definition}
-
-\paragraph{Example.} If $w=B-1$ has type $\inttype{x}$ under $\iota(x)=B-1$, then adding one produces the machine word $0$, which has type $\inttype{x+1}$ because $0\equiv B\pmod B$. The congruence is therefore essential for tracking wrapping arithmetic without imposing a no-overflow condition.
-
 
 Because the type is a congruence, the results of \code{add}, \code{sub}, shifts, and multiplication by constants have exact types without overflow conditions. Order matters at comparisons and accesses, so the checker introduces the \emph{unsigned representative} $u(e)$, which is $e$ itself when $0\le e<B$ is entailed, and otherwise a fresh variable $x$ with $0\le x<B$ and $x\eqB e$; the signed representative $s(e)$ is analogous on $[-2^{63},2^{63})$ (\lean{STy.urep}, \lean{STy.srep}). A pointer is an index expression like any other, e.g.\ $\inttype{\rho+8k}$; it carries no permission.
 
@@ -382,70 +247,6 @@ We write a capability as $\psi\Rightarrow\kappa$, where $\psi$ is its guard and 
 \[\kappa::=\bytes{b}{n}{m}\,[\mathsf{heap}]\,\{k_1{:}\inttype{e_1},\ldots\}\mid\mathsf{tok}(t).\]
 The Boolean marker indicates whether the byte range must be a live heap allocation unit. The exclusivity predicate is true exactly for a byte capability with mode $\mathsf{rw}$ or a token capability. A false guard makes the capability inactive.
 \end{definition}
-
-\paragraph{Example.} The capability $\top\Rightarrow\bytes{b}{24}{rw}\{0{:}\inttype{x},8{:}\inttype{y}\}$ grants access to 24 bytes starting at $b$ and records the values of the first two eight-byte fields. It makes no assertion about the contents of the last eight bytes.
-
-
-\begin{definition}[Footprint, validity; \lean{Cap.fp}, \lean{Cap.valid}]\label{def:valid}
-Let $\Ty{TokenMeanings}=\Ty{TokenName}\to\Ty{TokDef}$ and $\Ty{TokenFootprints}=\Ty{TokenName}\to\List(\Ty{Region})$. Token definitions are specified in Definition~\ref{def:tok}. Fix $T\in\Ty{TokenMeanings}$, $F\in\Ty{TokenFootprints}$ and $\iota\in\Ty{Val}$. We view footprints as address sets, with type $\fp_{\iota,F}:\Ty{Cap}\to\mathcal P(\W)$. In the following formulas we use integer intervals as shorthand for their word addresses when the byte capability is valid. The exact representation of footprints for invalid capabilities is not needed for these explanations and is determined by the Lean definition. For valid byte capabilities this interval never wraps. Define
-\[
-\begin{gathered}\fp_{\iota,F}(\psi\Rightarrow\kappa)=\\[-2pt]\begin{cases}
-\emptyset&\iota\not\models\psi,\\
-[\ev{b}{\iota},\ev{b}{\iota}+\ev{n}{\iota})&\substack{\iota\models\psi,\\ \kappa=\bytes{b}{n}{m}\ldots},\\
-A(F(t))&\iota\models\psi,\ \kappa=\mathsf{tok}(t).\end{cases}\end{gathered}
-\]
-The relation $\Valid_{T,\iota,F}:\Ty{Memory}\times\Ty{Cap}\to\Prop$ is defined using an auxiliary predicate $V$ on capability kinds.
-\[
-\Valid_{T,\iota,F}(M,\psi\Rightarrow\kappa)\iff(\iota\not\models\psi)\lor V(M,\kappa).
-\]
-For a byte capability $k_b$ with eight-byte fields $(k_j,e_j)$, let $b_0=\ev{b}{\iota}$ and $n_0=\ev{n}{\iota}$. Then
-\[
-\begin{aligned}
-V(M,k_b)\iff{}&0\le b_0\land0\le n_0\land b_0+n_0\le B\\
-&\land\bigwedge_j\big(k_j+8\le n_0\land8\mid(b_0+k_j)\\
-&\quad\land\mathrm{load}_{64}(M,b_0+k_j)\models_\iota\inttype{e_j}\big)\\
-&\land( k_b.\mathit{heap}\Rightarrow\\ &\qquad T(\mathsf{Heap}).\mathit{unit}(F(\mathsf{Heap}),(b_0,n_0))).\\
-V(M,\mathsf{tok}(t))\iff{}&T(t).\mathit{inv}(F(t),M).
-\end{aligned}
-\]
-Here $\mathrm{load}_{64}$ reads eight consecutive bytes as a word. For a byte field the conjunct is instead $k_j+1\le n_0\land\un{M(b_0+k_j)}=\ev{e_j}{\iota}$, and for a 32-bit field it is $k_j+4\le n_0\land4\mid(b_0+k_j)\land-2^{31}\le\ev{e_j}{\iota}<2^{31}$ with $\mathrm{load}_{32}(M,b_0+k_j)\equiv\ev{e_j}{\iota}\pmod{2^{32}}$ (\lean{Cap.Field.holds}). The range conditions ensure that the indicated byte addresses are representable, and the field conditions connect the memory contents to Definition~\ref{def:hasint}.
-\end{definition}
-
-\paragraph{Example.} For $\iota(b)=104$ and $n=16$, the footprint is $\{104,\ldots,119\}$. A field at offset 8 is valid if the word at address 112 has the declared type. A field at offset 12 cannot be valid because $12+8>16$, irrespective of the memory contents.
-
-
-A field is a fact about memory contents rather than a permission. Therefore, using an address stored in a field requires a separate capability for the bytes to which it points. A structure holding a pointer and a length is therefore a capability with two fields next to a second capability for the buffer.
-
-\begin{definition}[Token meaning; \lean{TokDef}]\label{def:tok}
-A token meaning $t_d\in\Ty{TokDef}$ comprises the following two relations and a proof of locality.
-\[
-\begin{aligned}
-t_d.\mathit{inv}&:\List(\Ty{Region})\times\Ty{Memory}\to\Prop,\\
-t_d.\mathit{unit}&:\List(\Ty{Region})\times\Ty{Region}\to\Prop.
-\end{aligned}
-\]
-The locality proof establishes
-\[
-\begin{aligned}&\forall R,M,M'.\quad\big(\forall a\in A(R).\ M(a)=M'(a)\big)\\ &\quad\land t_d.\mathit{inv}(R,M)\Rightarrow t_d.\mathit{inv}(R,M').\end{aligned}
-\]
-The unit relation describes the live allocation units for the given footprint and is empty by default. The allocator's token is named $\mathsf{Heap}$.
-\end{definition}
-
-\paragraph{Example.} An allocator may choose an invariant describing its private metadata. If a store changes only bytes outside its footprint, locality preserves that invariant without exposing the allocator's representation. The exact allocator invariant and unit relation are supplied by its token meaning, not fixed by this definition.
-
-
-\begin{definition}[Separation; \lean{Separated}]\label{def:sep}
-The separation predicate has type $\Ty{Val}\times\Ty{TokenFootprints}\times\List(\Ty{Cap})\to\Prop$. For $C=[\kappa_1,\ldots,\kappa_m]$, define
-\[
-\begin{aligned}\Sep_{\iota,F}(C)\iff{}&\forall i,j\in\{1,\ldots,m\}.\\ &(i\ne j\land\mathrm{exclusive}(\kappa_i))\\ &\Rightarrow\fp_{\iota,F}(\kappa_i)\cap\fp_{\iota,F}(\kappa_j)=\emptyset.\end{aligned}
-\]
-Because the ordered pairs include both orientations, an overlap is forbidden whenever either capability is exclusive. Read-only footprints may overlap each other.
-\end{definition}
-
-\paragraph{Example.} The ranges $[100,116)$ and $[108,124)$ may coexist if both are read-only. If either is writable, their intersection $[108,116)$ violates separation. Consequently a store through one writable capability cannot invalidate a field or token invariant belonging to another held capability.
-
-
-Separation removes the need to analyze aliases between exclusive and other held capabilities because a store through an exclusive capability cannot modify the bytes or fields of any other held capability.
 
 \subsection{State types}
 \begin{definition}[State type; \lean{STy}, \lean{HCap}]\label{def:sty}
@@ -483,54 +284,9 @@ Here $+\!+$ denotes list concatenation. The additional facts follow from capabil
 \Description{A dependency graph of the static semantics.}
 \end{figure*}
 
-
 The added hypotheses follow from validity, which ensures that an active byte capability lies in the address space. An access proved to be inside that range consequently does not wrap.
 
-%======================================================================
-\section{Entailment}\label{sec:entail}
-The checker must establish entailments $\Psi\ent\psi$, which require every valuation satisfying $\Psi$ to satisfy $\psi$. The checker attempts to establish them by refuting $\Psi\land\lnot\psi$.
-
-\begin{definition}[Certificates; \lean{Cert}, \lean{Query.check}]\label{def:cert}
-Let $\Ty{Lin}=\Ty{IExpr}$, where a form $l=c+\sum_j a_jx_j$ represents the inequality $l\ge0$. A certificate is a finite list of instructions of three kinds. The operands of a combination or tightening instruction refer to earlier steps.
-\[
-\begin{aligned}
-\Ty{CertStep}::={}&\mathsf{hyp}(j)\mid\mathsf{add}(j,k,p,q)\mid\mathsf{tighten}(j),\\
-&j,k,p,q\in\N,\qquad \Ty{Cert}=\List(\Ty{CertStep}).
-\end{aligned}
-\]
-For hypotheses $H\in\List(\Ty{Lin})$, the step evaluator checks indices and computes forms using the following rules.
-\begin{mathpar}
-\inferrule{l\in H}{l\ge0}\and
-\inferrule{l_1\ge0\\ l_2\ge0\\p,q\in\N}{pl_1+ql_2\ge0}\and
-\inferrule{c+\sum_j a_jx_j\ge0\\g=\gcd_j(a_j)>0}{\lfloor c/g\rfloor+\sum_j(a_j/g)x_j\ge0}
-\end{mathpar}
-Let $\mathrm{evalCert}(H,cs)$ denote the optional list of resulting forms. The refutation predicate holds when evaluation succeeds and at least one resulting form is a negative constant.
-\[\mathrm{Refutes}(H,cs)\iff\exists L.\ \mathrm{evalCert}(H,cs)=L\land\exists k\in\Z_{>0}.\ -k\in L.\]
-A query has type $\Ty{Query}=\List(\Ty{Constr})\times\Ty{Constr}$, and its semantics is
-\[\Psi\ent\psi\iff\forall\iota\in\Ty{Val}.\ \iota\models\Psi\Rightarrow\iota\models\psi.\]
-To verify this judgment, the checker converts $\Psi\land\lnot\psi$ into disjunctive normal form and linearizes each disjunct. Divisibility $c\mid e$ becomes $e=cq$, while its negation becomes $e=cq+r$ with $1\le r\le c-1$, using fresh variables. Equalities are represented by two inequalities. These transformations preserve satisfiability under extension of valuations. Write $[H_1,\ldots,H_m]$ for the resulting list of lists of linear forms. The Boolean checker satisfies
-\[\begin{aligned}&\mathrm{check}((\Psi,\psi),cs)=\mathit{true}\\ &\iff |cs|=m\land\forall j\in\{1,\ldots,m\}.\\ &\qquad\mathrm{Refutes}(H_j,cs_j).\end{aligned}\]
-The certificate syntax here describes the mathematical operations rather than the exact serialization of Lean constructors.
-\end{definition}
-
-\paragraph{Example.} To show $x\ge3\ent x\ge2$, the negated goal gives $x\le1$. The forms $x-3$ and $1-x$ add to the negative constant $-2$. Tightening can also derive $x-2\ge0$ from $2x-3\ge0$ because $x$ is integral. The checker validates each step without trusting the search algorithm.
-
-
-\begin{claim}[Soundness of entailment; \lean{Query.check\_sound}, \lean{Query.decide\_sound}]\label{thm:entail}
-If $\mathrm{check}(q,\mathit{cs})$, then every valuation satisfying the hypotheses of $q$ satisfies its goal. Consequently $\mathrm{decide}(q)$, which runs an untrusted Fourier--Motzkin search for certificates and checks them, satisfies $\mathrm{decide}(q)=\mathit{true}\Rightarrow\Psi\models\psi$.
-\end{claim}
-\begin{proof}[Proof sketch]
-Each step derives a form that is non-negative under every valuation of the extended variables satisfying the disjunct; tightening is sound because the left side is an integer. A negative constant is then a contradiction. The fresh-variable translation preserves satisfiability under an extension of the valuation (\lean{linsOf\_sound}), and the DNF covers every model of the formula (\lean{Constr.dnf\_complete}).
-\end{proof}
-
-The search is incomplete because it stops when it reaches its fuel or size limits. Incompleteness can only cause a rejection. The checker's entailment $\tau\ent\psi$ (\lean{STy.ent}) passes to $\mathrm{decide}$ the hypotheses of $\tau$ that share variables with $\psi$, directly or through other hypotheses; dropping hypotheses is sound.
-
-\begin{example}[The \code{beqz} edge of \code{sum}]\label{ex:beq}
-On the fall-through edge of \code{beqz a1} the checker adds $\lnot(n\eqB0)$. With $0\le 8n$ and $\rho+8n\le B$ from the capability and $\rho\ge0$, it proves $1\le n$: the four constraints refute $n\le0$ after the divisibility literal is linearized as $n=Bq+r$, $1\le r\le B-1$.
-\end{example}
-
-%======================================================================
-\section{Signatures and their meaning}\label{sec:sigs}
+\subsection{Signatures}\label{sec:sigs}
 \begin{definition}[Signature; \lean{Sig}]\label{def:sig}
 A signature $\sigma\in\Ty{Sig}$ is the tuple
 \[\sigma=(X_{\mathrm{in}},\Gamma_{\mathrm{in}},\mathcal B,\mathcal T,\psi_{\mathrm{pre}},X_{\mathrm{out}},\Gamma_{\mathrm{out}},\mathcal G,\psi_{\mathrm{post}},K,\mathit{partial}).\]
@@ -552,6 +308,207 @@ The caller lends borrowed capabilities and receives them back with their declare
 
 $\Gamma_{\mathrm{in}}$ may also type the stack pointer: binding the entry $\mathit{sp}$ to a variable lets a borrow clause describe arguments passed on the stack above it, as fields of a read-only capability. A function that types $\mathit{sp}$ is checked on its own; the call rule rejects calls of it.
 
+\begin{example}[Signature of \code{sum}]\label{ex:sig}
+In Fig.~\ref{fig:sum}, $X_{\mathrm{in}}=\{\rho,n\}$, $\Gamma_{\mathrm{in}}=\{a_0\mapsto\rho,\ a_1\mapsto n\}$, $\mathcal{B}=\{\top\Rightarrow\bytes{\rho}{8n}{ro}\}$ with no fields, $\mathcal{T}=\mathcal{G}=\emptyset$, $\psi_{\mathrm{pre}}=8\mid\rho$, $X_{\mathrm{out}}=\{r\}$, $\Gamma_{\mathrm{out}}=\{a_0\mapsto r\}$, $\psi_{\mathrm{post}}=\top$, $K=0$.
+\end{example}
+
+%======================================================================
+\section{Semantic guarantees}\label{sec:concrete}
+This section states the guarantee. It gives the RV64 machine (Section~\ref{sec:isas} describes the models of the other instruction sets), the meaning of capabilities over memory, and the meaning $\sem{\sigma}$ of a signature. A function that meets its signature is memory safe in the sense of Section~\ref{sec:meaning}; the guarantee then carries over to the hardware step (Section~\ref{sec:hw}).
+
+\subsection{The machine}
+\begin{definition}[Machine state and code image; \lean{State}, \lean{Code}]\label{def:state}
+Let $\Ty{Reg}=\{0,\ldots,31\}$, $\Ty{Byte}=\{0,1\}^8$, $\Ty{Word32}=\{0,1\}^{32}$ and $\Ty{Memory}=\W\to\Ty{Byte}$. We use $\Ty{Event}$ for the abstract type of observable system-call events and $\Ty{ExitCode}$ for the abstract type of process exit codes. These two payload types are left abstract in this presentation; the environment model supplies their concrete representation. The state and code-image types are
+\[
+\begin{aligned}
+\Ty{State}&=\{s\in\Ty{RawState}\mid s.R(0)=0\},\\
+\Ty{RawState}&=\W\times(\Ty{Reg}\to\W)\times\Ty{Memory}\\ &\quad\times\List(\Ty{Event})\times\Opt(\Ty{ExitCode}),\\
+pc&\in\W,\quad R\in\Ty{Reg}\to\W,\quad M\in\Ty{Memory},\\
+E&\in\List(\Ty{Event}),\quad X\in\Opt(\Ty{ExitCode}),\\
+\Ty{Code}&=\W\times\List(\Ty{Word32}).
+\end{aligned}
+\]
+We write $s.pc,s.R,s.M,s.E,s.X$ for the projections of a state and $c.base,c.words$ for those of a code image. The event trace records observable interactions with the execution environment. An exit status of $\mathrm{none}$ means that the process is running. Let $\Ty{Instr}$ denote the decoded instructions supported by the model. Define
+\[
+\begin{aligned}
+\mathrm{decode}&:\Ty{Word32}\to\Opt(\Ty{Instr}),\\
+c.\mathit{instr}&:\W\to\Opt(\Ty{Instr}),\\
+c.\mathit{instr}(a)&=
+\begin{cases}
+\mathrm{decode}(c.words[k]) & 4\mid d\ \land\ k<|c.words|,\\
+\mathrm{none}&\text{otherwise},
+\end{cases}\\
+ d&=\un{a-c.base},\qquad k=\lfloor d/4\rfloor.
+\end{aligned}
+\]
+The code image is immutable during the abstract execution, whereas the memory in a state can change. For an optional result, we abbreviate equality to its successful constructor by writing an equality such as $c.\mathit{instr}(a)=i$.
+\end{definition}
+
+The decoder (\lean{Isa.lean}) supports the modeled RV64I, M, Zba, and Zbb encodings~\cite{riscvspec}, although compressed, atomic, floating-point, CSR, and fence instructions decode to nothing. RV64I provides the basic 64-bit integer instructions. M adds multiplication and division, Zba adds address-generation operations, and Zbb adds basic bit manipulation. An encoder, used only by tests, gives the inverse direction. $\mathit{exec}(i,s)$ (\lean{Machine.lean}) is the effect of instruction $i$; it is undefined on a misaligned access and on a jump to an address that is not a multiple of four. System calls are a relation $\mathrm{Sys}(s,s')$ (\lean{Env.lean}) for \code{read}, \code{write}, \code{exit}, and \code{exit\_group}: a \code{write} of $n\ge1$ bytes either fails with $-e$, $1\le e\le4095$, or transfers $1\le r\le\min(n,\mathtt{0x7ffff000})$ bytes and appends an event; system calls outside the four modeled calls have no successor.
+
+\begin{definition}[Hardware step; \lean{HwStep}]\label{def:hwstep}
+The ordinary instruction semantics is a partial function $\mathit{exec}:\Ty{Instr}\times\Ty{State}\rightharpoonup\Ty{State}$. The environment semantics is a relation $\mathrm{Sys}:\Ty{State}^2\to\Prop$. For $w\in\{4,8\}$, let $\mathrm{load}_{8w}:\Ty{Memory}\times\W\to\{0,1\}^{8w}$ read a little-endian word. Its unsigned value is $\sum_{j=0}^{w-1}2^{8j}\un{M(a+j)}$, where the byte addresses are computed modulo $B$. For $i\in\Ty{Instr}$ define
+\[
+\begin{aligned}
+\mathrm{RunInstr}(i,s,s')\iff{}& (i\ne\mathtt{ecall}\land\mathit{exec}(i,s)=s')\\
+ &\lor(i=\mathtt{ecall}\land\mathrm{Sys}(s,s')).
+\end{aligned}
+\]
+The hardware step $\HwStep:\Ty{State}^2\to\Prop$ is the relation
+\[
+\begin{aligned}
+\HwStep(s,s')\iff{}& s.X=\mathrm{none}\land 4\mid\un{s.pc}\\
+&\land\exists i\in\Ty{Instr}.\ \mathrm{decode}(\mathrm{load}_{32}(s.M,s.pc))=i\\
+&\hspace{26mm}\land\mathrm{RunInstr}(i,s,s').
+\end{aligned}
+\]
+\end{definition}
+Ordinary instructions have at most one result in this model. System calls can have multiple results because the environment can choose the bytes returned by a read or the amount transferred. For example, an aligned \code{add x3,x1,x2} updates register $3$ to $s.R(1)+s.R(2)$ modulo $B$ and advances the PC by four. A read can instead produce distinct successor memories even when its initial state is fixed.
+
+\subsubsection{Permissions}
+We represent a region by $r\in\Ty{Region}=\W\times\N$. Its address set is $A(r)=\{x\in\W\mid\un{x-r.base}<r.size\}$. We extend $A$ to lists of regions by taking the union of their address sets. Because subtraction is modulo $B$, a region may wrap around the address space.
+
+\begin{definition}[Permission; \lean{Perm}, \lean{Perm.canRead}]\label{def:perm}
+The type of permissions is $\Ty{Perm}=\List(\Ty{Region})\times\List(\Ty{Region})$. For $P=(P.rd,P.wr)$ and $x\in\W$, define
+\[
+\begin{aligned}
+\mathrm{readable}(P,x)&\iff x\in A(P.rd)\cup A(P.wr),\\
+\mathrm{writable}(P,x)&\iff x\in A(P.wr),\\
+\canRead(P,a,n)&\iff\forall j\in\N.\ j<n\Rightarrow\mathrm{readable}(P,a+j),\\
+\canWrite(P,a,n)&\iff\forall j\in\N.\ j<n\Rightarrow\mathrm{writable}(P,a+j).
+\end{aligned}
+\]
+The first two predicates have type $\Ty{Perm}\times\W\to\Prop$, and the last two have type $\Ty{Perm}\times\W\times\N\to\Prop$. Permission inclusion is
+\[
+\begin{aligned}P\le Q\iff{}& A(P.rd)\cup A(P.wr)\\ &\subseteq A(Q.rd)\cup A(Q.wr)\\ &\land A(P.wr)\subseteq A(Q.wr).\end{aligned}
+\]
+\end{definition}
+
+The judgment is byte-wise, so an access need not lie in one region. This matters for ownership transfer, where a capability returned by a callee may span two regions of the receiver's permission (Section~\ref{sec:calls}).
+
+\begin{definition}[Permitted step; \lean{Step}]\label{def:step}
+Define $\mathrm{AccessOk}:\Ty{Perm}\times\Ty{Instr}\times\Ty{State}\to\Prop$. For ordinary instructions, let $a$ be the effective address computed in $s$ and $w$ the byte width, whenever the instruction accesses memory. For system calls let $b=s.R(a_1)$ and $n=\un{s.R(a_2)}$.
+\[
+\begin{gathered}\mathrm{AccessOk}(P,i,s)\iff\\[-2pt]\begin{cases}
+\canRead(P,a,w)&i\text{ is a load},\\
+\canWrite(P,a,w)&i\text{ is a store},\\
+\canRead(P,b,n)&\text{write system call},\\
+\canWrite(P,b,n)&\text{read system call},\\
+\top&\text{otherwise}.\end{cases}\end{gathered}
+\]
+The relation $\Step:\Ty{Code}\times\Ty{Perm}\times\Ty{State}^2\to\Prop$ is
+\[
+\begin{aligned}
+\Step(c,P,s,s')\iff{}&s.X=\mathrm{none}\land\exists i\in\Ty{Instr}.\\
+ &c.\mathit{instr}(s.pc)=i\\ &\land\mathrm{RunInstr}(i,s,s')\\ &\land\mathrm{AccessOk}(P,i,s).
+\end{aligned}
+\]
+\end{definition}
+
+The instruction comes from the image, not from memory; the two agree when the image is loaded, its base is aligned, and no writable byte overlaps it (Section~\ref{sec:hw}). A nonfinal state with no $\Step$ successor is stuck. This can result from a fault, an access outside $P$, an undecodable word, or an unmodeled system call.
+
+\subsubsection{Executions}
+A domain $D\in\Ty{Domain}=\List(\Ty{Region})$ specifies the code ranges under consideration. We abbreviate $s.pc\in A(D)$ by $s.pc\in D$ and define $\Final_D:\Ty{State}\to\Prop$ by
+\[\Final_D(s)\iff s.pc\notin D\lor s.X\ne\mathrm{none}.\]
+
+\begin{definition}[Reach and Exec; \lean{Reach}, \lean{Exec}]\label{def:exec}
+Both $\Reach$ and $\Exec$ have type
+\[\Ty{Code}\times\Ty{Perm}\times\Ty{Domain}\times(\Ty{State}\to\Prop)\to(\Ty{State}\to\Prop).\]
+For fixed $c,P,D,Q$, $\Reach(c,P,D,Q)$ is the least inductively generated predicate on states closed under the following two rules.
+\begin{mathpar}
+\inferrule{Q(s)}{\Reach(c,P,D,Q)(s)}
+\and
+\inferrule{s.pc\in D \\ \exists s'.\,\Step(c,P,s,s') \\ \forall s'.\ \Step(c,P,s,s')\Rightarrow\Reach(c,P,D,Q)(s')}{\Reach(c,P,D,Q)(s)}
+\end{mathpar}
+We then define the total execution predicate by
+\[\Exec(c,P,D,Q)(s)\triangleq\Reach(c,P,D,\lambda t.\,\Final_D(t)\land Q(t))(s).\]
+\end{definition}
+
+Because $\Reach$ is inductive, $\Exec(c,P,D,Q)(s)$ requires that every permitted execution from $s$ progresses until it reaches a final state after finitely many steps and that $Q$ holds at that state. In particular, a nonfinal state cannot be stuck. This property concerns the permitted-step model; Theorem~\ref{thm:hw} subsequently transfers it to hardware steps under additional assumptions. Every choice of the environment (how many bytes a \code{write} accepts, what a \code{read} returns) is covered. The formal development proves monotonicity, sequential composition into a larger domain and permission (\lean{Reach.bind}), invariants, a loop rule with a decreasing measure, and a frame property, by which memory outside the writable bytes of $P$ is unchanged (\lean{VerifiedImg.frame}).
+
+\begin{definition}[Partial execution; \lean{ReachP}, \lean{ExecP}]\label{def:execp}
+The type of $\mathrm{ReachP}$ is $\Ty{Code}\times\Ty{Perm}\times\Ty{Domain}\times(\Ty{State}\to\Prop)\times\N\to(\Ty{State}\to\Prop)$. Fix $c,P,D,Q$ and abbreviate its value at index $n$ by $R_n(s)$. Its recursive equations are
+\[
+\begin{aligned}
+R_0(s)&\iff\top,\\
+R_{n+1}(s)&\iff Q(s)\lor\big(s.pc\in D\land (\exists t.\ \Step(c,P,s,t))\\
+&\hspace{27mm}\land (\forall t.\ \Step(c,P,s,t)\Rightarrow R_n(t))\big).
+\end{aligned}
+\]
+The partial execution predicate has the same type as $\Exec$ and is defined by
+\[\begin{aligned}\Exec^{\mathrm p}(c,P,D,Q)(s)\iff{}&\forall n\in\N.\\ &\mathrm{ReachP}(c,P,D,\\ &\quad\lambda t.\ \Final_D(t)\land Q(t),n)(s).\end{aligned}\]
+\end{definition}
+
+This predicate asserts safety of every finite prefix and the postcondition whenever execution reaches a final state. It does not require termination. For example, a valid jump to itself inside $D$ satisfies $\Exec^{\mathrm p}$ by induction on the index, but does not satisfy $\Exec$ if no final state is reached.
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[>=Latex, node distance=7mm and 13mm, every node/.style={font=\small}, b/.style={draw,rounded corners,align=center,inner sep=5pt}]
+\node[b] (s) {State and Code\\Def.~\ref{def:state}};
+\node[b,right=of s] (p) {Permission\\Def.~\ref{def:perm}};
+\node[b,below=of s] (h) {Hardware step\\Def.~\ref{def:hwstep}};
+\node[b,right=of h] (st) {Permitted step\\Def.~\ref{def:step}};
+\node[b,below=of st] (e) {Reach and Exec\\Def.~\ref{def:exec}};
+\node[b,right=of e] (ep) {ReachP and ExecP\\Def.~\ref{def:execp}};
+\draw[->] (s)--(h); \draw[->] (s)--(st); \draw[->] (p)--(st); \draw[->] (st)--(e); \draw[->] (st.east)-| (ep.north); \draw[->,dashed] (e)--node[above,font=\scriptsize]{implies} (ep);
+\end{tikzpicture}
+\caption{The concrete definitions share the instruction semantics. The permitted step additionally uses the fixed image and permission. Total execution implies partial execution. The hardware connection requires the hypotheses of Theorem~\ref{thm:hw}.}
+\Description{A dependency graph for the concrete semantics.}
+\end{figure*}
+
+\subsection{The meaning of capabilities}
+\begin{definition}[Footprint, validity; \lean{Cap.fp}, \lean{Cap.valid}]\label{def:valid}
+Let $\Ty{TokenMeanings}=\Ty{TokenName}\to\Ty{TokDef}$ and $\Ty{TokenFootprints}=\Ty{TokenName}\to\List(\Ty{Region})$. Token definitions are specified in Definition~\ref{def:tok}. Fix $T\in\Ty{TokenMeanings}$, $F\in\Ty{TokenFootprints}$ and $\iota\in\Ty{Val}$. We view footprints as address sets, with type $\fp_{\iota,F}:\Ty{Cap}\to\mathcal P(\W)$. In the following formulas we use integer intervals as shorthand for their word addresses when the byte capability is valid. The exact representation of footprints for invalid capabilities is not needed for these explanations and is determined by the Lean definition. For valid byte capabilities this interval never wraps. Define
+\[
+\begin{gathered}\fp_{\iota,F}(\psi\Rightarrow\kappa)=\\[-2pt]\begin{cases}
+\emptyset&\iota\not\models\psi,\\
+[\ev{b}{\iota},\ev{b}{\iota}+\ev{n}{\iota})&\substack{\iota\models\psi,\\ \kappa=\bytes{b}{n}{m}\ldots},\\
+A(F(t))&\iota\models\psi,\ \kappa=\mathsf{tok}(t).\end{cases}\end{gathered}
+\]
+The relation $\Valid_{T,\iota,F}:\Ty{Memory}\times\Ty{Cap}\to\Prop$ is defined using an auxiliary predicate $V$ on capability kinds.
+\[
+\Valid_{T,\iota,F}(M,\psi\Rightarrow\kappa)\iff(\iota\not\models\psi)\lor V(M,\kappa).
+\]
+For a byte capability $k_b$ with eight-byte fields $(k_j,e_j)$, let $b_0=\ev{b}{\iota}$ and $n_0=\ev{n}{\iota}$. Then
+\[
+\begin{aligned}
+V(M,k_b)\iff{}&0\le b_0\land0\le n_0\land b_0+n_0\le B\\
+&\land\bigwedge_j\big(k_j+8\le n_0\land8\mid(b_0+k_j)\\
+&\quad\land\mathrm{load}_{64}(M,b_0+k_j)\models_\iota\inttype{e_j}\big)\\
+&\land( k_b.\mathit{heap}\Rightarrow\\ &\qquad T(\mathsf{Heap}).\mathit{unit}(F(\mathsf{Heap}),(b_0,n_0))).\\
+V(M,\mathsf{tok}(t))\iff{}&T(t).\mathit{inv}(F(t),M).
+\end{aligned}
+\]
+Here $\mathrm{load}_{64}$ reads eight consecutive bytes as a word. For a byte field the conjunct is instead $k_j+1\le n_0\land\un{M(b_0+k_j)}=\ev{e_j}{\iota}$, and for a 32-bit field it is $k_j+4\le n_0\land4\mid(b_0+k_j)\land-2^{31}\le\ev{e_j}{\iota}<2^{31}$ with $\mathrm{load}_{32}(M,b_0+k_j)\equiv\ev{e_j}{\iota}\pmod{2^{32}}$ (\lean{Cap.Field.holds}). The range conditions ensure that the indicated byte addresses are representable, and the field conditions connect the memory contents to Definition~\ref{def:hasint}.
+\end{definition}
+
+A field is a fact about memory contents rather than a permission. Therefore, using an address stored in a field requires a separate capability for the bytes to which it points. A structure holding a pointer and a length is therefore a capability with two fields next to a second capability for the buffer.
+
+\begin{definition}[Token meaning; \lean{TokDef}]\label{def:tok}
+A token meaning $t_d\in\Ty{TokDef}$ comprises the following two relations and a proof of locality.
+\[
+\begin{aligned}
+t_d.\mathit{inv}&:\List(\Ty{Region})\times\Ty{Memory}\to\Prop,\\
+t_d.\mathit{unit}&:\List(\Ty{Region})\times\Ty{Region}\to\Prop.
+\end{aligned}
+\]
+The locality proof establishes
+\[
+\begin{aligned}&\forall R,M,M'.\quad\big(\forall a\in A(R).\ M(a)=M'(a)\big)\\ &\quad\land t_d.\mathit{inv}(R,M)\Rightarrow t_d.\mathit{inv}(R,M').\end{aligned}
+\]
+The unit relation describes the live allocation units for the given footprint and is empty by default. The allocator's token is named $\mathsf{Heap}$.
+\end{definition}
+
+\begin{definition}[Separation; \lean{Separated}]\label{def:sep}
+The separation predicate has type $\Ty{Val}\times\Ty{TokenFootprints}\times\List(\Ty{Cap})\to\Prop$. For $C=[\kappa_1,\ldots,\kappa_m]$, define
+\[
+\begin{aligned}\Sep_{\iota,F}(C)\iff{}&\forall i,j\in\{1,\ldots,m\}.\\ &(i\ne j\land\mathrm{exclusive}(\kappa_i))\\ &\Rightarrow\fp_{\iota,F}(\kappa_i)\cap\fp_{\iota,F}(\kappa_j)=\emptyset.\end{aligned}
+\]
+Because the ordered pairs include both orientations, an overlap is forbidden whenever either capability is exclusive. Read-only footprints may overlap each other.
+\end{definition}
+
+Separation removes the need to analyze aliases between exclusive and other held capabilities because a store through an exclusive capability cannot modify the bytes or fields of any other held capability.
+
+\subsection{The meaning of signatures}\label{sec:meaning}
 For a state $s$, define $S_K(s)=[\un{s.R(\mathit{sp})}-K,\un{s.R(\mathit{sp})})$ as the stack region below the entry stack pointer. We use the same notation for its region representation when constructing permissions.
 
 \begin{definition}[Pre, Perm, Post; \lean{Sig.Pre}, \lean{Sig.spec}, \lean{Sig.Post}]\label{def:prepost}
@@ -606,8 +563,6 @@ The exit condition is
 \end{definition}
 
 The precondition checks that the input registers and capabilities match the signature. The permission fixes the concrete bytes that may be accessed throughout execution. The postcondition checks the output registers and returned capabilities. Its existential valuation assigns result variables, while its existential footprint map permits changes in token ownership. The pool and unit-frame conditions constrain these changes so that a function cannot acquire unrelated memory or invalidate an unrelated live allocation unit.
-\paragraph{Example.} Suppose an allocator borrows a Heap token whose footprint is $[1024,2048)$ and gives a writable block $[1024,1040)$. The block lies in the original pool, and the remaining token footprint can exclude the new allocation. In contrast, giving a block at $[4096,4112)$ violates the pool condition. This example illustrates only the footprint constraints; the chosen token invariant and allocation-unit relation must also hold.
-
 
 The pool condition supports sound ownership transfer because every byte handed out comes from a consumed capability or a borrowed token. Consequently it cannot overlap a capability that the caller continues to hold independently. The unit frame supports an allocator contract in the following way. \code{malloc} gives a fresh unit cut from the pool of the borrowed $\mathsf{Heap}$, \code{free} takes a whole live unit (its take clause is valid at entry), and the units held by others survive both. Memory outside the writable bytes is unchanged on return. This is not part of $\Post$ because it follows from the step relation (\lean{VerifiedImg.frame}).
 
@@ -644,7 +599,6 @@ Finally, $\VI:\Ty{Code}\times\Ty{Domain}\times\W\times\Ty{Spec}(\alpha)\to\Prop$
 \end{definition}
 
 The definition requires every execution from an admissible entry state to terminate safely. On normal return, the PC must equal the original return address, the preserved registers must retain their original values, and the postcondition must hold. A process exit is a distinct successful completion case and does not require the normal-return postcondition. For example, a function returning through an incorrect register fails $\Done_{sp}$ unless the resulting PC coincides with the original return address or the process has exited.
-
 
 \begin{definition}[Meaning of a signature; \lean{Typed.Meets}, \lean{MeetsP}]\label{def:meets}
 For a fixed token interpretation $T$, set $\alpha=\Ty{Val}\times\Ty{TokenFootprints}$. The specification $sp=\sigma.\mathrm{spec}(T)$ is determined by
@@ -686,22 +640,66 @@ The partial meaning $\MeetsP$ replaces $\Exec$ by $\Exec^{\mathrm p}$ in the las
 \Description{A dependency graph connecting signatures to the semantic correctness judgment.}
 \end{figure}
 
-
 $\Meets$ mentions no checker. It says of the code at $e$ in image $c$, with code region $D$: from every entry satisfying the precondition, every execution stays in $D$ until it returns or the process exits, never gets stuck, touches only the bytes of the signature's capabilities and its own stack, terminates, and returns with the preserved registers and the postcondition. The same definition is the target of the checker and of a hand proof of an unsafe function. It can also be used as an explicit hypothesis for an assumed contract. A total meaning implies the partial one (\lean{Meets.toP}).
-
-\begin{example}[Signature of \code{sum}]\label{ex:sig}
-In Fig.~\ref{fig:sum}, $X_{\mathrm{in}}=\{\rho,n\}$, $\Gamma_{\mathrm{in}}=\{a_0\mapsto\rho,\ a_1\mapsto n\}$, $\mathcal{B}=\{\top\Rightarrow\bytes{\rho}{8n}{ro}\}$ with no fields, $\mathcal{T}=\mathcal{G}=\emptyset$, $\psi_{\mathrm{pre}}=8\mid\rho$, $X_{\mathrm{out}}=\{r\}$, $\Gamma_{\mathrm{out}}=\{a_0\mapsto r\}$, $\psi_{\mathrm{post}}=\top$, $K=0$.
-\end{example}
 
 \begin{example}[Meaning of \code{sum}]\label{ex:meets}
 $\Pre$ requires $\un{s.R(a_0)}\equiv\ev{\rho}{\iota}\pmod B$, $\un{s.R(a_1)}\equiv\ev{n}{\iota}\pmod B$, $8\mid\rho$, $0\le\rho$, $0\le 8n$, $\rho+8n\le B$. $\Perm$ makes $[\rho,\rho+8n)$ readable and nothing writable ($K=0$). $\Meets$ for \code{sum} therefore states that every execution reads only $[\rho,\rho+8n)$, writes no memory, terminates, and returns to $\mathit{ra}$ with the preserved registers intact.
 \end{example}
 
+\subsection{From the model to the hardware step}\label{sec:hw}
+\begin{claim}[Hardware; \lean{VerifiedImg.hw}]\label{thm:hw}
+Let $\VI(c,D,e,\mathit{sp})$, $\Entry_D(e,s)$, $\mathit{pre}(a,s)$, memory of $s$ hold the image $c$ (\lean{Code.Loaded}), no writable byte of $\mathit{perm}(a,s)$ lie in the image (\lean{Protected}), and $4\mid c.\mathit{base}$. At every state $t$ reached by a $\HwStep$-execution from $s$ within $D$, if $t.pc\in D$ and $t.\mathit{exit}=\mathrm{none}$, a hardware step exists and every hardware step from $t$ is a $\Step(c,\mathit{perm}(a,s))$ step. Each execution that leaves $D$ or exits satisfies $\Done(a,s)$ at its final state. No infinite $\HwStep$-execution stays in $D$.
+\end{claim}
+
+Under the callee and domain hypotheses of Theorem~\ref{thm:check}, acceptance establishes $\Meets$. By Definition~\ref{def:meets}, this is precisely $\VI$ for the interpreted signature. When the image is loaded, protected and aligned as required by Theorem~\ref{thm:hw}, this property transfers to the hardware-step model. Consequently, the final guarantee concerns the loaded machine code within the modeled instruction semantics, rather than a proof of agreement with physical hardware.
+
 %======================================================================
-\section{Typing rules}\label{sec:rules}
+\section{Type checking}\label{sec:typecheck}
+This section gives the checker. Every side condition is an entailment between linear constraints (Section~\ref{sec:entail}). The typing rules relate state types (Section~\ref{sec:rules}). The checker applies the rules to an untrusted record of state types on the decoded image (Section~\ref{sec:checker}).
+
+\subsection{Entailment}\label{sec:entail}
+The checker must establish entailments $\Psi\ent\psi$, which require every valuation satisfying $\Psi$ to satisfy $\psi$. The checker attempts to establish them by refuting $\Psi\land\lnot\psi$.
+
+\begin{definition}[Certificates; \lean{Cert}, \lean{Query.check}]\label{def:cert}
+Let $\Ty{Lin}=\Ty{IExpr}$, where a form $l=c+\sum_j a_jx_j$ represents the inequality $l\ge0$. A certificate is a finite list of instructions of three kinds. The operands of a combination or tightening instruction refer to earlier steps.
+\[
+\begin{aligned}
+\Ty{CertStep}::={}&\mathsf{hyp}(j)\mid\mathsf{add}(j,k,p,q)\mid\mathsf{tighten}(j),\\
+&j,k,p,q\in\N,\qquad \Ty{Cert}=\List(\Ty{CertStep}).
+\end{aligned}
+\]
+For hypotheses $H\in\List(\Ty{Lin})$, the step evaluator checks indices and computes forms using the following rules.
+\begin{mathpar}
+\inferrule{l\in H}{l\ge0}\and
+\inferrule{l_1\ge0\\ l_2\ge0\\p,q\in\N}{pl_1+ql_2\ge0}\and
+\inferrule{c+\sum_j a_jx_j\ge0\\g=\gcd_j(a_j)>0}{\lfloor c/g\rfloor+\sum_j(a_j/g)x_j\ge0}
+\end{mathpar}
+Let $\mathrm{evalCert}(H,cs)$ denote the optional list of resulting forms. The refutation predicate holds when evaluation succeeds and at least one resulting form is a negative constant.
+\[\mathrm{Refutes}(H,cs)\iff\exists L.\ \mathrm{evalCert}(H,cs)=L\land\exists k\in\Z_{>0}.\ -k\in L.\]
+A query has type $\Ty{Query}=\List(\Ty{Constr})\times\Ty{Constr}$, and its semantics is
+\[\Psi\ent\psi\iff\forall\iota\in\Ty{Val}.\ \iota\models\Psi\Rightarrow\iota\models\psi.\]
+To verify this judgment, the checker converts $\Psi\land\lnot\psi$ into disjunctive normal form and linearizes each disjunct. Divisibility $c\mid e$ becomes $e=cq$, while its negation becomes $e=cq+r$ with $1\le r\le c-1$, using fresh variables. Equalities are represented by two inequalities. These transformations preserve satisfiability under extension of valuations. Write $[H_1,\ldots,H_m]$ for the resulting list of lists of linear forms. The Boolean checker satisfies
+\[\begin{aligned}&\mathrm{check}((\Psi,\psi),cs)=\mathit{true}\\ &\iff |cs|=m\land\forall j\in\{1,\ldots,m\}.\\ &\qquad\mathrm{Refutes}(H_j,cs_j).\end{aligned}\]
+The certificate syntax here describes the mathematical operations rather than the exact serialization of Lean constructors.
+\end{definition}
+
+\begin{claim}[Soundness of entailment; \lean{Query.check\_sound}, \lean{Query.decide\_sound}]\label{thm:entail}
+If $\mathrm{check}(q,\mathit{cs})$, then every valuation satisfying the hypotheses of $q$ satisfies its goal. Consequently $\mathrm{decide}(q)$, which runs an untrusted Fourier--Motzkin search for certificates and checks them, satisfies $\mathrm{decide}(q)=\mathit{true}\Rightarrow\Psi\models\psi$.
+\end{claim}
+\begin{proof}[Proof sketch]
+Each step derives a form that is non-negative under every valuation of the extended variables satisfying the disjunct; tightening is sound because the left side is an integer. A negative constant is then a contradiction. The fresh-variable translation preserves satisfiability under an extension of the valuation (\lean{linsOf\_sound}), and the DNF covers every model of the formula (\lean{Constr.dnf\_complete}).
+\end{proof}
+
+The search is incomplete because it stops when it reaches its fuel or size limits. Incompleteness can only cause a rejection. The checker's entailment $\tau\ent\psi$ (\lean{STy.ent}) passes to $\mathrm{decide}$ the hypotheses of $\tau$ that share variables with $\psi$, directly or through other hypotheses; dropping hypotheses is sound.
+
+\begin{example}[The \code{beqz} edge of \code{sum}]\label{ex:beq}
+On the fall-through edge of \code{beqz a1} the checker adds $\lnot(n\eqB0)$. With $0\le 8n$ and $\rho+8n\le B$ from the capability and $\rho\ge0$, it proves $1\le n$: the four constraints refute $n\le0$ after the divisibility literal is linearized as $n=Bq+r$, $1\le r\le B-1$.
+\end{example}
+
+\subsection{Typing rules}\label{sec:rules}
 A function is checked against a \emph{record} $H$ that assigns a state type to each instruction index (Section~\ref{sec:checker}). A rule takes the type $\tau=H(k)$ before the instruction at $k$ to a type $\tau'$ for each successor $k'$, written $\tau\triangleright_i\tau'$; the checker then requires the edge condition $\mathrm{edge}(k,\tau',k')$ of Definition~\ref{def:edge}. Fresh variables are taken above every variable of $\tau$. We write $\tau[r\mapsto e]$ for $\tau$ with $\Gamma(r)=e$ (writes to $x_0$ are ignored), and $\tau\,{+}\,\psi$ for $\tau$ with $\psi$ added to $\Psi$.
 
-\subsection{Arithmetic}
+\subsubsection{Arithmetic}
 \begin{mathpar}
 \inferrule[Addi]{\Gamma(r_s)=e}{\tau\triangleright_{\mathtt{addi}\ r_d,r_s,c}\tau[r_d\mapsto e+c]}
 \and
@@ -715,7 +713,7 @@ A function is checked against a \emph{record} $H$ that assigns a state type to e
 
 \emph{Soundness} (\lean{Fn.arith\_sound}). If $R(r_s)\models_\iota\inttype{e}$, then $R(r_s)+c\models_\iota\inttype{e+c}$ because the type is a congruence modulo $B$ and machine addition is addition modulo $B$; similarly for the other exact rules (\lean{hasInt\_add}, \lean{hasInt\_smul}, \lean{hasInt\_shl}). For a fresh $x$, the valuation is extended by $\iota(x)=\un{R'(r_d)}$, which satisfies $0\le x<B$ and changes no other variable, so all of $\Psi$ still holds.
 
-\subsection{Branches}
+\subsubsection{Branches}
 \begin{mathpar}
 \inferrule[Bltu]{\Gamma(r_1)=e_1 \\ \Gamma(r_2)=e_2}{\tau\triangleright^{\mathrm{taken}}\tau\,{+}\,u(e_1)<u(e_2) \\ \tau\triangleright^{\mathrm{fall}}\tau\,{+}\,u(e_2)\le u(e_1)}
 \and
@@ -725,7 +723,7 @@ A function is checked against a \emph{record} $H$ that assigns a state type to e
 
 \emph{Soundness} (\lean{Fn.branch\_sound}). $\un{R(r_j)}$ is the unique value in $[0,B)$ congruent to $\ev{e_j}{\iota}$, so it equals the value of $u(e_j)$ under the valuation extended by the representative's fresh variable; \code{bltu} compares exactly these values. \code{beq} compares words, which are equal iff their values are congruent modulo $B$.
 
-\subsection{Memory}
+\subsubsection{Memory}
 \begin{definition}[Access condition; \lean{Fn.inCap}, \lean{Fn.addr}]\label{def:access}
 For $\tau\in\Ty{STy}$, $a\in\Ty{IExpr}$, byte width $w\in\N$, access mode $m_a\in\Ty{Mode}$, and a held byte capability $h$ whose underlying capability is $\psi\Rightarrow\bytes{b}{n}{m}$ with possible fields and heap mark, define
 \[
@@ -747,7 +745,7 @@ The entailment in parentheses treats the three arithmetic conditions as a single
 \end{mathpar}
 Here $\mathrm{range}_w(x)$ is $0\le x<2^{8w}$ for unsigned loads and $-2^{8w-1}\le x<2^{8w-1}$ for signed ones. $\mathrm{upd}$ keeps a field only if $\tau$ proves it disjoint from $[a,a+w)$, and an 8-byte store at constant offset $k$ replaces field $k$ with the stored register's expression. Accesses to declared stack slots at $\mathit{sp}+j$ copy expressions between $\Gamma$ and $\Phi(j)$. \textsc{LoadField} has analogues for the narrower fields: \code{lw} of a field $k{:}\mathsf{i32}(e)$ gives $e$, and \code{lwu} gives $e$ modulo $2^{32}$.
 
-\emph{Soundness} (\lean{Fn.load\_sound}, \lean{Fn.store\_sound}, \lean{inCap\_sound}). By validity of $\kappa$, $0\le\ev{b}{\iota}$ and $\ev{b}{\iota}+\ev{n}{\iota}\le B$, so the entailed inequalities place $\ev{a}{\iota}$ and $\ev{a}{\iota}+w$ in $[0,B]$: the effective address computed by the machine modulo $B$ equals $\ev{a}{\iota}$, and every byte of the access lies in $\fp(\kappa)$. By the invariant (I7 below), $\fp(\kappa)$ is readable, and writable if $\kappa$ is exclusive, under the function's permission; with $w\mid a$ the step exists (progress). A load changes only $r_d$. A store changes only bytes of $\fp(\kappa)$; by separation (I5) no other held capability's footprint meets them, so their fields and token invariants are unchanged (by locality of token meanings); fields of $\kappa$ itself are kept only when proved disjoint.
+\emph{Soundness} (\lean{Fn.loadE\_sound}, \lean{Fn.storeE\_sound}, \lean{inCap\_sound}). By validity of $\kappa$, $0\le\ev{b}{\iota}$ and $\ev{b}{\iota}+\ev{n}{\iota}\le B$, so the entailed inequalities place $\ev{a}{\iota}$ and $\ev{a}{\iota}+w$ in $[0,B]$: the effective address computed by the machine modulo $B$ equals $\ev{a}{\iota}$, and every byte of the access lies in $\fp(\kappa)$. By the invariant (I7 below), $\fp(\kappa)$ is readable, and writable if $\kappa$ is exclusive, under the function's permission; with $w\mid a$ the step exists (progress). A load changes only $r_d$. A store changes only bytes of $\fp(\kappa)$; by separation (I5) no other held capability's footprint meets them, so their fields and token invariants are unchanged (by locality of token meanings); fields of $\kappa$ itself are kept only when proved disjoint.
 
 \begin{example}[The load of \code{sum}]\label{ex:load}
 At $k=2$, $\Gamma(a_0)=\rho+8n-8m$ and $\Psi\ni 8\mid\rho,\ 1\le m\le n$. The access condition for \code{ld a3, 0(a0)} with the borrowed capability is
@@ -757,7 +755,7 @@ At $k=2$, $\Gamma(a_0)=\rho+8n-8m$ and $\Psi\ni 8\mid\rho,\ 1\le m\le n$. The ac
 which the certificate checker proves. The capability has no fields, so \code{a3} receives a fresh $x$ with $0\le x<B$.
 \end{example}
 
-\subsection{Control flow and subtyping}
+\subsubsection{Control flow and subtyping}
 \begin{definition}[Subtyping; \lean{STy.sub}]\label{def:subtype}
 A substitution is a finite partial map $\theta\in\Ty{Subst}=\Ty{Var}\rightharpoonup\Ty{IExpr}$. It acts on expressions and constraints by replacing bound variables, leaving other variables unchanged. Subtyping has type $\Ty{STy}\times\Ty{Subst}\times\Ty{STy}\to\Prop$. Write $\tau=(\Gamma,\Psi,C,\Phi,d)$ and $\tau'=(\Gamma',\Psi',C',\Phi',d')$. For held capabilities define $\mathrm{Match}_\tau(h,\theta,h')$ to mean that the identities and origins agree and that the following conditions hold. The target guard implies the source guard under $\tau$ after substitution. Byte capabilities must have the same mode and heap mark, provably equal base and length, and every target field must have a matching source field at the same offset with a congruent expression. Token capabilities must have the same token name. With this predicate the subtyping judgment is
 \[
@@ -771,9 +769,6 @@ A substitution is a finite partial map $\theta\in\Ty{Subst}=\Ty{Var}\rightharpoo
 \]
 For byte capabilities the matching entailments include $\tau\ent\theta\psi'\Rightarrow\psi$, $\tau\ent b=\theta b'$, and $\tau\ent n=\theta n'$. Matching fields require $\tau\ent e\eqB\theta e'$ at each target offset.
 \end{definition}
-
-\paragraph{Example.} If $\Gamma(a_0)=x+8$ and $\Psi$ entails $x=0$, then a target state type requiring $\Gamma'(a_0)=8$ can be reached with the empty substitution, provided its remaining components meet the subtyping conditions. A target that additionally requires an unavailable writable capability cannot be justified by this argument.
-
 
 Facts, registers, capabilities, and slots of $\tau$ not mentioned in $\tau'$ are dropped. This is weakening.
 
@@ -807,16 +802,16 @@ The record at the head $k=2$ is
 with the loop $L=(2,6,\{m\},m)$. On the entry edge from $k=1$, $\theta=\{m\mapsto n\}$ and Example~\ref{ex:beq} supplies $1\le n$. On the back edge from \code{bnez} at $k=6$, $\Gamma(a_1)=m-1$, $\Gamma(a_0)=\rho+8n-8m+8$, the branch adds $\lnot(m-1\eqB0)$, and $\theta=\{m\mapsto m-1\}$; the obligations are $1\le m-1\le n$, $0\le m$, and $m-1<m$.
 \end{example}
 
-\subsection{Frames}
+\subsubsection{Frames}
 A function may declare a frame $\mathit{Fr}=(F,\mathit{slots},\mathit{addr})$ with $16\mid F$, $F\le K$, 8-byte save slots, and address-taken ranges, pairwise disjoint inside $[0,F)$.
 \begin{mathpar}
 \inferrule[Push]{d=0 \\ \Gamma(\mathit{sp})=e \\ \tau\ent F\le e}{\tau\triangleright_{\mathtt{addi}\ \mathit{sp},\mathit{sp},-F}\tau'}
 \and
 \inferrule[Pop]{d=F \\ \Gamma(\mathit{sp})=e \\ \text{frame ranges held}}{\tau\triangleright_{\mathtt{addi}\ \mathit{sp},\mathit{sp},F}\tau''}
 \end{mathpar}
-where $\tau'$ sets $\mathit{sp}\mapsto e-F$ and $d=F$ and adds a held $\bytes{e-F+o}{l}{rw}$ for each address-taken range $(o,l)$, and $\tau''$ sets $\mathit{sp}\mapsto e+F$, $d=0$, $\Phi=\emptyset$, and removes the frame's capabilities, each of which must be held exactly, as \textsf{rw}. The frame's capabilities must be returned at the instruction that raises $\mathit{sp}$, not only at the return, because a call after the epilogue would otherwise run with its stack over a capability still held (\lean{Sound/Frame*.lean}).
+where $\tau'$ sets $\mathit{sp}\mapsto e-F$ and $d=F$ and adds a held $\bytes{e-F+o}{l}{rw}$ for each address-taken range $(o,l)$, and $\tau''$ sets $\mathit{sp}\mapsto e+F$, $d=0$, $\Phi=\emptyset$, and removes the frame's capabilities, each of which must be held exactly, as \textsf{rw}. The frame's capabilities must be returned at the instruction that raises $\mathit{sp}$, not only at the return, because a call after the epilogue would otherwise run with its stack over a capability still held (\lean{Typed/Checker/Soundness/Frame}).
 
-\subsection{Calls, system calls, and returns}\label{sec:calls}
+\subsubsection{Calls, system calls, and returns}\label{sec:calls}
 A call to a callee $g$ with signature $\sigma_g$ at a known address (\code{jal ra}, or the compiler's pair \code{auipc t}; \code{jalr ra, lo(t)}, where \code{auipc} receives its exact value because the checked image fixes every address) checks, under an instantiation $\theta$ of $X_{\mathrm{in}}(\sigma_g)$ taken from the argument registers:
 \begin{mathpar}
 \inferrule[Call]{\forall(r,e)\in\Gamma_{\mathrm{in}}^g.\ \tau\ent\Gamma(r)\eqB\theta e \\ \tau\ent\theta\psi^g_{\mathrm{pre}} \\ d+K_g\le K \\
@@ -825,11 +820,7 @@ A call to a callee $g$ with signature $\sigma_g$ at a known address (\code{jal r
 \end{mathpar}
 A \textsf{borrow} or \textsf{take} clause $\bytes{b'}{n'}{m'}$ is lent from a held $\bytes{b}{n}{m}$ with $\tau\ent b\le\theta b'\land\theta b'+\theta n'\le b+n\land0\le\theta n'$, with $m=\mathsf{rw}$ if $m'=\mathsf{rw}$, a whole held \textsf{heap} unit for a \textsf{heap} clause, and fields of the clause present in the held capability; a take clause needs an exclusive capability that did not come from one of the caller's own borrows, and every borrow of the caller must still be held over its whole range at the call. A token clause is lent from the unique held capability of that name. $\mathrm{afterCall}$ keeps preserved registers and slots, gives the $\Gamma_{\mathrm{out}}^g$ registers their types with $X_{\mathrm{out}}^g$ renamed to fresh variables, makes every other caller-saved register a fresh word, adds $\rho\psi^g_{\mathrm{post}}$, and removes capabilities lent to take clauses. Here $\rho$ extends $\theta$ with the renaming of $X_{\mathrm{out}}^g$.
 
-An old field $[b+k,b+k+8)$ on a held capability is retained only when $\tau$ entails disjointness from every \textsf{rw} loan lent from that capability. For a loan $[\theta b',\theta b'+\theta n')$, the entailment is $\theta b'+\theta n'\le b+k\lor b+k+8\le \theta b'$. For each surviving byte capability, an unconditional borrow postcondition under $\rho$ supplies fields if its base has a nonnegative constant offset $d$ from the held base and the held length minus the returned length minus $d$ also normalizes to a nonnegative constant. Each field is installed at its offset increased by $d$. Earlier borrow clauses take precedence at duplicate field offsets. The identity, origin, guard, mode, and heap mark of the held capability are unchanged. Given capabilities are added with their fields substituted under $\rho$.
-
-\emph{Soundness} (\lean{Fn.afterCall\_inv}, \lean{Cap.restoreFields\_valid}). The callee's postcondition establishes field validity in the return memory. Substitution interprets those field values in the caller's extended valuation. Translating by $d$ preserves each field address, and containment ensures that each translated field fits, so the borrow rule can restore the field map without changing the footprint or ownership of the held capability.
-
-For a non-tail register call, the source register can have a symbolic type. The checker enumerates source words from the callee table, computing each resulting target with the instruction's offset and low-bit mask. A source word enters the candidate set only if the resulting target passes the call rule with the same pre-call state type and continuation. The checker then entails that the source register's word is in this set. The soundness proof selects the applicable call rule using the actual register value (\lean{Fn.callReg\_step}).
+Fields of held capabilities survive the call only where no \textsf{rw} loan can have changed them, and borrowed capabilities get back the exit fields of the callee's signature; Appendix~\ref{app:calls} gives the exact rule, its soundness argument, and register calls.
 
 \code{ecall} requires $a_7$ to be a known constant. For \code{exit} the run ends. For \code{write} and \code{read} of $[b,b+n)$ it requires $0\le n<B$ and a held capability covering the buffer (\textsf{rw} for \code{read}); afterwards $a_0$ is a fresh $x$ with
 \[
@@ -851,13 +842,9 @@ Fix the function description and signature. The predicate $\mathrm{RetOk}(\tau)$
 The shorthand subtyping judgment in the third line checks the output register types and postcondition. The predicate $\mathrm{BorrowReturn}$ requires every borrow clause $i$ to be matched by a held capability of origin $i$ that is a subtype of the exit form. The predicate $\mathrm{Transfers}$ holds when the signature gives capabilities or borrows tokens. The predicate $\mathrm{GiveMatch}$ requires each given capability to be matched by a distinct held exclusive capability that is not returned for a borrow. These conditions are checked for the instruction \code{jalr x0,0(ra)}.
 \end{definition}
 
-\paragraph{Example.} If the entry return address is represented by $v_{ra}$ but the type of $ra$ at a return is an unconstrained fresh variable, the return-address congruence cannot be established. The checker therefore rejects the return unless additional facts establish that it restores the original value.
-
-
 A tail call (\code{auipc t1}; \code{jalr x0}) is a call followed by the return condition of the caller, at depth $0$ with $\mathit{ra}$ the entry's.
 
-%======================================================================
-\section{The checker}\label{sec:checker}
+\subsection{The checker}\label{sec:checker}
 \begin{definition}[Function description; \lean{Fn}]\label{def:fn}
 A function description $f\in\Ty{Fn}$ is the tuple
 \[f=(\sigma,e,N,\mathit{rv},\mathcal L,H,\mathit{Fr},\mathit{pos},\mathit{callees}).\]
@@ -908,11 +895,13 @@ An unannotated index can be skipped because every accepted incoming edge require
 
 \paragraph{Example.} For the running function the record at index 2 asserts that the address register is $\rho+8n-8m$ and that $1\le m\le n$. The checker does not trust this assertion. It establishes the entry edge and the loop back edge using subtyping, then checks the load against the capability and the loop measure against the decrease condition.
 
-
-The checker runs on the decoded image, so the instructions checked are the instructions executed by the permitted-step semantics. It is an executable Lean function, evaluated by the kernel with \code{decide}.
+The checker runs on the decoded image, so the instructions checked are the instructions executed by the permitted-step semantics. It is an executable Lean function; the evaluation modes are described in Section~\ref{sec:trusted}.
 
 %======================================================================
-\section{The invariant}\label{sec:inv}
+\section{Soundness}\label{sec:soundness}
+This section proves that an accepted function meets its signature. The invariant $\Inv$ relates a machine state to a state type (Section~\ref{sec:inv}). It holds at entry, is preserved along every accepted edge, and gives the postcondition at the return; a ranking function gives termination (Section~\ref{sec:checksound}).
+
+\subsection{The invariant}\label{sec:inv}
 \begin{definition}[Invariant; \lean{Inv}]\label{def:inv}
 Fix $f$, $T$, an entry state $s_0$, entry valuation $\iota_0$, and entry footprints $F_0$. Let $P=\Perm_\sigma(\iota_0,F_0,s_0)$ and $S=S_K(s_0)$. These are fixed parameters of the invariant. The remaining arguments have type
 \[\Inv:\Ty{STy}\times\Ty{State}\times\Ty{Val}\times\Ty{TokenFootprints}\to\Prop.\]
@@ -951,7 +940,6 @@ The predicate $\mathrm{SlotOk}$ requires a declared slot of the frame at depth $
 \Description{A commuting-style diagram of the invariant, instruction rule, and edge check.}
 \end{figure*}
 
-
 I5 removes aliasing; I6 keeps save slots and the callees' stack out of every capability; I7 gives progress at accesses and, at the return, the pool condition. Table~\ref{tab:inv} lists what each part connects.
 
 \begin{table}[t]
@@ -973,8 +961,7 @@ I8 & frame geometry & frame rules, call stack bound\\
 \end{tabular}
 \end{table}
 
-%======================================================================
-\section{Soundness}\label{sec:soundness}
+\subsection{Soundness of the checker}\label{sec:checksound}
 Fix $f$ with $\chk(f,c)$, an entry state $s_0$ with $\Entry_D(e,s_0)$ and $\Pre_\sigma(T,\iota_0,F_0,s_0)$, and $P=\Perm_\sigma(\iota_0,F_0,s_0)$. The entry valuation $\iota_0^f$ extends $\iota_0$ with $v_r\mapsto\un{R_0(r)}$ for the preserved registers and the remaining entry variables (\lean{Fn.entryVal}). The lemmas below are stated for one function; calls are treated in Section~\ref{sec:compose}.
 
 \begin{lem}[Initialization; \lean{Fn.entry\_inv}]\label{lem:init}
@@ -995,7 +982,7 @@ Each condition of Definition~\ref{def:subtype} is an entailment from $\mathrm{hy
 If $\Inv(H(k),s,\iota,F)$ and $s.pc=\mathit{pc}_k$, then $s$ has a $\Step(c,P)$ successor (or, for a call, the callee's execution is safe and ends), and every successor $s'$, or every state in which the callee returns, satisfies $\Inv(\hat\tau,s',\iota',F')$ for the rule's output $\hat\tau$ towards $k'$ and an extension $\iota'$ of $\iota$ that agrees with it below the fresh variables; or $s'$ is final and satisfies $\Done$.
 \end{lem}
 \begin{proof}[Proof sketch]
-The proof proceeds by cases on the decoded instruction and applies the corresponding lemma. The cases are covered by \lean{Fn.arith\_sound} and \lean{Fn.arithExt\_sound} (arithmetic), \lean{Fn.branch\_sound}, \lean{Fn.load\_sound} and \lean{Fn.store\_sound} (Section~\ref{sec:rules}), the slot and frame lemmas (\lean{Fn.slotLoad\_sound}, \lean{Fn.slotStore\_sound}, \lean{Fn.framePop\_sound}), \lean{Fn.ecall\_step}, \lean{Fn.call\_step} (Section~\ref{sec:compose}), \lean{Fn.tail\_step}, and the return (Lemma~\ref{lem:ret}). The unit frame of $\Post$ is carried along the run by an auxiliary invariant over the $\mathsf{Heap}$ footprint relative to the entry (\lean{Fn.UnitFrame}).
+The proof proceeds by cases on the decoded instruction and applies the corresponding lemma. The cases are covered by \lean{Fn.arith\_sound} and \lean{Fn.arithExt\_sound} (arithmetic), \lean{Fn.branch\_sound}, \lean{Fn.loadE\_sound} and \lean{Fn.storeE\_sound} (Section~\ref{sec:rules}), the slot and frame lemmas (\lean{Fn.slotLoad\_sound}, \lean{Fn.slotStore\_sound}, \lean{Fn.framePop\_sound}), \lean{Fn.ecall\_step}, \lean{Fn.call\_step} (Section~\ref{sec:compose}), \lean{Fn.tail\_step}, and the return (Lemma~\ref{lem:ret}). The unit frame of $\Post$ is carried along the run by an auxiliary invariant over the $\mathsf{Heap}$ footprint relative to the entry (\lean{Fn.UnitFrame}).
 \end{proof}
 
 \begin{lem}[Edges; \lean{Fn.edgeOk\_sound}]\label{lem:edge}
@@ -1032,8 +1019,19 @@ The proof replaces the rank by the step index of $\Exec^{\mathrm p}$ (\lean{Fn.r
 For the nine words of \code{sum} as assembled by clang and the record of Example~\ref{ex:tau}, the kernel evaluates $\chk(f_{\mathtt{sum}},c)=\mathit{true}$, and Theorem~\ref{thm:check} yields the Lean theorem \lean{sum\_meets}: $\Meets(c,[(e,36)],e,T,\sigma_{\mathtt{sum}})$ for every $T$, the statement of Example~\ref{ex:meets}. It does not say that the returned value is the sum, which is a functional property for a separate proof that can now assume memory safety, the frame, and termination. Six faulty variants (a buffer one word short, no alignment fact, a non-decreasing measure, a false fact in the record, an offset reading past the buffer, a return through \code{a1}) are rejected.
 \end{example}
 
+\subsection{What is trusted}\label{sec:trusted}
+The interpretation of Theorem~\ref{thm:check} depends on the definitions of the decoder and instruction semantics, the system-call relation, $\Step$, $\Reach$, $\Exec$, $\VI$ (\lean{Isa}, \lean{Machine}, \lean{Env}, \lean{Step}, \lean{Spec}), and the type language and $\sem{\sigma}$ (\lean{Typed/Language}, \lean{Typed/Semantics}, \lean{ISA/RV64/Typed/SemPartial}) as well as on the Lean kernel. The record, loops, measures, instantiations, and the certificate search are hints, re-checked or checked. Everything uses only \lean{propext}, \lean{Classical.choice}, and \lean{Quot.sound}; no declaration of the soundness development uses \lean{sorry} or \lean{native\_decide}. When the tool evaluates $\chk$ on a particular program, it uses \lean{native\_decide} by default, which additionally trusts the Lean compiler; a kernel-only mode evaluates by kernel reduction and keeps the three axioms above. The remaining trust assumptions and limitations are as follows.
+\begin{itemize}
+\item The machine models are compared against reference tools by testing rather than by proof. For RV64, the decoder agrees with \code{llvm-mc} on 230,005 instruction words, and the semantics with QEMU and with the Sail RISC-V model~\cite{sailriscv} on 48 programs each. Signals, threads, other processes, and other system calls are outside the model. The AArch64 decoder and semantics are the unmodified vendored model of Section~\ref{sec:isas}; the Armv7E-M model is tested against \code{qemu-arm} and was independently audited.
+\item Hypotheses in $\mathcal E$ (assumed contracts) and token meanings are trusted as stated.
+\item Functions accepted only by the Rust checker (Section~\ref{sec:impl}) rely on that checker; its ledger marks them \emph{checked}, and marks \emph{proved} only programs for which Theorem~\ref{thm:prog} was obtained in Lean.
+\end{itemize}
+
 %======================================================================
-\section{Calls and programs}\label{sec:compose}
+\section{Compositional verification}\label{sec:compose}
+Theorem~\ref{thm:check} is conditional on the callees. This section discharges that condition for calls within a program, and states how unsafe functions enter as hypotheses of the same form.
+
+\subsection{Calls and programs}
 \begin{lem}[Calls; \lean{Fn.callee\_pre}, \lean{Fn.afterCall\_inv}, \lean{Fn.call\_step}]\label{lem:call}
 If the call rule accepts a call of $g$ at $k$ and $\Inv(H(k),s,\iota,F)$, then the state after the jump satisfies $\Entry_{D_g}$ and $\Pre_{\sigma_g}$ under $\iota[\theta]$, and $\Perm_{\sigma_g}\le P$; and every state in which the callee returns, satisfying $\Done_g$ and the frame property, satisfies $\Inv(\mathrm{afterCall}(\tau,\sigma_g,\theta),s',\iota',F')$.
 \end{lem}
@@ -1054,9 +1052,6 @@ A program environment has type $\Ty{Env}=\List(\W\times\Ty{Sig}\times\Ty{Domain}
 The predicate $\mathrm{CalleesOk}$ requires every callee address and signature to occur in $\mathcal E$, with aligned entry address and domain disjoint from the instructions of $f$. The domain $D_f$ comprises the instructions of $f$ and the domains of its callees. The list constructor $::$ prepends one element. In particular a function may call an external function or a function checked earlier in the list, but cannot call a later function recursively.
 \end{definition}
 
-\paragraph{Example.} If $g$ is a leaf function and $f$ calls $g$, the list $[g,f]$ permits the checker to add the verified signature of $g$ to the environment before checking $f$. With an initially empty environment, the reverse order fails the callee lookup.
-
-
 \begin{claim}[Programs; \lean{Prog.check\_sound}]\label{thm:prog}
 If $\mathrm{Prog.check}(c,\mathcal E,f_1\dots f_m)$ and every $(a,\sigma,D)\in\mathcal E$ satisfies $\Meets(c,D,a,T,\sigma)$, then every entry of the extended environment does; in particular each $f_i$ meets its signature on its domain. For $\mathcal E=\emptyset$ the conclusion is unconditional (\lean{Prog.check\_sound\_closed}).
 \end{claim}
@@ -1064,8 +1059,7 @@ If $\mathrm{Prog.check}(c,\mathcal E,f_1\dots f_m)$ and every $(a,\sigma,D)\in\m
 Induction on the list, applying Theorem~\ref{thm:check} to each function with its callees taken from the environment built so far. The order excludes recursion because a function may call only functions earlier in the list or in $\mathcal E$.
 \end{proof}
 
-%======================================================================
-\section{Safe and unsafe functions}\label{sec:unsafe}
+\subsection{Safe and unsafe functions}\label{sec:unsafe}
 The environment $\mathcal E$ of Theorem~\ref{thm:prog} is where unsafe code enters. An unsafe function has a signature and a body that is not checked; its entry in $\mathcal E$ is a hypothesis $\Meets(c,D,a,T,\sigma)$, the same proposition the checker establishes for safe functions. Table~\ref{tab:evidence} lists the kinds of evidence for $\sem{\sigma}$. In the concrete syntax, \code{unsafe} marks such a contract for a function whose body is in the program, \code{extern} one for a function defined outside it, and a \code{fn} signature without a body declares a function checked in another file of the same program. Token meanings are where an unsafe module states what its private memory holds; locality (Definition~\ref{def:tok}) is the obligation that lets safe code carry a token across stores without knowing its meaning.
 
 \begin{table}[t]
@@ -1085,32 +1079,6 @@ Assumed contract & hypothesis in $\mathcal E$ & the contract\\
 \end{table}
 
 Code that the RV64 machine model of Section~\ref{sec:concrete} cannot execute (compressed or floating-point instructions, other system calls) has no $\Step$ successor, so a hypothesis $\Meets$ about it would be false; such code needs an environment step of its own, which the model does not yet have.
-
-%======================================================================
-\section{From the model to the hardware step}\label{sec:hw}
-\begin{claim}[Hardware; \lean{VerifiedImg.hw}]\label{thm:hw}
-Let $\VI(c,D,e,\mathit{sp})$, $\Entry_D(e,s)$, $\mathit{pre}(a,s)$, memory of $s$ hold the image $c$ (\lean{Code.Loaded}), no writable byte of $\mathit{perm}(a,s)$ lie in the image (\lean{Protected}), and $4\mid c.\mathit{base}$. At every state $t$ reached by a $\HwStep$-execution from $s$ within $D$, if $t.pc\in D$ and $t.\mathit{exit}=\mathrm{none}$, a hardware step exists and every hardware step from $t$ is a $\Step(c,\mathit{perm}(a,s))$ step. Each execution that leaves $D$ or exits satisfies $\Done(a,s)$ at its final state. No infinite $\HwStep$-execution stays in $D$.
-\end{claim}
-
-Under the callee and domain hypotheses of Theorem~\ref{thm:check}, acceptance establishes $\Meets$. By Definition~\ref{def:meets}, this is precisely $\VI$ for the interpreted signature. When the image is loaded, protected and aligned as required by Theorem~\ref{thm:hw}, this property transfers to the hardware-step model. Consequently, the final guarantee concerns the loaded machine code within the modeled instruction semantics, rather than a proof of agreement with physical hardware.
-
-\subsection{What is trusted}
-The interpretation of Theorem~\ref{thm:check} depends on the definitions of the decoder and instruction semantics, the system-call relation, $\Step$, $\Reach$, $\Exec$, $\VI$ (\lean{Isa}, \lean{Machine}, \lean{Env}, \lean{Step}, \lean{Spec}), and the type language and $\sem{\sigma}$ (\lean{Typed/Lang}, \lean{Typed/Sem}, \lean{Typed/SemPartial}) as well as on the Lean kernel. The record, loops, measures, instantiations, and the certificate search are hints, re-checked or checked. Everything uses only \lean{propext}, \lean{Classical.choice}, and \lean{Quot.sound}; no declaration of the soundness development uses \lean{sorry} or \lean{native\_decide}. When the tool evaluates $\chk$ on a particular program, it uses \lean{native\_decide} by default, which additionally trusts the Lean compiler; a kernel-only mode evaluates by kernel reduction and keeps the three axioms above. The remaining trust assumptions and limitations are as follows.
-\begin{itemize}
-\item The machine models are compared against reference tools by testing rather than by proof. For RV64, the decoder agrees with \code{llvm-mc} on 230,005 instruction words, and the semantics with QEMU and with the Sail RISC-V model~\cite{sailriscv} on 48 programs each. Signals, threads, other processes, and other system calls are outside the model. The AArch64 decoder and semantics are the unmodified vendored model of Section~\ref{sec:isas}; the Armv7E-M model is tested against \code{qemu-arm} and was independently audited.
-\item Hypotheses in $\mathcal E$ (assumed contracts) and token meanings are trusted as stated.
-\item Functions accepted only by the Rust checker (Section~\ref{sec:impl}) rely on that checker; its ledger marks them \emph{checked}, and marks \emph{proved} only programs for which Theorem~\ref{thm:prog} was obtained in Lean.
-\end{itemize}
-
-%======================================================================
-\section{Other instruction sets}\label{sec:isas}
-The definitions of Sections~\ref{sec:static}--\ref{sec:sigs} split into a part that does not mention a machine and a part that does. Index expressions, constraints, certificates, capabilities, validity, separation, and token meanings (\lean{Typed/Lang}, \lean{Typed/Capability}) are one definition, parameterized by the address width $w$ and the word size $k$ of an \textsf{int} field: $w=64$, $k=8$ for RV64 and AArch64, and $w=32$, $k=4$ for Armv7E-M. The machine state, the step relation $\Step$, the entry condition and the preserved registers of the calling convention, the system-call model, and the rules for instructions are per instruction set. Each instruction set defines $\Meets$ from these pieces as in Definition~\ref{def:meets}.
-
-\paragraph{Shared lowering.} An instruction set supplies an \lean{IsaLowering} (\lean{Shared/MOp}): an injective view of its state as a shared micro-operation state, a lowering of each instruction to a list of micro-operations (register updates by pure bit-vector expressions, loads, stores, flags, pc updates, branches, guards for the instruction's own fault conditions, opaque exact operations, and handoffs to the environment), and three proved obligations. \lean{lower\_exact} states that the instruction's step is the lowered run, for success and failure; \lean{lower\_access} that the permission judgment of a non-faulting run holds exactly when every access of its trace is allowed; and \lean{lower\_sys} that a handoff passes exactly the machine's state to the environment. A transfer over micro-operations is proved sound once (\lean{Generic.Transfer}); the AArch64 and Armv7E-M checkers interpret instructions through their lowerings and add instruction-set-specific abstract state (SIMD registers on AArch64, the IT state and flags on Armv7E-M).
-
-\paragraph{AArch64.} The decoder and semantics are the Google DeepMind model of Armv8.0-A, vendored unmodified, with an extension layer for instructions it lacks (currently dot product) that only decodes words the vendored model does not. The calling convention is AAPCS64: a function returns to the entry \code{x30} with \code{sp}, \code{x19}--\code{x29}, and the low halves of \code{v8}--\code{v15} as on entry. System calls (\code{svc~\#0}) are checked against a contract \lean{SysContract}, of which Linux is one instance; unlike RV64, the model records no event trace. Ordinary unaligned loads and stores succeed, as on Normal memory with alignment checking off. The meaning has total, partial, and external-callee forms (\lean{A64.Meets}, \lean{A64.MeetsFP}, \lean{A64.MeetsFA}), and the checker's soundness theorems are \lean{A64.Fn.check\_sound} and \lean{A64.Prog.check\_sound}, with a transfer to the hardware step (\lean{A64.VerifiedImg.hw}). The Lean checker covers scalar memory, loops, calls, partial functions, ownership transfer with heap units and tokens, and linked binaries.
-
-\paragraph{Armv7E-M (experimental).} The model fetches 16- and 32-bit Thumb-2 encodings for the ARMv7-M and ARMv7E-M (DSP) profiles; floating point, system instructions, exceptions, division by zero, and unaligned accesses have no step, so a checked function never reaches them. There is no system-call model. The soundness theorems are \lean{Armv7em.Fn.check\_sound} and \lean{Armv7em.Prog.check\_sound}, with \lean{Armv7em.VerifiedImg.hw}. The Lean checker covers scalar memory, loops with measures, direct calls, \textsf{int} fields of borrowed capabilities, and guarded borrows in a function's own signature; it rejects \textsf{take}, \textsf{give}, tokens, heap capabilities, and partial signatures, which the Rust checker accepts with a \emph{checked} rather than a \emph{proved} verdict.
 
 %======================================================================
 \section{Implementation}\label{sec:impl}
@@ -1136,6 +1104,15 @@ Rust checker, ledger, export & 10,471\\
 Table~\ref{tab:components} summarizes the development. Two checkers implement the rules. The \emph{Rust checker} reads assembly as compilers emit it, with signatures and annotations in assembler comments, so the same file goes to the assembler; it infers the record by one pass per function, decides entailments with its own Omega-test procedure~\cite{omega} over checked 128-bit integers (overflow or an exhausted budget answers ``not proved''), compares the instructions it checked with the words of the assembled object, links several files into a program, and exports each accepted function's description and record as a Lean module. The \emph{Lean checker} of Section~\ref{sec:checker} takes that export, re-checks it on the linked image, and, when every function of a closed program is accepted, the kernel's evaluation of $\mathrm{Prog.check}$ and Theorem~\ref{thm:prog} give a theorem per function; only then does the ledger record \emph{proved}. Both checkers decide the same rules, and a shared corpus of programs with expected verdicts, including one rejected case per rule, keeps them aligned.
 
 The Rust checker shares annotations, signatures, entailment, and the ledger across instruction sets; a target (\code{riscv64}, \code{aarch64}, \code{thumb}) fixes register names, the calling convention, and which checker and Lean module a file goes to. Several files are checked as one program: declarations must agree, every safe declaration needs a definition, and cycles through safe functions are rejected. A checked file can be tied to a relocatable object, so that its instructions, data, and relocations are exactly the object's, or to a linked executable, whose words the exported Lean module is checked against.
+
+\subsection{Other instruction sets}\label{sec:isas}
+The definitions of Sections~\ref{sec:static} and~\ref{sec:concrete} split into a part that does not mention a machine and a part that does. Index expressions, constraints, certificates, capabilities, validity, separation, and token meanings (\lean{Typed/Language}, \lean{Typed/Semantics/Capability}) are one definition, parameterized by the address width $w$ and the word size $k$ of an \textsf{int} field: $w=64$, $k=8$ for RV64 and AArch64, and $w=32$, $k=4$ for Armv7E-M. The machine state, the step relation $\Step$, the entry condition and the preserved registers of the calling convention, the system-call model, and the rules for instructions are per instruction set. Each instruction set defines $\Meets$ from these pieces as in Definition~\ref{def:meets}.
+
+\paragraph{Shared lowering.} An instruction set supplies an \lean{IsaLowering} (\lean{Machine/MOp}): an injective view of its state as a shared micro-operation state, a lowering of each instruction to a list of micro-operations (register updates by pure bit-vector expressions, loads, stores, flags, pc updates, branches, guards for the instruction's own fault conditions, opaque exact operations, and handoffs to the environment), and three proved obligations. \lean{lower\_exact} states that the instruction's step is the lowered run, for success and failure; \lean{lower\_access} that the permission judgment of a non-faulting run holds exactly when every access of its trace is allowed; and \lean{lower\_sys} that a handoff passes exactly the machine's state to the environment. A transfer over micro-operations is proved sound once (\lean{Machine.Transfer}); the AArch64 and Armv7E-M checkers interpret instructions through their lowerings and add instruction-set-specific abstract state (SIMD registers on AArch64, the IT state and flags on Armv7E-M).
+
+\paragraph{AArch64.} The decoder and semantics are the Google DeepMind model of Armv8.0-A, vendored unmodified, with an extension layer for instructions it lacks (currently dot product) that only decodes words the vendored model does not. The calling convention is AAPCS64: a function returns to the entry \code{x30} with \code{sp}, \code{x19}--\code{x29}, and the low halves of \code{v8}--\code{v15} as on entry. System calls (\code{svc~\#0}) are checked against a contract \lean{SysContract}, of which Linux is one instance; unlike RV64, the model records no event trace. Ordinary unaligned loads and stores succeed, as on Normal memory with alignment checking off. The meaning has total, partial, and external-callee forms (\lean{A64.Meets}, \lean{A64.MeetsFP}, \lean{A64.MeetsFA}), and the checker's soundness theorems are \lean{A64.Fn.check\_sound} and \lean{A64.Prog.check\_sound}, with a transfer to the hardware step (\lean{A64.VerifiedImg.hw}). The Lean checker covers scalar memory, loops, calls, partial functions, ownership transfer with heap units and tokens, and linked binaries.
+
+\paragraph{Armv7E-M (experimental).} The model fetches 16- and 32-bit Thumb-2 encodings for the ARMv7-M and ARMv7E-M (DSP) profiles; floating point, system instructions, exceptions, division by zero, and unaligned accesses have no step, so a checked function never reaches them. There is no system-call model. The soundness theorems are \lean{Armv7em.Fn.check\_sound} and \lean{Armv7em.Prog.check\_sound}, with \lean{Armv7em.VerifiedImg.hw}. The Lean checker covers scalar memory, loops with measures, direct calls, \textsf{int} fields of borrowed capabilities, and guarded borrows in a function's own signature; it rejects \textsf{take}, \textsf{give}, tokens, heap capabilities, and partial signatures, which the Rust checker accepts with a \emph{checked} rather than a \emph{proved} verdict.
 
 %======================================================================
 \section{Evaluation}\label{sec:eval}
@@ -1184,7 +1161,7 @@ One signature records an assumption of the code. \code{memmove} decides that two
 \paragraph{Execution as a test.} Independently of the proofs, every accepted function was run 300 times on an interpreter that enforces the permission of its signature, from random entry states satisfying the signature and with callees simulated by their contracts; no run faulted. The same interpreter faults on seven corpus functions the checker rejects for memory reasons.
 
 %======================================================================
-\section{Related work}\label{sec:related}
+\section{Related work and conclusion}\label{sec:related}
 \emph{Proof-carrying code and typed assembly.} Necula and Lee certified hand-tuned packet filters with safety proofs checked at load time~\cite{pcc96,pcc97}, the precedent for checking a recorded derivation rather than repeating a search. TAL~\cite{tal} types the output of a type-preserving compiler, and DTAL~\cite{dtal} adds linear integer index types; \sys's $\inttype{e}$ follows DTAL, defined modulo $2^{64}$ for a concrete 64-bit machine. Alias types~\cite{aliastypes} separate pointers from the permission to use them, as capabilities do here, and LTAL~\cite{ltal} types memory management with linear types. FunTAL~\cite{funtal} formalizes the boundary between a functional language and typed assembly; \sys's boundary is between checked and unchecked machine code. These systems are proved sound against abstract machines; \sys's soundness is a machine-checked theorem about an instruction-set semantics.
 
 \emph{Isolation.} Software fault isolation~\cite{sfi}, Native Client~\cite{nacl}, and RockSalt~\cite{rocksalt}, which verifies a sandbox checker against an x86 model, confine a whole module. PREVAIL~\cite{prevail} checks eBPF extensions by abstract interpretation, and the Linux verifier's range analysis has been verified~\cite{ebpfrange}. They establish isolation, not per-function contracts with ownership transfer.
@@ -1193,9 +1170,7 @@ One signature records an assumption of the code. \code{memmove} decides that two
 
 \emph{Machine-code verification.} Decompilation into logic~\cite{myreen}, translation validation of seL4~\cite{sel4tv}, and Islaris~\cite{islaris} over Sail models~\cite{sail} prove functional properties of machine code. \sys\ discharges the memory-safety, frame, and termination part of such proofs by type checking, and a hand proof of an unsafe function targets the same $\sem{\sigma}$.
 
-%======================================================================
-\section{Conclusion}
-\sys\ gives machine code a type system whose judgments mean one proposition, $\sem{\sigma}$, defined over an instruction-set semantics. The checker that decides the judgments is itself defined in Lean and proved to establish $\sem{\sigma}$, so for a function it accepts, memory safety relative to its capabilities, the calling convention, ownership transfer, and termination are kernel-checked theorems about the decoded image, conditional only on the signatures of its callees. The same meaning is instantiated for AArch64 and Armv7E-M through a proved lowering to shared micro-operations. Unmodified compiler output of a C library is largely within reach of the language. The remaining limitations include NUL-terminated strings, function pointers, non-linear lengths, and path-dependent facts at joins, which are the next extensions of the type language.
+\paragraph{Conclusion.}\sys\ gives machine code a type system whose judgments mean one proposition, $\sem{\sigma}$, defined over an instruction-set semantics. The checker that decides the judgments is itself defined in Lean and proved to establish $\sem{\sigma}$, so for a function it accepts, memory safety relative to its capabilities, the calling convention, ownership transfer, and termination are kernel-checked theorems about the decoded image, conditional only on the signatures of its callees. The same meaning is instantiated for AArch64 and Armv7E-M through a proved lowering to shared micro-operations. Unmodified compiler output of a C library is largely within reach of the language. The remaining limitations include NUL-terminated strings, function pointers, non-linear lengths, and path-dependent facts at joins, which are the next extensions of the type language.
 
 \bibliographystyle{ACM-Reference-Format}
 \bibliography{nocompiler-references}
@@ -1203,19 +1178,23 @@ One signature records an assumption of the code. \code{memmove} decides that two
 \clearpage
 \appendix
 \section{Summary of definitions}
+The definitions in the order of the body (Sections~\ref{sec:static}--\ref{sec:compose}).
 \begin{center}\small
 \begin{tabular}{@{}p{30mm}p{19mm}p{24mm}@{}}
 \toprule
 Object & Definition & Lean\\
 \midrule
+index expr., constraint & \ref{def:index} & \lean{IExpr}, \lean{Constr}\\
+$w\models_\iota\inttype{e}$ & \ref{def:hasint} & \lean{HasInt}\\
+capability & \ref{def:cap} & \lean{Cap}\\
+state type & \ref{def:sty} & \lean{STy}\\
+signature & \ref{def:sig} & \lean{Sig}\\
 state, image, $\HwStep$ & \ref{def:state}, \ref{def:hwstep} & \lean{State}, \lean{Code}, \lean{HwStep}\\
 permission, $\canRead$ & \ref{def:perm} & \lean{Perm}\\
 $\Step$ & \ref{def:step} & \lean{Step}\\
 $\Reach$, $\Exec$ & \ref{def:exec} & \lean{Reach}, \lean{Exec}\\
 partial execution & \ref{def:execp} & \lean{ReachP}, \lean{ExecP}\\
-index expr., constraint & \ref{def:index} & \lean{IExpr}, \lean{Constr}\\
-$w\models_\iota\inttype{e}$ & \ref{def:hasint} & \lean{HasInt}\\
-capability, validity & \ref{def:cap}, \ref{def:valid} & \lean{Cap}, \lean{Cap.valid}\\
+validity & \ref{def:valid} & \lean{Cap.valid}\\
 token meaning & \ref{def:tok} & \lean{TokDef}\\
 separation & \ref{def:sep} & \lean{Separated}\\
 \bottomrule
@@ -1226,12 +1205,10 @@ separation & \ref{def:sep} & \lean{Separated}\\
 \toprule
 Object & Definition & Lean\\
 \midrule
-state type & \ref{def:sty} & \lean{STy}\\
-certificate & \ref{def:cert} & \lean{Cert}, \lean{Query}\\
-signature & \ref{def:sig} & \lean{Sig}\\
 $\Pre$, $\Perm$, $\Post$ & \ref{def:prepost} & \lean{Sig.spec}\\
 $\VI$ & \ref{def:vi} & \lean{VerifiedImg}\\
 $\Meets$, $\MeetsP$ & \ref{def:meets} & \lean{Meets}, \lean{MeetsP}\\
+certificate & \ref{def:cert} & \lean{Cert}, \lean{Query}\\
 subtyping & \ref{def:subtype} & \lean{STy.sub}\\
 edge condition & \ref{def:edge} & \lean{Fn.edgeOk}\\
 function description & \ref{def:fn} & \lean{Fn}\\
@@ -1243,4 +1220,43 @@ program check & \ref{def:prog} & \lean{Prog.check}\\
 \end{tabular}
 \end{center}
 The development rests on the meaning of a state type ($\Inv$, Definition~\ref{def:inv}), local soundness (Lemmas~\ref{lem:weak}--\ref{lem:ret}, which establish invariant preservation and rank decrease along accepted edges for total functions), and global soundness (Theorems~\ref{thm:check} and~\ref{thm:prog}, which establish the signature meaning under their stated hypotheses).
+\section{Details of the call rule}\label{app:calls}
+\paragraph{Fields after a call.} An old field $[b+k,b+k+8)$ on a held capability is retained only when $\tau$ entails disjointness from every \textsf{rw} loan lent from that capability. For a loan $[\theta b',\theta b'+\theta n')$, the entailment is $\theta b'+\theta n'\le b+k\lor b+k+8\le \theta b'$. For each surviving byte capability, an unconditional borrow postcondition under $\rho$ supplies fields if its base has a nonnegative constant offset $d$ from the held base and the held length minus the returned length minus $d$ also normalizes to a nonnegative constant. Each field is installed at its offset increased by $d$. Earlier borrow clauses take precedence at duplicate field offsets. The identity, origin, guard, mode, and heap mark of the held capability are unchanged. Given capabilities are added with their fields substituted under $\rho$.
+
+\emph{Soundness} (\lean{Fn.afterCall\_inv}, \lean{Cap.restoreFields\_valid}). The callee's postcondition establishes field validity in the return memory. Substitution interprets those field values in the caller's extended valuation. Translating by $d$ preserves each field address, and containment ensures that each translated field fits, so the borrow rule can restore the field map without changing the footprint or ownership of the held capability.
+
+\paragraph{Register calls.} For a non-tail register call, the source register can have a symbolic type. The checker enumerates source words from the callee table, computing each resulting target with the instruction's offset and low-bit mask. A source word enters the candidate set only if the resulting target passes the call rule with the same pre-call state type and continuation. The checker then entails that the source register's word is in this set. The soundness proof selects the applicable call rule using the actual register value (\lean{Fn.callReg\_step}).
+
+\section{Examples for the definitions}\label{app:examples}
+Each paragraph illustrates one definition of the body with a small case unrelated to \code{sum}.
+
+\paragraph{Definition~\ref{def:state} (State and code image).} If $c.base=\mathtt{0x1000}$ and $c.words=[\mathtt{0x00500093},\mathtt{0x00008067}]$, then $c.\mathit{instr}(\mathtt{0x1000})$ decodes to \code{addi x1,x0,5}, and $c.\mathit{instr}(\mathtt{0x1004})$ decodes to \code{jalr x0,0(ra)}. The address \texttt{0x1001} is not an instruction boundary, so its result is \textsf{none}.
+
+\paragraph{Definition~\ref{def:perm} (Permission).} With $P.rd=[(100,8)]$ and $P.wr=[(108,8)]$, $\canRead(P,104,8)$ holds because all eight bytes are readable. In contrast, $\canWrite(P,104,8)$ does not hold because the first four bytes lack write permission.
+
+\paragraph{Definition~\ref{def:step} (Permitted step).} For \code{ld a3,0(a0)} with $s.R(a_0)=104$, the checker requires $\canRead(P,104,8)$ in addition to the instruction's execution semantics. The permission in the preceding example meets this condition. In contrast to $\HwStep$, the instruction is fetched from $c$ rather than from $s.M$.
+
+\paragraph{Definition~\ref{def:exec} (Reach and Exec).} Suppose a state has two permitted successors. If both successors satisfy the goal, and the initial PC is in $D$, then the second rule establishes $\Reach$ of the initial state. If one successor is stuck before satisfying the goal, the rule cannot establish it. For $\Exec$, the goal additionally requires that the PC has left $D$ or that the process has exited.
+
+\paragraph{Definition~\ref{def:index} (Index expressions).} If $\iota(x)=100$, $\iota(y)=8$ and $\iota(z)=3$, then $\ev{x+8y-8z}{\iota}=140$. The constraint $z\le y$ holds under this valuation. A product $xy$ is not an index expression unless one factor is a constant.
+
+\paragraph{Definition~\ref{def:hasint} (Value type).} If $w=B-1$ has type $\inttype{x}$ under $\iota(x)=B-1$, then adding one produces the machine word $0$, which has type $\inttype{x+1}$ because $0\equiv B\pmod B$. The congruence is therefore essential for tracking wrapping arithmetic without imposing a no-overflow condition.
+
+\paragraph{Definition~\ref{def:cap} (Capabilities).} The capability $\top\Rightarrow\bytes{b}{24}{rw}\{0{:}\inttype{x},8{:}\inttype{y}\}$ grants access to 24 bytes starting at $b$ and records the values of the first two eight-byte fields. It makes no assertion about the contents of the last eight bytes.
+
+\paragraph{Definition~\ref{def:valid} (Footprint, validity).} For $\iota(b)=104$ and $n=16$, the footprint is $\{104,\ldots,119\}$. A field at offset 8 is valid if the word at address 112 has the declared type. A field at offset 12 cannot be valid because $12+8>16$, irrespective of the memory contents.
+
+\paragraph{Definition~\ref{def:tok} (Token meaning).} An allocator may choose an invariant describing its private metadata. If a store changes only bytes outside its footprint, locality preserves that invariant without exposing the allocator's representation. The exact allocator invariant and unit relation are supplied by its token meaning, not fixed by this definition.
+
+\paragraph{Definition~\ref{def:sep} (Separation).} The ranges $[100,116)$ and $[108,124)$ may coexist if both are read-only. If either is writable, their intersection $[108,116)$ violates separation. Consequently a store through one writable capability cannot invalidate a field or token invariant belonging to another held capability.
+
+\paragraph{Definition~\ref{def:cert} (Certificates).} To show $x\ge3\ent x\ge2$, the negated goal gives $x\le1$. The forms $x-3$ and $1-x$ add to the negative constant $-2$. Tightening can also derive $x-2\ge0$ from $2x-3\ge0$ because $x$ is integral. The checker validates each step without trusting the search algorithm.
+
+\paragraph{Definition~\ref{def:prepost} (Pre, Perm, Post).} Suppose an allocator borrows a Heap token whose footprint is $[1024,2048)$ and gives a writable block $[1024,1040)$. The block lies in the original pool, and the remaining token footprint can exclude the new allocation. In contrast, giving a block at $[4096,4112)$ violates the pool condition. This example illustrates only the footprint constraints; the chosen token invariant and allocation-unit relation must also hold.
+
+\paragraph{Definition~\ref{def:subtype} (Subtyping).} If $\Gamma(a_0)=x+8$ and $\Psi$ entails $x=0$, then a target state type requiring $\Gamma'(a_0)=8$ can be reached with the empty substitution, provided its remaining components meet the subtyping conditions. A target that additionally requires an unavailable writable capability cannot be justified by this argument.
+
+\paragraph{Definition~\ref{def:ret} (Return).} If the entry return address is represented by $v_{ra}$ but the type of $ra$ at a return is an unconstrained fresh variable, the return-address congruence cannot be established. The checker therefore rejects the return unless additional facts establish that it restores the original value.
+
+\paragraph{Definition~\ref{def:prog} (Programs).} If $g$ is a leaf function and $f$ calls $g$, the list $[g,f]$ permits the checker to add the verified signature of $g$ to the environment before checking $f$. With an initially empty environment, the reverse order fails the callee lookup.
 \end{document}

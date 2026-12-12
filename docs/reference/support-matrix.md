@@ -2,7 +2,7 @@
 
 What each ISA supports and by whom it is established. **Rust**: the Rust checker (`safe check`, *checker-accepted*). **Lean**: the Lean checker and its soundness theorem (`safe prove`, a theorem). **Hand**: a hand-written Lean proof on top of the checker's result has been done for this feature. ✓ means supported and covered by a test; — means not supported or not covered. Thumb-2 is experimental.
 
-## Memory safety
+## 1. Memory safety
 
 | Feature | RV64 Rust | RV64 Lean | RV64 Hand | AArch64 Rust | AArch64 Lean | Thumb-2 Rust | Thumb-2 Lean |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -14,14 +14,14 @@ What each ISA supports and by whom it is established. **Rust**: the Rust checker
 | against a linked binary | ✓ | ✓ | — | ✓ | ✓ | ✓ | ✓ |
 | whole process (launch or reset to exit) | — | ✓ | ✓ | — | ✓ | — | ✓ |
 
-## Equivalence and replacement
+## 2. Equivalence and replacement
 
 | | RV64 | AArch64 | Thumb-2 |
 | --- | --- | --- | --- |
 | two functions (Lean) | ✓ | ✓ | ✓ (finished runs only) |
 | program / deployment scope (replacement) | ✓ | ✓ | ✓ |
 
-## Compilation (`nocompiler compile`)
+## 3. Compilation (`nocompiler compile`)
 
 | | RV64 | AArch64 | Thumb-2 |
 | --- | --- | --- | --- |

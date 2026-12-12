@@ -11,7 +11,7 @@ flowchart LR
   CHK -->|--prove| THM[Lean theorem about linked.elf]
 ```
 
-## What a proof assumes
+## 1. What a proof assumes
 
 A proof covers the selected functions of `linked.elf`, identified by its SHA-256. Compiler facts (MIR, LLVM IR, DWARF) only propose annotations; the checker re-checks every one. What remains assumed:
 
@@ -19,7 +19,7 @@ A proof covers the selected functions of `linked.elf`, identified by its SHA-256
 - **External contracts.** Contracts for code outside the selection (`--extern-contracts`, allocators, `noreturn` callees) are assumed; a proof that uses one is `proved_assuming`.
 - **Type invariants.** An invariant holds on entry and is proved on exit for mutable borrows. Constructors outside the selection are not checked.
 
-## Usage
+## 2. Usage
 
 ```sh
 nocompiler compile foo.c --function foo -o out/ --prove
@@ -48,7 +48,7 @@ A `.c` file is C; `.cpp`, `.cc` or `.cxx` is C++; `--bin` selects a Cargo projec
 
 Requirements: `clang` with the target backend for C/C++; for Rust, `nightly-2026-09-17` with `rustc-dev` and `llvm-tools` and the bare-metal target: `riscv64imac-unknown-none-elf`, `aarch64-unknown-none-softfloat` (or `aarch64-unknown-none`), `thumbv7em-none-eabihf` (or `thumbv7em-none-eabi`). The static musl release of `nocompiler` cannot run `compile`; build it from source.
 
-## Output
+## 3. Output
 
 Each run writes its own generation under `DIR/runs/`; once the checker returns a verdict, the `DIR/current` symlink is switched to it atomically, so an interrupted run leaves the previous one in place. For a consistent view across several reads, use the path printed as `Artifacts:`. Old generations are never removed automatically. `DIR/current` and `DIR/runs` are reserved; keep reviewed contracts elsewhere (e.g. `DIR/reviewed.json`).
 
@@ -71,7 +71,7 @@ Stdout has one line per function: `f: checked`, `f: REJECTED FILE:LINE: [rule] .
 
 A failed function has a `failure.class` in `report.json`: `unsupported/<code>` (signature or linkage outside the supported subset: `argument`, `result`, `not_found`, `internal_linkage`, …), `rejected/<rule>` (the checker rejected the machine code under this rule) or `rejected/call-sig/<kind>` (a callee has no contract: `linked_without_contract`, `not_linked`, `declared`).
 
-## Targets
+## 4. Targets
 
 RV64 is the most complete target; AArch64 and Thumb-2 accept fewer functions.
 
@@ -81,7 +81,7 @@ RV64 is the most complete target; AArch64 and Thumb-2 accept fewer functions.
 | `aarch64` | freestanding AAPCS64, general registers only | up to 8 integer/pointer (`x0`–`x7`) | Rust built without NEON/FP |
 | `thumb` | freestanding ARMv7E-M, AAPCS32, Cortex-M4 soft-float | up to 4 integer/pointer (`r0`–`r3`) | a `bl` callee must be a safe Thumb function; borrows without fields or heap transfers |
 
-## C and C++
+## 5. C and C++
 
 - Built freestanding for the target, without jump tables or auto-vectorization.
 - An entry returns an integer or void.
@@ -93,7 +93,7 @@ RV64 is the most complete target; AArch64 and Thumb-2 accept fewer functions.
   - `annotate("nocompiler.inband fdt 40 be32@4 total")`: a 40-byte header whose big-endian field at offset 4 gives the body length `total`. This length is trusted; check it in a wrapper with an ordinary `borrow` contract;
   - `annotate("nocompiler.ensures result = 0 || ...")`: a return condition.
 
-## Rust
+## 6. Rust
 
 - Built with the chosen profile (default `release`), without LTO. A selected function must have external linkage in the optimized code.
 - Entry types: integers, thin raw pointers, references to integers and integer arrays, and slices of those. Raw-pointer requirements apply only to `unsafe fn` entries.

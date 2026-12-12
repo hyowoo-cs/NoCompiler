@@ -11,7 +11,7 @@ flowchart TD
   hyps["residual hypotheses: original-program obligations, environment, deployment, ..."] --> tr
 ```
 
-## What is replaced
+## 1. What is replaced
 
 - The original process runs the image built from `ORIG.elf`; the candidate process runs an image that equals it except in one or more replaced regions `[START, END)`. Each region's new code has the region's size (layout-preserving replacement).
 - The zone `Z` is the union of the replaced bytes. Outside `Z` both images hold the same bytes at the same addresses.
@@ -19,7 +19,7 @@ flowchart TD
 
 Not in scope: candidates that move code, change program headers, or add code outside the regions.
 
-## Behavioural relations
+## 2. Behavioural relations
 
 ```lean
 def PartialRefine (obs) (l0 r0)   := ∀ r, Run stepR inR r0 r → ∃ l, Run stepL inL l0 l ∧ obs l r
@@ -33,7 +33,7 @@ def CondTotalRefine (obs) (l0 r0) := Exec stepL inL ⊤ l0 → Exec stepR inR (f
 - For a deterministic original that is total on the precondition, `TotalRefine` at every entry coincides with functional equivalence (`totalRefine_iff_funEquiv`); `PartialEquiv.partialRefine` and `PartialEquiv.of_partialRefine` relate it to [equivalence](equivalence.md).
 - The `prefix*` theorems drop termination: every running prefix of the candidate is matched by a reached state of the original with the same trace so far. They cover programs that never stop.
 
-## The region theorem
+## 3. The region theorem
 
 A region is accepted through one statement about its code alone, independent of the rest of the program. On the RV64 machine with compressed instructions it is `RegionEqV cL cR D e P V`: from an entry state at `e` satisfying `P Z`, with the two states equal except for memory in `Z`, the original's run inside `D` terminates, and each of its finished runs is matched by a run of the candidate whose end state agrees on the observed registers `V` and on memory outside `Z`.
 
@@ -44,7 +44,7 @@ A region theorem comes from:
 
 The ISA-independent form is `RegionRefines` (`PartialEquiv` with both entries fixed, plus `TermPres`). Checker adapters produce it: `regionRefines_of_typedZ` for RV64 and `Rel.Gen.regionRefines_of_gen` for every ISA on the generic relational checker, where each ISA supplies only the candidate's termination from its typed theorem.
 
-## Composition
+## 4. Composition
 
 `RelSim stepL stepR inL inR Inv obs` is a simulation by segments under an arbitrary invariant `Inv`: from related states the domains agree; outside the domain `obs` holds; inside, a left segment in a sub-domain is matched by a right run that re-establishes `Inv`. A segment is either one shared instruction or a whole replaced region; a right segment may take zero steps. `RelSim.totalRefine`: `RelSim` + a deterministic candidate + `Inv l0 r0` + termination of the original ⇒ `TotalRefine`. Coverage of every path is a theorem (`Run.N.split` cuts every run at the first state leaving a segment), not an assumption, so region-to-region exits, shared helpers and unexpected exits are all covered.
 
@@ -59,7 +59,7 @@ For the RV64 process (`stepM E img`: a hardware step of the compressed-instructi
 
 F/D arithmetic, `fcsr` accesses and `fence` run as one deterministic but unspecified step (`unmodeledStep`), the same on both sides, so the theorems hold for every such step.
 
-## The whole-program theorem
+## 5. The whole-program theorem
 
 The generated theorem `<ROOT>.<NAME>.Main.l4_contracts` (also `wholeProgramRefinement`) starts both processes from Linux initial states for the same input with coupled layout choices (`Linux.Coupled`) and concludes
 
@@ -70,7 +70,7 @@ ImageLoaded imgL s0L ∧ ImageLoaded imgR s0R ∧
 
 that is, both ELF files load and the candidate process refines the original process (same trace and exit status at the end).
 
-## Discharged and residual hypotheses
+## 6. Discharged and residual hypotheses
 
 Termination and safety of the original are split: `Exec step inD ⊤ s0 ↔ FaultFreeS ∧ TermS` (`exec_iff_safe_term`). For a typed original both follow from its typed certificate; for an untyped one (e.g. linked against glibc) they stay hypotheses.
 
@@ -97,7 +97,7 @@ The original-program obligations in words:
 
 H-rdz says the bytes the candidate may read miss `Z`; it is discharged when the candidate reads no memory.
 
-## Placement
+## 7. Placement
 
 The tool places the candidate itself and reports where in the JSON (`placement.kind`): in place when it fits the region; else in unused text (dead functions, padding), with a jump at the region's entry; else in a **new segment**. No flag chooses this.
 
@@ -113,7 +113,7 @@ A candidate placed in unused text keeps the program headers and the initial brea
 
 A candidate built as a relocatable object (`conv/scripts/build-obj.sh`: no C extension, no relaxation) has only `R_RISCV_CALL` pairs as link-time fields; the linked words depend only on the displacements of the referenced symbols (`Rel/ObjLink.lean`, `link_words_congr`; the linked pair jumps to its target, `callPair_exec`). `Person.Conv.Object.convObj_link`: conv_cand.o linked with `nc_fallback` at `+0x61c` and requant at `-0x8040c` from its base is the code the conv proofs read (`Person.Conv.Guard.ImageCode.codeI`).
 
-## Supported cases
+## 8. Supported cases
 
 | Input | Theorem | Status |
 |---|---|---|
@@ -142,10 +142,10 @@ Limits:
 - Trace refinement of infinite runs is not covered; only the prefix form.
 - A stack zone is followed only while `sp` moves by `addi sp, sp, imm`; otherwise the generator gives up.
 
-## Binding an ELF function from Lean
+## 9. Binding an ELF function from Lean
 
 `nocompiler proof export ORIG.elf:FUNC [CAND.s] -o OUT.lean [--namespace NS]` writes the region's words, domain, typed functions, the relational certificate if any, the region obligation, and `theorem NS.binding : bindB NS.imgL NS.codeL = true` over the file's bytes; `nocompiler proof check OUT.lean --theorem NS.binding` re-checks it. In Lean, `def_binary NAME from "F.elf"` gives the same binding for one function (RV64 `bindB`; AArch64 `Image.rvBind`; Thumb-2 `Image.thumbBind` over halfwords). The ELF reader, the symbol lookup and the recorded hash are untrusted; only the binding theorem counts. Lean parses the whole file, so keep it small.
 
-## Evidence for residual hypotheses
+## 10. Evidence for residual hypotheses
 
 Residual hypotheses are not proved, but they can be tested: for the Person Detection benchmark (`Person.Requant.Full.person_l4_fast_full`), a run of the original under qemu-riscv64 checked every original-program obligation on that run. That shows the hypotheses are not vacuous; it is not a proof of them.

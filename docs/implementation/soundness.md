@@ -41,7 +41,7 @@ flowchart TD
   L3 --> Th["Fn.check_sound, Prog.check_sound, Rel check_sound per ISA"]
 ```
 
-## Layer 1: shared primitives
+## 1. Layer 1: shared primitives
 
 These are defined once, for address width `w`, and are part of the trusted base ([trust.md](../trust.md)).
 
@@ -61,7 +61,7 @@ These are defined once, for address width `w`, and are part of the trusted base 
   A valid capability's region does not wrap past `2^w` (`Region.NoWrap`). Region membership stays modular,
   as on the machine.
 
-## The micro-operation language
+## 2. The micro-operation language
 
 An instruction is lowered to a list of `MOp w R X`:
 
@@ -83,7 +83,7 @@ An instruction is lowered to a list of `MOp w R X`:
 The concrete semantics has no "unknown value". Unknowns exist only in the abstract and symbolic transfers,
 where they over-approximate `opaque`.
 
-## Layer 2: the per-ISA obligation
+## 3. Layer 2: the per-ISA obligation
 
 `IsaLowering w` packages an injective view of the ISA state as a shared `MState`, and three theorems for every
 lowered instruction:
@@ -115,7 +115,7 @@ Each ISA also supplies:
   callee-saved registers;
 - its **fetch/decode adequacy**, which is ISA-specific.
 
-## Layer 3: generic checkers
+## 4. Layer 3: generic checkers
 
 - **Typed transfer.** `Machine.Transfer` (`Machine.MOp.Transfer`) interprets micro-operations over the abstract
   state and is proved sound once against `MOp.run`.
@@ -140,7 +140,7 @@ The public theorems are stated over each ISA's own step relation:
 - `Fn.check_sound` and `Prog.check_sound` are today proved per ISA (`ISA/<ISA>/Typed/Checker/Soundness/`),
   using the shared transfer, call composition and point driver where the ISA has moved to them.
 
-## Point invariants on every prefix
+## 5. Point invariants on every prefix
 
 The ranked theorem says a whole function run is safe. The type-guided relational checker needs more: a typed
 fact at every machine state reached by any finite prefix, including states inside a callee.
@@ -162,7 +162,7 @@ For a closed linked program, this gives the checker's point facts on concrete pr
 entry-register bindings and keeps the facts witnessed by the active frame's valuation. A callee known only by
 its signature has no points inside it.
 
-## The relational API
+## 6. The relational API
 
 `PartialEquiv` relates only runs that finish on both sides. The model also has no step where the hardware may
 still do something (an undefined encoding, a fault). So the public result of an optimisation check is a
@@ -174,7 +174,7 @@ conjunction under one precondition:
 
 See [equivalence.md](../specification/equivalence.md).
 
-## The Rust checker mirrors the layers
+## 7. The Rust checker mirrors the layers
 
 The Rust typed checker has the same split.
 

@@ -1,8 +1,8 @@
 # Typed assembly syntax
 
-A typed file is ordinary assembly with annotations in comments that start with `#:`. The same file assembles unchanged with clang. The annotation language is the same for RISC-V, AArch64 and Thumb-2; only register names and the supported instructions differ ([Targets](#targets)).
+A typed file is ordinary assembly with annotations in comments that start with `#:`. The same file assembles unchanged with clang. The annotation language is the same for RISC-V, AArch64 and Thumb-2; only register names and the supported instructions differ ([Targets](#7-targets)).
 
-## Example
+## 1. Example
 
 ```
 #: fn sum [ρ, n]
@@ -29,7 +29,7 @@ sum:
 
 `sum` takes a pointer `ρ` to `n` readable 8-byte words and must not touch anything else. The `inv` at the loop head says what holds on every iteration, and `decreases m` proves the loop ends.
 
-## Files
+## 2. Files
 
 - **Annotations** are comments starting with `#:`. A `#:` inside an ordinary comment is text.
 - **Functions** start at a label named by a signature or declared with `.type NAME,@function`, and end at the next such label, a section switch or the end of the file.
@@ -40,7 +40,7 @@ sum:
   - `with` attaches to the next instruction.
 - A file with no instructions (contracts only) states its target with `#! target riscv64`, `#! target aarch64` or `#! target thumb`.
 
-## Signatures
+## 3. Signatures
 
 ```
 #: fn NAME [x, y, …] clause …
@@ -62,7 +62,7 @@ sum:
 | `partial` | loops need no `decreases`; termination is not proved |
 | `exits` | the function may end the process (`exit`/`exit_group`) instead of returning. Without it every run returns, and an exit system call is rejected (rule `syscall`); a function that calls an `exits` function must itself be `exits` (rule `call-exits`) |
 
-### Register types
+### 3.1 Register types
 
 | Type | Meaning |
 | --- | --- |
@@ -71,7 +71,7 @@ sum:
 | `u64(e)` | `int(e)` and `0 ≤ e < 2^64` |
 | `i64(e)` | `int(e)` and `−2^63 ≤ e < 2^63` |
 
-### Capabilities
+### 3.2 Capabilities
 
 ```
 e ↦ bytes[n] ro|rw [heap] [{fields} [-> {fields}]]
@@ -87,7 +87,7 @@ TOKEN
   - `{k: i32(e)}` means the 4-byte word at offset `k` (4-aligned) is the signed 32-bit integer `e`; `lw` there gives `e`. Only on read-only entry capabilities (RV64).
   - On a `borrow`, `{…} -> {…}` gives entry fields, then exit fields; without `->` they are the same.
 
-## Loops and joins
+## 4. Loops and joins
 
 | Annotation | Where | Says |
 | --- | --- | --- |
@@ -100,7 +100,7 @@ TOKEN
 - `[m, …]` are new variables. On each incoming edge they are found from registers or frame slots (`[sp + c]: int(m)`) typed `int(m)`, by solving their equations, or from a `with` (which may use the target's own variables: at a back edge, their values on this iteration).
 - **Without a `join`**, registers that differ between incoming edges become `int` and facts not shared by all edges are dropped. An `inv` on a label that heads no loop acts as a `join`.
 
-## Expressions and formulas
+## 5. Expressions and formulas
 
 - Expressions are linear: `8n`, `ρ + 8(n − m)`, `2^64`. Numbers are decimal or `0x…`, with `_` allowed as a separator.
 - Comparisons chain: `1 ≤ m ≤ n`. `k ∣ e` means `k` divides `e`.
@@ -118,7 +118,7 @@ TOKEN
 
 Reserved words: `in out borrow take give where stack frame partial exits decreases fn unsafe extern inv join with`, and in their positions `bytes ro rw heap int u64 i64 u8 slots addr true false`.
 
-## Grammar
+## 6. Grammar
 
 ```
 sig      ::= ('unsafe' | 'extern' | 'partial' | 'exits')* 'fn' NAME [ '[' names ']' ] clause*
@@ -147,11 +147,11 @@ factor   ::= NUM ['^' NUM] | NAME | '@' SYMBOL | '(' expr ')' | '-' factor
 
 `x,+` is one or more `x` separated by commas; `x,*` is zero or more.
 
-## Targets
+## 7. Targets
 
 `nocompiler safe check|prove` picks the target from `--target riscv64|aarch64|thumb`, else from the ELF header of `--image`, else from the file's mnemonics.
 
-### RISC-V
+### 7.1 RISC-V
 
 - **Instructions:** RV64IM + Zba + Zbb, no C, in LLVM's operand syntax (`ld a3, 0(a0)`).
 - **Pseudo-instructions:** `nop`, `li` (32-bit constants), `mv`, `not`, `neg`, `negw`, `sext.w`, `zext.w`, `zext.b`, `seqz`, `snez`, `sltz`, `sgtz`, the `b*z` and swapped branches, `j`, `jal f`, `jr`, `ret`, `call f`, `tail f`. `call`/`tail` are typed as calls. Assemble with `-mno-relax`.
@@ -159,7 +159,7 @@ factor   ::= NUM ['^' NUM] | NAME | '@' SYMBOL | '(' expr ')' | '-' factor
 - **Directives:** `.text`, `.section` (names starting with `.text` are code), alignment directives (padding `nop`s are checked), `.type`. Others are ignored. Data directives in code are rejected.
 - **Stack arguments:** `in sp: int(s)` names the entry `sp`, so `borrow s ↦ bytes[8k] ro {0: int(a), 8: int(b), …}` gives the arguments passed on the stack (tests/corpus/typed/stack_args.s). `in` may not type `zero` or `ra`. A function typing `sp` is checked on its own; a call of it is rejected.
 
-### AArch64
+### 7.2 AArch64
 
 - Comments are `//` or start with `#`; an immediate is `#8`, never `#:`.
 - Assemble with `clang --target=aarch64-unknown-elf -c` and link with `ld.lld --no-relax`, so `adrp`/`add :lo12:` pairs stay as checked.
@@ -199,7 +199,7 @@ factor   ::= NUM ['^' NUM] | NAME | '@' SYMBOL | '(' expr ')' | '-' factor
 
 **Rejected:** capabilities with fields across calls, `br`, single-lane `ld1`/`st1`, `ld2`–`ld4`, vector stores to the stack other than d registers, system instructions other than `svc #0`, pairs of w registers on the stack, and a tail call to an allocator-like callee.
 
-### Thumb-2 (ARMv7E-M, experimental)
+### 7.3 Thumb-2 (ARMv7E-M, experimental)
 
 - Registers in annotations: `r0`–`r12` (`ip`), `sp`, `lr`.
 - Supported: affine scalar arithmetic, scalar loads and stores, aligned immediate `sp` adjustments, direct `bl` calls to safe functions of the checked file group, and loops with an `inv` and a `decreases` measure.

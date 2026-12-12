@@ -27,7 +27,7 @@ flowchart LR
 | AArch64 | Google DeepMind's Arm model (Armv8.0-A and a few later features), vendored unmodified, plus an extension layer | Typed and relational, proved |
 | ARMv7E-M / Thumb-2 (Cortex-M4/M7) | Own model, integer and DSP subset | Experimental. Typed and relational, proved; no FPU, no compilation from source |
 
-## RV64
+## 1. RV64
 
 There are two models:
 
@@ -35,7 +35,7 @@ There are two models:
 - The **mixed-width model** is byte-addressed and also decodes compressed instructions. Whole-program and
   replacement proofs use it, because linked programs contain compressed instructions.
 
-### Instructions the mixed-width model does not interpret
+### 1.1 Instructions the mixed-width model does not interpret
 
 In a replacement proof, code outside the replaced region runs on both sides from related states. For an
 instruction that only reads and writes registers, its exact meaning does not matter. Only two things do:
@@ -57,7 +57,7 @@ memory and never faults.
 Known gap: on hardware, an FP operation with dynamic rounding traps if `frm` holds an invalid value; the
 model does not. An original that sets an invalid `frm` is outside its input contract.
 
-### Memory instructions
+### 1.2 Memory instructions
 
 These are decoded exactly: compressed loads and stores, the compressed integer ALU forms, and the A extension
 on one hart.
@@ -71,15 +71,15 @@ on one hart.
 
 All of these lower to micro-operations, with the three lowering obligations proved.
 
-## AArch64
+## 2. AArch64
 
-### The vendored model
+### 2.1 The vendored model
 
 - The decoder and semantics are six files of the Google DeepMind code-verification model, vendored
   unmodified. A script checks this.
 - The hardware step `HwStepUp` is upstream's step without hooks, proved equal to it against a pinned upstream.
 
-### The extension layer
+### 2.2 The extension layer
 
 It adds instruction families upstream lacks (currently dot product, `SDOT` / `UDOT`) without changing
 upstream:
@@ -99,16 +99,16 @@ unsigned, vector or by-element. The 64-bit form zeroes the upper half. Testing:
 
 Assemble with `+dotprod`.
 
-### Memory model
+### 2.3 Memory model
 
 - The machine faults on misalignment only where the architecture always does: sp-based accesses with a
   misaligned sp, atomics, exclusives, acquire/release.
 - Ordinary unaligned `ldr` / `str` succeed, as on Normal memory with alignment checking off.
 - With the MMU off or on Device memory, results hold only for code whose accesses are aligned.
 
-## ARMv7E-M / Thumb-2 (experimental)
+## 3. ARMv7E-M / Thumb-2 (experimental)
 
-### The model
+### 3.1 The model
 
 Results are stated over `Armv7em.Step prof c P`: fetch a 16- or 32-bit instruction from the code image,
 decode, check permissions, execute. `prof` is `Profile.base` (ARMv7-M) or `Profile.withDsp` (ARMv7E-M).
@@ -124,7 +124,7 @@ That test and an independent audit ([thumb2-isa.md](../audit/thumb2-isa.md)) fou
 fixed with a regression theorem. One consequence: a write to SP of a value with bits [1:0] set has no step,
 and the typed checker accepts an SP write only of a value it proves a multiple of 4.
 
-### Not in the model (no step)
+### 3.2 Not in the model (no step)
 
 - RRX, TEQ, ADC/SBC with an immediate;
 - DSP instructions beyond the modelled ones (APSR.GE is not modelled);
@@ -138,7 +138,7 @@ What this means for the theorems:
 - A **relational** theorem is a partial equivalence. It says nothing about an input on which either side
   reaches one, while the processor would continue.
 
-### 32-bit values in the 64-bit relational checker
+### 3.3 32-bit values in the 64-bit relational checker
 
 The relational checker works on 64-bit words. The ARMv7E-M instance:
 
@@ -151,7 +151,7 @@ address 0. Small test pairs check that accepted pairs are equal exactly modulo `
 comparison, extension, shifts, addresses wrapping to 0), and that pairs only a 64-bit reading would accept are
 rejected.
 
-### What equivalence means: ABI-level function equivalence
+### 3.4 What equivalence means: ABI-level function equivalence
 
 Two functions called under AAPCS32 are entered in the same state and observed when each returns to the caller.
 
@@ -174,7 +174,7 @@ This is the right notion for replacing a compiled function behind its symbol. It
 Also, nothing yet forbids a pointer argument into the dead stack zone. No AAPCS-conforming caller passes one,
 but the checker does not enforce it.
 
-### Capabilities in the Lean checker
+### 3.5 Capabilities in the Lean checker
 
 Signatures mean the same as elsewhere, at `w = 32, k = 4`: an `int` field is an aligned 4-byte word equal to
 its value modulo `2^32`; a `u8` field is a byte.
@@ -189,7 +189,7 @@ The Lean Thumb checker:
 
 Features the Rust Thumb checker accepts beyond these give `checked` verdicts, not `proved` ones.
 
-## Adding an ISA
+## 4. Adding an ISA
 
 An ISA plugs into the shared proofs through one interface. Above it, the relational checker is proved once.
 The typed checker's soundness is still proved per ISA today ([soundness.md](soundness.md);

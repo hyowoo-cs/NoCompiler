@@ -12,7 +12,7 @@ flowchart LR
   env["system-call model"] --> step
 ```
 
-## The machine and two step relations
+## 1. The machine and two step relations
 
 - `HwStep` is the machine: fetch the instruction word at `pc` from memory, decode it, execute it, or hand a system call to the environment model. It checks no permission.
 - `Step c P` is what proofs and checkers reason about: the instruction comes from the code image `c` (not from memory), and every load, store and system-call buffer must lie in the permission `P`.
@@ -21,7 +21,7 @@ A misaligned access, a jump to a misaligned address, an undecodable word and an 
 
 A permission `Perm` is two lists of regions, read-only and read-write. A region is `size` bytes from `base`, wrapping at 2^64. `P.canRead a n` says each of the `n` bytes from `a` is readable (not necessarily all in one region); `canWrite` likewise.
 
-## Reach and Exec
+## 2. Reach and Exec
 
 `Reach c P D Q s`: every execution from `s` reaches a state satisfying `Q`; until it does, it stays in the code region `D`, takes only `Step c P` steps and never gets stuck. It is inductive, so every execution is finite: termination is part of the claim. Where the environment chooses (how many bytes a `write` takes, what a `read` returns), every choice must reach `Q`.
 
@@ -31,7 +31,7 @@ The partial versions `ReachP` / `ExecP` say the same for every finite prefix, wi
 
 The program logic (`Reach.mono`, `Reach.bind`, `Reach.trans`, `Reach.loop` with an invariant and a decreasing measure, …) is proved from these definitions, not trusted.
 
-## Spec and VerifiedImg
+## 3. Spec and VerifiedImg
 
 ```lean
 structure Spec (α : Type) where
@@ -54,7 +54,7 @@ def VerifiedImg (c : Code) (D : Dom) (entry : Word) (sp : Spec α) : Prop :=
 
 `VerifiedImgP` is the partial version (every prefix is safe; a run that finishes satisfies `Done`).
 
-## What follows from VerifiedImg
+## 4. What follows from VerifiedImg
 
 - **Frame** (`VerifiedImg.frame`): memory the permission does not let the function write is unchanged at the end.
 - **Calls** (`VerifiedImg.call`): a caller with region `D` and permission `P` may call a verified function whose region lies in `D` and whose permission is below `P`, and continue from every way the callee can end. A caller uses the callee's specification, never its code.
@@ -62,7 +62,7 @@ def VerifiedImg (c : Code) (D : Dom) (entry : Word) (sp : Spec α) : Prop :=
 
 "Memory safety" is therefore three separate claims — permission safety, fault freedom, and (for total results) termination — all about the Lean machine model. That the model matches the processor is a tested assumption ([trust.md](../trust.md)).
 
-## ⟦σ⟧: a signature as a Spec
+## 5. ⟦σ⟧: a signature as a Spec
 
 The type language ([syntax.md](../reference/syntax.md)) has index expressions with Presburger constraints, integers `int(e)`, byte capabilities `e ↦ bytes[n] ro|rw` with fields, opaque tokens and guarded capabilities, and signatures with `in`, `borrow`, `take`, `where`, `out`, `give` and `stack`. ⟦σ⟧ turns a signature `σ` into `σ.spec T : Spec (Val × TokFp)`: the logical argument is a valuation of the index variables plus a footprint per token, and `T` gives each token's invariant (`TokDef`), which may depend only on the bytes of its footprint.
 
@@ -75,7 +75,7 @@ The type language ([syntax.md](../reference/syntax.md)) has index expressions wi
 
 Nothing enforces a specification at run time. The theorem is conditional: callers discharge callee preconditions (the checker does so at each call), and the preconditions of the outermost function are the assumptions of the whole result.
 
-## The system-call model
+## 6. The system-call model
 
 The ISA does not say what a system call does, so the environment model states it as a relation: every choice the kernel may make is left open, and a proof must hold for all of them. It is part of the trusted base.
 

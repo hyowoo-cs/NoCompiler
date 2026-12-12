@@ -567,6 +567,9 @@ With `--goal-rounds N` it assumes an open goal and checks again. So one run coll
 A proved goal also acts as a fact. On a path that contains all but one of its literals, the negation of the
 last joins the path. So a hand-proved bound feeds the checker's own arithmetic.
 
+On AArch64 a `--lemmas` file holds goals only (no rewrite lemmas), for untyped pairs in native mode; the
+check with goals is `ISA.AArch64.Rel.checkH` (`Rel/Hand.lean`).
+
 Hand proofs may be partial or written for any goal. They never replace the comparison of the two functions
 with a specification of one.
 

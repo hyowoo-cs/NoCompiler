@@ -120,7 +120,10 @@ Compilers, code generators, and language models all emit machine code, and none 
 
 \paragraph{Key idea.} The guarantee is a single proposition about the code image $c$. For a function at entry $e$ with code region $D$ and signature $\sigma$, $\Meets(c,D,e,\sigma)$ states that from every entry state satisfying the precondition of $\sigma$, every execution accesses only memory that $\sigma$'s capabilities and the function's own stack permit, never gets stuck, terminates, and returns with the callee-saved registers restored and the postcondition of $\sigma$ true. The checker turns acceptance into this proposition, relative to the callees:
 \[
-\chk(f,c)=\mathit{true}\ \land\ \textstyle\bigwedge_{g\in\mathrm{callees}(f)}\Meets(c,D_g,e_g,\sigma_g)\ \Longrightarrow\ \Meets(c,D,e,\sigma_f).
+\begin{aligned}
+&\chk(f,c)=\mathit{true}\ \land\ \textstyle\bigwedge_{g\in\mathrm{callees}(f)}\Meets(c,D_g,e_g,\sigma_g)\\
+&\quad\Longrightarrow\ \Meets(c,D,e,\sigma_f).
+\end{aligned}
 \]
 The proof rests on an invariant that relates a machine state to the state type of the current instruction. The invariant holds at entry, every accepted rule preserves it, a ranking function decreases along every accepted edge, and the return condition gives the postcondition.
 
@@ -139,27 +142,31 @@ The definitions, rules, and evaluation in this paper are given for RV64. A compa
 \section{Overview}\label{sec:overview}
 Fig.~\ref{fig:sum} shows the function \code{sum} as \code{clang -O2} emits it for RV64. It adds the $n$ 64-bit words that start at address $\rho$. The comments that start with \texttt{\#:} are the only additions: a signature before the function and one annotation at the loop head. The instructions are the compiler's.
 
-\begin{figure*}[t]
+\begin{figure}[t]
 \begin{alltt}\small
-\textcolor{black!55}{\textit{#: fn sum [\(\rho\), n]  in a0: int(\(\rho\)), a1: int(n)}}
-\textcolor{black!55}{\textit{#:   borrow \(\rho\) \(\mapsto\) bytes[8n] ro   where 8 \(\mid\) \(\rho\)   out a0: int}}
-0  sum:      li   a2, 0
-1            beqz a1, .LBB0_2
+\textcolor{black!55}{\textit{#: fn sum [\(\rho\), n]}}
+\textcolor{black!55}{\textit{#:   in     a0: int(\(\rho\)), a1: int(n)}}
+\textcolor{black!55}{\textit{#:   borrow \(\rho\) \(\mapsto\) bytes[8n] ro}}
+\textcolor{black!55}{\textit{#:   where  8 \(\mid\) \(\rho\)}}
+\textcolor{black!55}{\textit{#:   out    a0: int}}
+0  sum:     li   a2, 0
+1           beqz a1, .LBB0_2
    .LBB0_1:
-\textcolor{black!55}{\textit{   #: inv [m] a0: int(\(\rho\)+8n\(-\)8m), a1: int(m) where 1\(\le\)m\(\le\)n decreases m}}
-2            ld   a3, 0(a0)
-3            add  a2, a3, a2
-4            addi a1, a1, -1
-5            addi a0, a0, 8
-6            bnez a1, .LBB0_1
-7  .LBB0_2:  mv   a0, a2
-8            ret
+\textcolor{black!55}{\textit{   #: inv [m] a0: int(\(\rho\)+8n\(-\)8m), a1: int(m)}}
+\textcolor{black!55}{\textit{   #:   where 1\(\le\)m\(\le\)n  decreases m}}
+2           ld   a3, 0(a0)
+3           add  a2, a3, a2
+4           addi a1, a1, -1
+5           addi a0, a0, 8
+6           bnez a1, .LBB0_1
+7  .LBB0_2: mv   a0, a2
+8           ret
 \end{alltt}
 \vspace{-4pt}
 \caption{The running example. The instructions (black) are Clang's output, unchanged. The annotations (grey, in \texttt{\#:} comments) are a signature and one loop invariant, and the assembler ignores them. The left column is the instruction index $k$, and the instruction at $k$ lies at address $e+4k$.}
 \Description{An RV64 assembly listing of sum with its signature and loop invariant.}
 \label{fig:sum}
-\end{figure*}
+\end{figure}
 
 \paragraph{What must be proved.} The loop reads memory through \code{a0} and moves \code{a0} by eight bytes per iteration. Memory safety requires that every such load lies inside the array and is aligned, although the address register changes on every iteration. In addition, the function must terminate, and it must return to its caller with the registers that the calling convention preserves.
 

@@ -146,8 +146,8 @@ pub(super) fn valid(facts: &[T], c: &T) -> Option<bool> {
             if std::env::var_os("NC_EXPLORE_NOSMT").is_some() {
                 eprintln!(
                     "  open: {} == {}",
-                    text(&x2, &BTreeMap::new(), 0),
-                    text(&y2, &BTreeMap::new(), 0)
+                    text_in(Target::Riscv64, &x2, &BTreeMap::new(), 0),
+                    text_in(Target::Riscv64, &y2, &BTreeMap::new(), 0)
                 );
             }
         }

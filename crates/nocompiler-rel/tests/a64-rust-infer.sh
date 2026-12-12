@@ -30,6 +30,7 @@ run() {
 }
 
 a64=examples/equivalence/a64
+neon=benchmarks/equivalence/a64/neon
 proved='.status == "proved" and .mode == "kernel"'
 rust_loop="$proved and .inference == \"rust\" and .nodes > 0 and .candidates > 0"
 run pair-rust 0 "$rust_loop" \
@@ -109,7 +110,7 @@ run leaf-path 0 "$cut_free and .dag_seconds == null" \
 run stack-read-path 0 "$cut_free" \
     "$tmp/cases.s:stack_read" "$tmp/cases.s:stack_read" --target aarch64 --infer rust
 run fp-path 0 "$cut_free" \
-    "$a64/neon/fp_O2.s:axpy3" "$a64/neon/fp_a53.s:axpy3" --target aarch64 --infer rust --outs ''
+    "$neon/fp_O2.s:axpy3" "$neon/fp_a53.s:axpy3" --target aarch64 --infer rust --outs ''
 
 failure='.status == "unknown" and .verdict == "reject" and .inference == "rust"
     and .candidates == 0 and .infer_seconds == null and (.inference_failure.message | length > 0)'
@@ -131,6 +132,6 @@ reject='.status == "unknown" and .verdict == "reject" and .candidates == 1 and .
 run wrong-typed 1 "$reject" \
     "$a64/const1.s:cst" "$a64/const2.s:cst" --target aarch64 --infer rust --outs ''
 run wrong-fp 1 "$reject" \
-    "$a64/neon/fp_swap.s:axpy3" "$a64/neon/fp_O2.s:axpy3" --target aarch64 --infer rust --outs ''
+    "$neon/fp_swap.s:axpy3" "$neon/fp_O2.s:axpy3" --target aarch64 --infer rust --outs ''
 run rv64-default 0 "$proved and .candidates > 0" \
     examples/equivalence/sum.s:sum examples/equivalence/sum_endptr.s:sum_endptr --target riscv64

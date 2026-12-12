@@ -387,7 +387,7 @@ pub fn general(
         .out
         .lines()
         .filter_map(|x| x.strip_prefix("REL why "))
-        .map(crate::certificate::explain_text)
+        .map(|w| crate::certificate::explain_text(nocompiler_typed::target::Target::Thumb, w))
         .collect();
     res.insert("why".into(), json!(why));
     let cert_lean = tmp.join("cert.lean");

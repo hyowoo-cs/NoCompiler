@@ -196,7 +196,10 @@ pub(super) fn diagnostics(
         for (ci, c) in ro.cells[side].iter().enumerate() {
             let a = cell_at(c, &head0);
             let v = cell_val(&st.mem, &a, pf);
-            s += &format!("    cell {ci} := {}\n", text(&v, &cx.names, 0));
+            s += &format!(
+                "    cell {ci} := {}\n",
+                text_in(Target::Riscv64, &v, &cx.names, 0)
+            );
         }
         if bad.is_empty() {
             s += "    head cut: ok\n";
@@ -230,7 +233,10 @@ pub(super) fn diagnostics(
             &fold_k(&merge(&ps, false).unwrap_or_else(|| lit(0))),
             &facts0,
         );
-        s += &format!("cell {ci} merged: {}\n", text(&m, &cx.names, 0));
+        s += &format!(
+            "cell {ci} merged: {}\n",
+            text_in(Target::Riscv64, &m, &cx.names, 0)
+        );
         s += &format!("cell {ci} lean: {}\n", crate::certificate::lean(&m));
     }
     if sound() {

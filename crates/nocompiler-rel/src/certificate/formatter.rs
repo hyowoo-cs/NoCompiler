@@ -75,11 +75,6 @@ pub(in crate::certificate) fn neg_small(t: &T) -> Option<u64> {
     }
 }
 
-/// `t` as RISC-V certificate text (`text_in` for another ISA).
-pub fn text(t: &T, names: &BTreeMap<u64, String>, prec: u32) -> String {
-    text_in(Target::Riscv64, t, names, prec)
-}
-
 /// `t` as certificate text with `isa`'s register names.
 pub fn text_in(isa: Target, t: &T, names: &BTreeMap<u64, String>, prec: u32) -> String {
     let wrap = |s: String, p: u32| if p < prec { format!("({s})") } else { s };
@@ -229,7 +224,7 @@ pub fn format_certificate(
         .transpose()?
         .unwrap_or_default();
     for f in &pres {
-        out.push(format!("pre  {}", text(f, &none, 0)));
+        out.push(format!("pre  {}", text_in(isa, f, &none, 0)));
     }
     if let Some(ls) = c.get("lemmas") {
         for h in ls.list() {
@@ -244,7 +239,7 @@ pub fn format_certificate(
                 })
                 .transpose()?
                 .unwrap_or_default();
-            let args: Vec<String> = args.iter().map(|t| text(t, &none, 0)).collect();
+            let args: Vec<String> = args.iter().map(|t| text_in(isa, t, &none, 0)).collect();
             out.push(format!("use {name} {}", args.join(", ")));
         }
     }
@@ -332,7 +327,7 @@ pub fn format_certificate(
                     out.push(format!(
                         "  {side} {} = {}",
                         isa.regname(*r as usize),
-                        text(e, &names, 0)
+                        text_in(isa, e, &names, 0)
                     ));
                 }
             }
@@ -343,9 +338,9 @@ pub fn format_certificate(
                     let q = q.list();
                     out.push(format!(
                         "  slot {side} {} {} = {}",
-                        text(&tm_of_lean(&q[0])?, &names, 0),
+                        text_in(isa, &tm_of_lean(&q[0])?, &names, 0),
                         q[1].int()?,
-                        text(&tm_of_lean(&q[2])?, &names, 0)
+                        text_in(isa, &tm_of_lean(&q[2])?, &names, 0)
                     ));
                 }
             }
@@ -355,14 +350,17 @@ pub fn format_certificate(
                 let t = tm_of_lean(f)?;
                 if !pres.contains(&t) {
                     // the entry facts hold at every cut (added back on reading)
-                    out.push(format!("  fact {}", text(&t, &names, 0)));
+                    out.push(format!("  fact {}", text_in(isa, &t, &names, 0)));
                 }
             }
         }
         for (side, key) in [("L", "uniL"), ("R", "uniR")] {
             if let Some(fs) = cut.get(key) {
                 for f in fs.list() {
-                    out.push(format!("  uni {side} {}", text(&tm_of_lean(f)?, &names, 0)));
+                    out.push(format!(
+                        "  uni {side} {}",
+                        text_in(isa, &tm_of_lean(f)?, &names, 0)
+                    ));
                 }
             }
         }
@@ -386,7 +384,7 @@ pub fn format_certificate(
                 out.push(format!(
                     "  carry v{} = {}",
                     q[0].int()?,
-                    text(&tm_of_lean(&q[1])?, &names, 0)
+                    text_in(isa, &tm_of_lean(&q[1])?, &names, 0)
                 ));
             }
         }
@@ -394,8 +392,8 @@ pub fn format_certificate(
     Ok(out.join("\n") + "\n")
 }
 
-/// A rejection reason with its Lean terms written as text.
-pub fn explain_text(line: &str) -> String {
+/// A rejection reason with its Lean terms written as text with `isa`'s register names.
+pub fn explain_text(isa: Target, line: &str) -> String {
     let none = BTreeMap::new();
     let c: Vec<char> = line.chars().collect();
     let mut out = String::new();
@@ -423,7 +421,7 @@ pub fn explain_text(line: &str) -> String {
         let end = (k + 1).min(c.len());
         let piece: String = c[j..end].iter().collect();
         match LeanParser::new(&piece).value().and_then(|v| tm_of_lean(&v)) {
-            Ok(t) => out.push_str(&text(&t, &none, 0)),
+            Ok(t) => out.push_str(&text_in(isa, &t, &none, 0)),
             Err(_) => out.push_str(&piece), // a truncated term: leave it as it is
         }
         i = k + 1;

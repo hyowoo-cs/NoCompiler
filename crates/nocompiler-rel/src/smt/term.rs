@@ -1,7 +1,7 @@
 //! Relational terms (`certificate::T`) as SMT-LIB bit-vector queries, decided by [`super::solve`].
 
 use crate::certificate::T;
-use crate::certificate::text;
+use crate::certificate::{Target, text_in};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Default)]
@@ -177,7 +177,10 @@ impl Enc {
             T::Ite(c, x, y) => format!("(ite {} {} {})", self.bo(c), self.w(x), self.w(y)),
             T::Blit(x) => bv(*x as u64),
             other => self.var(
-                format!("bad_{}", text(other, &BTreeMap::new(), 0).len()),
+                format!(
+                    "bad_{}",
+                    text_in(Target::Riscv64, other, &BTreeMap::new(), 0).len()
+                ),
                 "(_ BitVec 64)",
             ),
         }

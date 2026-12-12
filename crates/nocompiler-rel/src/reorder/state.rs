@@ -54,7 +54,7 @@ pub(super) struct Ctx<'a> {
 }
 
 pub(super) fn show(t: &T, names: &BTreeMap<u64, String>) -> String {
-    let s = text(t, names, 0);
+    let s = text_in(Target::Riscv64, t, names, 0);
     if s.len() > 300 {
         format!("{}…", &s[..300])
     } else {

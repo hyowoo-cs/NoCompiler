@@ -152,14 +152,9 @@ theorem laneN_ushll {e shl : Nat} (he : okE e = true) (he32 : e ≤ 32) (hsh : s
 section
 variable {ld : LdOp → Tm → Tm → Tm} {ρ : Env} {σ : Side} {s : Arm64.State} {p : Word}
 
-theorem cov_simdImmShift (C : Ctx ld ρ σ s p) (q op : Bool) (immh : BitVec 4) (immb : BitVec 3)
-    (opc rn rd : BitVec 5) :
-    Cov ρ (exec (.simdImmShift q op immh immb opc rn rd) s)
-      (step1 ld p (.simdImmShift q op immh immb opc rn rd) σ) := by
-  simp only [step1]
-  split
-  case h_2 => trivial
-  rename_i σ' hv
+theorem cov_vImmShift (C : Ctx ld ρ σ s p) (q op : Bool) (immh : BitVec 4) (immb : BitVec 3)
+    (opc rn rd : BitVec 5) {σ' : Side} (hv : vImmShift σ q op immh immb opc rn rd = some σ') :
+    Cov ρ (exec (.simdImmShift q op immh immb opc rn rd) s) (.next { σ' with pc := some (p + 4) }) := by
   unfold vImmShift at hv
   split at hv
   · -- movi

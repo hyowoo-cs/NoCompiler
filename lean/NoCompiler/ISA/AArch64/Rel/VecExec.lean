@@ -250,6 +250,113 @@ def vImmShift (σ : Side) (q op : Bool) (immh : BitVec 4) (immb : BitVec 3) (opc
       (.lit (BitVec.ofNat 64 (2 ^ shl))))))
   else none
 
+/-! ## Saturating and narrowing lanes
+
+Each such lane is an interpreted function of the lane words (`Tm.uf`, tag 9 of `fpU`,
+SoundStep.lean): `vlaneU f` is upstream's lane function, so equal operations on equal lanes are
+equal, and the soundness proof reads the lane off upstream's evaluator (SoundVecSat.lean). -/
+
+/-- The lane functions tag 9 stands for, on 128-bit lanes: `e` the result lane size, `sh` a
+    shift. Narrowing operations (`op` 0–10) read one lane of size `2 e`. -/
+def vlaneR (op e sh : Nat) (A B : BitVec 128) : BitVec 128 :=
+  match op with
+  | 0 => aslSignedSat e (simdLaneSInt (2 * e) A)
+  | 1 => aslUnsignedSat e (simdLaneUInt (2 * e) A)
+  | 2 => aslUnsignedSat e (simdLaneSInt (2 * e) A)
+  | 3 => intToSimdLane e (aslRShr (simdLaneUInt (2 * e) A) sh false)
+  | 4 => intToSimdLane e (aslRShr (simdLaneUInt (2 * e) A) sh true)
+  | 5 => aslUnsignedSat e (aslRShr (simdLaneSInt (2 * e) A) sh false)
+  | 6 => aslUnsignedSat e (aslRShr (simdLaneSInt (2 * e) A) sh true)
+  | 7 => aslSat e (aslRShr (simdLaneSInt (2 * e) A) sh false) false
+  | 8 => aslSat e (aslRShr (simdLaneSInt (2 * e) A) sh true) false
+  | 9 => aslSat e (aslRShr (simdLaneUInt (2 * e) A) sh false) true
+  | 10 => aslSat e (aslRShr (simdLaneUInt (2 * e) A) sh true) true
+  | 11 => aslSat e (simdLaneSInt e A + simdLaneSInt e B) false
+  | 12 => aslSat e (simdLaneUInt e A + simdLaneUInt e B) true
+  | 13 => aslSat e (simdLaneSInt e A - simdLaneSInt e B) false
+  | 14 => aslSat e (simdLaneUInt e A - simdLaneUInt e B) true
+  | 15 => intToSimdLane e (max (simdLaneSInt e A) (simdLaneSInt e B))
+  | 16 => intToSimdLane e (max (simdLaneUInt e A) (simdLaneUInt e B))
+  | 17 => intToSimdLane e (min (simdLaneSInt e A) (simdLaneSInt e B))
+  | 18 => intToSimdLane e (min (simdLaneUInt e A) (simdLaneUInt e B))
+  | _ => 0
+
+/-- The lane function `f = op + 32 * size + 128 * sh` of two words: the result lane
+    `8 <<< size` bits, zero-extended. -/
+def vlaneU (f : Nat) (a b : Word) : Word :=
+  let e := 8 <<< (f / 32 % 4)
+  BitVec.ofNat 64 ((vlaneR (f % 32) e (f / 128) (a.zeroExtend 128) (b.zeroExtend 128)).toNat % 2 ^ e)
+
+/-- The uninterpreted-function number of lane function `op` (`fpK 9 false f`, Exec.lean). -/
+def vlaneK (op size sh : Nat) : Nat := 9 + 32 * (op + 32 * size + 128 * sh)
+
+/-- A lane-function term of one or two lanes. -/
+def vlaneT (op size sh : Nat) (a b : Tm) : Tm := .uf (vlaneK op size sh) a b (.lit 0)
+
+/-- A narrowing result: the `64 / e` lanes of size `e` from `g` of `vn`'s lanes of size `2 e`, in
+    the low half (upper half zero), or with `q` in the upper half (`vd`'s low half kept). -/
+def narrowV (σ : Side) (q : Bool) (e rn rd : Nat) (g : Tm → Tm) : Side :=
+  let h := 64 / e
+  wrV σ rd e fun i =>
+    if q then (if i < h then rdL σ rd e i else g (rdL σ rn (2 * e) (i - h)))
+    else (if i < h then g (rdL σ rn (2 * e) i) else .lit 0)
+
+/-- Two-register miscellaneous: `xtn` (`0` `10010`), `sqxtun` (`1` `10010`), `sqxtn`/`uqxtn`
+    (`0`/`1` `10100`), and their `2` forms. -/
+def vTwoMisc (σ : Side) (q u : Bool) (size : BitVec 2) (opc : BitVec 5) (rn rd : VReg) : Option Side :=
+  if size = 3#2 then none else
+  let e := 8 <<< size.toNat
+  if opc = 0b10010#5 then
+    if u then some (narrowV σ q e rn.toNat rd.toNat fun t => vlaneT 2 size.toNat 0 t (.lit 0))
+    else some (narrowV σ q e rn.toNat rd.toNat fun t => mskT e t)
+  else if opc = 0b10100#5 then
+    some (narrowV σ q e rn.toNat rd.toNat fun t => vlaneT (if u then 1 else 0) size.toNat 0 t (.lit 0))
+  else none
+
+/-- The lane-function number of a narrowing shift: `shrn`/`rshrn` (`0` `1000r`), `sqshrun`/
+    `sqrshrun` (`1` `1000r`), `sqshrn`/`sqrshrn` (`0` `1001r`), `uqshrn`/`uqrshrn` (`1` `1001r`). -/
+def narrowShOp (op : Bool) (opc : BitVec 5) : Nat :=
+  let r := if opc.getLsbD 0 then 1 else 0
+  if opc.getLsbD 1 then (if op then 9 else 7) + r else (if op then 5 else 3) + r
+
+/-- Narrowing shifts by an immediate (`opc` `100xx`, `immh<3> = 0`) and their `2` forms. -/
+def vNarrowShift (σ : Side) (q op : Bool) (immh : BitVec 4) (immb : BitVec 3) (opc : BitVec 5)
+    (rn rd : VReg) : Option Side :=
+  if immh = 0#4 ∨ immh.getLsbD 3 = true then none else
+  if ¬ (opc = 0b10000#5 ∨ opc = 0b10001#5 ∨ opc = 0b10010#5 ∨ opc = 0b10011#5) then none else
+  let e := shE immh immb
+  let size := if e = 8 then 0 else if e = 16 then 1 else 2
+  let shr := 2 * e - (immh ++ immb).toNat
+  some (narrowV σ q e rn.toNat rd.toNat fun t => vlaneT (narrowShOp op opc) size shr t (.lit 0))
+
+/-- Three-same saturating `sqadd`/`uqadd` (`00001`), `sqsub`/`uqsub` (`00101`), and
+    `smax`/`umax` (`01100`), `smin`/`umin` (`01101`). -/
+def vSatSame (σ : Side) (q u : Bool) (size : BitVec 2) (rm : VReg) (opc : BitVec 5) (rn rd : VReg) :
+    Option Side :=
+  let e := 8 <<< size.toNat
+  let sop : Option Nat :=
+    if opc = 0b00001#5 ∧ ¬ (size = 3#2 ∧ q = false) then some (if u then 12 else 11)
+    else if opc = 0b00101#5 ∧ ¬ (size = 3#2 ∧ q = false) then some (if u then 14 else 13)
+    else if opc = 0b01100#5 ∧ size ≠ 3#2 then some (if u then 16 else 15)
+    else if opc = 0b01101#5 ∧ size ≠ 3#2 then some (if u then 18 else 17)
+    else none
+  sop.map fun o => wrV σ rd.toNat e (lowQ q e fun i =>
+    vlaneT o size.toNat 0 (rdL σ rn.toNat e i) (rdL σ rm.toNat e i))
+
+/-- Shifts by an immediate: `vImmShift`, else the narrowing shifts. -/
+def vImmShiftAll (σ : Side) (q op : Bool) (immh : BitVec 4) (immb : BitVec 3) (opc : BitVec 5)
+    (rn rd : VReg) : Option Side :=
+  match vImmShift σ q op immh immb opc rn rd with
+  | some σ' => some σ'
+  | none => vNarrowShift σ q op immh immb opc rn rd
+
+/-- Three-same: `vThreeSame`, else the saturating and min/max lanes. -/
+def vThreeSameAll (σ : Side) (q u : Bool) (size : BitVec 2) (rm : VReg) (opc : BitVec 5)
+    (rn rd : VReg) : Option Side :=
+  match vThreeSame σ q u size rm opc rn rd with
+  | some σ' => some σ'
+  | none => vSatSame σ q u size rm opc rn rd
+
 /-! ## Dot product (the extension layer's `SDOT`/`UDOT`, `Ext/Dot.lean`) -/
 
 /-- A byte lane as the dot product's integer: zero- or sign-extended. -/

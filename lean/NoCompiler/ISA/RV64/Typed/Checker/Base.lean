@@ -152,8 +152,31 @@ def edgeOk (k : Option Nat) (S S' : STy) (k' : Nat) (θ : Subst) : Bool :=
     | _, _ => false
    else true)
 
+/-- The record's θ for the edge from `k` (or the entry) to `k'`, if it has one (`hints`). -/
+def hintAt (k : Option Nat) (k' : Nat) : Option (List (Var × IExpr)) :=
+  (f.hints.find? (fun h => h.1 == k && h.2.1 == k')).map (·.2.2)
+
+/-- `edgeOk` by the record's θ for the edge, if any, else by `θ`, the heuristic instantiation.
+    Each θ is checked on its own (a θ is only a choice: `edgeOk` proves every obligation), so the
+    record's θ, which need not bind every variable the heuristic one does (e.g. the entry's fresh
+    caller-saved registers), never rejects an edge the instantiation accepts. -/
+def edgeTry (k : Option Nat) (S S' : STy) (k' : Nat) (θ : List (Var × IExpr)) : Bool :=
+  (match f.hintAt k k' with
+   | some θh => f.edgeOk k S S' k' θh
+   | none => false) || f.edgeOk k S S' k' θ
+
+theorem edgeTry_ok {k : Option Nat} {S S' : STy} {k' : Nat} {θ : List (Var × IExpr)}
+    (h : f.edgeTry k S S' k' θ = true) : ∃ θ', f.edgeOk k S S' k' θ' = true := by
+  unfold edgeTry at h
+  rcases Bool.or_eq_true_iff.mp h with h | h
+  · split at h
+    · exact ⟨_, h⟩
+    · exact absurd h (by simp)
+  · exact ⟨θ, h⟩
+
 /-- Check the edge from instruction `k` (or the entry, `k = none`) to `k'`, the type after
-    the instruction being `S`; the instantiation is found heuristically. -/
+    the instruction being `S`; the instantiation is the record's (`hintAt`) or found
+    heuristically (`edgeTry`). -/
 def edgeCore (k : Option Nat) (S : STy) (k' : Nat) : Bool :=
   match f.tyAt k' with
   -- no type at the target: only an edge no run takes (the facts are contradictory, e.g. a
@@ -177,9 +200,7 @@ def edgeCore (k : Option Nat) (S : STy) (k' : Nat) : Bool :=
          | none => true) || !K.meas.vars.contains x
     let nv := (if back then ((f.loopAt k').map (·.vars)).getD [] else []) ++
       (S'.vars.filter (fun x => !sv.contains x)).eraseDups ++ (changed.filter bindable).eraseDups
-    f.edgeOk k S S' k' (match f.hints.find? (fun h => h.1 == k && h.2.1 == k') with
-      | some h => h.2.2
-      | none => S.instantiate S' nv)
+    f.edgeTry k S S' k' (S.instantiate S' nv)
 
 /-- An edge: by the target's type, or one no run takes (contradictory facts, e.g. a branch
     direction the record found infeasible into a point other edges reach). -/

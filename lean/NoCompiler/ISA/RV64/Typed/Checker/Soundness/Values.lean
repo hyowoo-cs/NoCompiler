@@ -122,6 +122,7 @@ theorem Fn.step_typed (hst : f.StructSpec) {c : Code} (hinstr : ∀ k < f.size, 
       · simp only [Bool.and_eq_true] at he'
         exact absurd (hI1.ent he'.2) (by simp [Constr.holds, Constr.eval])
       · rename_i S2 hS2
+        obtain ⟨_, he'⟩ := f.edgeTry_ok he'
         obtain ⟨hk', hI2, -⟩ := f.edgeOk_sound hst he' hI1 hag
         exact .inl ⟨k', S2, _, F1, hS2, hk', hpc', hI2, hUF1⟩)
   exact hR rfl s' hstep
@@ -160,6 +161,7 @@ theorem Fn.check_sound_val (f : Fn) (c : Code) (T : TokEnv) (h : f.check c = tru
     · simp only [Bool.and_eq_true] at hentry
       exact absurd (hI0.ent hentry.2) (by simp [Constr.holds, Constr.eval])
     · rename_i S0 hS0
+      obtain ⟨_, hentry⟩ := f.edgeTry_ok hentry
       obtain ⟨hk0, hI1, -⟩ := f.edgeOk_sound hst hentry hI0 (ιpre := f.entryVal a.1 s0) (fun _ _ => rfl)
       exact ⟨S0, _, a.2, hS0, hk0, by simp [Fn.pcOf, he.pc], hI1, Fn.unitFrame_entry a s0⟩
   have notFinal : ∀ {k u}, f.Typed T a s0 k u → ¬ Final D u := by

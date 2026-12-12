@@ -625,8 +625,7 @@ fn thumb_equiv_prove_elf32_and_asm() {
             "r0,r1,r2,r3,r12,lr",
             "--zone",
             "0",
-            "--prove",
-            "--kernel",
+            "--kernel-only",
         ],
         0,
     ));
@@ -635,7 +634,7 @@ fn thumb_equiv_prove_elf32_and_asm() {
     assert_eq!(res["mode"], "kernel");
     assert_eq!(res["verdict"], "accept");
 
-    // Linked ELF32 loop pair (`sum_words`) with `--infer lean` + `--prove --kernel`.
+    // Linked ELF32 loop pair (`sum_words`) with `--infer lean`, `--kernel-only`.
     let res = report(&nc(
         &[
             "equiv",
@@ -648,8 +647,7 @@ fn thumb_equiv_prove_elf32_and_asm() {
             "0",
             "--infer",
             "lean",
-            "--prove",
-            "--kernel",
+            "--kernel-only",
         ],
         0,
     ));
@@ -700,8 +698,7 @@ fn thumb_equiv_prove_elf32_and_asm() {
             "r0",
             "--zone",
             "0",
-            "--prove",
-            "--kernel",
+            "--kernel-only",
         ],
         0,
     ));
@@ -878,6 +875,7 @@ fn linked_ranges_and_relational_reports() {
         let out = nc(
             &[
                 "equiv",
+                "dev",
                 "link",
                 &format!("{source}:f"),
                 &dir.path("linked"),
@@ -893,7 +891,8 @@ fn linked_ranges_and_relational_reports() {
         report(&nc(
             &[
                 "equiv",
-                "check",
+                "dev",
+                "check-ranges",
                 "--left",
                 &left,
                 "--right",
@@ -908,7 +907,7 @@ fn linked_ranges_and_relational_reports() {
     assert_eq!(check(&right, 1)["status"], "unknown");
     let sampled = report(&nc(
         &[
-            "equiv", "infer", "--left", &left, "--right", &right, "--json",
+            "equiv", "cert", "infer", "--left", &left, "--right", &right, "--json",
         ],
         1,
     ));
@@ -1053,7 +1052,7 @@ fn safety_evidence<'a>(
 
 #[test]
 fn rv64_safety_proof_excludes_a_call_without_a_contract() {
-    let Some(oracle) = SafetyOracle::new("riscv64", "Typed/Checker") else {
+    let Some(oracle) = SafetyOracle::new("riscv64", "ISA/RV64/Typed/Checker") else {
         return;
     };
     let source = "#: partial fn f [x] in a0: int(x) stack 0\n\
@@ -1076,7 +1075,7 @@ fn rv64_safety_proof_excludes_a_call_without_a_contract() {
 
 #[test]
 fn safety_oracles_rv64() {
-    let Some(oracle) = SafetyOracle::new("riscv64", "Typed/Checker") else {
+    let Some(oracle) = SafetyOracle::new("riscv64", "ISA/RV64/Typed/Checker") else {
         return;
     };
     // The only instruction jumps to itself.
@@ -1262,6 +1261,7 @@ fn export_writes_definitions_and_the_binding() {
     let one = temp.0.join("Add3.lean");
     let r = report(&nc(
         &[
+            "proof",
             "export",
             &format!("{}:add3", elf.display()),
             "-o",
@@ -1285,6 +1285,7 @@ fn export_writes_definitions_and_the_binding() {
     let all = temp.0.join("All.lean");
     let r = report(&nc(
         &[
+            "proof",
             "export",
             elf.to_str().unwrap(),
             "-o",

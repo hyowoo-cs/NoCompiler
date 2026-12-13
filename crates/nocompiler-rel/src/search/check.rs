@@ -209,7 +209,8 @@ pub(crate) fn resolve_p(dec: &Dec, p: &[(P, bool)], op: LdOp, m: &P, a: &P) -> P
             }
         }
     } else {
-        nf(&ld(op, m, a))
+        // a table the path gives (`tableLd`)
+        super::jump::table_ld(dec, p, op, m, a).unwrap_or_else(|| nf(&ld(op, m, a)))
     }
 }
 
@@ -408,6 +409,31 @@ pub(crate) fn explore(
                 return None;
             }
             Res::Dead => return Some(vec![]),
+            // `arriveCases`: each case the path does not refute, on its own path
+            Res::Cases(bs) => {
+                let mut out = Vec::new();
+                for (c, side) in bs {
+                    let p2 = match dec.dec(&p, &c) {
+                        Some(false) => continue,
+                        Some(true) => p.clone(),
+                        None => {
+                            let (l, pol) = lit_of(&c);
+                            let mut p2 = vec![(l, pol)];
+                            p2.extend(p.iter().cloned());
+                            p2
+                        }
+                    };
+                    match arrive(&cnt, &side) {
+                        None => out.push((side, p2)),
+                        Some(c2) => out.extend(explore(k, dec, fuel, c2, side, p2)?),
+                    }
+                }
+                if out.len() > PATH_CAP {
+                    trace(|| "explore: too many paths".into());
+                    return None;
+                }
+                return Some(out);
+            }
             Res::Next(s2) => match arrive(&cnt, &s2) {
                 None => return Some(vec![(s2, p)]),
                 Some(c2) => {

@@ -14,6 +14,7 @@ pub(crate) mod check;
 pub(crate) mod dec;
 pub(crate) mod infer;
 pub(crate) mod ir;
+pub(crate) mod jump;
 
 use crate::equivalence::Side as Func;
 use crate::symbolic::arithmetic::norm::{LinW, lin, lit_of, norm};
@@ -63,6 +64,8 @@ pub(crate) enum Res {
     Fork(P, Side, Side),
     Dead,
     Stuck,
+    /// An indirect jump split by value (Lean `Res.cases`): the side of a condition that holds.
+    Cases(Vec<(P, Side)>),
 }
 
 /// An instruction set as the search uses it (Lean `Gen.Isa` and the per-ISA inference data).

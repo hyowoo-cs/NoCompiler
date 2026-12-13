@@ -123,6 +123,18 @@ impl A64 {
     }
 }
 
+/// The register of a `br xN` (not `x31`).
+fn br_reg(i: &Ins) -> Option<usize> {
+    let insn = i.insn.as_ref()?;
+    if insn.mnemonic != "br" {
+        return None;
+    }
+    match insn.operands().first()? {
+        nocompiler_arch::Operand::Reg(r) if r.num < 31 => Some(r.num as usize),
+        _ => None,
+    }
+}
+
 impl Isa for A64 {
     fn nslots(&self) -> usize {
         64 + 17 * 32
@@ -140,7 +152,7 @@ impl Isa for A64 {
         if i.ops.is_empty() {
             return Res::Stuck;
         }
-        step(
+        match step(
             &layout(),
             &i.ops,
             pc,
@@ -149,7 +161,17 @@ impl Isa for A64 {
             30,
             &|p| self.in_dom(p),
             ld,
-        )
+        ) {
+            // `br xN` the lowering does not resolve: split by value (Lean `jumpRes`)
+            Res::Stuck => match br_reg(i) {
+                Some(n) => match crate::search::jump::jump_cases(&s.get(n), s) {
+                    Some(bs) => Res::Cases(bs),
+                    None => Res::Stuck,
+                },
+                None => Res::Stuck,
+            },
+            r => r,
+        }
     }
     fn pcs(&self) -> Vec<u64> {
         self.code.keys().copied().collect()

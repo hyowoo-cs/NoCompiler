@@ -1,0 +1,229 @@
+//! Indirect jumps split by value and reads of a table the path gives (Lean
+//! `Rel/Symbolic/Jump.lean`, the same definitions: the search proposes what the Lean check takes).
+
+use super::Side;
+use crate::symbolic::arithmetic::norm::norm;
+use crate::symbolic::term::*;
+
+/// `replaceTm`: every occurrence of `u` replaced by `v`.
+pub(crate) fn replace_tm(u: &P, v: &P, t: &P) -> P {
+    if t == u {
+        return v.clone();
+    }
+    let r = |x: &P| replace_tm(u, v, x);
+    match &**t {
+        Tm::Rop(o, a, b) => mk(Tm::Rop(*o, r(a), r(b))),
+        Tm::Rwop(o, a, b) => mk(Tm::Rwop(*o, r(a), r(b))),
+        Tm::Uop(o, a) => mk(Tm::Uop(*o, r(a))),
+        Tm::Sh(o, a, n) => mk(Tm::Sh(*o, r(a), *n)),
+        Tm::Shw(o, a, n) => mk(Tm::Shw(*o, r(a), *n)),
+        Tm::Ld(o, m, a) => mk(Tm::Ld(*o, r(m), r(a))),
+        Tm::B2w(c) => mk(Tm::B2w(r(c))),
+        Tm::Br(o, a, b) => mk(Tm::Br(*o, r(a), r(b))),
+        Tm::Bnot(c) => mk(Tm::Bnot(r(c))),
+        Tm::Ite(c, a, b) => mk(Tm::Ite(r(c), r(a), r(b))),
+        Tm::St(w, m, a, x) => mk(Tm::St(*w, r(m), r(a), r(x))),
+        Tm::Uf(f, a, b, c) => mk(Tm::Uf(*f, r(a), r(b), r(c))),
+        _ => t.clone(),
+    }
+}
+
+/// `eqLits`: the comparisons `a == k` with a constant `k`, either order.
+pub(crate) fn eq_lits(t: &P) -> Vec<(P, u64)> {
+    match &**t {
+        Tm::Br(BrOp::Beq, a, k) if k.as_lit().is_some() => {
+            let mut out = vec![(a.clone(), k.as_lit().unwrap_or(0))];
+            out.extend(eq_lits(a));
+            out
+        }
+        Tm::Br(BrOp::Beq, k, a) if k.as_lit().is_some() => {
+            let mut out = vec![(a.clone(), k.as_lit().unwrap_or(0))];
+            out.extend(eq_lits(a));
+            out
+        }
+        Tm::Rop(_, a, b) | Tm::Rwop(_, a, b) | Tm::Br(_, a, b) | Tm::Ld(_, a, b) => {
+            let mut out = eq_lits(a);
+            out.extend(eq_lits(b));
+            out
+        }
+        Tm::Uop(_, a) | Tm::Sh(_, a, _) | Tm::Shw(_, a, _) | Tm::B2w(a) | Tm::Bnot(a) => eq_lits(a),
+        Tm::St(_, m, a, x) | Tm::Ite(m, a, x) | Tm::Uf(_, m, a, x) => {
+            let mut out = eq_lits(m);
+            out.extend(eq_lits(a));
+            out.extend(eq_lits(x));
+            out
+        }
+        _ => vec![],
+    }
+}
+
+/// `dropEqs`: every comparison of `u` with a constant in `ks` replaced by `false`.
+fn drop_eqs(u: &P, ks: &[u64], t: &P) -> P {
+    ks.iter().fold(t.clone(), |t, &k| {
+        let t = replace_tm(&br(BrOp::Beq, u, &lit(k)), &blit(false), &t);
+        replace_tm(&br(BrOp::Beq, &lit(k), u), &blit(false), &t)
+    })
+}
+
+/// `noneOf`: `u` is none of `ks`.
+pub(crate) fn none_of(u: &P, ks: &[u64]) -> P {
+    match ks.split_first() {
+        None => blit(true),
+        Some((&k, rest)) => mk(Tm::Ite(
+            br(BrOp::Beq, u, &lit(k)),
+            blit(false),
+            none_of(u, rest),
+        )),
+    }
+}
+
+/// `jumpLeaf`.
+fn jump_leaf(s: &Side, c: P, e: &P) -> Option<(P, Side)> {
+    let w = norm(e).as_lit()?;
+    let mut s2 = s.clone();
+    s2.pc = Some(w);
+    Some((c, s2))
+}
+
+/// `jumpCases`: a target split by value, one case per constant the target compares one term
+/// with, and the rest; `None` unless every case's target normalises to a literal.
+pub(crate) fn jump_cases(t: &P, s: &Side) -> Option<Vec<(P, Side)>> {
+    if let Some(w) = t.as_lit() {
+        let mut s2 = s.clone();
+        s2.pc = Some(w);
+        return Some(vec![(blit(true), s2)]);
+    }
+    let lits = eq_lits(t);
+    let (u, _) = lits.first()?.clone();
+    if !u.is_w() {
+        return None;
+    }
+    let mut ks: Vec<u64> = Vec::new();
+    for (a, k) in &lits {
+        if *a == u && !ks.contains(k) {
+            ks.push(*k);
+        }
+    }
+    let mut out = Vec::new();
+    for &k in &ks {
+        out.push(jump_leaf(
+            s,
+            br(BrOp::Beq, &u, &lit(k)),
+            &replace_tm(&u, &lit(k), t),
+        )?);
+    }
+    out.push(jump_leaf(s, none_of(&u, &ks), &drop_eqs(&u, &ks, t))?);
+    Some(out)
+}
+
+/// `factOf`: a fact `ld op m (lit x) == lit v` (either order) as `(x, v)`.
+fn fact_of(op: LdOp, m: &P, q: &(P, bool)) -> Option<(u64, u64)> {
+    if !q.1 {
+        return None;
+    }
+    let Tm::Br(BrOp::Beq, l, r) = &*q.0 else {
+        return None;
+    };
+    let read = |t: &P| match &**t {
+        Tm::Ld(o, m2, a) if *o == op && m2 == m => a.as_lit(),
+        _ => None,
+    };
+    match (read(l), r.as_lit()) {
+        (Some(x), Some(v)) => Some((x, v)),
+        _ => match (l.as_lit(), read(r)) {
+            (Some(v), Some(x)) => Some((x, v)),
+            _ => None,
+        },
+    }
+}
+
+/// `tableFacts`.
+fn table_facts(p: &[(P, bool)], op: LdOp, m: &P) -> Vec<(u64, u64)> {
+    p.iter().filter_map(|q| fact_of(op, m, q)).collect()
+}
+
+/// `tableIte`: `ite (a == x₀) v₀ (… vₙ₋₁)`.
+fn table_ite(a: &P, e: &[(u64, u64)]) -> P {
+    match e.split_first() {
+        None => lit(0),
+        Some((&(_, v), [])) => lit(v),
+        Some((&(x, v), rest)) => mk(Tm::Ite(
+            br(BrOp::Beq, a, &lit(x)),
+            lit(v),
+            table_ite(a, rest),
+        )),
+    }
+}
+
+/// `tableLd`: a read of a table the path gives, when the path shows the address is one of its
+/// entries.
+pub(crate) fn table_ld(dec: &super::Dec, p: &[(P, bool)], op: LdOp, m: &P, a: &P) -> Option<P> {
+    let e = table_facts(p, op, m);
+    if e.is_empty() {
+        return None;
+    }
+    let xs: Vec<u64> = e.iter().map(|x| x.0).collect();
+    (dec.dec(p, &none_of(a, &xs)) == Some(false)).then(|| table_ite(a, &e))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::search::{Path, ld};
+
+    fn side() -> Side {
+        Side {
+            pc: Some(0),
+            regs: vec![],
+            tags: vec![],
+            mem: mk(Tm::Mvar(0)),
+        }
+    }
+
+    #[test]
+    fn cases_of_a_table_target() {
+        // pc = 0x100 + 4 * ite(x0 == 0, 1, ite(x0 == 1, 3, 2))
+        let u = mk(Tm::Var(0));
+        let t = rop(
+            ROp::Add,
+            &lit(0x100),
+            &sh(
+                ShOp::Slli,
+                &mk(Tm::Ite(
+                    br(BrOp::Beq, &u, &lit(0)),
+                    lit(1),
+                    mk(Tm::Ite(br(BrOp::Beq, &u, &lit(1)), lit(3), lit(2))),
+                )),
+                2,
+            ),
+        );
+        let cs = jump_cases(&t, &side()).expect("cases");
+        let pcs: Vec<u64> = cs.iter().map(|c| c.1.pc.unwrap()).collect();
+        assert_eq!(pcs, vec![0x104, 0x10c, 0x108]);
+        assert!(jump_cases(&mk(Tm::Var(1)), &side()).is_none());
+        assert_eq!(jump_cases(&lit(0x40), &side()).unwrap()[0].1.pc, Some(0x40));
+    }
+
+    #[test]
+    fn facts_of_a_table() {
+        let m = mk(Tm::Mvar(0));
+        let p: Path = vec![
+            (br(BrOp::Beq, &ld(LdOp::Lbu, &m, &lit(0x10)), &lit(7)), true),
+            (br(BrOp::Beq, &lit(9), &ld(LdOp::Lbu, &m, &lit(0x11))), true),
+            (br(BrOp::Beq, &ld(LdOp::Lhu, &m, &lit(0x12)), &lit(1)), true),
+            (
+                br(BrOp::Beq, &ld(LdOp::Lbu, &m, &lit(0x13)), &lit(1)),
+                false,
+            ),
+        ];
+        assert_eq!(table_facts(&p, LdOp::Lbu, &m), vec![(0x10, 7), (0x11, 9)]);
+        assert_eq!(
+            table_ite(&mk(Tm::Var(0)), &[(0x10, 7), (0x11, 9)]),
+            mk(Tm::Ite(
+                br(BrOp::Beq, &mk(Tm::Var(0)), &lit(0x10)),
+                lit(7),
+                lit(9)
+            ))
+        );
+    }
+}

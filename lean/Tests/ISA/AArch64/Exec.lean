@@ -38,6 +38,9 @@ Commands (numbers are hexadecimal without prefix):
   run N                 at most N steps; answers
                           stop PC STEPS | fault STEPS MESSAGE | limit STEPS
   regs                  answers: regs x0..x30 sp pc nzcv v8lo..v15lo
+  fpsr V                FPSR
+  getfpsr               answers: fpsr V
+  upexec W              upstream's execution of the word (the trusted model), outside any profile
   read A N              answers: bytes HEX
   decode W              answers: instr REPR (upstream's `decode`, on one line) or none
   print W               answers: text ASM (Tests/ISA/AArch64/Print.lean; extension instructions too),
@@ -315,6 +318,17 @@ def M.exec (m : M) (ws : List String) : Except String (M × Option String) := do
     match NoCompiler.ISA.AArch64.decodeAll (BitVec.ofNat 32 w) with
     | some (.inr e) => pure ({ m with s := NoCompiler.ISA.AArch64.Ext.exec e m.s }, some "ok")
     | _ => throw "not an extension instruction"
+  | ["upexec", w] => do
+    -- upstream's (the trusted model's) execution of the word on the current state, outside any
+    -- profile (the differential test of the model's vector floating point, a64_vfp.rs)
+    let w ← num w
+    match NoCompiler.ISA.AArch64.decodeAll (BitVec.ofNat 32 w) with
+    | some (.inl i) => pure ({ m with s := NoCompiler.ISA.AArch64.exec i m.s }, some "ok")
+    | _ => throw "not an upstream instruction"
+  | ["fpsr", v] => do
+    let v ← num v
+    pure ({ m with s := { m.s with fpsr := BitVec.ofNat 32 v } }, none)
+  | ["getfpsr"] => pure (m, some s!"fpsr {hex m.s.fpsr.toNat}")
   | ["extmut", k, w] => do
     -- deliberately wrong semantics, for the differential test's mutation check only
     let k ← num k; let w ← num w

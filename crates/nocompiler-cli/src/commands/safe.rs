@@ -20,12 +20,14 @@ pub enum SafeCommand {
     ///
     /// Reports `checker-accepted` or `checker-rejected`; never a proof. Use `safe prove` for a
     /// Lean theorem.
+    #[command(after_help = nocompiler_proof::axioms::KERNEL_ONLY_HELP)]
     Check(CheckArgs),
     /// Prove memory safety in Lean; exits 0 only when every requested theorem is established.
     ///
     /// With `--image LINKED.elf --export-lean OUT.lean` the theorems are about the linked
     /// machine code (all targets); without `--image`, each function of `FILE.s[:F1,F2]` is
     /// proved on its own (RV64).
+    #[command(after_help = nocompiler_proof::axioms::KERNEL_ONLY_HELP)]
     Prove(ProveArgs),
     /// Tooling: run LOG.lean, whose point types carry `CertMode.log k`, and print the recorded
     /// certificates per point as JSON (`{"done", "tables": {POINT|"entry": ".table …"}}`).

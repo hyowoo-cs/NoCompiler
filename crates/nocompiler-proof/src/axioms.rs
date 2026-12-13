@@ -17,6 +17,12 @@ pub const KERNEL_ONLY_ENV: &str = "NOCOMPILER_KERNEL_ONLY";
 /// The flag every proving command accepts; it sets [`KERNEL_ONLY_ENV`] for the whole process
 /// tree (the tools run each other).
 pub const KERNEL_ONLY_FLAG: &str = "--kernel-only";
+/// The help text every `check`/`prove` command shows for `--kernel-only` (the flag is taken
+/// from the command line before the subcommand is parsed, so it is not one of its options).
+pub const KERNEL_ONLY_HELP: &str = "Proof mode: `--kernel-only`, anywhere on the command line (or \
+    NOCOMPILER_KERNEL_ONLY=1), selects the high-assurance mode for every Lean job of this run: \
+    kernel checking, the standard axioms only. Default: `native_decide`/`bv_decide`, whose \
+    compiler axioms are reported (docs/trust.md).";
 /// The native tactics whose per-call axioms the native mode accepts.
 pub const NATIVE_KINDS: [&str; 2] = ["native_decide", "bv_decide"];
 

@@ -58,7 +58,7 @@ run() {
     budget "$CASE" "$left vs $right" || return
     L=$(link "$EX/$left:$fn" "l_${right%.s}") || { echo "FAIL link $left"; record 0; return; }
     R=$(link "$EX/$right:$fn" "r_${right%.s}") || { echo "FAIL link $right"; record 0; return; }
-    args=(check --left "$L" --right "$R" --outs '' --zone 512 --sig "$EX/$left:$fn")
+    args=(dev check-ranges --left "$L" --right "$R" --outs '' --zone 512 --sig "$EX/$left:$fn")
     [ -n "$lem" ] && args+=(--lemmas "$LEM/$lem")
     [ -n "$lem" ] && [ -n "${FIAT_LEAN:-}" ] && args+=(--lean-check)
     t0=$(date +%s.%N)

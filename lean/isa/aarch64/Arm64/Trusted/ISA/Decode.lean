@@ -926,6 +926,24 @@ def decode (w : BitVec 32) : Option Instr :=
   else if (w &&& 0xfffffc00#32) == 0x5ef1b800#32 then
     some (.simdAddpScalar (w.extractLsb' 5 5) (w.extractLsb' 0 5))
 
+  -- 35c'. SIMD scalar pairwise `FADDP <V>d, Vn.<T>` (`01:1:11110:0:sz:11000:01101:10:Rn:Rd`).
+  else if (w &&& 0xffbffc00#32) == 0x7e30d800#32 then
+    some (.simdFaddpScalar (w.getLsbD 22) (w.extractLsb' 5 5) (w.extractLsb' 0 5))
+
+  -- 35c''. SIMD floating-point by element `FMLA`/`FMLS`/`FMUL <Vd>.<T>, <Vn>.<T>, <Vm>.<Ts>[idx]`
+  -- (`0:Q:0:01111:1:sz:L:M:Rm:opcode:H:0:Rn:Rd`, opcode `0001`/`0101`/`1001`); `sz = 1` needs
+  -- `Q = 1` and `L = 0` (the index `H`), `sz = 0` the index `H:L`; `Vm` is `M:Rm`.
+  else if (w &&& 0xbf800400#32) == 0x0f800000#32 &&
+      (w.extractLsb' 12 4 == 0b0001#4 || w.extractLsb' 12 4 == 0b0101#4 ||
+        w.extractLsb' 12 4 == 0b1001#4) &&
+      !(w.getLsbD 22 && (!w.getLsbD 30 || w.getLsbD 21)) then
+    let sz := w.getLsbD 22
+    let h : BitVec 1 := w.extractLsb' 11 1
+    let l : BitVec 1 := w.extractLsb' 21 1
+    let idx : BitVec 2 := if sz then h.zeroExtend 2 else h ++ l
+    let op : BitVec 2 := (w.extractLsb' 14 2)
+    some (.simdFpElem (w.getLsbD 30) sz idx op (w.extractLsb' 16 5) (w.extractLsb' 5 5) (w.extractLsb' 0 5))
+
   -- 35d. SIMD scalar duplicate element `DUP <V><d>, <Vn>.<T>[<index>]` (`01:0:11110:000:imm5:0:0000:1:Rn:Rd`).
   else if (w &&& 0xffe0fc00#32) == 0x5e000400#32 then
     let imm5 : BitVec 5 := w.extractLsb' 16 5

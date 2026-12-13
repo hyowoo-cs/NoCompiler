@@ -128,6 +128,105 @@ sub2v:
 .Lfunc_end7:
 	.size	sub2v, .Lfunc_end7-sub2v
 
+	.globl	sum2
+	.p2align	2
+	.type	sum2,@function
+sum2:
+	ldp	d0, d1, [x1]
+	fadd	d0, d0, d1
+	str	d0, [x0]
+	ret
+.Lfunc_end8:
+	.size	sum2, .Lfunc_end8-sum2
+
+	.globl	sum2v
+	.p2align	2
+	.type	sum2v,@function
+sum2v:
+	ldr	q0, [x1]
+	faddp	d0, v0.2d
+	str	d0, [x0]
+	ret
+.Lfunc_end9:
+	.size	sum2v, .Lfunc_end9-sum2v
+
+	.globl	sum2f
+	.p2align	2
+	.type	sum2f,@function
+sum2f:
+	ldp	s0, s1, [x1]
+	fadd	s0, s0, s1
+	str	s0, [x0]
+	ret
+.Lfunc_end10:
+	.size	sum2f, .Lfunc_end10-sum2f
+
+	.globl	sum2fv
+	.p2align	2
+	.type	sum2fv,@function
+sum2fv:
+	ldr	d0, [x1]
+	faddp	s0, v0.2s
+	str	s0, [x0]
+	ret
+.Lfunc_end11:
+	.size	sum2fv, .Lfunc_end11-sum2fv
+
+	.globl	sum4
+	.p2align	2
+	.type	sum4,@function
+sum4:
+	ldp	d0, d1, [x1]
+	fadd	d0, d0, d1
+	ldp	d1, d2, [x1, #16]
+	fadd	d0, d0, d1
+	fadd	d0, d0, d2
+	str	d0, [x0]
+	ret
+.Lfunc_end12:
+	.size	sum4, .Lfunc_end12-sum4
+
+	.globl	sum4v
+	.p2align	2
+	.type	sum4v,@function
+sum4v:
+	ldp	q0, q1, [x1]
+	fadd	v0.2d, v0.2d, v1.2d
+	faddp	d0, v0.2d
+	str	d0, [x0]
+	ret
+.Lfunc_end13:
+	.size	sum4v, .Lfunc_end13-sum4v
+
+	.globl	axpye
+	.p2align	2
+	.type	axpye,@function
+axpye:
+	ldp	d1, d2, [x1]
+	ldr	d0, [x3, #8]
+	fmul	d1, d0, d1
+	fmul	d0, d0, d2
+	ldp	d2, d3, [x2]
+	fadd	d1, d1, d2
+	fadd	d0, d0, d3
+	stp	d1, d0, [x0]
+	ret
+.Lfunc_end14:
+	.size	axpye, .Lfunc_end14-axpye
+
+	.globl	axpyev
+	.p2align	2
+	.type	axpyev,@function
+axpyev:
+	ldr	q0, [x2]
+	ldr	q1, [x1]
+	ldr	q2, [x3]
+	fmla	v0.2d, v1.2d, v2.d[1]
+	str	q0, [x0]
+	ret
+.Lfunc_end15:
+	.size	axpyev, .Lfunc_end15-axpyev
+
 	.ident	"clang version 15.0.7 (AWS 15.0.7-3.amzn2023.0.4)"
 	.section	".note.GNU-stack","",@progbits
 	.addrsig

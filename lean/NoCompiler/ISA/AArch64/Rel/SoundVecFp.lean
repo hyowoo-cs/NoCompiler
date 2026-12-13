@@ -84,12 +84,12 @@ theorem fp2_lane (C : Ctx ld ρ σ s p) (dbl : Bool) (f : Nat) (opc : BitVec 4) 
 theorem fp3_lane (C : Ctx ld ρ σ s p) (dbl : Bool) (f : Nat) (sub : Bool)
     (hf : (f % 2 == 1) = false ∧ (f / 2 % 2 == 1) = sub) (e : Nat) (hE : e = if dbl then 64 else 32)
     {N M D : Tm}
-    {vn vm vd : BitVec 128} {i : Nat}
-    (hn : N.W ρ = laneN vn e i) (hm : M.W ρ = laneN vm e i)
+    {vn vm vd : BitVec 128} {i im : Nat}
+    (hn : N.W ρ = laneN vn e i) (hm : M.W ρ = laneN vm e im)
     (hd : D.W ρ = laneN vd e i) :
     (Tm.uf (fpK 2 dbl f) N M D).W ρ =
       BitVec.ofNat 64 ((simdFp3Lane dbl sub (getSimdLane vd e i)
-        (getSimdLane vn e i) (getSimdLane vm e i)).1.toNat
+        (getSimdLane vn e i) (getSimdLane vm e im)).1.toNat
           % 2 ^ e) := by
   subst hE
   rw [uf_W C]
@@ -150,6 +150,64 @@ theorem cov_vFp3 (C : Ctx ld ρ σ s p) (q u : Bool) (size : BitVec 2) (rm opc r
       refine fp2_lane C _ _ _ ?_ ?_ _ ?_ (hL _ _ ?_) (hL _ _ ?_) <;> first | decide | omega
     · simp (config := { decide := true }) only [ite_true, ite_false]
       refine fp3_lane C _ _ _ ?_ _ ?_ (hL _ _ ?_) (hL _ _ ?_) (hL _ _ ?_) <;> first | decide | omega
+
+theorem exec_vfpElem (q sz : Bool) (idx op : BitVec 2) (rm rn rd : BitVec 5) (s : Arm64.State)
+    (h : simdFpElemOk q sz idx op = true) :
+    exec (.simdFpElem q sz idx op rm rn rd) s =
+      ((s.writeVReg128 rd (simdFpElem q sz idx op (s.readVReg128 rd) (s.readVReg128 rn)
+          (s.readVReg128 rm)).1).orFpsr
+        (simdFpElem q sz idx op (s.readVReg128 rd) (s.readVReg128 rn)
+          (s.readVReg128 rm)).2).advancePC := by
+  simp only [NoCompiler.ISA.AArch64.exec, execInstWithSvc, h, if_true]
+
+theorem cov_simdFpElem (C : Ctx ld ρ σ s p) (q sz : Bool) (idx op : BitVec 2) (rm rn rd : BitVec 5) :
+    Cov ρ (exec (.simdFpElem q sz idx op rm rn rd) s)
+      (step1 ld p (.simdFpElem q sz idx op rm rn rd) σ) := by
+  simp only [step1]
+  split
+  · rename_i h
+    rw [exec_vfpElem q sz idx op rm rn rd s h]
+    unfold vFpElem
+    have he := okE_fp sz
+    have hidx : idx.toNat < 128 / (if sz then 64 else 32) := by
+      have := idx.isLt
+      cases sz
+      · simp only [Bool.false_eq_true, ite_false]; omega
+      · simp only [simdFpElemOk, Bool.true_and, Bool.and_eq_true, Bool.not_eq_true',
+          Bool.or_eq_false_iff, Bool.not_eq_false', decide_eq_false_iff_not] at h
+        have h2 : idx.toNat < 2 := by
+          have := h.2.2; rw [BitVec.le_def] at this; simpa using this
+        simp only [ite_true]; omega
+    have hop : op = 2#2 ∨ op = 1#2 ∨ op = 0#2 := by
+      have hne : op ≠ 3#2 := by
+        intro e; subst e; simp [simdFpElemOk] at h
+      rcases bv2_cases op with rfl | rfl | rfl | rfl <;> simp_all
+    have hq : sz = true → q = true := by
+      intro hs; subst hs; cases q <;> simp_all [simdFpElemOk]
+    refine cov_wrV C rd he (V := (simdFpElem q sz idx op (s.readVReg128 rd) (s.readVReg128 rn)
+      (s.readVReg128 rm)).1) ?_
+    intro i hi
+    rw [lowQ_W]
+    unfold simdFpElem
+    simp only []
+    rw [laneN_gen he]
+    have hL := fun (r : BitVec 5) j (hj : j < 128 / (if sz then 64 else 32)) => rdL_V C r he hj
+    revert hL hi he hq hidx
+    cases sz <;> cases q <;> intro hidx he hq hi hL <;>
+      simp only [Bool.false_eq_true, ite_false, Bool.true_or, Bool.false_or, ↓reduceIte, eq_self_iff_true] at hi hL hidx ⊢
+    case true.false => exact absurd (hq rfl) (by decide)
+    all_goals
+      simp only [Nat.reduceDiv, decide_eq_true_eq] at hi hL hidx ⊢
+      first
+        | rw [if_pos hi]
+        | (refine ite_congr ?_ (fun hin => ?_) (fun _ => rfl); · simp)
+      rcases hop with rfl | rfl | rfl
+      · simp (config := { decide := true }) only [ite_true, ite_false]
+        refine fp2_lane C _ _ _ ?_ ?_ _ ?_ (hL _ _ ?_) (hL _ _ ?_) <;> first | decide | omega | (simp at *; omega)
+      all_goals
+        simp (config := { decide := true }) only [ite_true, ite_false]
+        refine fp3_lane C _ _ _ ?_ _ ?_ (hL _ _ ?_) (hL _ _ ?_) (hL _ _ ?_) <;> first | decide | omega | (simp at *; omega)
+  · trivial
 
 theorem cov_simdThreeSame (C : Ctx ld ρ σ s p) (q u : Bool) (size : BitVec 2) (rm : BitVec 5)
     (opc : BitVec 5) (rn rd : BitVec 5) :

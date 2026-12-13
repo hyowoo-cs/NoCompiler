@@ -1489,6 +1489,24 @@ def simdFpThreeSame (q u : Bool) (size : BitVec 2) (opcode : BitVec 5) (vd vn vm
   (genSimdLanes q esize (fun i => (g i).1),
     (List.range numLanes).foldl (fun acc i => acc ||| (g i).2) 0#32)
 
+/-- The floating-point by-element encodings modeled: `op` 0 `FMLA`, 1 `FMLS`, 2 `FMUL`; a double
+    (`sz`) needs `q` and an index below 2. -/
+def simdFpElemOk (q sz : Bool) (idx op : BitVec 2) : Bool :=
+  op != 3#2 && !(sz && (!q || 2#2 <= idx))
+
+/-- Floating-point by element: lane `i` the scalar operation of `Vn`'s lane `i` and `Vm`'s lane
+    `idx` (`FMLA`/`FMLS` with addend `Vd`'s lane `i`); the `FPSR` flags the lanes' ORed. -/
+def simdFpElem (q sz : Bool) (idx op : BitVec 2) (vd vn vm : BitVec 128) : BitVec 128 × BitVec 32 :=
+  let esize := if sz then 64 else 32
+  let numLanes := (if q then 128 else 64) / esize
+  let lane (i : Nat) (src : BitVec 128) : BitVec 128 := getSimdLane src esize i
+  let m := lane idx.toNat vm
+  let g (i : Nat) : BitVec 128 × BitVec 32 :=
+    if op == 2#2 then simdFp2Lane sz 0#4 (lane i vn) m
+    else simdFp3Lane sz (op == 1#2) (lane i vd) (lane i vn) m
+  (genSimdLanes q esize (fun i => (g i).1),
+    (List.range numLanes).foldl (fun acc i => acc ||| (g i).2) 0#32)
+
 /-- Evaluate `simdThreeSame` encodings beyond core logical/add/sub/cmp/sshl/addp. -/
 def evalSimdThreeSameExt (q u : Bool) (size : BitVec 2) (opcode : BitVec 5)
     (vd vn vm : BitVec 128) : Except String (BitVec 128) :=
@@ -2969,6 +2987,26 @@ def execInstWithSvc (svc : State → State) (inst : Instr) (s : State) : State :
   | .simdAddpScalar rn rd =>
     let vn := s.readVReg128 rn
     (s.writeVReg64 rd (vn.extractLsb' 0 64 + vn.extractLsb' 64 64)).advancePC
+
+  -- Floating-point by element (`FMLA`/`FMLS`/`FMUL`, the encodings of `simdFpElemOk`).
+  | .simdFpElem q sz idx op rm rn rd =>
+    if simdFpElemOk q sz idx op then
+      let r := simdFpElem q sz idx op (s.readVReg128 rd) (s.readVReg128 rn) (s.readVReg128 rm)
+      ((s.writeVReg128 rd r.1).orFpsr r.2).advancePC
+    else
+      { s with status := .Exception s!"unsupported AdvSIMD: simdFpElem (q={if q then 1 else 0} sz={if sz then 1 else 0} idx={idx.toNat} op={op.toNat}) — architecturally UNDEFINED" }
+
+  -- Scalar pairwise floating-point add `FADDP`: the vendored scalar addition of the two low lanes.
+  | .simdFaddpScalar sz rn rd =>
+    let vn := s.readVReg128 rn
+    if sz then
+      let a := vn.extractLsb' 0 64
+      let b := vn.extractLsb' 64 64
+      ((s.writeVReg64 rd (evalFp2Op64 0b0010#4 a b)).orFpsr (evalFp2OpFlags64 0b0010#4 a b)).advancePC
+    else
+      let a := vn.extractLsb' 0 32
+      let b := vn.extractLsb' 32 32
+      ((s.writeVReg32 rd (evalFp2Op32 0b0010#4 a b)).orFpsr (evalFp2OpFlags32 0b0010#4 a b)).advancePC
 
   -- Scalar duplicate element `DUP <V><d>, <Vn>.<T>[<index>]`.
   | .simdDupScalar imm5 rn rd =>

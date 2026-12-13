@@ -175,6 +175,16 @@ S8F=(--fp-in "[x1]:1e3" --fp-in "[x1+4]:1e3" --fp-in "[x1+8]:1e3" --fp-in "[x1+1
 run accept fp_simd.s:sum8fv fp_simd.s:sum8f --outs "" --approx 1e-2 --fp-out x0 --fp32 "${S8F[@]}"
 run reject fp_simd.s:sum8fv fp_simd.s:sum8f --outs "" --approx 1e-4 --fp-out x0 --fp32 "${S8F[@]}"
 run accept fp_simd.s:sub2v fp_simd.s:sub2 --outs ""
+# scalar FADDP (vaddvq_f64 / vaddv_f32)
+run accept fp_simd.s:sum2v fp_simd.s:sum2 --outs ""
+run accept fp_simd.s:sum2fv fp_simd.s:sum2f --outs ""
+S4=(--fp-in "[x1]:1" --fp-in "[x1+8]:1" --fp-in "[x1+16]:1" --fp-in "[x1+24]:1")
+run reject fp_simd.s:sum4v fp_simd.s:sum4 --outs ""
+run accept fp_simd.s:sum4v fp_simd.s:sum4 --outs "" --approx 1e-8 --fp-out x0 "${S4[@]}"
+# FMLA by element (vfmaq_laneq_f64) against fmul + fadd
+AE=(--fp-in "[x1]:1" --fp-in "[x1+8]:1" --fp-in "[x2]:1" --fp-in "[x2+8]:1" --fp-in "[x3+8]:1")
+run reject fp_simd.s:axpyev fp_simd.s:axpye --outs ""
+run accept fp_simd.s:axpyev fp_simd.s:axpye --outs "" --approx 1e-9 --fp-out x0 --fp-out x0+8 "${AE[@]}"
 # reduction loops (fp_loop.c, fmul+fadd against fmadd): trip count n <= 1000 assumed, |x[i]|,|y[i]| <= 1
 DOT=(--fp-out x0 --fp-trip x3:1000 --fp-array x1:1 --fp-array x2:1)
 run reject fp_loop_off.s:dotn fp_loop_fast.s:dotn --outs ""

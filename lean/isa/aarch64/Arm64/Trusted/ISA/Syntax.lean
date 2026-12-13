@@ -592,6 +592,12 @@ inductive Instr : Type where
   | simdTbl (q : Bool) (rm : VReg) (len : BitVec 2) (isTbx : Bool) (rn rd : VReg)
   /-- AdvSIMD scalar pairwise add (`ADDP Dd, Vn.2D`). -/
   | simdAddpScalar (rn rd : VReg)
+  /-- AdvSIMD scalar pairwise floating-point add (`FADDP Sd, Vn.2S` with `sz = false`,
+      `FADDP Dd, Vn.2D` with `sz = true`). -/
+  | simdFaddpScalar (sz : Bool) (rn rd : VReg)
+  /-- AdvSIMD floating-point by element (`FMLA` `op = 0`, `FMLS` `op = 1`, `FMUL` `op = 2`;
+      `Vd.<T>, Vn.<T>, Vm.<Ts>[idx]`, `sz = true` `.2d`, else `.2s`/`.4s`). -/
+  | simdFpElem (q sz : Bool) (idx op : BitVec 2) (rm rn rd : VReg)
   /-- AdvSIMD scalar duplicate element (`DUP <V><d>, <Vn>.<T>[<index>]` / `MOV <V><d>, <Vn>.<T>[<index>]`). -/
   | simdDupScalar (imm5 : BitVec 5) (rn rd : VReg)
   /-- AdvSIMD polynomial multiply long (`PMULL`, `PMULL2`). -/

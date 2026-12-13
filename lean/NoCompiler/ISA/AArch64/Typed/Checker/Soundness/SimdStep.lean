@@ -357,6 +357,16 @@ theorem addp_eff (rn rd : BitVec 5) (s : Arm64.State) :
   unfold NoCompiler.ISA.AArch64.exec execInstWithSvc; dsimp only [State.writeVReg64, State.writeVReg32]; eff_split
 
 set_option maxHeartbeats 2000000 in
+theorem faddp_eff (sz : Bool) (rn rd : BitVec 5) (s : Arm64.State) :
+    Eff s none (some rd) (exec (.simdFaddpScalar sz rn rd) s) := by
+  unfold NoCompiler.ISA.AArch64.exec execInstWithSvc; dsimp only [State.writeVReg64, State.writeVReg32]; eff_split
+
+set_option maxHeartbeats 2000000 in
+theorem fpElem_eff (q sz : Bool) (idx op : BitVec 2) (rm rn rd : BitVec 5) (s : Arm64.State) :
+    Eff s none (some rd) (exec (.simdFpElem q sz idx op rm rn rd) s) := by
+  unfold NoCompiler.ISA.AArch64.exec execInstWithSvc; dsimp only [State.writeVReg64, State.writeVReg32]; eff_split
+
+set_option maxHeartbeats 2000000 in
 theorem dupS_eff (imm5 rn rd : BitVec 5) (s : Arm64.State) :
     Eff s none (some rd) (exec (.simdDupScalar imm5 rn rd) s) := by
   unfold NoCompiler.ISA.AArch64.exec execInstWithSvc; dsimp only [State.writeVReg64, State.writeVReg32]; eff_split
@@ -481,6 +491,20 @@ theorem tbl_unif (q : Bool) (rm : BitVec 5) (len : BitVec 2) (tbx : Bool) (rn rd
 set_option maxHeartbeats 4000000 in
 theorem addp_unif (rn rd : BitVec 5) :
     Unif (fun s => exec (.simdAddpScalar rn rd) s) := by
+  unfold NoCompiler.ISA.AArch64.exec execInstWithSvc
+  dsimp only [State.writeVReg64, State.writeVReg32, State.writeReg32, State.writeReg]
+  unif_split
+
+set_option maxHeartbeats 4000000 in
+theorem faddp_unif (sz : Bool) (rn rd : BitVec 5) :
+    Unif (fun s => exec (.simdFaddpScalar sz rn rd) s) := by
+  unfold NoCompiler.ISA.AArch64.exec execInstWithSvc
+  dsimp only [State.writeVReg64, State.writeVReg32, State.writeReg32, State.writeReg]
+  unif_split
+
+set_option maxHeartbeats 4000000 in
+theorem fpElem_unif (q sz : Bool) (idx op : BitVec 2) (rm rn rd : BitVec 5) :
+    Unif (fun s => exec (.simdFpElem q sz idx op rm rn rd) s) := by
   unfold NoCompiler.ISA.AArch64.exec execInstWithSvc
   dsimp only [State.writeVReg64, State.writeVReg32, State.writeReg32, State.writeReg]
   unif_split
@@ -647,6 +671,22 @@ theorem addp_mem (rn rd : BitVec 5) (s : Arm64.State) :
   mem_split
 
 set_option maxHeartbeats 4000000 in
+theorem faddp_mem (sz : Bool) (rn rd : BitVec 5) (s : Arm64.State) :
+    (exec (.simdFaddpScalar sz rn rd) s).mem = s.mem := by
+  show MemK s _
+  unfold NoCompiler.ISA.AArch64.exec execInstWithSvc
+  dsimp only [State.writeVReg64, State.writeVReg32, State.writeReg32, State.writeReg]
+  mem_split
+
+set_option maxHeartbeats 4000000 in
+theorem fpElem_mem (q sz : Bool) (idx op : BitVec 2) (rm rn rd : BitVec 5) (s : Arm64.State) :
+    (exec (.simdFpElem q sz idx op rm rn rd) s).mem = s.mem := by
+  show MemK s _
+  unfold NoCompiler.ISA.AArch64.exec execInstWithSvc
+  dsimp only [State.writeVReg64, State.writeVReg32, State.writeReg32, State.writeReg]
+  mem_split
+
+set_option maxHeartbeats 4000000 in
 theorem dupS_mem (imm5 rn rd : BitVec 5) (s : Arm64.State) :
     (exec (.simdDupScalar imm5 rn rd) s).mem = s.mem := by
   show MemK s _
@@ -807,6 +847,20 @@ theorem tbl_flk (q : Bool) (rm : BitVec 5) (len : BitVec 2) (tbx : Bool) (rn rd 
 set_option maxHeartbeats 4000000 in
 theorem addp_flk (rn rd : BitVec 5) (s : Arm64.State) :
     FlK s (exec (.simdAddpScalar rn rd) s) := by
+  unfold NoCompiler.ISA.AArch64.exec execInstWithSvc
+  dsimp only [State.writeVReg64, State.writeVReg32, State.writeReg32, State.writeReg]
+  flk_split
+
+set_option maxHeartbeats 4000000 in
+theorem faddp_flk (sz : Bool) (rn rd : BitVec 5) (s : Arm64.State) :
+    FlK s (exec (.simdFaddpScalar sz rn rd) s) := by
+  unfold NoCompiler.ISA.AArch64.exec execInstWithSvc
+  dsimp only [State.writeVReg64, State.writeVReg32, State.writeReg32, State.writeReg]
+  flk_split
+
+set_option maxHeartbeats 4000000 in
+theorem fpElem_flk (q sz : Bool) (idx op : BitVec 2) (rm rn rd : BitVec 5) (s : Arm64.State) :
+    FlK s (exec (.simdFpElem q sz idx op rm rn rd) s) := by
   unfold NoCompiler.ISA.AArch64.exec execInstWithSvc
   dsimp only [State.writeVReg64, State.writeVReg32, State.writeReg32, State.writeReg]
   flk_split

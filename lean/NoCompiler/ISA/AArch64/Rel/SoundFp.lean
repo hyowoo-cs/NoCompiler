@@ -129,6 +129,29 @@ theorem cov_fp2 (C : Ctx ld ρ σ s p) (ftype : BitVec 2) (rm : BitVec 5) (opc :
     · cases hv
   · cases hv
 
+theorem laneN_32_1 (V : BitVec 128) : laneN V 32 1 = (V.extractLsb' 32 32).zeroExtend 64 := by
+  apply BitVec.eq_of_toNat_eq
+  simp [laneN, BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow, BitVec.toNat_setWidth]
+
+theorem cov_faddp (C : Ctx ld ρ σ s p) (sz : Bool) (rn rd : BitVec 5)
+    {σ' : Side} (hv : fpStep σ (.simdFaddpScalar sz rn rd) = some σ') :
+    Cov ρ (exec (.simdFaddpScalar sz rn rd) s) (.next { σ' with pc := some (p + 4) }) := by
+  simp only [fpStep, Option.some.injEq] at hv; subst hv
+  cases sz
+  · simp only [NoCompiler.ISA.AArch64.exec, execInstWithSvc, Bool.false_eq_true, if_false]
+    refine cov_w32 C rd ?_ _
+    rw [uf_W C, rdL_V C rn (by decide) (by decide), rdL_V C rn (by decide) (by decide), laneN_32_0,
+      laneN_32_1]
+    simp only [fpU, fpK_tag (show 1 < 16 by decide), fpK_dbl 1 (by decide), fpK_f 1 (by decide),
+      Bool.false_eq_true, if_false]
+    congr 2 <;> apply BitVec.eq_of_toNat_eq <;> simp [BitVec.toNat_setWidth]
+  · simp only [NoCompiler.ISA.AArch64.exec, execInstWithSvc, if_true]
+    refine cov_w64 C rd ?_ _
+    rw [uf_W C, rdL_V C rn (by decide) (by decide), rdL_V C rn (by decide) (by decide), laneN_64_0,
+      laneN_64_1]
+    simp only [fpU, fpK_tag (show 1 < 16 by decide), fpK_dbl 1 (by decide), fpK_f 1 (by decide), if_true]
+    rfl
+
 theorem bv6_of {x : BitVec 6} {n : Nat} (h : x.toNat = n) (hn : n < 64) : x = BitVec.ofNat 6 n := by
   apply BitVec.eq_of_toNat_eq; simp [h, Nat.mod_eq_of_lt hn]
 

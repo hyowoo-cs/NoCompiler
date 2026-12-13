@@ -12,7 +12,7 @@ def vectorOnly : Arm64.Instr → Bool
   | .simdImmShift _ _ immh _ opc _ _ =>
     !decide ((immh = 0 ∧ opc.getLsbD 0 = true) ∨ (immh ≠ 0 ∧ opc = 0b11101))
   | .simdPermute .. | .simdExt .. | .simdTbl .. => true
-  | .simdAddpScalar .. | .simdDupScalar .. | .simdPmull .. | .simdThreeDiff .. => true
+  | .simdAddpScalar .. | .simdFaddpScalar .. | .simdFpElem .. | .simdDupScalar .. | .simdPmull .. | .simdThreeDiff .. => true
   | _ => false
 
 abbrev VectorOp := { i : Arm64.Instr // vectorOnly i = true }

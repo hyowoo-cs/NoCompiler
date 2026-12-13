@@ -460,9 +460,10 @@ whatever either proposes.
 On the Rust side:
 
 - A sampled discrepancy is diagnostic evidence only.
-- When it proposes nothing, the report gives an `inference_failure.code`: `unsupported_cfg`,
-  `different_loop_structures`, `unsupported_sampling`, `sampling_fuel_exhausted`,
-  `insufficient_usable_samples`, `no_loop_cut_alignment`.
+- On AArch64 and Thumb-2, when it proposes nothing, the report gives an `inference_failure.code`:
+  `unsupported_cfg`, `different_loop_structures`, `unsupported_sampling`, `sampling_fuel_exhausted`,
+  `insufficient_usable_samples`, `no_loop_cut_alignment`. On RV64 a pair without a proposal is
+  rejected with the reason in `why`.
 
 Callees reached by direct calls and tail calls are run as part of the function. Their code is added to the
 domain, so the theorem speaks of runs that include them.

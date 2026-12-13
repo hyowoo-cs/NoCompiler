@@ -65,13 +65,13 @@ Usage errors exit **2**; `--help` exits **0**.
 
 **`typed verify-text --json`**: `matches` or `differs`, with rules and line numbers. It only ties the text to the object; it proves nothing about the contract.
 
-**`equiv check`**: the checker's verdict on two functions, without a Lean theorem (`checker-accepted` at best). **`equiv cert infer --json`** reports a sampled divergence when it sees one; without `--json` it prints certificate text.
+**`equiv check`**: the checker's verdict on two functions, without a Lean theorem (`checker-accepted` at best). `equiv check --sides` reports the linked images and labels only. **`equiv cert infer --json`** reports a sampled divergence when it sees one; without `--json` it prints certificate text.
 
 **`equiv prove`**: one versioned JSON object.
 - Read `status` first: `proved` means a Lean theorem; `checker-accepted` means checker evidence only (that is `equiv check`).
 - `scope` (`function`, `region`, `program`, `deployment`) and `property` (`equivalence`, `refinement`) say what the theorem is about ([scopes](#9-equivalence-scopes)); the proof class (`partial`, `total`, `total-left`) and the `mode` (`native` or `kernel`) say how. With `--kernel-only` a theorem not in kernel mode is `proof-mode-mismatch`.
 - If the checker accepts but Lean does not establish the theorem, `checker_verdict: accept` and `verdict: not-proved` distinguish the two stages, and `proof_failure` names the stage and reason.
-- `--sides` reports the linked images and labels only. Memory cap per job: 4 GiB (`--mem` or `REL_MEM`).
+- Memory cap per job: 4 GiB (`--mem` or `REL_MEM`).
 
 ### 5.1 What `unknown` means
 

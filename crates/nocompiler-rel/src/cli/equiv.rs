@@ -301,7 +301,9 @@ impl EquivArgs {
         }
         // two linked ELF files (`ORIG.elf:F PATCHED.elf:F`): the level-1 proof of the two functions
         // takes `--lemmas` and `--strategy` as for two functions
-        let elf_pair = crate::deployment::image::is_elf_pair(&self.orig, &self.cand);
+        // (also a candidate placed in a shared library, `--patched`)
+        let elf_pair = crate::deployment::image::is_elf_pair(&self.orig, &self.cand)
+            || self.replacement.patched.is_some();
         let only = self
             .functions
             .first_given()

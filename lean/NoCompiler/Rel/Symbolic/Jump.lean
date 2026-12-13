@@ -1,4 +1,4 @@
-import NoCompiler.Rel.Symbolic.Exec
+import NoCompiler.Rel.Symbolic.DecSound
 
 /-!
 # Indirect jumps split by value
@@ -195,5 +195,124 @@ theorem jumpCases_sound (ρ : Env) {t : Tm} {σ : Side} {bs : List (Tm × Side)}
         refine ⟨(noneOf_B ρ u _).mpr hk', ?_⟩
         show { σ with pc := some ((dropEqs u _ t).W ρ) } = _
         rw [Tm.W, dropEqs_eval ρ hk']; rfl
+
+/-! ## Reads of a table the path knows
+
+A certificate's precondition can give the bytes of a table (`ld op m (lit x) == lit v`, one fact
+per entry; from the file's read-only data). `tableLd` turns a read `ld op m a` into the conditional
+over those entries, `ite (a == x₀) v₀ (… (ite (a == xₙ₋₂) vₙ₋₂ vₙ₋₁))`, when the path shows that `a`
+is one of the entries' addresses (`dec` refutes `noneOf a xs`, as after the bound check before a
+jump through a table). `tableLd_eval`: under the path its value is the read's. -/
+
+/-- A fact `ld op m (lit x) == lit v` (either order) as `(x, v)`. -/
+def factOf (op : LdOp) (m : Tm) : Tm × Bool → Option (Word × Word)
+  | (.br .beq (.ld op' m' (.lit x)) (.lit v), true) => if op' = op ∧ m' = m then some (x, v) else none
+  | (.br .beq (.lit v) (.ld op' m' (.lit x)), true) => if op' = op ∧ m' = m then some (x, v) else none
+  | _ => none
+
+/-- The path's facts `ld op m (lit x) == lit v` (either order) as `(x, v)`. -/
+def tableFacts (P : Path) (op : LdOp) (m : Tm) : List (Word × Word) := P.filterMap (factOf op m)
+
+theorem factOf_sound {ρ : Env} {op : LdOp} {m : Tm} {q : Tm × Bool} {xv : Word × Word}
+    (h : factOf op m q = some xv) (hb : q.1.B ρ = q.2) : loadVal op (m.M ρ) xv.1 = xv.2 := by
+  unfold factOf at h
+  split at h
+  next op' m' x v =>
+    split at h
+    next hc =>
+      obtain ⟨h1, h2⟩ := hc
+      cases h
+      have e : (loadVal op' (Tm.M ρ m') x == v) = true := hb
+      rw [h1, h2] at e
+      exact beq_iff_eq.mp e
+    next => cases h
+  next v op' m' x =>
+    split at h
+    next hc =>
+      obtain ⟨h1, h2⟩ := hc
+      cases h
+      have e : (v == loadVal op' (Tm.M ρ m') x) = true := hb
+      rw [h1, h2] at e
+      exact (beq_iff_eq.mp e).symm
+    next => cases h
+  next => cases h
+
+theorem tableFacts_sound {ρ : Env} {P : Path} (hP : P.Holds ρ) {op : LdOp} {m : Tm} :
+    ∀ xv ∈ tableFacts P op m, loadVal op (m.M ρ) xv.1 = xv.2 := by
+  intro xv hxv
+  obtain ⟨q, hq, hx⟩ := List.mem_filterMap.mp hxv
+  exact factOf_sound hx (hP q hq)
+
+/-- `ite (a == x₀) v₀ (… vₙ₋₁)`: the last entry without a test. -/
+def tableIte (a : Tm) : List (Word × Word) → Tm
+  | [] => .lit 0
+  | (x, v) :: e => if e.isEmpty then .lit v else .ite (.br .beq a (.lit x)) (.lit v) (tableIte a e)
+
+/-- A read of a table the path gives, when the path shows the address is one of its entries. -/
+def tableLd (dec : Path → Tm → Option Bool) (P : Path) (op : LdOp) (m a : Tm) : Option Tm :=
+  let e := tableFacts P op m
+  if e.isEmpty then none
+  else if dec P (norm (noneOf a (e.map (·.1)))) == some false then some (tableIte a e) else none
+
+theorem tableIte_W (ρ : Env) (a : Tm) (f : Word → Word) :
+    ∀ e : List (Word × Word), (∀ xv ∈ e, f xv.1 = xv.2) → (∃ xv ∈ e, a.W ρ = xv.1) →
+      (tableIte a e).W ρ = f (a.W ρ)
+  | [], _, ⟨_, h, _⟩ => absurd h (List.not_mem_nil)
+  | (x, v) :: e, hf, ⟨xv, hm, ha⟩ => by
+    unfold tableIte
+    by_cases he : e.isEmpty
+    · simp only [he, ↓reduceIte]
+      have : e = [] := List.isEmpty_iff.mp he
+      subst this
+      rcases List.mem_singleton.mp hm with rfl
+      rw [ha, hf _ (List.mem_singleton_self _)]; rfl
+    · simp only [he, Bool.false_eq_true, ↓reduceIte]
+      show (if (Tm.eval ρ (.br .beq a (.lit x))).B then Tm.eval ρ (.lit v) else Tm.eval ρ (tableIte a e)).W = _
+      by_cases hx : a.W ρ = x
+      · have hc : (Tm.eval ρ (.br .beq a (.lit x))).B = true := beq_iff_eq.mpr hx
+        simp only [hc, ↓reduceIte]; rw [hx, hf _ (List.mem_cons_self ..)]; rfl
+      · have hc : (Tm.eval ρ (.br .beq a (.lit x))).B = false := beq_false_of_ne hx
+        rw [hc]
+        refine tableIte_W ρ a f e (fun xv h => hf xv (List.mem_cons_of_mem _ h)) ?_
+        rcases List.mem_cons.mp hm with rfl | hm
+        · exact absurd ha hx
+        · exact ⟨xv, hm, ha⟩
+
+theorem tableIte_eval (ρ : Env) (a : Tm) :
+    ∀ e : List (Word × Word), (tableIte a e).eval ρ = .w ((tableIte a e).W ρ)
+  | [] => rfl
+  | (x, v) :: e => by
+    unfold tableIte
+    split
+    · rfl
+    · show (if (Tm.eval ρ (.br .beq a (.lit x))).B then Tm.eval ρ (.lit v) else Tm.eval ρ (tableIte a e)) =
+        V.w (V.W (if (Tm.eval ρ (.br .beq a (.lit x))).B then Tm.eval ρ (.lit v) else Tm.eval ρ (tableIte a e)))
+      split
+      · rfl
+      · rw [tableIte_eval ρ a e]; rfl
+
+/-- **A table read is the read.** -/
+theorem tableLd_eval {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {P : Path} {ρ : Env}
+    (hP : P.Holds ρ) {op : LdOp} {m a t : Tm} (h : tableLd dec P op m a = some t) :
+    t.eval ρ = (Tm.ld op m a).eval ρ := by
+  unfold tableLd at h
+  simp only at h
+  split at h
+  · cases h
+  split at h
+  case isFalse => cases h
+  rename_i hd
+  cases h
+  have hn := hdec ρ P _ false (beq_iff_eq.mp hd) hP
+  rw [norm_B] at hn
+  have hin : ∃ xv ∈ tableFacts P op m, a.W ρ = xv.1 := by
+    refine Classical.byContradiction fun hc => ?_
+    have : (noneOf a ((tableFacts P op m).map (·.1))).B ρ = true :=
+      (noneOf_B ρ a _).mpr (fun k hk e => hc (by
+        obtain ⟨xv, hm, rfl⟩ := List.mem_map.mp hk
+        exact ⟨xv, hm, e⟩))
+    rw [hn] at this; cases this
+  have hw := tableIte_W ρ a (loadVal op (m.M ρ)) _ (tableFacts_sound hP) hin
+  rw [tableIte_eval, hw]; rfl
 
 end NoCompiler.Rel

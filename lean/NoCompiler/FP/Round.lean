@@ -231,4 +231,250 @@ theorem rdTail_val (fmt : FpFormat) (hF : FmtOk fmt) (sign : Bool) (ulp : Int) (
         omega
       rw [this, show 2 ^ fmt.fracBits + (qR - 2 ^ fmt.fracBits) = qR by omega, Rat.mul_assoc]
 
+theorem rdUlp_eq (fmt : FpFormat) (sig : Nat) (exp2 : Int) :
+    rdUlp fmt sig exp2 =
+      if exp2 + (rdBits sig : Int) - ((fmt.fracBits : Int) + 1) < fmt.minExp2 then fmt.minExp2
+      else exp2 + (rdBits sig : Int) - ((fmt.fracBits : Int) + 1) := by
+  unfold rdUlp rdBits
+  simp only [Int.ofNat_eq_natCast, decide_eq_true_eq]
+  push_cast; rfl
+
+theorem p2_natR (n : Nat) : ((2 ^ n : Nat) : Rat) = p2 n := (p2_nat n).symm
+
+theorem p2_natPow (n : Nat) : (2 : Rat) ^ n = p2 n := by unfold p2; rw [Rat.zpow_natCast]
+
+theorem p2_sub_nat (a : Int) (k : Nat) : p2 (a - k) * ((2 ^ k : Nat) : Rat) = p2 a := by
+  rw [p2_natR, ← p2_add]; congr 1; omega
+
+theorem maxFin_lt (fmt : FpFormat) : maxFin fmt < p2 (fmt.maxExp2 + fmt.fracBits + 1) := by
+  unfold maxFin
+  have e : fmt.maxExp2 + fmt.fracBits + 1 = ((fmt.fracBits + 1 : Nat) : Int) + fmt.maxExp2 := by
+    push_cast; omega
+  rw [e, p2_add, p2_nat]
+  have h1 : 1 ≤ 2 ^ (fmt.fracBits + 1) := Nat.one_le_two_pow
+  have : ((2 ^ (fmt.fracBits + 1) - 1 : Nat) : Rat) < ((2 ^ (fmt.fracBits + 1) : Nat) : Rat) := by
+    exact_mod_cast (show 2 ^ (fmt.fracBits + 1) - 1 < 2 ^ (fmt.fracBits + 1) by omega)
+  have := p2_pos fmt.maxExp2
+  exact Rat.mul_lt_mul_of_pos_right ‹_› this
+
+theorem p2_lt_iff {a b : Int} : p2 a < p2 b ↔ a < b := by
+  constructor
+  · intro h; rcases Int.lt_or_le a b with h' | h'
+    · exact h'
+    · have := p2_mono h'; grind
+  · intro h
+    have e : b = (a + 1) + (b - a - 1).toNat := by omega
+    rw [e, p2_add, p2_add, p2_one, p2_nat]
+    have := p2_pos a
+    have h1 : (1 : Rat) ≤ ((2 ^ (b - a - 1).toNat : Nat) : Rat) := by
+      exact_mod_cast (Nat.one_le_two_pow)
+    have := mul_le_mul_l h1 (show 0 ≤ p2 a * 2 by grind)
+    grind
+
+/-- **The rounding lemma** for upstream's `roundDyadic`, round to nearest even: the exact
+    magnitude `x = (sig + δ)·2^exp2` (`δ = 0` unless the sticky input is set, then `0 ≤ δ < 1` and
+    `sig` has at least `fracBits + 2` bits), at most the largest finite value, rounds to a finite
+    value `r` (with the given sign) with `|r - x| ≤ u·x + η`. -/
+theorem roundDyadic_near (fmt : FpFormat) (hF : FmtOk fmt) (sign : Bool) (sig : Nat) (exp2 : Int)
+    (st : Bool) (δ : Rat) (hδ0 : 0 ≤ δ) (hδ1 : δ < 1) (hst : st = false → δ = 0)
+    (hbits : st = true → fmt.fracBits + 2 ≤ rdBits sig)
+    (hmax : ((sig : Rat) + δ) * p2 exp2 ≤ maxFin fmt) :
+    ∃ r, fpVal fmt (BitVec.ofNat fmt.width (roundDyadic fmt .RNE sign sig exp2 st).1) =
+        some (sgnR sign * r) ∧
+      (r - ((sig : Rat) + δ) * p2 exp2).abs ≤ uR fmt * (((sig : Rat) + δ) * p2 exp2) + etaR fmt := by
+  have hη : 0 < etaR fmt := p2_pos _
+  have hu : 0 < uR fmt := p2_pos _
+  have hx0 : 0 ≤ ((sig : Rat) + δ) * p2 exp2 :=
+    Rat.mul_nonneg (by have : (0 : Rat) ≤ sig := by exact_mod_cast Nat.zero_le _
+                       grind) (Rat.le_of_lt (p2_pos _))
+  -- zero
+  by_cases hz : (sig == 0 && !st) = true
+  · simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at hz
+    obtain ⟨h0, hs⟩ := hz
+    subst h0
+    have hd := hst hs; subst hd
+    refine ⟨0, ?_, ?_⟩
+    · unfold roundDyadic; simp only [hs]
+      simp only [beq_self_eq_true, Bool.not_false, Bool.and_self, ↓reduceIte, FpFormat.packZero]
+      rw [fpVal_pack fmt sign 0 0 (by have := maxExp_ge fmt hF; omega) (Nat.two_pow_pos _)]
+      simp
+    · simp only [Rat.add_zero]
+      have e0 : ((0 : Rat)).abs = 0 := by decide
+      have e1 : ((0 : Rat) - ((0 : Nat) : Rat) * p2 exp2) = 0 := by simp; grind
+      have e2 : uR fmt * (((0 : Nat) : Rat) * p2 exp2) = 0 := by simp
+      rw [e1, e2, e0]; grind
+  · have hz' : (sig == 0 && !st) = false := by simpa using hz
+    have hsig : sig ≠ 0 := by
+      intro h; subst h
+      cases st
+      · simp at hz'
+      · have := hbits rfl; simp [rdBits] at this
+    -- the bit length
+    have hbitsEq : rdBits sig = Nat.log2 sig + 1 := by simp [rdBits, hsig]
+    generalize hbdef : rdBits sig = bits at hbits hbitsEq
+    have hb1 : 2 ^ (bits - 1) ≤ sig := by
+      rw [show bits - 1 = Nat.log2 sig by omega]; exact Nat.log2_self_le hsig
+    have hb2 : sig < 2 ^ bits := by rw [hbitsEq]; exact Nat.lt_log2_self
+    have hb0 : 1 ≤ bits := by omega
+    -- the exponent of the last place
+    have hU := rdUlp_eq fmt sig exp2
+    rw [hbdef] at hU
+    generalize hudef : rdUlp fmt sig exp2 = ulp at hU
+    have hmx := maxExp_ge fmt hF
+    have eMin := minExp2_eq fmt
+    have eMax := maxExp2_eq fmt
+    have hMM : fmt.minExp2 < fmt.maxExp2 := by omega
+    have hu1 : fmt.minExp2 ≤ ulp := by split at hU <;> omega
+    have hu2 : exp2 + bits - (fmt.fracBits + 1) ≤ ulp := by split at hU <;> omega
+    have hu3 : ulp ≠ fmt.minExp2 → ulp = exp2 + bits - (fmt.fracBits + 1) := by
+      split at hU <;> omega
+    -- x in terms of the bit length
+    have hxlo : ulp ≠ fmt.minExp2 →
+        p2 (ulp + fmt.fracBits) ≤ ((sig : Rat) + δ) * p2 exp2 := by
+      intro hn
+      have e := hu3 hn
+      have h1 : p2 (bits - 1 : Nat) ≤ (sig : Rat) := by
+        rw [p2_nat]; exact_mod_cast hb1
+      have e2 : ulp + fmt.fracBits = ((bits - 1 : Nat) : Int) + exp2 := by
+        rw [Int.ofNat_sub hb0]; push_cast; omega
+      rw [e2, p2_add]
+      apply mul_le_mul_r _ (Rat.le_of_lt (p2_pos _))
+      grind
+    have hulpMax : ulp ≤ fmt.maxExp2 := by
+      by_cases hn : ulp = fmt.minExp2
+      · omega
+      · have h1 := hxlo hn
+        have h2 := maxFin_lt fmt
+        have : p2 (ulp + fmt.fracBits) < p2 (fmt.maxExp2 + fmt.fracBits + 1) := by grind
+        have := p2_lt_iff.mp this
+        omega
+    -- the bound by half an ulp
+    have hhalf : p2 (ulp - 1) ≤ uR fmt * (((sig : Rat) + δ) * p2 exp2) + etaR fmt := by
+      by_cases hn : ulp = fmt.minExp2
+      · rw [hn]; unfold etaR
+        have := Rat.mul_nonneg (Rat.le_of_lt hu) hx0
+        grind
+      · have h1 := hxlo hn
+        have h2 : p2 (ulp - 1) = uR fmt * p2 (ulp + fmt.fracBits) := by
+          unfold uR; rw [← p2_add]; congr 1; omega
+        have := mul_le_mul_l h1 (Rat.le_of_lt hu)
+        grind
+    have hbitsIf : (if sig == 0 then 0 else Nat.log2 sig + 1) = bits := by simp [hsig]; omega
+    have hp2f : 2 ^ (fmt.fracBits + 1) = 2 * 2 ^ fmt.fracBits := by rw [Nat.pow_succ, Nat.mul_comm]
+    by_cases hA : exp2 - ulp ≥ 0
+    · -- no rounding: the result is exact
+      have hs : st = false := by
+        cases st
+        · rfl
+        · have := hbits rfl; omega
+      have hd := hst hs
+      subst hs hd
+      generalize hn : (exp2 - ulp).toNat = n
+      have hnI : (n : Int) = exp2 - ulp := by omega
+      have hq : rdQRS fmt sig exp2 false = (sig <<< n, false, false) := by
+        unfold rdQRS; rw [hudef]; simp only [hA, ↓reduceIte, hn]
+      have hinc : fpRoundIncrement sign .RNE ((sig <<< n &&& 1) != 0) false false = false := by
+        simp [fpRoundIncrement]
+      have hql : sig <<< n < 2 ^ (fmt.fracBits + 1) := by
+        rw [Nat.shiftLeft_eq]
+        have : bits + n ≤ fmt.fracBits + 1 := by omega
+        have := Nat.pow_le_pow_right (show 0 < 2 by decide) this
+        have := Nat.mul_lt_mul_of_pos_right hb2 (Nat.two_pow_pos n)
+        rw [← Nat.pow_add] at this; omega
+      refine ⟨((sig <<< n : Nat) : Rat) * p2 ulp, ?_, ?_⟩
+      · rw [roundDyadic_fst fmt sign sig exp2 false hz' _ _ _ hq, hinc, hudef,
+          rdTail_val fmt hF sign ulp _ false hu1 (by simp; omega) ?_ ?_]
+        · simp [Rat.mul_assoc]
+        · intro hn'
+          have e := hu3 hn'
+          rw [Nat.shiftLeft_eq]
+          have : n = fmt.fracBits + 1 - bits := by omega
+          rw [this]
+          have h1 := Nat.mul_le_mul_right (2 ^ (fmt.fracBits + 1 - bits)) hb1
+          rw [← Nat.pow_add] at h1
+          have : bits - 1 + (fmt.fracBits + 1 - bits) = fmt.fracBits := by omega
+          rw [this] at h1; exact h1
+        · simp only [Bool.false_eq_true, ↓reduceIte]; omega
+      · have e : ((sig <<< n : Nat) : Rat) * p2 ulp = ((sig : Rat) + 0) * p2 exp2 := by
+          rw [Nat.shiftLeft_eq]; push_cast
+          rw [Rat.add_zero, Rat.mul_assoc, p2_natPow, ← p2_add]; congr 2; omega
+        rw [e, Rat.sub_self]
+        have e0 : ((0 : Rat)).abs = 0 := by decide
+        rw [e0]; have := Rat.mul_nonneg (Rat.le_of_lt hu) hx0; grind
+    · -- rounding: shift right by `k`
+      generalize hk : (-(exp2 - ulp)).toNat = k
+      have hkI : (k : Int) = ulp - exp2 := by omega
+      have hk1 : 1 ≤ k := by omega
+      have hq : rdQRS fmt sig exp2 st =
+          (sig / 2 ^ k, decide (2 ^ (k - 1) ≤ sig % 2 ^ k), (sig % 2 ^ (k - 1) != 0) || st) := by
+        unfold rdQRS; rw [hudef]; simp only [hA, ↓reduceIte, hk, hbitsIf]
+        exact rshift_eq sig k bits st hk1 hb2
+      have hmod : sig % 2 ^ k % 2 ^ (k - 1) = sig % 2 ^ (k - 1) :=
+        Nat.mod_mod_of_dvd _ (Nat.pow_dvd_pow 2 (by omega))
+      have herr := rne_err (sig / 2 ^ k) (sig % 2 ^ k) k st sign δ hk1 (Nat.mod_lt _ (Nat.two_pow_pos _))
+        hδ0 hδ1 hst
+      simp only [hmod] at herr
+      generalize hincD : fpRoundIncrement sign .RNE ((sig / 2 ^ k &&& 1) != 0)
+        (decide (2 ^ (k - 1) ≤ sig % 2 ^ k)) ((sig % 2 ^ (k - 1) != 0) || st) = inc at herr
+      generalize hqRD : (if inc then sig / 2 ^ k + 1 else sig / 2 ^ k) = qR at herr
+      have hdm : (((sig / 2 ^ k : Nat) : Rat) * ((2 ^ k : Nat) : Rat) + ((sig % 2 ^ k : Nat) : Rat)) =
+          (sig : Rat) := by
+        have := Nat.div_add_mod sig (2 ^ k)
+        rw [Nat.mul_comm] at this
+        exact_mod_cast this
+      rw [show ((sig / 2 ^ k : Nat) : Rat) * ((2 ^ k : Nat) : Rat) + ((sig % 2 ^ k : Nat) : Rat) + δ =
+        (sig : Rat) + δ by rw [hdm]] at herr
+      -- the rounded value and its error
+      have hPe : p2 ulp = ((2 ^ k : Nat) : Rat) * p2 exp2 := by
+        rw [p2_natR, ← p2_add]; congr 1; omega
+      have hH : ((2 ^ (k - 1) : Nat) : Rat) * p2 exp2 = p2 (ulp - 1) := by
+        rw [p2_natR, ← p2_add]; congr 1; omega
+      have hE : ((qR : Rat) * p2 ulp - ((sig : Rat) + δ) * p2 exp2).abs ≤ p2 (ulp - 1) := by
+        rw [hPe, ← hH]
+        have e : (qR : Rat) * (((2 ^ k : Nat) : Rat) * p2 exp2) - ((sig : Rat) + δ) * p2 exp2 =
+            ((qR : Rat) * ((2 ^ k : Nat) : Rat) - ((sig : Rat) + δ)) * p2 exp2 := by grind
+        rw [e, abs_mul', abs_of_nonneg (Rat.le_of_lt (p2_pos exp2))]
+        exact mul_le_mul_r herr (Rat.le_of_lt (p2_pos exp2))
+      have hqlt : sig / 2 ^ k < 2 ^ (fmt.fracBits + 1) := by
+        apply (Nat.div_lt_iff_lt_mul (Nat.two_pow_pos k)).mpr
+        rw [← Nat.pow_add]
+        have := Nat.pow_le_pow_right (show 0 < 2 by decide) (show bits ≤ fmt.fracBits + 1 + k by omega)
+        omega
+      have hqR1 : qR ≤ sig / 2 ^ k + 1 := by rw [← hqRD]; split <;> omega
+      have hqR0 : sig / 2 ^ k ≤ qR := by rw [← hqRD]; split <;> omega
+      refine ⟨(qR : Rat) * p2 ulp, ?_, ?_⟩
+      · rw [roundDyadic_fst fmt sign sig exp2 st hz' _ _ _ hq, hincD, hudef,
+          rdTail_val fmt hF sign ulp _ inc hu1 (by rw [hqRD]; omega) ?_ ?_]
+        · rw [hqRD, Rat.mul_assoc]
+        · intro hn'
+          have e := hu3 hn'
+          apply (Nat.le_div_iff_mul_le (Nat.two_pow_pos k)).mpr
+          rw [← Nat.pow_add]
+          have : fmt.fracBits + k = bits - 1 := by omega
+          rw [this]; exact hb1
+        · rw [hqRD]
+          rcases Int.lt_or_le ulp fmt.maxExp2 with h | h
+          · exact Or.inl h
+          · refine Or.inr ⟨by omega, ?_⟩
+            have hU : ulp = fmt.maxExp2 := by omega
+            rcases Nat.lt_or_ge qR (2 ^ (fmt.fracBits + 1)) with h' | h'
+            · exact h'
+            · exfalso
+              have hup := (abs_le_iff.mp hE).2
+              have hP := p2_pos fmt.maxExp2
+              have h2 : ((2 ^ (fmt.fracBits + 1) : Nat) : Rat) ≤ (qR : Rat) := by exact_mod_cast h'
+              have h3 := mul_le_mul_r h2 (Rat.le_of_lt hP)
+              have h4 : p2 (fmt.maxExp2 - 1) * 2 = p2 fmt.maxExp2 := p2_sub_one _
+              have h5 : 1 ≤ 2 ^ (fmt.fracBits + 1) := Nat.one_le_two_pow
+              unfold maxFin at hmax
+              rw [hU] at hup
+              have hc : ((2 ^ (fmt.fracBits + 1) - 1 : Nat) : Rat) + 1 =
+                  ((2 ^ (fmt.fracBits + 1) : Nat) : Rat) := by
+                exact_mod_cast (show 2 ^ (fmt.fracBits + 1) - 1 + 1 = 2 ^ (fmt.fracBits + 1) by omega)
+              have h6 : ((2 ^ (fmt.fracBits + 1) : Nat) : Rat) * p2 fmt.maxExp2 =
+                  ((2 ^ (fmt.fracBits + 1) - 1 : Nat) : Rat) * p2 fmt.maxExp2 + p2 fmt.maxExp2 := by
+                rw [← hc]; grind
+              grind
+      · exact Rat.le_trans hE hhalf
+
 end NoCompiler.FP

@@ -67,9 +67,12 @@ invariants ([relational-checker.md](../../../docs/implementation/relational-chec
 The theorem holds only under the precondition. State only what every caller guarantees.
 
 - Typed signatures (`#:` lines) on both sides give the entry conditions and make the theorem total.
-- `--pre TERM` adds an entry fact. On AArch64 and Thumb-2 it takes the certificate notation, e.g.
-  `--pre "x1 <=u 64" --pre "x0 + 512 <=u sp - 16"`. On RV64 it takes a Lean `Tm` term only, e.g.
-  `--pre '(.br .bltu (.var 11) (.lit 0x100000000#64))'` for `a1 <u 2^32`.
+- `--pre TERM` adds an entry fact in the certificate notation, with entry registers by name:
+  `--pre 'a1 <u 2**32'` (RV64), `--pre 'x0 + 512 <=u sp - 16'` (AArch64), `--pre 'r1 <u 16'`
+  (Thumb-2). Comparisons carry their signedness (`<u`, `<=s`, …). A parenthesized argument is
+  taken as a Lean `Tm` term. A malformed fact exits 3 (`invalid-input`) before any Lean job.
+  On typed pairs, put entry facts in the signatures' `where` instead: a `--pre` the signatures do
+  not imply made RV64 `prove` fail (`unknown`) where `check` accepted.
 - `--sext a0,a1` (sign-extended 32-bit arguments) and `--range REG:LO:HI` (signed range): RV64.
 - `--region REG:OFF:LEN`: memory regions for the shared-graph checker (`:ro` suffix on AArch64).
 - `--outs a0,a1` lists the result registers (default `a0`, `x0` on AArch64; `''` for none).
@@ -87,6 +90,8 @@ theorem, and `sorry` slots to fill. Example: `examples/equivalence/goals/parity.
 
 - `--mem` (default 4G per Lean job) and `--timeout` (seconds, default 3600, shared among the
   stages). Raise them only after a `resource-limit` exit.
+- Bound a run with `--timeout`, not an outer `timeout`: killing `nocompiler` from outside leaves
+  its Lean child running. Kill such orphans by PID.
 - `--keep DIR` keeps the generated files (`Stage1.lean`, exported sides) for inspection.
 - Rejected on every ISA: calls out of the compared code and system calls. AArch64: NEON
   accumulators across cuts, reordered FP operations. Read the ISA sections of

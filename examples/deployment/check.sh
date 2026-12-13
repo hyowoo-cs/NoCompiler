@@ -15,7 +15,7 @@ fail=0
 expect() { # STATUS NAME ARGS...
     local want=$1 name=$2; shift 2
     local out status
-    out=$("$bin/nocompiler" equiv verify "$@" --keep "$work/$name" 2>/dev/null | tail -1)
+    out=$("$bin/nocompiler" equiv prove "$@" --keep "$work/$name" 2>/dev/null | tail -1)
     status=$(printf '%s' "$out" | sed -n 's/.*"status":"\([^"]*\)".*/\1/p')
     if [[ "$status" == "$want" ]]; then echo "ok   $name: $status"; else echo "FAIL $name: $status (want $want)"; fail=1; fi
 }

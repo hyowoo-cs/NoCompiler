@@ -62,7 +62,9 @@ nocompiler proof check Proof.lean --theorem NS.thm --for ORIG.elf:F --candidate 
 ```
 
 For one RV64 function, `proof export ORIG.elf:F CAND.s --name NAME` writes the statement, and
-`--region-proof F=MODULE:THEOREM` proves it (`<ROOT>.NAME.Region`, default root `Generated`).
+`--region-proof F=MODULE:THEOREM` proves it (`<ROOT>.NAME.Region`). The default root `Generated`
+needs a `lean_lib` covering it; inside the NoCompiler checkout pass `--module-root Tests.Generated`
+(otherwise exit 3, "no lean_lib glob covers `Generated`").
 `proof export -o` (RV64 for `START:END`) writes `NS.codeL`, `NS.dom`, `NS.codeR`, `NS.fnL`/`NS.fnR`,
 `NS.cert` when the checker found one, `NS.region_obligation`, and `NS.binding` over the ELF bytes.
 

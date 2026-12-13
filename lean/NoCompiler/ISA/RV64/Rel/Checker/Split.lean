@@ -132,8 +132,8 @@ theorem checkWith_of_parts {dec : Path → Tm → Option Bool} {cL : Code} {DL :
       (factsPath X.pre) = true)
     (hc : X.cuts.all (fun C => Gen.checkSegWith NoCompiler.ISA.RV64.Rel.Lowered.isa (decLem X.lemmas dec)
       (Gen.defaultChecks NoCompiler.ISA.RV64.Rel.Lowered.isa (decLem X.lemmas dec) [] X) (fun _ _ path => path) X cL DL cR DR C.stepL
-      C.stepR C.carry (cutSide false C.pcLo C.regsL C.slotsL C.mem)
-      (cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory)
+      C.stepR C.carry (cutSide false C.pcLo C.regsL C.slotsL C.mem C.xregsL)
+      (cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory C.xregsR)
       (factsPath (C.facts ++ Cut.uniFacts C))) = true)
     (hx : X.exits.all (fun p => !NoCompiler.ISA.RV64.Rel.Lowered.isa.inDom DL p && !NoCompiler.ISA.RV64.Rel.Lowered.isa.inDom DR p) = true) :
     checkWith dec cL DL eL cR DR eR X = true := by

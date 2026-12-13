@@ -376,7 +376,7 @@ theorem MapSpec.jump_sound (hI : Sym M I) (hdec : DecSound dec) {c : Img} {D : D
   have hcut' := hcut
   unfold checkCut at hcut'
   simp only [Bool.and_eq_true] at hcut'
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨_, hvarsC⟩, hM⟩, hMR⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := hcut'
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨_, hvarsC⟩, hM⟩, hMR⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := hcut'
   have hθ := pin_isW hvarsC
   have hμ := cutMemories_isM hM hMR
   let ρb := J.bEnv oA ρ
@@ -403,7 +403,7 @@ theorem MapSpec.jump_sound (hI : Sym M I) (hdec : DecSound dec) {c : Img} {D : D
   obtain ⟨uE, m, hm, hrunE, hstE, hex, hB⟩ :=
     map_sound hI hdec hck w0 ρb hbu hbw _ 0 uJ n sf rfl hNN hinv hrun
   obtain ⟨ρE, hcE, -, huE, hwE, hfixE, hmemE⟩ := hex
-  obtain ⟨hEpc, -, hElive, -, hExi, -, hEregL, -, hEmemL, -, hEfactsH⟩ := hcE
+  obtain ⟨hEpc, -, hElive, -, hExi, -, hEregL, -, hEmemL, -, hEfactsH, -, -⟩ := hcE
   refine ⟨uE, m, hm, hrunE, hstE, ?_⟩
   let ρ' := mapEnv M d ρ uE
   have hag : Agree (fb d) ρ ρ' :=

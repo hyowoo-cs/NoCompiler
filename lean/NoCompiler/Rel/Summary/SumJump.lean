@@ -272,7 +272,7 @@ private theorem jump_sound_with (hI : Sym M I) (hdec : DecSound dec) {c : Img} {
   have hcut' := hcut
   unfold checkCut at hcut'
   simp only [Bool.and_eq_true] at hcut'
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨_, hvarsC⟩, hM⟩, hMR⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := hcut'
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨_, hvarsC⟩, hM⟩, hMR⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := hcut'
   have hθ := pin_isW hvarsC
   have hμ := cutMemories_isM hM hMR
   let ρb := J.bEnv oA ρ
@@ -290,7 +290,7 @@ private theorem jump_sound_with (hI : Sym M I) (hdec : DecSound dec) {c : Img} {
     rw [BitVec.lt_def]; exact of_decide_eq_true e1
   obtain ⟨uE, m, hm, hrunE, hstE, hex⟩ := finish hck hbu hbw hkN hinv
   obtain ⟨ρE, hcE, -, huE, hwE, hsE, hfixE, hmemE⟩ := hex
-  obtain ⟨hEpc, -, hElive, -, hExi, -, hEregL, -, hEmemL, -, hEfactsH⟩ := hcE
+  obtain ⟨hEpc, -, hElive, -, hExi, -, hEregL, -, hEmemL, -, hEfactsH, -, -⟩ := hcE
   obtain ⟨-, -, -, -, -, -, -, -, hCmem, -, -⟩ := hch
   refine ⟨uE, m, hm, hrunE, hstE, ?_⟩
   let ρ' := jumpEnv M d ρ result uE

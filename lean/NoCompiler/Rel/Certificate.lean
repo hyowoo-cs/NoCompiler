@@ -37,6 +37,9 @@ structure Cut where
   keepMemR : Bool := false
   regsL : List (Reg × Tm) := []
   regsR : List (Reg × Tm) := []
+  /-- Slots from 64 on (AArch64's vector lanes) bound at the cut, each side's (`Isa.xget`). -/
+  xregsL : List (Nat × Tm) := []
+  xregsR : List (Nat × Tm) := []
   facts : List Tm := []
   /-- Stack slots of each side at the cut (address, width, value): the side's memory is the
       common memory `mvar mem` with these stored. Each side's other bytes are the common ones. -/
@@ -159,10 +162,13 @@ def cutMem (slots : List (Tm × Nat × Tm)) (mv : Nat) : Tm :=
   slots.foldr (fun s m => .st s.2.1 m s.1 s.2.2) (.mvar mv)
 
 def cutSide (side : Bool) (p : Option Word) (regs : List (Reg × Tm)) (slots : List (Tm × Nat × Tm))
-    (mv : Nat) : Side :=
+    (mv : Nat) (xregs : List (Nat × Tm) := []) : Side :=
   ⟨p, fun r => match regs.find? (fun q => q.1.val == r) with
     | some q => q.2
-    | none => .hv side r, cutMem slots mv⟩
+    | none =>
+      match xregs.find? (fun q => q.1 == r) with
+      | some q => q.2
+      | none => .hv side r, cutMem slots mv⟩
 
 /-- The load that reads back a slot of `w` bytes. -/
 def ldOfWidth : Nat → LdOp
@@ -408,7 +414,7 @@ def pcLo (C : Cut) : Option Word := if C.retL then none else some C.pcL
 /-- The unary facts assumed at the start of the cut's segment. -/
 def uniFacts (C : Cut) : List Tm :=
   ((if C.retL then [] else C.uniL.filter (uniOk false)) ++ C.uniR.filter (uniOk true)).map
-    (substHv (cutSide false C.pcLo C.regsL C.slotsL C.mem) (cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory))
+    (substHv (cutSide false C.pcLo C.regsL C.slotsL C.mem C.xregsL) (cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory C.xregsR))
 
 def memL (C : Cut) : Tm := cutMem C.slotsL C.mem
 def memR (C : Cut) : Tm := cutMem C.slotsR C.rightMemory

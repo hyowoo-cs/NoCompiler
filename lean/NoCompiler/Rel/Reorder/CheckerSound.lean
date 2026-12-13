@@ -34,9 +34,15 @@ theorem cutHolds_agree {ra : Nat} {C : Cut} {ρ ρ' : Env} {raw : Word} {uL uR :
     (hrL : C.regsL.all (fun q => q.2.under k) = true)
     (hrR : C.regsR.all (fun q => q.2.under k) = true)
     (hmL : C.memL.under k = true) (hmR : C.memR.under k = true)
-    (hf : C.facts.all (·.under k) = true) : CutHolds (M := M) ra C ρ' raw uL uR := by
-  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩ := h
-  refine ⟨h1, h2, h3, h4, h5, h6, fun q hq => ?_, fun q hq => ?_, ?_, ?_, fun f hf' => ?_⟩
+    (hf : C.facts.all (·.under k) = true)
+    (hxL : C.xregsL.all (fun q => q.2.under k) = true)
+    (hxR : C.xregsR.all (fun q => q.2.under k) = true) : CutHolds (M := M) ra C ρ' raw uL uR := by
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13⟩ := h
+  refine ⟨h1, h2, h3, h4, h5, h6, fun q hq => ?_, fun q hq => ?_, ?_, ?_, fun f hf' => ?_,
+    fun q hq => ⟨(h12 q hq).1, ?_⟩, fun q hq => ⟨(h13 q hq).1, ?_⟩⟩
+  rotate_right 2
+  · rw [hag.W _ (List.all_eq_true.1 hxL q hq)]; exact (h12 q hq).2
+  · rw [hag.W _ (List.all_eq_true.1 hxR q hq)]; exact (h13 q hq).2
   · rw [hag.W _ (List.all_eq_true.1 hrL q hq)]; exact h7 q hq
   · rw [hag.W _ (List.all_eq_true.1 hrR q hq)]; exact h8 q hq
   · rw [hag.M _ hmL]; exact h9
@@ -296,7 +302,7 @@ theorem spec_seg_at_with (hI : Sym M I) (hdec : DecSound dec) {c : Img} {D : Dom
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hwf, hretL⟩, hpcR⟩, _⟩, _⟩, hmemR⟩, _⟩, _⟩, hrk⟩, hNk⟩,
     hcells⟩, _⟩, hzst⟩ := hpre
   simp only [Spec.static, Bool.and_eq_true] at hstat
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨_, hrLB⟩, hrRB⟩, hmLB⟩, hmRB⟩, hfB⟩, hrkB⟩, hNB⟩, _⟩, _⟩ := hstat
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨_, hrLB⟩, hrRB⟩, hmLB⟩, hmRB⟩, hfB⟩, hrkB⟩, hNB⟩, _⟩, _⟩, hxLB⟩, hxRB⟩ := hstat
   have savedInv := hinv
   obtain ⟨ρ, hc, hret, huf, hw, hk, hN, hB⟩ := hinv
   have hpcLo : S.C.pcLo = some S.h := by simp [Cut.pcLo, hretL, Spec.h]
@@ -310,7 +316,7 @@ theorem spec_seg_at_with (hI : Sym M I) (hdec : DecSound dec) {c : Img} {D : Dom
     have hn : noHv f = true := by
       simp only [Cut.wf, Bool.and_eq_true, List.all_eq_true] at hwf
       exact hwf.1.1.1.1.2 f hf
-    have := hc0.2.2.2.2.2.2.2.2.2.2 f hf
+    have := hc0.2.2.2.2.2.2.2.2.2.2.1 f hf
     show (f.eval (startEnv (M := M) ρ0 u u)).B = true
     rw [show startEnv (M := M) ρ0 u u =
       { ρ0 with h := fun side r => if side then Gen.regN (M := M) u r else Gen.regN (M := M) u r }
@@ -328,7 +334,7 @@ theorem spec_seg_at_with (hI : Sym M I) (hdec : DecSound dec) {c : Img} {D : Dom
   have hag'' : Agree (fb 0) ρ ρ'' := ⟨fun i hi => hag.w i hi, rfl, hag.m, hag.u⟩
   have hra'' : ρ''.w I.ra = ρ.w I.ra := hag''.w _ (h32 _ hI.ra_lt)
   have hc'' : CutHolds (M := M) I.ra S.C ρ'' (ρ''.w I.ra) u u := by
-    rw [hra'']; exact cutHolds_agree hc hag'' hrLB hrRB hmLB hmRB hfB
+    rw [hra'']; exact cutHolds_agree hc hag'' hrLB hrRB hmLB hmRB hfB hxLB hxRB
   have hstart : startEnv (M := M) ρ'' u u = ρx := by
     have hh : xh = ρs.h := hag.h
     show startEnv (M := M) ρ'' u u = ⟨xw, xh, xm, xu⟩

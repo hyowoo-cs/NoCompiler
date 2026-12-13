@@ -168,7 +168,7 @@ def stepBlock (c : Code) (D : Dom) (ls : List Word) (σ : Side) (P : Path) :
 
 /-- The start state of a node, as the kernel will take it. -/
 def nodeStart (C : Cut) : Item :=
-  ⟨cutSide false C.pcLo C.regsL C.slotsL C.mem, cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory,
+  ⟨cutSide false C.pcLo C.regsL C.slotsL C.mem C.xregsL, cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory C.xregsR,
    factsPath (C.facts ++ C.uniFacts)⟩
 
 def mapSide (f : Tm → Tm) (σ : Side) : Side := ⟨σ.pc, fun r => f (σ.regs r), f σ.mem⟩

@@ -24,7 +24,14 @@ def sym (c : Code) (ld : LdOp → Tm → Tm → Tm) (pc : Word) (σ : Side) : Re
     | some i => symViaLowering ld (.inr i) σ
     | none => .dead
 
-def isa : NoCompiler.Rel.Gen.Isa := { inDom := fun D p => decide (D.mem p), sym, ra := 30, sp := 31 }
+/-- A 64-bit half of a vector register (slot `vS j 0` or `vS j 1`) in the 64-bit layout: the
+    word a cut may bind (`vxw`). -/
+def xget (regs : Nat → Tm) (r : Nat) : Bool :=
+  decide (64 ≤ r ∧ (r - 64) / 17 < 32 ∧ 1 ≤ (r - 64) % 17 ∧ (r - 64) % 17 ≤ 2) &&
+    esOf (regs (vL ((r - 64) / 17))) == 64
+
+def isa : NoCompiler.Rel.Gen.Isa :=
+  { inDom := fun D p => decide (D.mem p), sym, ra := 30, sp := 31, xget }
 
 /-- Ordinary AArch64 execution is represented by the exact shared lowering. -/
 theorem sym_sound : NoCompiler.Rel.Gen.Sym mach isa where
@@ -33,6 +40,14 @@ theorem sym_sound : NoCompiler.Rel.Gen.Sym mach isa where
   inDom_iff := fun _ _ => decide_eq_true_iff
   cutOk_sound := fun _ _ _ _ _ _ _ _ => ⟨trivial, trivial⟩
   calls_ok h := by simp [isa] at h
+  xget_sound := by
+    intro ρ σ s r hr hg
+    simp only [isa, xget, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hg
+    obtain ⟨⟨h1, h2, h3, h4⟩, he⟩ := hg
+    have hv := hr.2.2.2.2.2 ((r - 64) / 17) h2 ((r - 64) % 17 - 1) (by rw [he]; omega)
+    rw [he, show vS ((r - 64) / 17) ((r - 64) % 17 - 1) = r by unfold vS; omega] at hv
+    show _ = vxw s r
+    rw [hv]; unfold vxw; rw [if_pos ⟨h1, h2, h3, h4⟩]
   sound := by
     intro c ld ρ σ s s' p hld hr hp _ hu step
     have hpc : s.pc = p := Rep.pcEq hr hp

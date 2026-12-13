@@ -40,7 +40,8 @@ theorem Spec.of_withFacts {S : Spec} {fs : List Tm} (hwf : (S.withFacts fs).wf =
   have hcS : CutHolds (M := M) I.ra S.C ρ (ρ.w I.ra) u u :=
     ⟨hch.1, hch.2.1, hch.2.2.1, hch.2.2.2.1, hch.2.2.2.2.1, hch.2.2.2.2.2.1, hch.2.2.2.2.2.2.1,
       hch.2.2.2.2.2.2.2.1, hch.2.2.2.2.2.2.2.2.1, hch.2.2.2.2.2.2.2.2.2.1,
-      fun f hf => hch.2.2.2.2.2.2.2.2.2.2 f (List.mem_append_left _ hf)⟩
+      fun f hf => hch.2.2.2.2.2.2.2.2.2.2.1 f (List.mem_append_left _ hf),
+      hch.2.2.2.2.2.2.2.2.2.2.2.1, hch.2.2.2.2.2.2.2.2.2.2.2.2⟩
   have hwfS : S.C.wf = true := by
     simp only [Spec.withFacts, Cut.wf, List.all_append, Bool.and_eq_true] at hwf ⊢
     exact ⟨⟨⟨⟨⟨⟨⟨hwf.1.1.1.1.1.1.1, hwf.1.1.1.1.1.1.2⟩, hwf.1.1.1.1.1.2⟩, hwf.1.1.1.1.2.1⟩,
@@ -52,7 +53,7 @@ theorem Spec.of_withFacts {S : Spec} {fs : List Tm} (hwf : (S.withFacts fs).wf =
   have hn : noHv f = true := by
     simp only [Cut.wf, Bool.and_eq_true, List.all_eq_true] at hwf
     exact hwf.1.1.1.1.2 f (List.mem_append_right _ hf)
-  have := hch.2.2.2.2.2.2.2.2.2.2 f (List.mem_append_right _ hf)
+  have := hch.2.2.2.2.2.2.2.2.2.2.1 f (List.mem_append_right _ hf)
   show (f.eval (startEnv (M := M) ρ u u)).B = true
   rw [show startEnv (M := M) ρ u u =
     { ρ with h := fun side r => if side then Gen.regN (M := M) u r else Gen.regN (M := M) u r }

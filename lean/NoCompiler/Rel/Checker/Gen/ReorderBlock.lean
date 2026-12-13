@@ -25,16 +25,16 @@ def blockAt (blocks : List Block) (C : Cut) : Option Block :=
 def blockSegOk (checks : SegmentChecks) (extend : Rel.Side → Rel.Side → Path → Path) (X : Cert)
     (cL : Img) (DL : DomT) (cR : Img) (DR : DomT) (C : Cut) (B : Block) : Bool :=
   B.ok I dec cL DL cR DR &&
-    B.entryOk I dec (cutSide false C.pcLo C.regsL C.slotsL C.mem)
-      (cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory) (factsPath C.facts) &&
+    B.entryOk I dec (cutSide false C.pcLo C.regsL C.slotsL C.mem C.xregsL)
+      (cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory C.xregsR) (factsPath C.facts) &&
     (X.entryMemR == 0 || ((B.entryC I.ra).mem != 0 && (B.entryC I.ra).mem != X.entryMemR &&
       B.mX != 0 && B.mX != X.entryMemR)) &&
     match B.R.left.exitC, B.R.right.exitC with
     | some EL, some ER =>
       let C2 := B.exitCut I.ra I.sp EL ER
       C2.wf && checkSegWith I dec checks extend X cL DL cR DR true true []
-        (cutSide false C2.pcLo C2.regsL C2.slotsL C2.mem)
-        (cutSide true (some C2.pcR) C2.regsR C2.slotsR C2.rightMemory) (factsPath C2.facts)
+        (cutSide false C2.pcLo C2.regsL C2.slotsL C2.mem C2.xregsL)
+        (cutSide true (some C2.pcR) C2.regsR C2.slotsR C2.rightMemory C2.xregsR) (factsPath C2.facts)
     | _, _ => false
 
 /-- The general checker with reorder blocks at some of its cuts. -/
@@ -48,8 +48,8 @@ def checkWithBlocks (checks : SegmentChecks) (extend : Rel.Side → Rel.Side →
       | some B => blockSegOk I dec checks extend X cL DL cR DR C B
       | none =>
         checkSegWith I dec checks extend X cL DL cR DR C.stepL C.stepR C.carry
-          (cutSide false C.pcLo C.regsL C.slotsL C.mem)
-          (cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory) (factsPath C.facts)) &&
+          (cutSide false C.pcLo C.regsL C.slotsL C.mem C.xregsL)
+          (cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory C.xregsR) (factsPath C.facts)) &&
     X.exits.all (fun p => !I.inDom DL p && !I.inDom DR p)
 
 end
@@ -66,7 +66,7 @@ theorem cut_facts {C : Cut} (hwf : C.wf = true) {ρ : Env} {uL uR : M.S} {raw : 
     (hc : CutHolds (M := M) I.ra C ρ raw uL uR) :
     (factsPath C.facts).Holds (startEnv (M := M) ρ uL uR) :=
   factsPath_holds fun f hf => by
-    have := hc.2.2.2.2.2.2.2.2.2.2 f hf
+    have := hc.2.2.2.2.2.2.2.2.2.2.1 f hf
     unfold startEnv
     rw [Tm.B, noHv_eval _ f (by
       simp only [Cut.wf, Bool.and_eq_true, List.all_eq_true] at hwf

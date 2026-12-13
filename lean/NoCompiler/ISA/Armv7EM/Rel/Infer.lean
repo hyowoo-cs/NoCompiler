@@ -197,8 +197,8 @@ def arrivals (prof : Profile) (X : Cert) (cL : Code) (DL : Dom32) (eL : Addr32)
     List (Nat × Side × Side × Path × List (Nat × Tm)) :=
   let starts := (entrySide (eL.zeroExtend 64), X.rightEntry (eR.zeroExtend 64),
       factsPath X.pre, true, true, ([] : List (Nat × Tm))) ::
-    X.cuts.map fun C => (cutSide false C.pcLo C.regsL C.slotsL C.mem,
-      cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory, factsPath C.facts, C.stepL, C.stepR, C.carry)
+    X.cuts.map fun C => (cutSide false C.pcLo C.regsL C.slotsL C.mem C.xregsL,
+      cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory C.xregsR, factsPath C.facts, C.stepL, C.stepR, C.carry)
   starts.flatMap fun (σL, σR, P, sl, sr, cr) =>
     ((segEnds prof X cL DL cR DR σL σR P sl sr).getD []).filterMap fun (a, b, Q) =>
       (cutIdx X a b).map fun i => (i, a, b, Q, cr)
@@ -324,7 +324,7 @@ def explain (prof : Profile) (cL : Code) (DL : Dom32) (eL : Addr32)
   let starts := ("entry", entrySide (eL.zeroExtend 64), X.rightEntry (eR.zeroExtend 64),
       factsPath X.pre, true, true, ([] : List (Nat × Tm))) ::
     X.cuts.map fun C => (s!"cut {showPc (some C.pcL)}~{showPc (some C.pcR)}",
-      cutSide false C.pcLo C.regsL C.slotsL C.mem, cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory,
+      cutSide false C.pcLo C.regsL C.slotsL C.mem C.xregsL, cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory C.xregsR,
       factsPath C.facts, C.stepL, C.stepR, C.carry)
   let dec := decArith
   for (nm, σL, σR, P, sl, sr, cr) in starts do

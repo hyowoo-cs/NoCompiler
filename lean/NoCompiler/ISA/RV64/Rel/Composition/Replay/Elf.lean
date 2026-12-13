@@ -123,7 +123,9 @@ theorem sliceReplaySym {full part : Code} (tr : List Event)
     (agree : ∀ pc w, part.fetch pc = some w → full.fetch pc = some w) :
     Gen.Sym (sliceReplayMach full tr) (sliceReplayIsa part) := by
   let h := traceSym tr
-  refine ⟨h.ra_lt, h.sp_lt, h.inDom_iff, h.cutOk_sound, ?_, h.calls_ok⟩
+  refine ⟨h.ra_lt, h.sp_lt, h.inDom_iff, h.cutOk_sound, ?_, h.calls_ok, ?_⟩
+  rotate_left
+  · intro _ _ _ _ _ hg; exact absurd hg Bool.false_ne_true
   intro _ ld ρ σ s u pc loads rep here ra uf step
   change Gen.Covers (sliceReplayMach full tr) NoCompiler.ISA.RV64.Rel.Lowered.isa.ra ρ u
     (if (part.fetch pc).isSome then NoCompiler.ISA.RV64.Rel.Lowered.isa.sym part ld pc σ else .stuck)

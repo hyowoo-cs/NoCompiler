@@ -44,8 +44,8 @@ def substHvG (σL σR : Side) : Tm → Tm
 /-- The unary facts assumed at the start of the cut's segment (any instruction set). -/
 def _root_.NoCompiler.Rel.Cut.uniFactsG (C : Cut) : List Tm :=
   ((if C.retL then [] else C.uniL.filter (uniOk false)) ++ C.uniR.filter (uniOk true)).map
-    (substHvG (cutSide false C.pcLo C.regsL C.slotsL C.mem)
-      (cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory))
+    (substHvG (cutSide false C.pcLo C.regsL C.slotsL C.mem C.xregsL)
+      (cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory C.xregsR))
 
 section
 variable {Img DomT : Type} {M : Mach Img DomT}
@@ -91,8 +91,8 @@ theorem cutFactsSound_of_uniFrom {I : Isa Img DomT} {X : Cert} {cL : Img} {DL : 
       Ctx (M := M) I env s DL DR X.entryMemR rightMem →
       Core.Steps (M.step cL) (M.inD DL) s u →
       Core.Steps (M.step cR) (M.inD DR) t v →
-      Rep M I.ra env (cutSide false C.pcLo C.regsL C.slotsL C.mem) u →
-      Rep M I.ra env (cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory) v →
+      Rep M I.ra env (cutSide false C.pcLo C.regsL C.slotsL C.mem C.xregsL) u →
+      Rep M I.ra env (cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory C.xregsR) v →
       (∀ r, env.h false r = regN (M := M) u r) → (∀ r, env.h true r = regN (M := M) v r) →
       ∀ f ∈ C.uniFactsG, f.B env = true := by
   intro C hC env u v hctx hsu hsv hu hv hhL hhR f hf

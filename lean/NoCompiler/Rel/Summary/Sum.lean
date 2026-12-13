@@ -109,7 +109,7 @@ def SumSpec.h : Word := S.C.pcL
 def SumSpec.updT (x : Tm) : Tm :=
   if S.w32 then .rwop .addw (.rop .add x S.g) (.lit 0) else .rop .add x S.g
 
-def SumSpec.start : Rel.Side := cutSide false (some S.h) S.C.regsL S.C.slotsL S.C.mem
+def SumSpec.start : Rel.Side := cutSide false (some S.h) S.C.regsL S.C.slotsL S.C.mem S.C.xregsL
 
 def SumSpec.cfg (c : Img) (D : DomT) : Cfg Img DomT :=
   ⟨c, D, I.inDom, [(S.h, 1), (S.E.pcL, 1)], dec, resolveP dec, [], [], []⟩
@@ -244,7 +244,7 @@ theorem sum_step (hI : Sym M I) (hdec : DecSound dec) {c : Img} {D : DomT}
     have hn : noHv f = true := by
       simp only [Cut.wf, Bool.and_eq_true, List.all_eq_true] at hwf
       exact hwf.1.1.1.1.2 f hf
-    have := hc.2.2.2.2.2.2.2.2.2.2 f hf
+    have := hc.2.2.2.2.2.2.2.2.2.2.1 f hf
     show (f.eval ρs).B = true
     rw [show ρs = { ρ with h := fun side r => if side then Gen.regN (M := M) u r else Gen.regN (M := M) u r } from rfl,
       noHv_eval _ f hn]

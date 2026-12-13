@@ -92,7 +92,7 @@ def startOk (S : Spec) (C : Cut) (z zh : Nat) : Bool :=
   C.wf && !C.retL && C.pcR == C.pcL && C.regsR == C.regsL && C.slotsR == C.slotsL &&
     C.memRight == none && !C.baseC && !C.baseR && C.pcL == S.C.pcL &&
     S.rank.regsOk true && S.N.regsOk true && S.bufs.isEmpty &&
-    C.slotsL.all (fun s => inZoneH I z zh s.1 s.2.1)
+    C.slotsL.all (fun s => inZoneH I z zh s.1 s.2.1) && C.xregsL.isEmpty && C.xregsR.isEmpty
 
 /-- The block's `sp` in the general checker's valuation. -/
 def Block.spT (B : Block) (ra sp : Nat) : Tm := ((renθ ra B.bind [] 0 sp).getD (.var sp))
@@ -193,7 +193,8 @@ theorem renθ_w {ra : Nat} {bind : List (Nat × Tm)} {vs : List Nat} {off : Nat}
 /-- One side's start cut from the entry cut's side. -/
 theorem start_of_entry {CL : Cut} {θ : Nat → Option Tm} (hθ : ∀ i t, θ i = some t → isWT t = true)
     (hwf : CL.retL = false) (hpc : CL.pcR = CL.pcL) (hrg : CL.regsR = CL.regsL)
-    (hsl : CL.slotsR = CL.slotsL) (hmr : CL.memRight = none) {ρ : Env} {u : M.S}
+    (hsl : CL.slotsR = CL.slotsL) (hmr : CL.memRight = none)
+    (hxe : CL.xregsL = [] ∧ CL.xregsR = []) {ρ : Env} {u : M.S}
     (hp : M.pc u = CL.pcL) (hx : M.live u) (hxi : M.xinit u)
     (hr : ∀ q ∈ CL.regsL.map (fun q => (q.1, rn θ q.2)), M.reg u q.1.val = q.2.W ρ)
     (hm : M.mem u = (cutMem (CL.slotsL.map (rnSlot θ)) CL.mem).M ρ)
@@ -206,7 +207,8 @@ theorem start_of_entry {CL : Cut} {θ : Nat → Option Tm} (hθ : ∀ i t, θ i 
     rw [hm, ← rn_cutMem]; unfold Tm.M; rw [rn_eval hθ]; rfl
   have hregs : ∀ q ∈ CL.regsL, M.reg u q.1.val = q.2.W (ρ.cutUsing θ fun _ => none) := fun q hq => by
     rw [← hW]; exact hr (q.1, rn θ q.2) (List.mem_map.2 ⟨q, hq, rfl⟩)
-  refine ⟨?_, ?_, hx, hx, hxi, hxi, hregs, hrg ▸ hregs, hM, ?_, fun f hfm => ?_⟩
+  refine ⟨?_, ?_, hx, hx, hxi, hxi, hregs, hrg ▸ hregs, hM, ?_, fun f hfm => ?_,
+    by simp [hxe.1], by simp [hxe.2]⟩
   · simp [Cut.pcLo, hwf, hp]
   · rw [hpc]; exact hp
   · rw [hM]; simp [Cut.memL, Cut.memR, Cut.rightMemory, hsl, hmr]
@@ -216,11 +218,12 @@ theorem start_of_entry {CL : Cut} {θ : Nat → Option Tm} (hθ : ∀ i t, θ i 
 theorem startOk_parts {S : Spec} {C : Cut} {z zh : Nat} (h : startOk I S C z zh = true) :
     C.wf = true ∧ C.retL = false ∧ C.pcR = C.pcL ∧ C.regsR = C.regsL ∧ C.slotsR = C.slotsL ∧
       C.memRight = none ∧ C.pcL = S.C.pcL ∧ S.rank.regsOk true = true ∧
-      S.N.regsOk true = true ∧ S.bufs = [] ∧ ∀ s ∈ C.slotsL, inZoneH I z zh s.1 s.2.1 = true := by
+      S.N.regsOk true = true ∧ S.bufs = [] ∧ (∀ s ∈ C.slotsL, inZoneH I z zh s.1 s.2.1 = true) ∧
+      C.xregsL = [] ∧ C.xregsR = [] := by
   simp only [startOk, Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true', List.all_eq_true,
     List.isEmpty_iff] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hwf, hrl⟩, hpc⟩, hrg⟩, hsl⟩, hmr⟩, -⟩, -⟩, hpcS⟩, hrk⟩, hNk⟩, hbe⟩, hsz⟩ := h
-  exact ⟨hwf, hrl, hpc, hrg, hsl, hmr, hpcS, hrk, hNk, hbe, hsz⟩
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hwf, hrl⟩, hpc⟩, hrg⟩, hsl⟩, hmr⟩, -⟩, -⟩, hpcS⟩, hrk⟩, hNk⟩, hbe⟩, hsz⟩, hxl⟩, hxr⟩ := h
+  exact ⟨hwf, hrl, hpc, hrg, hsl, hmr, hpcS, hrk, hNk, hbe, hsz, hxl, hxr⟩
 
 /-- One side's start from the entry cut's side: the spec starts at `w0`, and the memory is the
     base outside the zone. -/
@@ -236,8 +239,8 @@ theorem side_start (hI : Sym M I) {S : Spec} {pre : Option Spec} {z zh : Nat} {�
     (w0 : Nat → Word) (hw : ∀ i, i < 32 → (ρ.cutUsing θ fun _ => none).w i = w0 i) :
     S.Start M I w0 u (pre.map S.asPre) ∧
       ∀ x, ¬ (zoneR (w0 I.sp) z zh).mem x → M.mem u x = ρ.m (S.startCut pre).mem x := by
-  obtain ⟨hwf, hrl, hpc, hrg, hsl, hmr, hpcS, hrk, hNk, hbe, hsz⟩ := startOk_parts hok
-  have hch := start_of_entry (I := I) hθ hrl hpc hrg hsl hmr hp hx hxi hr hm hf
+  obtain ⟨hwf, hrl, hpc, hrg, hsl, hmr, hpcS, hrk, hNk, hbe, hsz, hxl, hxr⟩ := startOk_parts hok
+  have hch := start_of_entry (I := I) hθ hrl hpc hrg hsl hmr ⟨hxl, hxr⟩ hp hx hxi hr hm hf
   refine ⟨?_, fun x hx' => ?_⟩
   · cases pre with
     | none =>
@@ -282,7 +285,7 @@ theorem Block.entry_sound (hI : Sym M I) (hdec : DecSound dec) {B : Block} {σL 
   generalize hCR : B.R.right.startCut B.preR = CR at *
   have hc := checkCut_sound hI hdec hcc hL hR (by rw [hpL]; rfl) hpR hP
   generalize hρ4 : ρ.cutUsing _ _ = ρ4 at hc
-  obtain ⟨hpcL, hpcR, hxL, hxR, hxiL, hxiR, hrL, hrR, hmL, hmR, hfs⟩ := hc
+  obtain ⟨hpcL, hpcR, hxL, hxR, hxiL, hxiR, hrL, hrR, hmL, hmR, hfs, -, -⟩ := hc
   have hnra : I.ra ∉ (entryCut I.ra B.bind B.off CL CR (B.keepFacts I.ra CL CR)).vars := fun hm => by
     simp only [Cut.wf, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hwfE
     have := hwfE.1.1.1.1.1.1.1 I.ra hm; have := hI.ra_lt; omega

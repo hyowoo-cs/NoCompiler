@@ -15,8 +15,8 @@ pub(crate) mod check;
 pub(crate) mod dec;
 pub(crate) mod infer;
 pub(crate) mod ir;
-pub(crate) mod reorder;
 pub(crate) mod jump;
+pub(crate) mod reorder;
 
 use crate::equivalence::Side as Func;
 use crate::symbolic::arithmetic::norm::{LinW, lin, lit_of, norm};

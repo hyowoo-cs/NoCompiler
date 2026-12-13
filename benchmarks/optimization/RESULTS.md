@@ -39,3 +39,6 @@ One library per upstream library with every proved function, proved in one run
 Not proved (candidates, blockers and reproducers in each README): OctoMap `isNodeCollapsible`,
 `getMaxChildLogOdds`, `computeRayKeys`; AprilTag's faster `uminv`/`umaxv` `do_minmax_task`; Nav2 `updateWithMax`
 NEON (Lean's stage 1 did not finish in an hour: the byte-lane decision enumerates byte pairs).
+
+Rerun on this tree (2026-12-13): every row's command, the three combined libraries' commands and the ncself one, one
+at a time, each `proved` at L2 on the files with the hashes above (16 runs, 10 s to 22 min; no `sorryAx`).

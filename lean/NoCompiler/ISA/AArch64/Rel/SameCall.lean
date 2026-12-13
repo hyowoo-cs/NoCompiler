@@ -57,6 +57,8 @@ theorem sym_soundC (es : List Word) (T : Arm64.State → Arm64.State) :
     NoCompiler.Rel.Gen.Sym (machC es T) (isaC es) where
   ra_lt := sym_sound.ra_lt
   sp_lt := sym_sound.sp_lt
+  xget_sound := sym_sound.xget_sound
+  atCut_sound := sym_sound.atCut_sound
   inDom_iff := fun _ _ => decide_eq_true_iff
   cutOk_sound := fun _ _ _ _ _ _ _ _ => ⟨trivial, trivial⟩
   calls_ok h := by simp [isaC, isa] at h

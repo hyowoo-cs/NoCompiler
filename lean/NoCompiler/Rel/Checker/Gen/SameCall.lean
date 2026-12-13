@@ -125,8 +125,8 @@ def checkWithCFrom (keep : List Reg) (cL : Img) (DL : DomT) (cR : Img) (DR : Dom
     checkSegC I dec keep X cL DL cR DR callDepth true true [] left right (factsPath X.pre) &&
     (X.cuts.all fun C =>
       checkSegC I dec keep X cL DL cR DR callDepth C.stepL C.stepR C.carry
-        (cutSide false C.pcLo C.regsL C.slotsL C.mem)
-        (cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory) (factsPath C.facts)) &&
+        (cutSide false C.pcLo C.regsL C.slotsL C.mem C.xregsL)
+        (cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory C.xregsR) (factsPath C.facts)) &&
     X.exits.all (fun p => !I.inDom DL p && !I.inDom DR p) &&
     X.same.all (fun p => I.inDom DL p && I.inDom DR p)
 
@@ -296,7 +296,7 @@ theorem segC_sound (hI : Sym M I) (hdec : DecSound dec) {left right : Side}
     refine ih (kL + kR) hlt callDepth _ _ _ _ _ _ _ _ _ kL kR rfl hstC (hcuts C hCm)
       (by intro h; unfold cutSide Cut.pcLo; rcases hwf'.2 with h' | h' <;> simp_all)
       (by simp [cutSide]) hctx' rL rR (factsPath_holds (fun f hf => ?_)) hrunL hrunR
-    have := hcut.2.2.2.2.2.2.2.2.2.2 f hf
+    have := hcut.2.2.2.2.2.2.2.2.2.2.1 f hf
     unfold startEnv
     rw [Tm.B, noHv_eval _ f (by
       simp only [Cut.wf, Bool.and_eq_true, List.all_eq_true] at hwf1

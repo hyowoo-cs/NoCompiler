@@ -164,6 +164,35 @@ condition is decided again with the path's equalities substituted.
 References: `jumpCases_sound` (Rel/Symbolic/Jump.lean), `jumpRes_sound` (AArch64), `decArithWith`; examples
 `a64-switch_{l,r,wrong}` in examples/deployment/check.sh.
 
+### 3.5b Calls of an unchanged function (`same`, `frame`)
+
+`same ADDR` lists a callee that both sides call unchanged. The checker does not execute it:
+
+- An explored path ends at a listed entry, as it does at an exit.
+- Two ends at the same listed entry need these to agree on both sides: every register but `x30`, and
+  the memory. Both return addresses must also be literals.
+- Exploration then continues from the two return addresses with fresh variables. Registers other
+  than `x30` get a shared variable on both sides; `x30`, the flags and the vector registers get each
+  side's own variable; the memory gets a fresh memory variable.
+- `frame RET K` names a call site by its return address. A call returning there also keeps the
+  callee-saved registers (x19–x29, sp) and the caller's frame `[sp, sp + K)` as they were before the
+  call. That is how a caller that saves `x29`/`x30` before the call can return afterwards.
+
+The theorem is stated for every callee transformer `T` of the class `CallT X.same X.frames`, as a hypothesis:
+`∀ T, CallT cert.same cert.frames T → PartialEquivC cert.same T …`. The class requires:
+
+- A call is one step that returns to `x30`.
+- The registers other than `x30` and the memory after the call are a function of the registers
+  other than `x30` and the memory before it (the same function on both sides).
+- At a named call site, the callee keeps x19–x29, sp and `[sp, sp + K)` (`CallT.frame`).
+
+The report lists these as hypotheses (`sameCallee`, `frame@RET`). That the deployed callee is such a
+`T` is not checked: it holds when its bytes are the same in both files, it follows AAPCS64, and it
+does not write the caller's frame.
+
+References: `checkWithC_sound` (Rel/Checker/Gen/SameCall.lean), `checkC_sound`
+(ISA/AArch64/Rel/SameCall.lean); examples/samecall/check.sh.
+
 ### 3.6 Partial and total equivalence
 
 The path checker proves partial equivalence: if both sides finish, they agree.

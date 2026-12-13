@@ -765,7 +765,7 @@ pub fn lift(i: &Insn) -> Lifted {
         // One lane loaded; the rest of the register keeps what it held.
         "ld1" => match (ops.first(), ops.get(1)) {
             (Some(Operand::VectorLane(d, w, index)), Some(Operand::Mem(m))) => {
-                let size = width_bytes(*w) as u8;
+                let size = width_bytes(*w);
                 let (addr, _) = address(&mut b, m, i.addr);
                 let at = crate::lift::neon::vec_lane(*d, *index as u64, size);
                 b.emit(Op::Load, Some(at), &[addr]);

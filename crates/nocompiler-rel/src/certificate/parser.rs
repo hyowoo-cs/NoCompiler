@@ -509,6 +509,8 @@ pub fn parse_certificate(
     let mut contract_pre = Vec::new();
     let mut contract_names: Vec<(usize, String)> = Vec::new();
     let mut exits: Vec<u64> = Vec::new();
+    let mut same: Vec<u64> = Vec::new();
+    let mut frames: Vec<(u64, u64)> = Vec::new();
     let mut cuts: Vec<Cut> = Vec::new();
     let mut reorders: Vec<Reorder> = Vec::new();
     let mut in_reorder = false;
@@ -670,6 +672,37 @@ pub fn parse_certificate(
                         map: head == "map",
                         ..Default::default()
                     });
+                    return Ok(());
+                }
+                // `same ADDR|LABEL`: a callee called unchanged on both sides (Gen/SameCall.lean)
+                "same" => {
+                    if w.len() != 2 {
+                        return Err("same <addr|label>".into());
+                    }
+                    let a = match resolve_point(w[1], labels_l) {
+                        Ok(a) => a,
+                        Err(e) => resolve_point(w[1], labels_r).map_err(|_| e)?,
+                    };
+                    if !same.contains(&a) {
+                        same.push(a);
+                    }
+                    return Ok(());
+                }
+                // `frame RET K`: the call site returning to RET is named: a call of a `same`
+                // callee from it keeps x19–x29, sp and the caller's frame [sp, sp + K)
+                // (`Cert.frames`, a hypothesis of the theorem: `CallT.frame`)
+                "frame" => {
+                    if w.len() != 3 {
+                        return Err("frame <ret pc|label> <bytes>".into());
+                    }
+                    let a = match resolve_point(w[1], labels_l) {
+                        Ok(a) => a,
+                        Err(e) => resolve_point(w[1], labels_r).map_err(|_| e)?,
+                    };
+                    let k = u64::try_from(num(w[2])?).map_err(|_| "frame: bytes")?;
+                    if !frames.iter().any(|f: &(u64, u64)| f.0 == a) {
+                        frames.push((a, k));
+                    }
                     return Ok(());
                 }
                 // (an indented `exit` line belongs to a block: a sum/map block's exit registers)
@@ -1292,6 +1325,21 @@ pub fn parse_certificate(
     } else {
         let es: Vec<String> = exits.iter().map(|a| format!("0x{a:x}#64")).collect();
         format!("{entry}exits := {}, ", lst(es))
+    };
+    let entry = if same.is_empty() {
+        entry
+    } else {
+        let es: Vec<String> = same.iter().map(|a| format!("0x{a:x}#64")).collect();
+        format!("{entry}same := {}, ", lst(es))
+    };
+    let entry = if frames.is_empty() {
+        entry
+    } else {
+        let fs: Vec<String> = frames
+            .iter()
+            .map(|(a, k)| format!("(0x{a:x}#64, {k})"))
+            .collect();
+        format!("{entry}frames := {}, ", lst(fs))
     };
     let tms = |ts: &[T]| lst(ts.iter().map(|t| format!("({} : Tm)", lean(t))).collect());
     let mut ros = Vec::new();

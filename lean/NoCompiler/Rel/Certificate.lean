@@ -103,6 +103,14 @@ structure Cert where
       compared like two returns (results, kept registers, memory outside the zone). The checker
       rejects an exit inside either region. -/
   exits : List Word := []
+  /-- Callee entries called on both sides, unchanged (Gen/SameCall.lean): a path ends at one, two
+      ends at the same one with equal registers (but the return address) and memory continue
+      after the two calls. Only the same-callee checker (`checkWithC`) reads it. -/
+  same : List Word := []
+  /-- Named call sites `(return address, K)`: a call of a `same` callee returning there keeps the
+      callee-saved registers and the caller's frame `[sp, sp + K)` (a hypothesis of the theorem,
+      `SameCalls.frame`). -/
+  frames : List (Word × Nat) := []
   deriving Repr
 
 def entrySide (e : Word) : Side := ⟨some e, fun r => .var r, .mvar 0⟩

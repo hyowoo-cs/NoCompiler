@@ -140,7 +140,7 @@ fn code_def(name: &str, s: &Side) -> String {
 
 fn header(l: &Side, r: &Side) -> String {
     let mut h = String::from(
-        "import NoCompiler.ISA.AArch64.Rel.Infer\nimport NoCompiler.ISA.AArch64.Rel.Hand\nimport NoCompiler.ISA.AArch64.Rel.SigPre\nimport NoCompiler.ISA.AArch64.Rel.DagRun\nimport NoCompiler.ISA.AArch64.Typed.Checker.Soundness\nimport NoCompiler.Tactic\n",
+        "import NoCompiler.ISA.AArch64.Rel.Infer\nimport NoCompiler.ISA.AArch64.Rel.Hand\nimport NoCompiler.ISA.AArch64.Rel.SigPre\nimport NoCompiler.ISA.AArch64.Rel.DagRun\nimport NoCompiler.ISA.AArch64.Rel.SameCall\nimport NoCompiler.ISA.AArch64.Typed.Checker.Soundness\nimport NoCompiler.Tactic\n",
     );
     h += "set_option maxRecDepth 200000\nset_option maxHeartbeats 0\n";
     if typed(l, r) {
@@ -157,6 +157,85 @@ fn header(l: &Side, r: &Side) -> String {
         code_def("L", l),
         code_def("R", r)
     )
+}
+
+/// The named call sites of a certificate's `frames := [(RET, K), ...]`, if any.
+fn frame_sites(cert: &str) -> Vec<(u64, u64)> {
+    let Some(i) = cert.find("frames := [") else {
+        return Vec::new();
+    };
+    let rest = &cert[i + "frames := [".len()..];
+    let end = rest.find(']').unwrap_or(rest.len());
+    rest[..end]
+        .split('(')
+        .filter_map(|t| {
+            let (a, k) = t.split_once(',')?;
+            let a = a.trim().trim_end_matches("#64").trim_start_matches("0x");
+            let k = k.trim().trim_end_matches([')', ',', ' ']);
+            Some((u64::from_str_radix(a, 16).ok()?, k.parse().ok()?))
+        })
+        .collect()
+}
+
+/// The hypotheses of a same-callee theorem (`CallT cert.same cert.frames T`), for the report.
+fn same_hypotheses(cert: &str) -> Vec<Value> {
+    let same = same_addrs(cert);
+    if same.is_empty() {
+        return Vec::new();
+    }
+    let es: Vec<String> = same.iter().map(|a| format!("{a:#x}")).collect();
+    let mut hs = vec![json!({
+        "name": "sameCallee",
+        "category": "environment",
+        "what": format!(
+            "CallT: a call of {} (unchanged, the same bytes in both files) is one step that returns to \
+             x30 and whose registers other than x30 and memory afterwards are a function of the \
+             registers other than x30 and the memory before it (the same function on both sides)",
+            es.join(", ")
+        ),
+    })];
+    for (a, k) in frame_sites(cert) {
+        hs.push(json!({
+            "name": format!("frame@{a:#x}"),
+            "category": "environment",
+            "what": format!(
+                "CallT.frame: a call of {} returning to {a:#x} keeps x19-x29, sp and the caller's \
+                 frame [sp, sp + {k})",
+                es.join(", ")
+            ),
+        }));
+    }
+    hs
+}
+
+/// The entries of a certificate's `same := [...]` (same-callee calls), if any.
+fn same_addrs(cert: &str) -> Vec<u64> {
+    let Some(i) = cert.find("same := [") else {
+        return Vec::new();
+    };
+    let rest = &cert[i + "same := [".len()..];
+    let end = rest.find(']').unwrap_or(rest.len());
+    rest[..end]
+        .split(',')
+        .filter_map(|t| {
+            let t = t.trim().trim_end_matches("#64").trim_start_matches("0x");
+            u64::from_str_radix(t, 16).ok()
+        })
+        .collect()
+}
+
+/// The header with each same-callee entry in both domains (one word: the call is one step).
+fn with_same_dom(head: &str, same: &[u64]) -> String {
+    if same.is_empty() {
+        return head.to_string();
+    }
+    let extra: String = same.iter().map(|e| format!("(0x{e:x}, 4), ")).collect();
+    let mut out = head.to_string();
+    for name in ["L", "R"] {
+        let key = format!("def D{name} : Dom := [");
+        out = out.replacen(&key, &format!("{key}{extra}"), 1);
+    }
+    out
 }
 
 /// Stage 2: the theorem. `Ok(true)` when proved with acceptable axioms.
@@ -224,6 +303,16 @@ fn prove_cert(
              theorem rel_ok : {chk_v} codeL DL eL codeR DR eR cert{harg} = true := by nocompiler_kernel\n\
              theorem partial_equiv : ISA.AArch64.Rel.PartialEquiv codeL DL eL codeR DR eR {pre_t}\n    \
              (ISA.AArch64.Rel.obsOf cert) := {snd_v} rel_ok tab_ok{hok}\n"
+        );
+    } else if !same_addrs(cert).is_empty() {
+        // same-callee calls: for every callee transformer `T` of the class `CallT`
+        thms += &format!(
+            "@[irreducible] def cert : Cert := {cert}\n\n\
+             theorem rel_ok : ISA.AArch64.Rel.checkC codeL DL eL codeR DR eR cert = true := by nocompiler_kernel\n\
+             theorem partial_equiv : ∀ {{T : Arm64.State → Arm64.State}},\n    \
+             ISA.AArch64.Rel.CallT cert.same cert.frames T →\n    \
+             ISA.AArch64.Rel.PartialEquivC cert.same T codeL DL eL codeR DR eR (ISA.AArch64.Rel.Pre cert)\n    \
+             (ISA.AArch64.Rel.obsOf cert) := fun hT => ISA.AArch64.Rel.checkC_sound rel_ok hT\n"
         );
     } else {
         thms += &format!(
@@ -317,6 +406,10 @@ theorem total_equiv_left (T : Typed.TokEnv) (s : Arm64.State) (a : Logic.Val × 
     };
     let p = crate::equivalence::prove_module(&module, theorem, policy, o.kernel, tmp, res)?;
     let good = p.good;
+    let hyps = same_hypotheses(cert);
+    if !hyps.is_empty() {
+        res.insert("hypotheses".into(), json!(hyps));
+    }
     res.insert(
         "proof".into(),
         json!(if !good {
@@ -733,10 +826,24 @@ pub fn general(
     };
     // goals proved by hand (`--lemmas` `(goal …)` items) and the goal a rejection leaves open
     // (docs/implementation/relational-checker.md §9): untyped pairs in native mode
+    // same-callee calls (`same` lines, Gen/SameCall.lean): the checker `checkC`, the listed
+    // entries in both domains (native mode)
+    let same = same_addrs(&make);
+    if !same.is_empty() && o.kernel {
+        return Err("same-callee calls (`same`): native mode only for now".into());
+    }
+    let make = if same.is_empty() {
+        make
+    } else {
+        make.replace(
+            "ISA.AArch64.Rel.check codeL",
+            "ISA.AArch64.Rel.checkC codeL",
+        )
+    };
     let goal_mode = !typed(l, r) && !o.kernel;
     let mut goals = load_goals_a64(o, goal_mode, tmp)?;
     let mk_head = |goals: &[GoalItem]| -> Result<String, String> {
-        let base = header(l, r);
+        let base = with_same_dom(&header(l, r), &same);
         if goals.is_empty() {
             Ok(base + "def hand : HandRefs := []\n")
         } else {

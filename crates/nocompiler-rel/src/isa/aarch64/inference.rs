@@ -547,7 +547,7 @@ mod tests {
                 Some(expected)
             );
         }
-        let cfg = Cfg::from_words(0x1000, &[0x1e602800]).unwrap(); // fadd d0, d0, d0
+        let cfg = Cfg::from_words(0x1000, &[0x9ac05c00]).unwrap(); // crc32cx w0, w0, x0 (not lifted)
         assert!(cfg.loops().is_empty());
         assert!(Program::new(&cfg).is_err());
     }

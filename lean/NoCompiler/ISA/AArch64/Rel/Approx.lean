@@ -59,6 +59,9 @@ structure AFull where
   outs : List Tm
   eps : Rat
   loop : Option ALoop := none
+  /-- Vector registers whose low lane (`d`, or `s` in binary32) is an output (e.g. `d0`, a C
+      function's `double` result). -/
+  vouts : List Nat := []
 
 /-- An output's width in bytes. -/
 def AFull.w (S : AFull) : Nat := if S.dbl then 8 else 4
@@ -91,7 +94,9 @@ def ObsEq (o : Obs) (S : AFull) (s0 sL sR : Arm64.State) : Prop :=
       (∀ A ∈ S.outs, S.w ≤ (x - A.W (entryEnv (M := mach) s0)).toNat) →
       NoCompiler.ISA.AArch64.mem sL x = NoCompiler.ISA.AArch64.mem sR x) ∧
     (∀ A ∈ S.outs, ∃ vL vR, outVal S s0 sL A = some vL ∧ outVal S s0 sR A = some vR ∧
-      (vL - vR).abs ≤ S.eps)
+      (vL - vR).abs ≤ S.eps) ∧
+    (∀ j ∈ S.vouts, ∃ vL vR, valW S.dbl (laneN (vreg sL j) 64 0) = some vL ∧
+      valW S.dbl (laneN (vreg sR j) 64 0) = some vR ∧ (vL - vR).abs ≤ S.eps)
 
 def ApproxEquivF (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word)
     (pre : Arm64.State → Prop) (o : Obs) (S : AFull) : Prop :=
@@ -288,9 +293,11 @@ def approxFinal (dec : Path → Tm → Option Bool) (X : Cert) (S : AFull) : Seg
     isa.cutOk L R &&
       ((X.outs ++ preservedRegs).all (fun r => eqUnder dec 4 P (get L r) (get R r)) &&
         (memEqX (eqUnder dec 4 P) X.zone S L.mem R.mem &&
-          S.outs.all fun A => outOk dec X S P
+          (S.outs.all fun A => outOk dec X S P
             (low32 S.dbl (nf (.ld (ldOfWidth S.w) L.mem A)))
-            (low32 S.dbl (nf (.ld (ldOfWidth S.w) R.mem A)))))
+            (low32 S.dbl (nf (.ld (ldOfWidth S.w) R.mem A)))) &&
+          S.vouts.all fun j => decide (j < 32) &&
+            outOk dec X S P (low32 S.dbl (rdL L j 64 0)) (low32 S.dbl (rdL R j 64 0))))
 
 /-- The inputs in the checker's canonical form (the terms the symbolic states hold). -/
 def AFull.normed (S : AFull) : AFull := { S with rng := S.rng.map fun p => (norm p.1, p.2) }
@@ -750,12 +757,28 @@ theorem checkWithF_sound {dec : Path → Tm → Option Bool} (hdec : DecSound de
     (fun env a b path u v inv hpath checked ctx left right hpcab _ => by
       obtain ⟨hu, hr, -, -, hI⟩ := inv
       simp only [approxFinal, Bool.and_eq_true, List.all_eq_true] at checked
-      obtain ⟨_, hregs, hmem, hout⟩ := checked
+      obtain ⟨_, hregs, ⟨hmem, hout⟩, hvout⟩ := checked
       have eqs (x y : Tm) (h : eqUnder (decLem X.lemmas dec) 4 path x y = true) :=
         eqUnder_sound hdec' 4 path x y h hpath
       have hA : ∀ A ∈ S.outs, A.W env = A.W (entryEnv (M := mach) s) := fun A hA =>
         regOnly_W (fun i hi => by rw [ctx.regs i hi]; simp [entryEnv, Gen.regN, hi]) A (hreg A hA)
-      refine ⟨?_, ?_, ?_, ?_, ?_⟩
+      -- an output's two terms, checked by `outOk`: finite and within `eps`
+      have hO : ∀ tL tR, outOk (decLem X.lemmas dec) X S.normed path tL tR = true →
+          ∃ vL vR, valW S.dbl (tL.W env) = some vL ∧ valW S.dbl (tR.W env) = some vR ∧
+            (vL - vR).abs ≤ S.eps := by
+        intro tL tR ho
+        simp only [outOk, Bool.or_eq_true] at ho
+        rcases ho with ho | ho
+        · exact approxOk_sound hr hu ho
+        · split at ho
+          · rename_i L C hl hx
+            have hl' : S.loop = some L := by simpa [AFull.normed] using hl
+            obtain ⟨L', hl2, -, hs⟩ := hloop C (by rw [hx]; simp)
+            rw [hl'] at hl2; cases hl2
+            exact pairOut_sound hdec' (S := S.normed) (by simpa [loopStatic, AFull.normed] using hs)
+              (hI L C hl' hx) hu hpath ho
+          · cases ho
+      refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
       · have a1 := left.1; have b1 := right.1; rw [hpcab] at a1
         change mach.pc u = mach.pc v
         revert a1 b1; cases b.pc <;> intro a1 b1 <;> simp only at a1 b1 <;> rw [a1, b1]
@@ -802,7 +825,14 @@ theorem checkWithF_sound {dec : Path → Tm → Option Bool} (hdec : DecSound de
         change NoCompiler.ISA.AArch64.mem v = _ at m2
         refine ⟨vL, vR, ?_, ?_, h3⟩
         · unfold outVal; rw [m1]; exact h1
-        · unfold outVal; rw [m2]; exact h2)
+        · unfold outVal; rw [m2]; exact h2
+      · intro j hj
+        obtain ⟨hj32, ho⟩ := hvout j hj
+        have hj32 : j < 32 := of_decide_eq_true hj32
+        obtain ⟨vL, vR, h1, h2, h3⟩ := hO _ _ (by simpa [AFull.normed] using ho)
+        rw [low32_val, rdL_W (e := 64) (i := 0) left.2.2.2.2.2 hj32 (by decide) (by decide)] at h1
+        rw [low32_val, rdL_W (e := 64) (i := 0) right.2.2.2.2.2 hj32 (by decide) (by decide)] at h2
+        exact ⟨vL, vR, h1, h2, h3⟩)
     hrL hrR
 
 /-! ## The specification, apart from the proof's hints -/
@@ -826,6 +856,8 @@ structure ASpec where
   outs : List Tm
   eps : Rat
   loop : Option ALoopSpec := none
+  /-- Vector registers whose low lane is an output (`AFull.vouts`). -/
+  vouts : List Nat := []
 
 /-- The proof's hints for a loop (inferred, not trusted; `ApproxLoopInfer.lean`): each array's
     left and right pointer at the cut, the counter and accumulator variables, the elements per
@@ -851,7 +883,8 @@ def ALoopSpec.Pre (L : ALoopSpec) (dbl : Bool) (w : Nat) (s : Arm64.State) : Pro
 def ASpec.Pre (S : ASpec) (s : Arm64.State) : Prop :=
   RangesOk (entryEnv (M := mach) s) S.dbl S.rng ∧ ∀ L, S.loop = some L → L.Pre S.dbl S.w s
 
-def ASpec.toF (S : ASpec) : AFull := { dbl := S.dbl, rng := S.rng, outs := S.outs, eps := S.eps }
+def ASpec.toF (S : ASpec) : AFull :=
+  { dbl := S.dbl, rng := S.rng, outs := S.outs, eps := S.eps, vouts := S.vouts }
 
 /-- Error-bounded equivalence: `PartialEquiv` (Spec.lean) with the declared outputs finite and
     within `S.eps` of each other, under `S.Pre`. -/

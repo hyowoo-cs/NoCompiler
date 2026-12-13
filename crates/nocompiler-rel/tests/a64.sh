@@ -193,6 +193,14 @@ run reject fp_loop_off.s:dotn fp_loop_fast.s:dotn --outs "" --approx 1e-10 "${DO
 run accept fp_loop_off.s:dotnf fp_loop_fast.s:dotnf --outs "" --approx 0.2 --fp32 "${DOT[@]}"
 run reject fp_loop_off.s:dotnf fp_loop_fast.s:dotnf --outs "" --approx 0.1 --fp32 "${DOT[@]}"
 run accept fp_loop_off.s:sumn fp_loop_fast.s:sumn --outs "" --approx 1e-6 --fp-out x0 --fp-trip x2:1000 --fp-array x1:1
+# results returned in d0/s0 (fp_ret.c: plain C functions returning a double / float)
+RIN=(--fp-in d0:1 --fp-in d1:1 --fp-in d2:1)
+run accept fp_ret_off.s:axpyr fp_ret_fast.s:axpyr --outs "" --approx 1e-15 --fp-out d0 "${RIN[@]}"
+run reject fp_ret_off.s:axpyr fp_ret_fast.s:axpyr --outs "" --approx 1e-17 --fp-out d0 "${RIN[@]}"
+run accept fp_ret_off.s:axpyrf fp_ret_fast.s:axpyrf --outs "" --fp32 --approx 1e-6 --fp-out s0 \
+    --fp-in s0:1 --fp-in s1:1 --fp-in s2:1
+run accept fp_ret_off.s:dotr fp_ret_fast.s:dotr --outs "" --approx 1e-9 --fp-out d0 --fp-trip x2:1000 \
+    --fp-array x0:1 --fp-array x1:1
 # vectorized reductions (fp_vloop.c: a .2d accumulator, two elements per iteration, faddp at the end)
 # against the scalar loop; n even and <= 1000 assumed
 VDOT=(--fp-out x0 --fp-trip x3:1000 --fp-array x1:1 --fp-array x2:1 --fp-lanes 1:2)

@@ -159,7 +159,7 @@ nocompiler equiv check examples/equivalence/sum.s examples/equivalence/sum_wrong
 | `--strategy auto\|dag\|path\|bitvector` | the checker: `auto` (default) tries the shared-graph checker, then the path checker; `dag` only the shared graph; `path` only the path checker; `bitvector` the RV64 loop-free bit-vector checker |
 | `--region REG:OFF:LEN[:ro]` | memory regions for the shared-graph checker |
 | `--approx EPS` | AArch64: error-bounded equivalence; the `--fp-out` outputs may differ by at most `EPS` (`1e-9`, `3/4`, `2^-30`) |
-| `--fp-out ADDR` | with `--approx`: the address of a floating-point output, over the entry registers (repeatable) |
+| `--fp-out ADDR\|dJ` | with `--approx`: a floating-point output, its address over the entry registers or a register `dJ` (`sJ` with `--fp32`; `d0`: a returned `double`) (repeatable) |
 | `--fp-in TERM:B` | with `--approx`: an input (`d0`, `[x1+8]`) and the bound of its magnitude (repeatable) |
 | `--fp32` | with `--approx`: binary32 values (`s0`) instead of binary64 |
 | `--fp-trip xR:N` | with `--approx`: one reduction loop; its trip-count register, assumed at most `N` (the bound grows with `N`) |

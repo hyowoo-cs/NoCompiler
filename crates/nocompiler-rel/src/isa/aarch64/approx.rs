@@ -126,6 +126,14 @@ fn input(text: &str, fp32: bool) -> Result<String, String> {
     Ok(format!("(Tm.var {})", 64 + 17 * lane + 1))
 }
 
+/// A register output: `dJ` (`sJ` with `--fp32`), J < 32.
+fn vreg_out(text: &str, fp32: bool) -> Option<u32> {
+    let t = text.trim();
+    t.strip_prefix(if fp32 { 's' } else { 'd' })
+        .and_then(|j| j.parse::<u32>().ok())
+        .filter(|&j| j < 32)
+}
+
 /// A general register `xR` (R < 31) as `var R`.
 fn xreg(text: &str) -> Result<u32, String> {
     text.trim()
@@ -201,21 +209,26 @@ pub fn spec(a: &ApproxArgs) -> Result<String, String> {
             Ok(format!("({}, {})", input(t, a.fp32)?, rat(b)?))
         })
         .collect::<Result<Vec<_>, String>>()?;
-    let outs = a
-        .outs
-        .iter()
-        .map(|x| addr(x))
-        .collect::<Result<Vec<_>, String>>()?;
+    // `dJ`/`sJ`: a register output (the vector register's low lane); else an address
+    let mut outs = Vec::new();
+    let mut vouts = Vec::new();
+    for x in &a.outs {
+        match vreg_out(x, a.fp32) {
+            Some(j) => vouts.push(j.to_string()),
+            None => outs.push(addr(x)?),
+        }
+    }
     let lp = match loop_spec(a)? {
         Some(l) => format!(", loop := some {l}"),
         None => String::new(),
     };
     Ok(format!(
-        "{{ dbl := {}, rng := [{}], outs := [{}], eps := {}{lp} }}",
+        "{{ dbl := {}, rng := [{}], outs := [{}], eps := {}{lp}, vouts := [{}] }}",
         !a.fp32,
         rng.join(", "),
         outs.join(", "),
-        rat(&a.eps)?
+        rat(&a.eps)?,
+        vouts.join(", ")
     ))
 }
 

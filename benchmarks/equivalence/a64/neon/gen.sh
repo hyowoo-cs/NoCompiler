@@ -24,3 +24,6 @@ clang "${F[@]}" -ffp-contract=off -O2 -S fp_loop.c -o fp_loop_off.s
 clang "${F[@]}" -ffp-contract=fast -O2 -S fp_loop.c -o fp_loop_fast.s
 # fp_vloop.c (`--approx --fp-lanes 1:2`): the reductions with a .2d accumulator, against fp_loop.c
 clang "${F[@]}" -ffp-contract=off -O2 -S fp_vloop.c -o fp_vloop.s
+# fp_ret.c (`--approx --fp-out d0`): results returned in d0/s0
+clang "${F[@]}" -ffp-contract=off -O2 -S fp_ret.c -o fp_ret_off.s
+clang "${F[@]}" -ffp-contract=fast -O2 -S fp_ret.c -o fp_ret_fast.s

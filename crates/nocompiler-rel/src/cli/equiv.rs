@@ -195,8 +195,9 @@ pub struct FunctionOptions {
     /// differ by at most EPS (N, N/M, 1e-9, 2^-30), everything else stays exact.
     #[arg(long, value_name = "EPS")]
     approx: Option<String>,
-    /// With --approx: the address of a floating-point output, over the entry registers (repeatable).
-    #[arg(long, value_name = "ADDR")]
+    /// With --approx: a floating-point output, its address over the entry registers or a register
+    /// `dJ` (`sJ` with --fp32), e.g. d0 for a returned double (repeatable).
+    #[arg(long, value_name = "ADDR|dJ")]
     fp_out: Vec<String>,
     /// With --approx: an input and the bound of its magnitude, `dJ:B` or `[ADDR]:B` (repeatable).
     #[arg(long, value_name = "TERM:BOUND")]

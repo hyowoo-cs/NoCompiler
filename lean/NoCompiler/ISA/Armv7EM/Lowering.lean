@@ -45,6 +45,9 @@ def lower : Instr → Option (List Op)
   | .smlad rd rn rm ra exchange => some (multiplyDualAccumulate rd rn rm ra exchange)
   | .qaddsub sub dbl rd rm rn => some (saturatingAddSub sub dbl rd rm rn)
   | .padd16 signed sub rd rn rm => some (parallelAdd sub rd rn rm)
+  | .extendAdd signed half rd rn rm rot => some (extendAddData signed half rd rn rm rot)
+  | .extend16 signed rd rn rm rot => some (extend16Data signed rd rn rm rot)
+  | .pkh tb rd rn rm amt => some (packData tb rd rn rm amt)
   | .umull rdLo rdHi rn rm => some (multiplyWide false rdLo rdHi rn rm)
   | .smull rdLo rdHi rn rm => some (multiplyWide true rdLo rdHi rn rm)
   | .umlal rdLo rdHi rn rm => some (multiplyWideAccumulate false rdLo rdHi rn rm)
@@ -144,6 +147,9 @@ private theorem outcome (prof : Profile) (i : Instr) (ops : List Op) (s : State)
   case smlad rd rn rm ra exchange => subst ops; rw [multiplyDualAccumulate_run prof rd rn rm ra exchange s (by simpa [Instr.feature, NoCompiler.ISA.Armv7EM.Profile.allowsFeature] using hallow)]
   case qaddsub sub dbl rd rm rn => subst ops; rw [saturatingAddSub_run prof sub dbl rd rm rn s (by simpa [Instr.feature, NoCompiler.ISA.Armv7EM.Profile.allowsFeature] using hallow)]
   case padd16 signed sub rd rn rm => subst ops; rw [parallelAdd_run prof signed sub rd rn rm s (by simpa [Instr.feature, NoCompiler.ISA.Armv7EM.Profile.allowsFeature] using hallow)]
+  case extendAdd signed half rd rn rm rot => subst ops; rw [extendAddData_run prof signed half rd rn rm rot s (by simpa [Instr.feature, NoCompiler.ISA.Armv7EM.Profile.allowsFeature] using hallow)]
+  case extend16 signed rd rn rm rot => subst ops; rw [extend16Data_run prof signed rd rn rm rot s (by simpa [Instr.feature, NoCompiler.ISA.Armv7EM.Profile.allowsFeature] using hallow)]
+  case pkh tb rd rn rm amt => subst ops; rw [packData_run prof tb rd rn rm amt s (by simpa [Instr.feature, NoCompiler.ISA.Armv7EM.Profile.allowsFeature] using hallow)]
   case umull rdLo rdHi rn rm => subst ops; rw [umull_run prof]
   case smull rdLo rdHi rn rm => subst ops; rw [smull_run prof]
   case umlal rdLo rdHi rn rm => subst ops; rw [umlal_run prof]
@@ -355,6 +361,18 @@ def isa (prof : Profile) : IsaLowering 32 where
     case padd16 signed sub rd rn rm =>
       subst ops
       rw [parallelAdd_run prof signed sub rd rn rm s (by simpa [Instr.feature, NoCompiler.ISA.Armv7EM.Profile.allowsFeature] using hallow)]
+      simp [InstrOk, access, Instr.feature, Instr.isBranch, NoCompiler.ISA.Armv7EM.Profile.allowsFeature, show prof.dsp = true from hallow]
+    case extendAdd signed half rd rn rm rot =>
+      subst ops
+      rw [extendAddData_run prof signed half rd rn rm rot s (by simpa [Instr.feature, NoCompiler.ISA.Armv7EM.Profile.allowsFeature] using hallow)]
+      simp [InstrOk, access, Instr.feature, Instr.isBranch, NoCompiler.ISA.Armv7EM.Profile.allowsFeature, show prof.dsp = true from hallow]
+    case extend16 signed rd rn rm rot =>
+      subst ops
+      rw [extend16Data_run prof signed rd rn rm rot s (by simpa [Instr.feature, NoCompiler.ISA.Armv7EM.Profile.allowsFeature] using hallow)]
+      simp [InstrOk, access, Instr.feature, Instr.isBranch, NoCompiler.ISA.Armv7EM.Profile.allowsFeature, show prof.dsp = true from hallow]
+    case pkh tb rd rn rm amt =>
+      subst ops
+      rw [packData_run prof tb rd rn rm amt s (by simpa [Instr.feature, NoCompiler.ISA.Armv7EM.Profile.allowsFeature] using hallow)]
       simp [InstrOk, access, Instr.feature, Instr.isBranch, NoCompiler.ISA.Armv7EM.Profile.allowsFeature, show prof.dsp = true from hallow]
     case umull rdLo rdHi rn rm =>
       subst ops

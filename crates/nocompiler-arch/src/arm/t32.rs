@@ -587,6 +587,23 @@ fn dp_shifted(w: u32, cond: u32, addr: Addr) -> Option<Insn> {
     if op == 0b0010 && rn == 15 {
         return move_shifted(cond, addr, s, rd, rm, ty, imm5);
     }
+    // `pkhbt` / `pkhtb` (DSP): the shift type is fixed by the `tb` bit (`lsl` / `asr`)
+    if op == 0b0110 {
+        if s || bit(w, 4) == 1 {
+            return None;
+        }
+        let tb = bit(w, 5) == 1;
+        let mut i = at(
+            addr,
+            4,
+            cm(if tb { conds!("pkhtb") } else { conds!("pkhbt") }, cond),
+            Flow::Next,
+        );
+        i.push(Operand::Reg(reg(rd)))
+            .push(Operand::Reg(reg(rn)))
+            .push(shifted(rm, ty, imm5));
+        return Some(i);
+    }
     if op == 0b0011 && rn == 15 {
         let mut i = at(
             addr,
@@ -645,7 +662,7 @@ fn wide_dp_name(op: usize, s: bool, cond: u32) -> Option<&'static str> {
         conds!("rsbs"),
         conds!("ands", ".w"),
     ];
-    // `pkh` shares the opcode field but not the operand shape.
+    // `pkh` (0b0110) shares the opcode field but not the operand shape (`dp_shifted`).
     if matches!(op, 0b0101 | 0b0110 | 0b0111 | 0b1001 | 0b1100 | 0b1111) {
         return None;
     }

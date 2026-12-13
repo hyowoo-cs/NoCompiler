@@ -97,6 +97,7 @@ import NoCompiler.Deployment.Replacement.Certificate
 import NoCompiler.Deployment.Replacement.HotPatch.Dead
 import NoCompiler.Deployment.Replacement.InPlace.Basic
 import NoCompiler.Deployment.Replacement.InPlace.L2
+import NoCompiler.Deployment.Replacement.InPlace.Zone
 import NoCompiler.Deployment.Replacement.InPlace.RV64.Basic
 import NoCompiler.Deployment.Replacement.InPlace.RV64.Instance
 import NoCompiler.Deployment.Replacement.InPlace.RV64.L4
@@ -109,6 +110,7 @@ import NoCompiler.Deployment.Replacement.InPlace.RV64.RegionMono
 import NoCompiler.Deployment.Replacement.InPlace.RV64.RegionWindow
 import NoCompiler.Deployment.Replacement.InPlace.RV64.Safe
 import NoCompiler.Deployment.Replacement.OutOfPlace.Basic
+import NoCompiler.Deployment.Replacement.OutOfPlace.Image
 import NoCompiler.Deployment.Replacement.OutOfPlace.Zone
 
 /-!

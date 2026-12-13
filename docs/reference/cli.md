@@ -192,7 +192,7 @@ nocompiler proof export ORIG.elf CAND.s --function F --modules      # the Lean m
 | `--function F[,G…]` | the functions of ORIG the candidate replaces, by symbol or `0xSTART:0xEND`; one candidate per function, in order (`CAND1.s,CAND2.s`). With a candidate ELF the same symbol is taken there, or the one after `=` (`F=G`, `F=0xSTART:0xEND` for a stripped file) |
 | `--property equivalence\|refinement` | the relation; default `equivalence` where it is defined. Deployment results are refinement; `--property equivalence` refuses them |
 | `--region-proof F=Module.theorem` | a hand-written region theorem for F in place of the checker |
-| `--in-place` | two ELF files that differ only inside the replaced code (checked outside it) |
+| `--in-place` | two ELF files that differ only inside the replaced code (checked outside it). With several functions (`--function F,G`), a theorem per function and one outside the union of their regions; `--cert`, `--lemmas` and `--strategy` then take `F=VALUE,G=VALUE` |
 | `--certificate MODULE` | a built Lean module with the replacement certificate (AArch64, Thumb-2) |
 | `--name NAME`, `--keep DIR`, `--overwrite` | name of the generated Lean modules; keep generated files; replace existing ones |
 | `--kernel-scans` | also generate the whole-binary image scans as Lean modules and decide them in Lean (default: checked by the tool, kept as `checked-by-tool` hypotheses) |
@@ -212,7 +212,7 @@ Two functions go to the relational checker. Anything else goes to the replacemen
 The JSON report has:
 - `scope`: `function` (two functions, from sources or bound to linked ELFs), `region` (a replaced region in its unchanged context), `program` (the run of the whole linked program) or `deployment` (from launch or reset to exit, under the start-up model);
 - `property`: `equivalence` or `refinement`;
-- `route`: `region-replacement` (one RV64 function, launch to exit), `multi-region`, `certificate` (AArch64, Thumb-2), `elf-binding` (two functions bound to the files), `in-place`, `typed-replacement` (two typed RV64 functions, `--scope region`);
+- `route`: `region-replacement` (one RV64 function, launch to exit), `multi-region`, `certificate` (AArch64, Thumb-2), `elf-binding` (two functions bound to the files), `in-place`, `in-place-functions` (several functions of one file in place), `typed-replacement` (two typed RV64 functions, `--scope region`);
 - `assumptions`: what the theorem still assumes, each `{name, kind, statement}`; `kind` is `input-precondition`, `deployment`, `environment`, `original-program-obligation`, `candidate-obligation` or `checked-by-tool` ([the classes](../specification/replacement.md)), and `statement` is the Lean hypothesis;
 - `status`: `proved`, `generated` (`proof export --modules`), or a failure status (`invalid-input`, `not-established`, `unsupported`, …).
 

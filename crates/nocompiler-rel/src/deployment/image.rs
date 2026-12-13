@@ -15,6 +15,7 @@
 //! (`Deployment.Elf.sameOutside`, checked by the kernel). A change elsewhere in the file (data,
 //! other code, the entry, a segment) is rejected.
 
+use crate::deployment::placed::Placed;
 use crate::equivalence::{self, Side};
 use nocompiler_proof::lean_runtime::{self, Limits, Mode};
 use serde_json::{Map, Value, json};
@@ -23,8 +24,8 @@ use std::collections::BTreeMap;
 
 use nocompiler_core::reader::{cstr_lossy as cstr, u16_le, u32_le};
 
-const EM_RISCV: u16 = 243;
-const EM_AARCH64: u16 = 183;
+pub(crate) const EM_RISCV: u16 = 243;
+pub(crate) const EM_AARCH64: u16 = 183;
 const EM_ARM: u16 = 40;
 
 /// Detect whether any Thumb-2 wide instruction in `halfwords[lo..hi]` uses ARMv7E-M DSP encodings
@@ -378,7 +379,13 @@ fn read_side(spec: &str, path: &str) -> Result<Side, String> {
             } else {
                 e.symbols
                     .iter()
-                    .filter(|t| t.shndx == s.shndx && t.value > s.value && !t.name.is_empty())
+                    .filter(|t| {
+                        t.shndx == s.shndx
+                            && t.value > s.value
+                            && !t.name.is_empty()
+                            && !t.name.starts_with("__rl_")
+                            && !t.name.starts_with('$')
+                    })
                     .map(|t| t.value)
                     .min()
                     .unwrap_or(end)
@@ -410,13 +417,23 @@ fn read_side(spec: &str, path: &str) -> Result<Side, String> {
     let mut labels = BTreeMap::new();
     for s in &e.symbols {
         if s.shndx != 0 && !s.name.is_empty() && s.value >= entry && s.value < entry + size {
-            labels.entry(s.name.clone()).or_insert(s.value);
+            // a linked assembly side's `__rl_Lxxx` is its label `.Lxxx` (equivalence::side)
+            let name = match s.name.strip_prefix("__rl_") {
+                Some(r) => format!(".{r}"),
+                None => s.name.clone(),
+            };
+            labels.entry(name).or_insert(s.value);
         }
     }
+    // the code image is the region's words only: the domain is the region (an ELF side has no
+    // callees), and the binding checks exactly these words against the file (a whole `.text`
+    // of a large library would be a multi-megabyte literal in the module)
+    let lo = ((entry - text.addr) / 4) as usize;
+    let words = words[lo..lo + (size / 4) as usize].to_vec();
     Ok(Side {
         src: path.to_string(),
         func,
-        base: text.addr,
+        base: entry,
         words,
         halfwords: Vec::new(),
         thumb_dsp: false,
@@ -431,21 +448,25 @@ fn read_side(spec: &str, path: &str) -> Result<Side, String> {
     })
 }
 
-struct Image {
-    path: String,
-    sha256: String,
-    machine: u16,
-    exec: bool,
-    base: u64,
+pub(crate) struct Image {
+    pub(crate) path: String,
+    pub(crate) sha256: String,
+    pub(crate) machine: u16,
+    pub(crate) exec: bool,
+    pub(crate) base: u64,
 }
 
 fn image(s: &Side) -> Result<Image, String> {
-    let bytes = std::fs::read(&s.elf).map_err(|e| format!("{}: {e}", s.elf))?;
+    image_file(&s.elf, s.base)
+}
+
+pub(crate) fn image_file(file: &str, base: u64) -> Result<Image, String> {
+    let bytes = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
     if bytes.len() < 20 {
-        return Err(format!("{}: truncated", s.elf));
+        return Err(format!("{file}: truncated"));
     }
-    let path = std::fs::canonicalize(&s.elf)
-        .map_err(|e| format!("{}: {e}", s.elf))?
+    let path = std::fs::canonicalize(file)
+        .map_err(|e| format!("{file}: {e}"))?
         .to_string_lossy()
         .into_owned();
     if path.contains('"') || path.contains('\\') {
@@ -456,7 +477,7 @@ fn image(s: &Side) -> Result<Image, String> {
         sha256: format!("{:x}", Sha256::digest(&bytes)),
         machine: u16::from_le_bytes([bytes[18], bytes[19]]),
         exec: u16::from_le_bytes([bytes[16], bytes[17]]) == 2,
-        base: s.base,
+        base,
     })
 }
 
@@ -468,7 +489,14 @@ fn partial_statement(module: &str) -> Option<String> {
 }
 
 /// The level-2 section, inserted before the module's last `end RelCheck`.
-fn section(l: &Image, r: &Image, equiv: &str, linux: bool, region: Option<(u64, u64)>) -> String {
+fn section(
+    l: &Image,
+    r: &Image,
+    equiv: &str,
+    linux: bool,
+    region: Option<(u64, u64)>,
+    placed: Option<&Placed>,
+) -> String {
     let a64 = l.machine == EM_AARCH64;
     let thumb = l.machine == EM_ARM;
     let d = "NoCompiler.Deployment";
@@ -512,6 +540,11 @@ fn section(l: &Image, r: &Image, equiv: &str, linux: bool, region: Option<(u64, 
                 "({d}.Binding.rvBind_loaded bound{x} h{x} (by decide)).1"
             ));
         }
+    }
+    if let Some(p) = placed {
+        s += &placed_section(p, equiv, &hyps, &proofs, dk);
+        s += "\n#print axioms deployed_equiv\n";
+        return s;
     }
     s += &format!(
         "\n/-- The equivalence of the code the two ELF files deliver: each file parses, its code image is\n    \
@@ -558,7 +591,94 @@ fn section(l: &Image, r: &Image, equiv: &str, linux: bool, region: Option<(u64, 
              #print axioms in_place\n"
         );
     }
+    if let (false, Some((lo, hi))) = (linux, region) {
+        // ET_DYN: the file images (what `Holds` reads), the loader not modelled
+        s += &format!(
+            "\n/-- In place: outside [{lo:#x}, {hi:#x}) the two files' images give the same byte and\n    \
+             permissions at every link-time address, and they have the same ELF header and program\n    \
+             headers. -/\n\
+             theorem in_place : imgL.entry = imgR.entry ∧ imgL.phdrs = imgR.phdrs ∧\n    \
+             ∀ a : Nat, {d}.Replacement.InPlace.inRegion {lo:#x} {hi:#x} a = false →\n      \
+             imgL.byte a = imgR.byte a ∧ imgL.readable a = imgR.readable a ∧\n        \
+             imgL.writable a = imgR.writable a ∧ imgL.executable a = imgR.executable a :=\n  \
+             {d}.ELF.Image.Image.sameOutside_sound (by {dk})\n\
+             #print axioms in_place\n"
+        );
+    }
     s += "\n#print axioms deployed_equiv\n";
+    s
+}
+
+/// The level-2 theorems of a placed candidate (`placed::place`): out of place, the function entered
+/// at the original entry is the jump image `codeJ` and the placed code (`PlacedEquiv`); in every
+/// case the files agree outside the placement's zone (`Image.sameOutsideZ`).
+fn placed_section(p: &Placed, equiv: &str, hyps: &str, proofs: &[String], dk: &str) -> String {
+    let d = "NoCompiler.Deployment";
+    let mut s = String::new();
+    let (stmt, loaded, proof) = match p.jump {
+        Some(j) => {
+            let placed = equiv.replacen(
+                "PartialEquiv codeL DL eL codeR DR eR",
+                "PlacedEquiv codeL DL eL codeJ codeR DR",
+                1,
+            );
+            s += &format!(
+                "\n-- The entry jump of the out-of-place placement ({kind}: code at [{start:#x}, {end:#x})).\n\
+                 def codeJ : Code := ⟨{e:#x}#64, #[{j:#010x}#32]⟩\n\
+                 theorem boundJ : {d}.Binding.rvBind imgR {e:#x} codeJ = true := by {dk}\n\
+                 theorem jump_ok : ISA.AArch64.Rel.jumpOk codeJ codeR DL DR eL eR = true := by {dk}\n\
+                 /-- The function entered at the original entry: the jump, then the placed code. -/\n\
+                 theorem placed_equiv : {placed} :=\n  ISA.AArch64.Rel.placedEquiv_of_jump partial_equiv jump_ok\n",
+                kind = p.kind,
+                start = p.start,
+                end = p.end,
+                e = p.entry,
+            );
+            (
+                placed,
+                "codeL.LoadedA mL ∧ codeJ.LoadedA mR ∧ codeR.LoadedA mR",
+                format!(
+                    "⟨parsedL, parsedR, {}, {d}.Binding.a64Bind_loaded boundJ hR xR (by decide), {}, placed_equiv⟩",
+                    proofs[0], proofs[1]
+                ),
+            )
+        }
+        None => (
+            equiv.to_string(),
+            "codeL.LoadedA mL ∧ codeR.LoadedA mR",
+            format!(
+                "⟨parsedL, parsedR, {}, {}, partial_equiv⟩",
+                proofs[0], proofs[1]
+            ),
+        ),
+    };
+    s += &format!(
+        "\n/-- The equivalence of the code the two ELF files deliver: each file parses, its code is in\n    \
+         any memory that holds the file's executable bytes at their link-time addresses, and the\n    \
+         original function and its replacement (entered at the original entry) are equivalent. -/\n\
+         theorem deployed_equiv (mL mR : Arm64.Memory){hyps} :\n    \
+         {d}.ELF.Image.parse bytesL = some imgL ∧ {d}.ELF.Image.parse bytesR = some imgR ∧\n    \
+         {loaded} ∧\n    ({stmt}) :=\n  {proof}\n"
+    );
+    let zone: Vec<String> = p
+        .zone
+        .iter()
+        .map(|(a, b)| format!("({a:#x}, {b:#x})"))
+        .collect();
+    let k = p.note.map_or("none".to_string(), |k| format!("(some {k})"));
+    s += &format!(
+        "\n/-- The two files agree outside the placement's zone: the same ELF header and entry, the\n    \
+         same program headers but for a PT_NOTE turned into a PT_LOAD inside the zone, the same byte\n    \
+         and permissions at every link-time address outside the zone. -/\n\
+         def zone : List (Nat × Nat) := [{}]\n\
+         theorem outside_zone : imgL.entry = imgR.entry ∧\n    \
+         ∀ a : Nat, {d}.ELF.Image.inZ zone a = false →\n      \
+         imgL.byte a = imgR.byte a ∧ imgL.readable a = imgR.readable a ∧\n        \
+         imgL.writable a = imgR.writable a ∧ imgL.executable a = imgR.executable a :=\n  \
+         {d}.ELF.Image.Image.sameOutsideZ_sound (k := {k}) (by {dk})\n\
+         #print axioms outside_zone\n",
+        zone.join(", ")
+    );
     s
 }
 
@@ -575,26 +695,19 @@ fn insert(module: &str, section: &str, thumb: bool) -> Option<String> {
 
 /// The axioms `#print axioms RelCheck.THEOREM` reported, from exactly one report (none or
 /// several: `None`, which the callers treat as not established).
-fn axioms(out: &str, theorem: &str) -> Option<Vec<String>> {
+pub(crate) fn axioms(out: &str, theorem: &str) -> Option<Vec<String>> {
     let tag = format!("'RelCheck.{theorem}' depends on axioms:");
     let none = format!("'RelCheck.{theorem}' does not depend on any axioms");
-    let mut lines = out
-        .lines()
-        .filter(|l| l.contains(&tag) || l.contains(&none));
-    let line = lines.next()?;
-    if lines.next().is_some() {
+    let mut found = out.match_indices(&tag).chain(out.match_indices(&none));
+    let (at, hit) = found.next()?;
+    if found.next().is_some() {
         return None;
     }
-    if line.contains(&none) {
+    if hit == none {
         return Some(vec![]);
     }
-    let list = line
-        .split_once(&tag)?
-        .1
-        .split('[')
-        .nth(1)?
-        .split(']')
-        .next()?;
+    // the list may span several lines (Lean wraps a long one): up to its closing bracket
+    let list = out[at + tag.len()..].split_once('[')?.1.split_once(']')?.0;
     Some(
         list.split(',')
             .map(|a| a.trim().to_string())
@@ -606,7 +719,7 @@ fn axioms(out: &str, theorem: &str) -> Option<Vec<String>> {
 /// Evidence in the selected proof mode (docs/trust.md "Proof modes"): a report, and only the
 /// axioms the mode accepts (kernel-only: the standard ones; native, the default: also the
 /// compiler's). Never `sorryAx` or a user axiom.
-fn kernel_axioms(axs: Option<&Vec<String>>) -> bool {
+pub(crate) fn kernel_axioms(axs: Option<&Vec<String>>) -> bool {
     mode_axioms(axs, nocompiler_proof::axioms::AxiomPolicy::configured())
 }
 
@@ -785,12 +898,24 @@ pub(crate) fn verify_thumb_l4(
     (result, 0)
 }
 
+/// What the level-1 proof of the two functions takes from the command line (`--infer`, `--cert`
+/// at the files' addresses, `--lemmas`, `--strategy`).
+#[derive(Default)]
+pub struct Level1 {
+    pub infer: String,
+    pub cert: Option<String>,
+    pub lemmas: Option<String>,
+    pub strategy: equivalence::Strategy,
+}
+
 /// `nocompiler equiv prove LEFT.elf RIGHT.elf --function …`: the JSON verdict and the exit code.
 pub fn verify(
     left: &str,
     right: &str,
     keep: Option<&str>,
     in_place: bool,
+    l1: &Level1,
+    placed: Option<&Placed>,
 ) -> (Map<String, Value>, u8) {
     let mut res = Map::new();
     let fail = |mut res: Map<String, Value>, status: &str, error: String, code: u8| {
@@ -798,11 +923,18 @@ pub fn verify(
         res.insert("error".into(), json!(error));
         (res, code)
     };
+    // placed: the right side's code is the linked candidate's (its labels), its image the
+    // patched file's
+    let right = placed.map_or(right, |p| p.cand_spec.as_str());
     let sides = match (read_spec(left), read_spec(right)) {
         (Ok(l), Ok(r)) => (l, r),
         (Err(e), _) | (_, Err(e)) => return fail(res, "invalid-input", e, 3),
     };
-    let (l, r) = match (image(&sides.0), image(&sides.1)) {
+    let r_image = match placed {
+        Some(p) => image_file(&p.patched, p.start),
+        None => image(&sides.1),
+    };
+    let (l, r) = match (image(&sides.0), r_image) {
         (Ok(l), Ok(r)) => (l, r),
         (Err(e), _) | (_, Err(e)) => return fail(res, "invalid-input", e, 3),
     };
@@ -814,7 +946,7 @@ pub fn verify(
             3,
         );
     }
-    let region = if in_place {
+    let region = if in_place && placed.is_none() {
         if l.machine == EM_ARM {
             return fail(
                 res,
@@ -823,11 +955,13 @@ pub fn verify(
                 3,
             );
         }
-        if !(l.exec && r.exec) {
+        if l.exec != r.exec {
             return fail(
                 res,
                 "invalid-input",
-                "--in-place needs two ET_EXEC files (the Linux loader model)".into(),
+                "--in-place needs two ET_EXEC files (the Linux loader model) or two ET_DYN files \
+                 (their file images)"
+                    .into(),
                 3,
             );
         }
@@ -869,6 +1003,10 @@ pub fn verify(
             .into(),
         ),
         kernel: nocompiler_proof::axioms::kernel_only(),
+        infer: l1.infer.clone(),
+        cert: l1.cert.clone(),
+        lemmas: l1.lemmas.clone(),
+        strategy: l1.strategy,
         ..Default::default()
     };
     let (l1, code) = match equivalence::prove(&o) {
@@ -905,11 +1043,23 @@ pub fn verify(
         );
     };
     let thumb = l.machine == EM_ARM;
-    let linux = l.exec && r.exec && !thumb;
+    let linux = l.exec && r.exec && !thumb && placed.is_none();
+    if placed.is_some() && !equiv.contains("PartialEquiv codeL DL eL codeR DR eR") {
+        return fail(
+            res,
+            "tool-error",
+            format!("the level-1 statement is not an AArch64 PartialEquiv: {equiv}"),
+            6,
+        );
+    }
     let out = dir.join("Deployed.lean");
     let run_with = |linux: bool| {
-        let text =
-            insert(&module, &section(&l, &r, &equiv, linux, region), thumb).unwrap_or_default();
+        let text = insert(
+            &module,
+            &section(&l, &r, &equiv, linux, region, placed),
+            thumb,
+        )
+        .unwrap_or_default();
         std::fs::write(&out, text).map_err(|e| e.to_string())?;
         let run = lean_runtime::run(
             &equivalence::lean_dir(),
@@ -955,7 +1105,7 @@ pub fn verify(
             .cloned()
             .unwrap_or_else(|| equivalence::lean_diagnostic(&run.out).to_string());
         if let Some((lo, hi)) = region
-            && run.out.contains(".sameOutside")
+            && run.out.contains("sameOutside")
             && run.out.contains("is false")
         {
             return fail(
@@ -963,7 +1113,7 @@ pub fn verify(
                 "not-established",
                 format!(
                     "not in place: the files differ outside [{lo:#x}, {hi:#x}) (bytes, page \
-                     permissions, entry, program headers or segments; Elf.sameOutside is false)"
+                     permissions, entry, program headers or segments; sameOutside is false)"
                 ),
                 1,
             );
@@ -978,6 +1128,7 @@ pub fn verify(
     let axs = axioms(&run.out, "deployed_equiv");
     if !kernel_axioms(axs.as_ref())
         || (region.is_some() && !kernel_axioms(axioms(&run.out, "in_place").as_ref()))
+        || (placed.is_some() && !kernel_axioms(axioms(&run.out, "outside_zone").as_ref()))
     {
         res.insert("axioms".into(), json!(axs));
         return fail(
@@ -988,8 +1139,14 @@ pub fn verify(
         );
     }
     // the files must still be the ones whose bytes the theorem embeds
-    for (side, img) in [(&sides.0, &l), (&sides.1, &r)] {
-        match image(side) {
+    for (file, img) in [
+        (sides.0.elf.as_str(), &l),
+        (
+            placed.map_or(sides.1.elf.as_str(), |p| p.patched.as_str()),
+            &r,
+        ),
+    ] {
+        match image_file(file, img.base) {
             Ok(now) if now.sha256 == img.sha256 => {}
             _ => {
                 return fail(
@@ -999,6 +1156,26 @@ pub fn verify(
                     6,
                 );
             }
+        }
+    }
+    if let Some(p) = placed {
+        res.insert("placement".into(), p.report.clone());
+        res.insert(
+            "outside_zone".into(),
+            json!({
+                "theorem": "RelCheck.outside_zone",
+                "zone": p.zone.iter().map(|(a, b)| [format!("{a:#x}"), format!("{b:#x}")]).collect::<Vec<_>>(),
+                "what": "outside the zone the two files' images (link-time addresses) have the same bytes and permissions, the same ELF header and entry, and the same program headers but for the PT_NOTE turned into the new segment's PT_LOAD",
+            }),
+        );
+        if p.jump.is_some() {
+            res.insert(
+                "function".into(),
+                json!({
+                    "theorem": "RelCheck.placed_equiv",
+                    "what": "the original function and the patched file's code entered at the original entry (the jump, then the placed code: two ranges) are equivalent",
+                }),
+            );
         }
     }
     res.insert("status".into(), json!("verified-l2"));
@@ -1037,7 +1214,11 @@ pub fn verify(
             json!({
                 "theorem": "RelCheck.in_place",
                 "region": [format!("{lo:#x}"), format!("{hi:#x}")],
-                "what": "outside the region the two files deliver the same bytes and page permissions, entry and program headers",
+                "what": if l.exec {
+                    "outside the region the two files deliver the same bytes and page permissions, entry and program headers"
+                } else {
+                    "outside the region the two files' images (ET_DYN: link-time addresses) have the same bytes and permissions, ELF header and program headers"
+                },
             }),
         );
     }
@@ -1054,7 +1235,7 @@ pub fn verify(
     (res, 0)
 }
 
-fn read_spec(spec: &str) -> Result<Side, String> {
+pub(crate) fn read_spec(spec: &str) -> Result<Side, String> {
     elf_side(spec).unwrap_or_else(|| Err(format!("{spec}: not an ELF file")))
 }
 
@@ -1290,5 +1471,30 @@ mod tests {
     fn not_elf() {
         assert!(elf_path("Cargo.toml:f").is_none());
         assert!(num("0x10").unwrap() == 16 && num("12").unwrap() == 12 && num("x").is_err());
+    }
+}
+
+#[cfg(test)]
+mod axiom_report_tests {
+    use super::axioms;
+
+    #[test]
+    fn a_wrapped_list_is_read_whole() {
+        let out = "info: Deployed.lean:9:0: 'RelCheck.deployed_equiv' depends on axioms: [propext,\n  Classical.choice,\n  sorryAx,\n  Quot.sound]\n";
+        assert_eq!(
+            axioms(out, "deployed_equiv").unwrap(),
+            vec!["propext", "Classical.choice", "sorryAx", "Quot.sound"]
+        );
+        let one = "'RelCheck.in_place' depends on axioms: [propext, Quot.sound]";
+        assert_eq!(
+            axioms(one, "in_place").unwrap(),
+            vec!["propext", "Quot.sound"]
+        );
+        assert_eq!(
+            axioms("'RelCheck.x' does not depend on any axioms", "x").unwrap(),
+            Vec::<String>::new()
+        );
+        assert!(axioms("'RelCheck.x' depends on axioms: [propext", "x").is_none());
+        assert!(axioms(&format!("{one}\n{one}"), "in_place").is_none());
     }
 }

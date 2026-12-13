@@ -595,6 +595,13 @@ theorem uni_ok : cert.uniOkWith fnL fnR = true := (and5 all_ok).2.2.2.2
             json!(if o.kernel { "kernel" } else { "native" }),
         );
         let good = evidence.accepts(&lr, axioms.as_deref()) && errs.is_empty();
+        if let (false, Some(axioms)) = (o.replacement, &axioms) {
+            res.insert("axioms".into(), json!(axioms));
+        }
+        if good {
+            // an earlier attempt's error (the fast route) does not describe this theorem
+            res.remove("error");
+        }
         if good && o.replacement {
             res.insert("theorem".into(), json!(REPLACEMENT));
         }

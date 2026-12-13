@@ -364,6 +364,7 @@ private theorem noSegmentByte {policy : Policy} {elf : Elf} {input : Input} {lay
     {a : Word} (lo : layout.stackLo ≤ a.toNat) (hi : a.toNat < layout.stackHi) :
     elf.byte a = none := by
   unfold Elf.byte
+  simp only [NoCompiler.Deployment.ELF.byteAt_eq]
   have none : elf.segmentAt a = none := by
     apply List.find?_eq_none.mpr
     intro seg member

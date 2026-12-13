@@ -35,7 +35,7 @@ def disjointPayloads : List Phdr → Bool
 
 def flashByte (img : NoCompiler.Deployment.ELF.Image.Image) (a : Nat) : Option UInt8 :=
   ((payloads img).find? (fun p => lmaContains p a)).map
-    (fun p => img.bytes.data[p.offset + (a - p.paddr)]?.getD 0)
+    (fun p => ELF.byteAt img.bytes (p.offset + (a - p.paddr)))
 
 def memory (img : NoCompiler.Deployment.ELF.Image.Image) (outside : Addr32 → Byte) (a : Addr32) : Byte :=
   (flashByte img a.toNat).map UInt8.toBitVec |>.getD (outside a)
@@ -211,7 +211,7 @@ theorem holds_executable {board : Board} {img : NoCompiler.Deployment.ELF.Image.
     have nowrap := Nat.lt_of_lt_of_le (executable_in_flash layout executable).2 hi
     have result : flashByte img a = some b := by
       simpa [flashByte, findPayload apart payload inFlash, eqAddr] using
-        (show (some (img.bytes.data[p.offset + (a - p.vaddr)]?.getD 0)) = some b by
+        (show (some (ELF.byteAt img.bytes (p.offset + (a - p.vaddr)))) = some b by
           simpa [NoCompiler.Deployment.ELF.Image.Image.byte, found, inFile] using value)
     simp [memory, result, Nat.mod_eq_of_lt nowrap]
 

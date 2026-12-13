@@ -73,6 +73,9 @@ pub(crate) enum Route {
     ElfBinding,
     /// As `ElfBinding`, and the files agree outside the replaced code.
     InPlace,
+    /// Several functions of one ELF file replaced in place: `ElfBinding` per function, and the
+    /// files agree outside the union of the replaced regions.
+    InPlaceFunctions,
     /// An AArch64 shared library with a candidate placed by the tool (in place, unused text or a
     /// new segment), bound to the patched file (L2).
     Placed,
@@ -88,6 +91,7 @@ impl Route {
             Self::RegionReplacement => "region-replacement",
             Self::ElfBinding => "elf-binding",
             Self::InPlace => "in-place",
+            Self::InPlaceFunctions => "in-place-functions",
             Self::Placed => "placed",
             Self::TypedReplacement => "typed-replacement",
         }
@@ -99,9 +103,11 @@ impl Route {
             Self::MultiRegion | Self::Certificate | Self::RegionReplacement => {
                 (Scope::Deployment, Property::Refinement)
             }
-            Self::ElfBinding | Self::InPlace | Self::Placed | Self::TypedReplacement => {
-                (Scope::Function, Property::Equivalence)
-            }
+            Self::ElfBinding
+            | Self::InPlace
+            | Self::InPlaceFunctions
+            | Self::Placed
+            | Self::TypedReplacement => (Scope::Function, Property::Equivalence),
         }
     }
 }
@@ -237,8 +243,9 @@ pub struct VerifyArgs {
     pub cert: Option<String>,
     /// Two ELF files: hand-proved goals of the path checker (`--lemmas`) for the level-1 proof.
     pub lemmas: Option<String>,
-    /// Two ELF files: the level-1 checker (`--strategy`).
-    pub strategy: Option<crate::equivalence::Strategy>,
+    /// Two ELF files: the level-1 checker (`--strategy`: `STRATEGY`, or `F=STRATEGY[,G=…]` per
+    /// function with several functions in place).
+    pub strategy: Option<String>,
     pub opts: ReplacementOptions,
 }
 
@@ -288,7 +295,59 @@ pub(crate) fn multi_functions(left: &str, region_proof: bool) -> Option<(&str, V
     Some((elf, fs.split(',').collect()))
 }
 
+use crate::deployment::inplace_multi::plain_strategy;
+
 impl VerifyArgs {
+    /// `ORIG:F,G PATCHED:F,G --in-place`: several functions replaced in place
+    /// (`inplace_multi::verify`), each with its own `--cert`, `--lemmas` and `--strategy`.
+    fn run_in_place_functions(
+        &self,
+        orig: &str,
+        lefts: &[&str],
+        patched: &str,
+        rights: &[&str],
+    ) -> (serde_json::Map<String, Value>, u8) {
+        use crate::deployment::inplace_multi as m;
+        let invalid = |error: String| {
+            let res = serde_json::Map::from_iter([
+                ("status".into(), json!("invalid-input")),
+                ("error".into(), json!(error)),
+            ]);
+            (res, 3u8)
+        };
+        let per = |flag: &str, v: Option<&str>| m::per_function(flag, v, lefts);
+        let (certs, lemmas, strategies) = match (
+            per("--cert", self.cert.as_deref()),
+            per("--lemmas", self.lemmas.as_deref()),
+            per("--strategy", self.strategy.as_deref()),
+        ) {
+            (Ok(a), Ok(b), Ok(c)) => (a, b, c),
+            (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => return invalid(e),
+        };
+        let mut items = Vec::new();
+        for (k, name) in lefts.iter().enumerate() {
+            let strategy = match strategies[k].as_deref().map(m::parse_strategy) {
+                None => Default::default(),
+                Some(Ok(s)) => s,
+                Some(Err(e)) => return invalid(e),
+            };
+            items.push(m::Item {
+                name: name.to_string(),
+                right: rights[k].to_string(),
+                cert: certs[k].clone(),
+                lemmas: lemmas[k].clone(),
+                strategy,
+            });
+        }
+        m::verify(
+            orig,
+            patched,
+            &items,
+            self.infer.as_deref().unwrap_or_default(),
+            self.keep.as_deref(),
+        )
+    }
+
     /// `--patched FILE`: place the candidate in the AArch64 shared library, write the patched file,
     /// prove it (`image::verify` with the placement).
     fn run_placed(&self) -> (serde_json::Map<String, Value>, u8) {
@@ -339,6 +398,10 @@ impl VerifyArgs {
             "placed: {} at [{:#x}, {:#x}) -> {}",
             placed.kind, placed.start, placed.end, placed.patched
         );
+        let strategy = match plain_strategy(self.strategy.as_deref()) {
+            Ok(s) => s.unwrap_or_default(),
+            Err(e) => return fail("invalid-input", e, 3),
+        };
         crate::deployment::image::verify(
             &self.left,
             &placed.patched,
@@ -348,7 +411,7 @@ impl VerifyArgs {
                 infer: self.infer.clone().unwrap_or_default(),
                 cert: self.cert.clone(),
                 lemmas: self.lemmas.clone(),
-                strategy: self.strategy.unwrap_or_default(),
+                strategy,
             },
             Some(&placed),
         )
@@ -623,7 +686,17 @@ impl VerifyArgs {
         };
         let multi = multi_functions(&self.left, !self.opts.region_proof.is_empty())
             .filter(|_| self.single_region_proof().is_none());
-        let route = if self.opts.patched.is_some() {
+        // several functions of two ELF files, in place (`ORIG:F,G PATCHED:F,G`)
+        let in_place_functions = (self.opts.in_place && right_elf.is_some())
+            .then(|| {
+                let (orig, l) = crate::deployment::inplace_multi::spec_items(&self.left)?;
+                let (patched, r) = crate::deployment::inplace_multi::spec_items(&self.right)?;
+                (l.len() >= 2 && l.len() == r.len()).then_some((orig, l, patched, r))
+            })
+            .flatten();
+        let route = if in_place_functions.is_some() {
+            Route::InPlaceFunctions
+        } else if self.opts.patched.is_some() {
             if machine != Some(EM_AARCH64) || right_elf.is_some() {
                 return finish(invalid(
                     "--patched applies to an AArch64 shared library and a candidate: \
@@ -708,11 +781,18 @@ impl VerifyArgs {
                     infer: self.infer.clone().unwrap_or_default(),
                     cert: self.cert.clone(),
                     lemmas: self.lemmas.clone(),
-                    strategy: self.strategy.unwrap_or_default(),
+                    strategy: match plain_strategy(self.strategy.as_deref()) {
+                        Ok(s) => s.unwrap_or_default(),
+                        Err(e) => return finish(invalid(e)),
+                    },
                 },
                 None,
             )),
             Route::Placed => Some(self.run_placed()),
+            Route::InPlaceFunctions => {
+                let (orig, l, patched, r) = in_place_functions.expect("route");
+                Some(self.run_in_place_functions(orig, &l, patched, &r))
+            }
             Route::TypedReplacement => None,
         };
         if let Some((mut res, code)) = deployed {

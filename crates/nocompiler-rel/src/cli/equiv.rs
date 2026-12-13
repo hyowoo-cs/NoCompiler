@@ -182,9 +182,11 @@ pub struct FunctionOptions {
     /// After a rejection with an open goal, assume it and check again, up to N times (default 0).
     #[arg(long)]
     goal_rounds: Option<u32>,
-    /// Which checker runs (default auto).
-    #[arg(long, value_enum)]
-    strategy: Option<Strategy>,
+    /// Which checker runs (default auto). With several functions in place (`ORIG PATCHED
+    /// --function F,G --in-place`), `F=STRATEGY[,G=…]` per function; `--cert` and `--lemmas`
+    /// take `F=FILE[,G=…]` there too.
+    #[arg(long, value_name = "STRATEGY", value_parser = crate::deployment::inplace_multi::strategy_arg)]
+    strategy: Option<String>,
     /// Omit the typed checker's unary facts at cuts (RV64 STy, AArch64 point types).
     #[arg(long)]
     no_sty: bool,
@@ -413,7 +415,11 @@ impl EquivArgs {
             goal_rounds: f.goal_rounds.unwrap_or(0),
             kernel: d.kernel || nocompiler_proof::axioms::kernel_only(),
             require_typed: d.require_typed,
-            strategy: f.strategy.unwrap_or(Strategy::Auto),
+            strategy: match crate::deployment::inplace_multi::plain_strategy(f.strategy.as_deref())
+            {
+                Ok(s) => s.unwrap_or(Strategy::Auto),
+                Err(e) => return usage(e),
+            },
             cert: self.cert,
             mode,
             infer: self.infer.map_or("", Inference::as_str).into(),

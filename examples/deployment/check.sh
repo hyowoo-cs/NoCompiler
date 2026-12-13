@@ -5,7 +5,7 @@
 # symbol and by region of a stripped file; semantic negative: a pair that is not equivalent, and
 # the proof module of one pair checked against another file (its binding must fail); in place
 # (`--in-place`): the slot replacement passes, a change to the data, the other code or the entry
-# outside the slot is rejected; out of place (`--patched`): the candidate in unused text and in a
+# outside the slot is rejected, and with two functions (`--function add3,dbl`) a change between them; out of place (`--patched`): the candidate in unused text and in a
 # new segment, and a byte changed outside the placement's zone rejected.
 set -uo pipefail
 bin=${1:-target/release}
@@ -33,6 +33,10 @@ expect proved a64-in-place-r "$dir/a64-inplace_l.elf:add3" "$dir/a64-inplace_r.e
 expect not-established a64-in-place-rodata "$dir/a64-inplace_l.elf:add3" "$dir/a64-inplace_rodata.elf:add3" --in-place
 expect proved a64-so-in-place-r "$dir/a64-inplace_l.so:add3" "$dir/a64-inplace_r.so:add3" --in-place
 expect not-established a64-so-in-place-rodata "$dir/a64-inplace_l.so:add3" "$dir/a64-inplace_rodata.so:add3" --in-place
+# several functions in place: add3 and dbl replaced (accept), and mid between them changed (reject)
+expect proved a64-so-in-place-2 "$dir/a64-inplace2_l.so" "$dir/a64-inplace2_r.so" --function add3,dbl --in-place
+expect not-established a64-so-in-place-2-mid "$dir/a64-inplace2_l.so" "$dir/a64-inplace2_mid.so" --function add3,dbl --in-place
+expect proved a64-in-place-2 "$dir/a64-inplace2_l.elf" "$dir/a64-inplace2_r.elf" --function add3,dbl --in-place
 # out of place (`--patched`): the 12-byte candidate for the 8-byte add3 in the 64 zero bytes of
 # unused text, and in a new segment (the PT_NOTE turned into a PT_LOAD)
 expect proved placed-unused "$dir/a64-placed_l.so:add3" "$dir/a64_placed_cand.s" --patched "$work/placed-unused.so"

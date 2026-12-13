@@ -32,6 +32,13 @@ done
 for f in inplace_l inplace_r inplace_rodata; do
     ld.lld --build-id=none -z max-page-size=4096 -shared "$scratch/a64_$f.o" -o "a64-$f.so"
 done
+# several functions in place (`equiv prove ORIG PATCHED --function add3,dbl --in-place`): add3 and
+# dbl replaced, mid between them unchanged (_r) or changed (_mid); ET_EXEC and ET_DYN
+for f in inplace2_l inplace2_r inplace2_mid; do
+    clang --target=aarch64-unknown-elf -march=armv8.2-a -c "a64_$f.s" -o "$scratch/a64_$f.o"
+    ld.lld --build-id=none -z max-page-size=4096 -T layout.ld -e add3 "$scratch/a64_$f.o" -o "a64-$f.elf"
+    ld.lld --build-id=none -z max-page-size=4096 -shared "$scratch/a64_$f.o" -o "a64-$f.so"
+done
 # out of place (`equiv prove ORIG.so:add3 CAND.s --patched OUT.so`): add3 in an 8-byte slot, 64
 # zero bytes of unused text, a build-id note (PT_NOTE) for a new segment
 clang --target=aarch64-unknown-elf -march=armv8.2-a -c a64_placed_l.s -o "$scratch/a64_placed_l.o"

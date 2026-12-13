@@ -96,6 +96,7 @@ import NoCompiler.Deployment.Replacement.Certificate
 import NoCompiler.Deployment.Replacement.HotPatch.Dead
 import NoCompiler.Deployment.Replacement.InPlace.Basic
 import NoCompiler.Deployment.Replacement.InPlace.L2
+import NoCompiler.Deployment.Replacement.InPlace.Zone
 import NoCompiler.Deployment.Replacement.InPlace.RV64.Basic
 import NoCompiler.Deployment.Replacement.InPlace.RV64.Instance
 import NoCompiler.Deployment.Replacement.InPlace.RV64.L4

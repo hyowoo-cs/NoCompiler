@@ -24,8 +24,8 @@ use std::collections::BTreeMap;
 
 use nocompiler_core::reader::{cstr_lossy as cstr, u16_le, u32_le};
 
-const EM_RISCV: u16 = 243;
-const EM_AARCH64: u16 = 183;
+pub(crate) const EM_RISCV: u16 = 243;
+pub(crate) const EM_AARCH64: u16 = 183;
 const EM_ARM: u16 = 40;
 
 /// Detect whether any Thumb-2 wide instruction in `halfwords[lo..hi]` uses ARMv7E-M DSP encodings
@@ -448,19 +448,19 @@ fn read_side(spec: &str, path: &str) -> Result<Side, String> {
     })
 }
 
-struct Image {
-    path: String,
-    sha256: String,
-    machine: u16,
-    exec: bool,
-    base: u64,
+pub(crate) struct Image {
+    pub(crate) path: String,
+    pub(crate) sha256: String,
+    pub(crate) machine: u16,
+    pub(crate) exec: bool,
+    pub(crate) base: u64,
 }
 
 fn image(s: &Side) -> Result<Image, String> {
     image_file(&s.elf, s.base)
 }
 
-fn image_file(file: &str, base: u64) -> Result<Image, String> {
+pub(crate) fn image_file(file: &str, base: u64) -> Result<Image, String> {
     let bytes = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
     if bytes.len() < 20 {
         return Err(format!("{file}: truncated"));
@@ -695,7 +695,7 @@ fn insert(module: &str, section: &str, thumb: bool) -> Option<String> {
 
 /// The axioms `#print axioms RelCheck.THEOREM` reported, from exactly one report (none or
 /// several: `None`, which the callers treat as not established).
-fn axioms(out: &str, theorem: &str) -> Option<Vec<String>> {
+pub(crate) fn axioms(out: &str, theorem: &str) -> Option<Vec<String>> {
     let tag = format!("'RelCheck.{theorem}' depends on axioms:");
     let none = format!("'RelCheck.{theorem}' does not depend on any axioms");
     let mut lines = out
@@ -726,7 +726,7 @@ fn axioms(out: &str, theorem: &str) -> Option<Vec<String>> {
 /// Evidence in the selected proof mode (docs/trust.md "Proof modes"): a report, and only the
 /// axioms the mode accepts (kernel-only: the standard ones; native, the default: also the
 /// compiler's). Never `sorryAx` or a user axiom.
-fn kernel_axioms(axs: Option<&Vec<String>>) -> bool {
+pub(crate) fn kernel_axioms(axs: Option<&Vec<String>>) -> bool {
     mode_axioms(axs, nocompiler_proof::axioms::AxiomPolicy::configured())
 }
 
@@ -1242,7 +1242,7 @@ pub fn verify(
     (res, 0)
 }
 
-fn read_spec(spec: &str) -> Result<Side, String> {
+pub(crate) fn read_spec(spec: &str) -> Result<Side, String> {
     elf_side(spec).unwrap_or_else(|| Err(format!("{spec}: not an ELF file")))
 }
 

@@ -72,7 +72,8 @@ def segRight (checks : SegmentChecks) (extend : Side → Side → Path → Path)
     (entry : Bool := false) : Bool :=
   match sideRun I (cfgR I dec X cR DR entry) X.fuel stR σR oL.2 with
   | none => false
-  | some outsR => outsR.all fun oR => checkPairUsing I dec checks X cr oL.1 oR.1 (extend oL.1 oR.1 oR.2)
+  | some outsR => outsR.all fun oR =>
+    checkPairUsing I dec checks X cr (I.atCut oL.1) (I.atCut oR.1) (extend (I.atCut oL.1) (I.atCut oR.1) oR.2)
 
 /-- A segment from its left paths, by position. -/
 theorem checkSegWith_of_parts {checks : SegmentChecks} {extend : Side → Side → Path → Path}
@@ -96,7 +97,8 @@ theorem segRight_of_parts {checks : SegmentChecks} {extend : Side → Side → P
       some ((sideRun I (cfgR I dec X cR DR e) X.fuel stR σR oL.2).getD []))
     (hn : ((sideRun I (cfgR I dec X cR DR e) X.fuel stR σR oL.2).getD []).length = n)
     (h : ∀ i < n, (fun oR : Side × Path =>
-      checkPairUsing I dec checks X cr oL.1 oR.1 (extend oL.1 oR.1 oR.2))
+      checkPairUsing I dec checks X cr (I.atCut oL.1) (I.atCut oR.1)
+        (extend (I.atCut oL.1) (I.atCut oR.1) oR.2))
         (((sideRun I (cfgR I dec X cR DR e) X.fuel stR σR oL.2).getD []).getD i noPath) = true) :
     segRight I dec checks extend X cR DR stR cr σR oL e = true := by
   unfold segRight

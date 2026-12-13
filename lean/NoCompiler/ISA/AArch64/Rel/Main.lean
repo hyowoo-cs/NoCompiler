@@ -3,6 +3,7 @@ import NoCompiler.Rel.Replacement.Checker.RelatedEntries
 import NoCompiler.ISA.AArch64.Rel.Spec
 import NoCompiler.ISA.AArch64.Typed.Sem
 import NoCompiler.ISA.AArch64.Ext.Lemmas
+import NoCompiler.ISA.AArch64.Rel.VecCut
 
 /-!
 # The AArch64 relational theorems
@@ -31,7 +32,7 @@ def xget (regs : Nat → Tm) (r : Nat) : Bool :=
     esOf (regs (vL ((r - 64) / 17))) == 64
 
 def isa : NoCompiler.Rel.Gen.Isa :=
-  { inDom := fun D p => decide (D.mem p), sym, ra := 30, sp := 31, xget }
+  { inDom := fun D p => decide (D.mem p), sym, ra := 30, sp := 31, xget, atCut }
 
 /-- Ordinary AArch64 execution is represented by the exact shared lowering. -/
 theorem sym_sound : NoCompiler.Rel.Gen.Sym mach isa where
@@ -48,6 +49,18 @@ theorem sym_sound : NoCompiler.Rel.Gen.Sym mach isa where
     rw [he, show vS ((r - 64) / 17) ((r - 64) % 17 - 1) = r by unfold vS; omega] at hv
     show _ = vxw s r
     rw [hv]; unfold vxw; rw [if_pos ⟨h1, h2, h3, h4⟩]
+  atCut_sound := by
+    intro ρ σ s hr
+    show Gen.Rep mach 30 ρ (atCut σ) s
+    unfold atCut
+    split
+    · exact hr
+    · obtain ⟨h1, h2, h3, h4, h5, h6⟩ := hr
+      exact ⟨h1, h2, fun r hr' => by
+          rw [h3 r hr']; simp only [Gen.get, vcutRegs_low (show r < 64 by omega)],
+        fun k hk => by
+          simp only [Gen.get, vcutRegs_low (show 32 + k < 64 by change k < 7 at hk; omega)]
+          exact h4 k hk, h5, atCut_vrep h6⟩
   sound := by
     intro c ld ρ σ s s' p hld hr hp _ hu step
     have hpc : s.pc = p := Rep.pcEq hr hp

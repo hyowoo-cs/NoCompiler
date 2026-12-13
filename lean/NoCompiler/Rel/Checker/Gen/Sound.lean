@@ -101,6 +101,9 @@ structure Sym (I : Isa Img DomT) : Prop where
   /-- A slot `Isa.xget` lets a cut bind holds the machine's word `xw`. -/
   xget_sound : ∀ ρ σ s r, Rep M I.ra ρ σ s → I.xget σ.regs r = true → (σ.regs r).W ρ = M.xw s r := by
     intro _ _ _ _ _ h; exact absurd h Bool.false_ne_true
+  /-- `Isa.atCut` keeps what a state represents. -/
+  atCut_sound : ∀ ρ σ s, Rep M I.ra ρ σ s → Rep M I.ra ρ (I.atCut σ) s := by
+    intro _ _ _ h; exact h
 
 variable {M}
 
@@ -942,11 +945,16 @@ private theorem seg_sound_with {cutFacts : Cut → List Tm} {Inv : Env → Prop}
         subst hn
         cases stL <;> cases stR <;> simp at hst hmL hmR <;> omega
       have hpair := List.all_eq_true.1 hseg' oR hoR
-      have derived := extendSound ρ oL.1 oR.1 oR.2 invariant hPR
+      -- the ends as the checks see them (`Isa.atCut`)
+      have hrepL := hI.atCut_sound _ _ _ hrepL
+      have hrepR := hI.atCut_sound _ _ _ hrepR
+      generalize I.atCut oL.1 = aL at hpair hrepL
+      generalize I.atCut oR.1 = aR at hpair hrepR
+      have derived := extendSound ρ aL aR oR.2 invariant hPR
       -- a pair of path ends at a cut: the next segment
-      have next : ∀ C ∈ X.cuts, oL.1.pc = C.pcLo → oR.1.pc = some C.pcR →
-          checkCut I dec C cr oL.1 oR.1 (extend oL.1 oR.1 oR.2) = true →
-          checks.cut C cr oL.1 oR.1 (extend oL.1 oR.1 oR.2) = true → Observation sL sR := by
+      have next : ∀ C ∈ X.cuts, aL.pc = C.pcLo → aR.pc = some C.pcR →
+          checkCut I dec C cr aL aR (extend aL aR oR.2) = true →
+          checks.cut C cr aL aR (extend aL aR oR.2) = true → Observation sL sR := by
         intro C hCm hpl hpr hcc gate
         have hcut := checkCut_sound hI hdec hcc hrepL hrepR hpl hpr derived
         unfold checkWithChecks at hck
@@ -957,7 +965,7 @@ private theorem seg_sound_with {cutFacts : Cut → List Tm} {Inv : Env → Prop}
         simp only [Cut.wf, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true,
           Bool.not_eq_true'] at hwf'
         have hstC : (C.stepL || C.stepR) = true := by simp [hwf'.1.2]
-        have hctx' := hctx.cut hI hwf keepMem cr oL.1 oR.1 u'L u'R
+        have hctx' := hctx.cut hI hwf keepMem cr aL aR u'L u'R
         have hnra : I.ra ∉ C.vars := fun hm => by
           simp only [Cut.wf, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hwf
           have := hwf.1.1.1.1.1.1.1 I.ra hm; have := hI.ra_lt; omega
@@ -974,7 +982,7 @@ private theorem seg_sound_with {cutFacts : Cut → List Tm} {Inv : Env → Prop}
                 exact hwf.1.1.1.1.2 f ordinary), ← Tm.B]
               exact this
             · exact cutFactsSound C hCm _ _ _ hctx' (prefixL.trans segmentL)
-                (prefixR.trans segmentR) rL rR (fun _ => rfl) (fun _ => rfl) f extra)) (preserve C cr oL.1 oR.1 _ ρ u'L u'R hCm invariant derived hcc gate) hrunL hrunR
+                (prefixR.trans segmentR) rL rR (fun _ => rfl) (fun _ => rfl) f extra)) (preserve C cr aL aR _ ρ u'L u'R hCm invariant derived hcc gate) hrunL hrunR
           (prefixL.trans segmentL) (prefixR.trans segmentR)
       unfold checkPairUsing at hpair
       split at hpair

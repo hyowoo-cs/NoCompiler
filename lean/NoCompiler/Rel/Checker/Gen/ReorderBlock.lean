@@ -115,10 +115,15 @@ private theorem seg_sound_blocks {checks : SegmentChecks} {Observation : M.S →
         subst hn
         cases stL <;> cases stR <;> simp at hst hmL hmR <;> omega
       have hpair := List.all_eq_true.1 hseg' oR hoR
-      have derived := extendSound ρ oL.1 oR.1 oR.2 hPR
-      have next : ∀ C ∈ X.cuts, oL.1.pc = C.pcLo → oR.1.pc = some C.pcR →
-          checkCut I dec C cr oL.1 oR.1 (extend oL.1 oR.1 oR.2) = true →
-          checks.cut C cr oL.1 oR.1 (extend oL.1 oR.1 oR.2) = true → Observation sL sR := by
+      -- the ends as the checks see them (`Isa.atCut`)
+      have hrepL := hI.atCut_sound _ _ _ hrepL
+      have hrepR := hI.atCut_sound _ _ _ hrepR
+      generalize I.atCut oL.1 = aL at hpair hrepL
+      generalize I.atCut oR.1 = aR at hpair hrepR
+      have derived := extendSound ρ aL aR oR.2 hPR
+      have next : ∀ C ∈ X.cuts, aL.pc = C.pcLo → aR.pc = some C.pcR →
+          checkCut I dec C cr aL aR (extend aL aR oR.2) = true →
+          checks.cut C cr aL aR (extend aL aR oR.2) = true → Observation sL sR := by
         intro C hCm hpl hpr hcc _
         have hcut := checkCut_sound hI hdec hcc hrepL hrepR hpl hpr derived
         have hck' := hck
@@ -126,7 +131,7 @@ private theorem seg_sound_blocks {checks : SegmentChecks} {Observation : M.S →
         simp only [Bool.and_eq_true, List.all_eq_true] at hck'
         have ⟨hwf, keepMem⟩ := hck'.1.1.1 C hCm
         have hsegC := hck'.1.2 C hCm
-        have hctx' := hctx.cut hI hwf keepMem cr oL.1 oR.1 u'L u'R
+        have hctx' := hctx.cut hI hwf keepMem cr aL aR u'L u'R
         have hnra : I.ra ∉ C.vars := fun hm => by
           simp only [Cut.wf, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hwf
           have := hwf.1.1.1.1.1.1.1 I.ra hm; have := hI.ra_lt; omega
@@ -147,8 +152,8 @@ private theorem seg_sound_blocks {checks : SegmentChecks} {Observation : M.S →
           simp only [Bool.and_eq_true] at hrest
           obtain ⟨hwf2, hseg2⟩ := hrest
           generalize hC2 : B.exitCut I.ra I.sp EL ER = C2 at hc5 hwf2 hseg2
-          have hra5 : ρ5.w I.ra = (startEnv (M := M) (ρ.cutUsing (pin C cr oL.1 oR.1)
-              (C.memories oL.1 oR.1)) u'L u'R).w I.ra := h5w _ hI.ra_lt
+          have hra5 : ρ5.w I.ra = (startEnv (M := M) (ρ.cutUsing (pin C cr aL aR)
+              (C.memories aL aR)) u'L u'R).w I.ra := h5w _ hI.ra_lt
           have hctx5 : Ctx I (startEnv (M := M) ρ5 uE vE) s0 DL DR X.entryMemR rightMem := by
             refine ⟨?_, ?_, ?_, fun i hi => ?_, h5u.trans hctx'.uf, fun hsplit => ?_⟩
             · show ¬ M.inDom DL (M.retPc (ρ5.w I.ra)); rw [hra5]; exact hctx'.retL

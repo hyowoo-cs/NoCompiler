@@ -89,7 +89,8 @@ def segEnds (X : Cert) (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (σL σR : 
   let outsL ← NoCompiler.Rel.Gen.sideRun isa (NoCompiler.Rel.Gen.cfgL isa decInfer X cL DL entry) X.fuel stL σL P
   let ps ← outsL.mapM fun oL => do
     let outsR ← NoCompiler.Rel.Gen.sideRun isa (NoCompiler.Rel.Gen.cfgR isa decInfer X cR DR entry) X.fuel stR σR oL.2
-    pure (outsR.map fun oR => (oL.1, oR.1, oR.2))
+    -- the ends as the checks see them (`Isa.atCut`)
+    pure (outsR.map fun oR => (atCut oL.1, atCut oR.1, oR.2))
   pure ps.flatten
 
 /-- Rel/Infer.lean's `endsAlign` with the AArch64 step. -/
@@ -385,7 +386,9 @@ def explain (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word
         match NoCompiler.Rel.Gen.sideRun isa (NoCompiler.Rel.Gen.cfgR isa dec X cR DR en) X.fuel sr σR oL.2 with
         | none => out := out ++ [s!"{nm}: right exploration failed after left end {showPc oL.1.pc}"]
         | some outsR =>
-          for oR in outsR do
+          for oR0 in outsR do
+            let oL := (atCut oL.1, oL.2)
+            let oR := (atCut oR0.1, oR0.2)
             if !NoCompiler.Rel.Gen.checkPair isa dec keep X cr oL.1 oR.1 oR.2 then
               let what := match oL.1.pc, oR.1.pc with
                 | none, none =>

@@ -44,6 +44,10 @@ structure Isa (Img : Type := Code) (DomT : Type := Dom) where
   /-- Slot `r` (from 64 on) of a symbolic state may be bound at a cut: its term's value is the
       machine's `xw` (`Sym.xget_sound`). -/
   xget : (Nat → Tm) → Nat → Bool := fun _ _ => false
+  /-- A rewrite of a state at the end of a segment, before the cut or return check, that keeps
+      what it represents (`Sym.atCut_sound`); e.g. AArch64 puts a vector register's lanes back
+      as the 64-bit halves a cut can bind. -/
+  atCut : Side → Side := fun σ => σ
   /-- Calls may be summarized (`summ`): the instruction set keeps no state beyond the registers
       below 32 and memory (`Sym.calls_ok`). -/
   calls : Bool := false
@@ -381,7 +385,8 @@ def checkSegWith (checks : SegmentChecks) (extend : Side → Side → Path → P
   | some outsL => outsL.all fun oL =>
     match sideRun I (cfgR I dec X cR DR entry) X.fuel stR σR oL.2 with
     | none => false
-    | some outsR => outsR.all fun oR => checkPairUsing I dec checks X cr oL.1 oR.1 (extend oL.1 oR.1 oR.2)
+    | some outsR => outsR.all fun oR =>
+      checkPairUsing I dec checks X cr (I.atCut oL.1) (I.atCut oR.1) (extend (I.atCut oL.1) (I.atCut oR.1) oR.2)
 
 /-- Verify the entry segment from two supplied symbolic states, then every cut. -/
 def checkWithChecks (checks : SegmentChecks) (extend : Side → Side → Path → Path) (cL : Img) (DL : DomT) (cR : Img) (DR : DomT)

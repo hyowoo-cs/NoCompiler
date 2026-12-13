@@ -222,6 +222,8 @@ run accept fp_loop_off.s:sumn fp_loop_fast.s:sumn --outs "" --approx 1e-6 --fp-o
 RIN=(--fp-in d0:1 --fp-in d1:1 --fp-in d2:1)
 run accept fp_ret_off.s:axpyr fp_ret_fast.s:axpyr --outs "" --approx 1e-15 --fp-out d0 "${RIN[@]}"
 run reject fp_ret_off.s:axpyr fp_ret_fast.s:axpyr --outs "" --approx 1e-17 --fp-out d0 "${RIN[@]}"
+# d8 clobbered on one side (the low 64 bits of v8–v15 are callee-saved, observed exactly)
+run reject fp_ret_off.s:axpyr fp_cs.s:axpyr --outs "" --approx 1e-15 --fp-out d0 "${RIN[@]}"
 run accept fp_ret_off.s:axpyrf fp_ret_fast.s:axpyrf --outs "" --fp32 --approx 1e-6 --fp-out s0 \
     --fp-in s0:1 --fp-in s1:1 --fp-in s2:1
 run accept fp_ret_off.s:dotr fp_ret_fast.s:dotr --outs "" --approx 1e-9 --fp-out d0 --fp-trip x2:1000 \

@@ -31,6 +31,8 @@ clang "${F[@]}" -ffp-contract=off -O2 -S fp_vloop.c -o fp_vloop.s
 # fp_ret.c (`--approx --fp-out d0`): results returned in d0/s0
 clang "${F[@]}" -ffp-contract=off -O2 -S fp_ret.c -o fp_ret_off.s
 clang "${F[@]}" -ffp-contract=fast -O2 -S fp_ret.c -o fp_ret_fast.s
+# fp_cs.s: fp_ret_fast.s with axpyr clobbering d8 (callee-saved low 64 bits, AAPCS64)
+sed '/^axpyr:/,/ret/s/^\tret/\tfmov\td8, d1\n\tret/' fp_ret_fast.s > fp_cs.s
 # fp_map.c (`--approx --fp-aout`): map loops, each output element within eps
 clang "${F[@]}" -ffp-contract=off -O2 -S fp_map.c -o fp_map_off.s
 clang "${F[@]}" -ffp-contract=fast -O2 -S fp_map.c -o fp_map_fast.s

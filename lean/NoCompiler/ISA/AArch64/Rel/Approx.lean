@@ -116,7 +116,9 @@ def ObsEq (o : Obs) (S : AFull) (s0 sL sR : Arm64.State) : Prop :=
     (∀ p, S.aout = some p → ∀ i, i < (p.2.W (entryEnv (M := mach) s0)).toNat →
       ∃ vL vR, outVal S s0 sL (.rop .add p.1 (.lit (BitVec.ofNat 64 (S.w * i)))) = some vL ∧
         outVal S s0 sR (.rop .add p.1 (.lit (BitVec.ofNat 64 (S.w * i)))) = some vR ∧
-        (vL - vR).abs ≤ S.eps)
+        (vL - vR).abs ≤ S.eps) ∧
+    -- the SIMD registers the AAPCS64 has the callee keep: the low 64 bits of v8–v15, exact
+    ∀ j, 8 ≤ j → j < 16 → laneN (vreg sL j) 64 0 = laneN (vreg sR j) 64 0
 
 def ApproxEquivF (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word)
     (pre : Arm64.State → Prop) (o : Obs) (S : AFull) : Prop :=
@@ -393,8 +395,9 @@ def approxFinal (dec : Path → Tm → Option Bool) (X : Cert) (S : AFull) : Seg
           (S.outs.all fun A => outOk dec X S P
             (low32 S.dbl (nf (.ld (ldOfWidth S.w) L.mem A)))
             (low32 S.dbl (nf (.ld (ldOfWidth S.w) R.mem A)))) &&
-          S.vouts.all fun q => decide (q.1 < 32) && decide (q.2 < 128 / S.e) &&
-            outOk dec X S P (low32 S.dbl (rdL L q.1 S.e q.2)) (low32 S.dbl (rdL R q.1 S.e q.2))))
+          (S.vouts.all fun q => decide (q.1 < 32) && decide (q.2 < 128 / S.e) &&
+            outOk dec X S P (low32 S.dbl (rdL L q.1 S.e q.2)) (low32 S.dbl (rdL R q.1 S.e q.2))) &&
+          (List.range' 8 8).all fun j => eqUnder dec 4 P (rdL L j 64 0) (rdL R j 64 0)))
 
 /-- The inputs in the checker's canonical form (the terms the symbolic states hold). -/
 def AFull.normed (S : AFull) : AFull := { S with rng := S.rng.map fun p => (norm p.1, p.2) }
@@ -1270,7 +1273,7 @@ theorem checkWithF_sound {dec : Path → Tm → Option Bool} (hdec : DecSound de
     (fun env a b path u v inv hpath checked ctx left right hpcab _ => by
       obtain ⟨hu, hr, -, -, hI, hJ⟩ := inv
       simp only [approxFinal, Bool.and_eq_true, List.all_eq_true] at checked
-      obtain ⟨_, hregs, ⟨hmem, hout⟩, hvout⟩ := checked
+      obtain ⟨_, hregs, ⟨⟨hmem, hout⟩, hvout⟩, hcs⟩ := checked
       have eqs (x y : Tm) (h : eqUnder (decLem X.lemmas dec) 4 path x y = true) :=
         eqUnder_sound hdec' 4 path x y h hpath
       have hA : ∀ A ∈ S.outs, A.W env = A.W (entryEnv (M := mach) s) := fun A hA =>
@@ -1325,7 +1328,7 @@ theorem checkWithF_sound {dec : Path → Tm → Option Bool} (hdec : DecSound de
             rw [hp2, hE _ hn, hE _ hp1] at m1 m2
             exact ⟨p, rfl, by rw [hp2]; exact m1, by rw [hp2]; exact m2⟩
         · cases hl0
-      refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+      refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
       · have a1 := left.1; have b1 := right.1; rw [hpcab] at a1
         change mach.pc u = mach.pc v
         revert a1 b1; cases b.pc <;> intro a1 b1 <;> simp only at a1 b1 <;> rw [a1, b1]
@@ -1402,7 +1405,13 @@ theorem checkWithF_sound {dec : Path → Tm → Option Bool} (hdec : DecSound de
           obtain ⟨vL, vR, h1, h2', h3⟩ := h2 i hi
           refine ⟨vL, vR, ?_, ?_, h3⟩
           · unfold outVal; rw [m1]; exact h1
-          · unfold outVal; rw [m2]; exact h2')
+          · unfold outVal; rw [m2]; exact h2'
+      · intro j h8 h16
+        have hj : j < 32 := by omega
+        have he : okE 64 = true := by decide
+        have e := eqs _ _ (hcs j (List.mem_range'_1.mpr ⟨h8, by omega⟩))
+        rw [rdL_W left.2.2.2.2.2 hj he (by decide), rdL_W right.2.2.2.2.2 hj he (by decide)] at e
+        exact e)
     hrL hrR
 
 /-! ## The specification, apart from the proof's hints -/

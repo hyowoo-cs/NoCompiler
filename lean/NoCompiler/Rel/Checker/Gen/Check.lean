@@ -121,6 +121,25 @@ def arrive {Img DomT : Type} (K : Cfg Img DomT)
 /-- The most path ends one exploration may return (more: rejected, instead of exponential work). -/
 def pathCap : Nat := 4096
 
+/-- The cases of an indirect jump (`Res.cases`): each case the path does not rule out, after
+    the step, with its condition on the path. -/
+def arriveCases {Img DomT : Type} (K : Cfg Img DomT)
+    (k : List (Word × Nat) → Side → Path → Option (List (Side × Path)))
+    (cnt : List (Word × Nat)) (P : Path) : List (Tm × Side) → Option (List (Side × Path))
+  | [] => some []
+  | (c, σ) :: bs =>
+    match K.dec P c with
+    | some false => arriveCases K k cnt P bs
+    | some true =>
+      match arrive K k cnt σ P, arriveCases K k cnt P bs with
+      | some a, some b => some (a ++ b)
+      | _, _ => none
+    | none =>
+      let l := litOf c
+      match arrive K k cnt σ ((l.1, l.2) :: P), arriveCases K k cnt P bs with
+      | some a, some b => some (a ++ b)
+      | _, _ => none
+
 section
 variable {Img DomT : Type} (I : Isa Img DomT)
 
@@ -224,6 +243,10 @@ def explore (K : Cfg Img DomT) : Nat → List (Word × Nat) → Side → Path �
                   arrive K (explore K fuel) cnt f ((l.1, !l.2) :: P) with
             | some a, some b => if (a ++ b).length ≤ pathCap then some (a ++ b) else none
             | _, _ => none
+        | .cases bs =>
+          match arriveCases K (explore K fuel) cnt P bs with
+          | some a => if a.length ≤ pathCap then some a else none
+          | none => none
       else none
 
 /-- The `w` bytes at `a` lie in the `z` bytes below the entry sp. -/

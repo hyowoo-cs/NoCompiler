@@ -134,6 +134,7 @@ def exploreW (K : Cfg Img DomT) : Nat → List (Word × Nat) → Rel.Side → Pa
         | none =>
         match I.sym K.c (K.ldf P) pc σ with
         | .stuck => .error (stuckWhy I K pc σ P)
+        | .cases _ => .error (Why.at (some pc) "explore: an indirect jump (diagnostics do not split it)" P)
         | .dead => .ok []
         | .next σ' => arriveW K (exploreW K fuel) cnt σ' P
         | .fork cnd t f =>

@@ -241,6 +241,10 @@ pub struct FunctionOptions {
     /// several elements per iteration (`--fp-lanes 1:2`) is rejected without it.
     #[arg(long, value_name = "K")]
     fp_trip_multiple: Option<u64>,
+    /// With --approx: also report the least bound the check accepts (`bound`, to within
+    /// 2^-12; a search of many checks, a report and not a proof).
+    #[arg(long)]
+    approx_bound: bool,
 }
 
 /// Developer overrides (hidden): the per-stage budgets, the path checker's mode, and the
@@ -457,6 +461,7 @@ impl EquivArgs {
                 ("--fp-aout", f.fp_aout.is_some()),
                 ("--fp-elem", f.fp_elem.is_some()),
                 ("--fp-trip-multiple", f.fp_trip_multiple.is_some()),
+                ("--approx-bound", f.approx_bound),
             ];
             let set: Vec<&str> = given.iter().filter(|g| g.1).map(|g| g.0).collect();
             if !set.is_empty() {
@@ -506,6 +511,7 @@ impl EquivArgs {
                 aout: f.fp_aout,
                 elem: f.fp_elem,
                 trip_mul: f.fp_trip_multiple,
+                bound: f.approx_bound,
             }),
         };
         let (mut report, code) = prove_functions(&o, f.target);

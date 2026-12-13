@@ -37,6 +37,8 @@ pub struct ApproxArgs {
     /// `--fp-trip-multiple K`: the trip count is assumed a multiple of `K` (part of the
     /// specification, reported in `assumptions`; default 1).
     pub trip_mul: Option<u64>,
+    /// `--approx-bound`: also search the least bound the check accepts (a report, `minEps`).
+    pub bound: bool,
 }
 
 /// What the options leave out, from the loop's instructions (`approx_shape`, not trusted): the
@@ -460,6 +462,16 @@ pub fn run(
             "if {table} then ISA.AArch64.Rel.Approx.withTableA codeL DL eL codeR DR eR {x} spec {h} else {x}"
         )
     };
+    // the least bound the check accepts, only on request (`--approx-bound`): a search of many checks
+    let bound_line = |h: &str, ind: &str| {
+        if a.bound {
+            format!(
+                "{ind}IO.println s!\"REL bound {{Rel.Approx.boundStr (Rel.Approx.minEps fun e =>\n{ind}  ISA.AArch64.Rel.Approx.checkA codeL DL eL codeR DR eR X {{ spec with eps := e }} {h})}}\"\n"
+            )
+        } else {
+            String::new()
+        }
+    };
     let body = match &req {
         // the exact inference's cut at the loop head, then the loop's hints (ApproxLoopInfer.lean)
         Some(req) => format!(
@@ -471,9 +483,7 @@ pub fn run(
   | .ok (X1, H) =>
     let X := {wt}
     IO.println s!\"REL verdict {{ISA.AArch64.Rel.Approx.checkA codeL DL eL codeR DR eR X spec (some H)}}\"
-    IO.println s!\"REL bound {{Rel.Approx.boundStr (Rel.Approx.minEps fun e =>
-      ISA.AArch64.Rel.Approx.checkA codeL DL eL codeR DR eR X {{ spec with eps := e }} (some H))}}\"
-    IO.println s!\"REL hint {{ISA.AArch64.Rel.Approx.AHint.toLean H}}\"
+{bound_h}    IO.println s!\"REL hint {{ISA.AArch64.Rel.Approx.AHint.toLean H}}\"
     IO.println s!\"REL cert {{X.toLean}}\"
   | .error e =>
     IO.println \"REL verdict false\"
@@ -483,18 +493,18 @@ pub fn run(
 ",
             pre = pre.join(", "),
             wt = with_table("X1", "(some H)"),
+            bound_h = bound_line("(some H)", "    "),
         ),
         None => format!(
             "def cert0 : Cert := {cert}
 #eval show IO Unit from do
   let X := {wt}
   IO.println s!\"REL verdict {{ISA.AArch64.Rel.Approx.checkA codeL DL eL codeR DR eR X spec none}}\"
-  IO.println s!\"REL bound {{Rel.Approx.boundStr (Rel.Approx.minEps fun e =>
-    ISA.AArch64.Rel.Approx.checkA codeL DL eL codeR DR eR X {{ spec with eps := e }} none)}}\"
-  IO.println s!\"REL cert {{X.toLean}}\"
+{bound_n}  IO.println s!\"REL cert {{X.toLean}}\"
   IO.println \"REL end\"
 ",
             wt = with_table("cert0", "none"),
+            bound_n = bound_line("none", "  "),
         ),
     };
     let stage1 =

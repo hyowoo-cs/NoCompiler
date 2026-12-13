@@ -359,6 +359,8 @@ pub fn run(
   | .ok (X1, H) =>
     let X := {wt}
     IO.println s!\"REL verdict {{ISA.AArch64.Rel.Approx.checkA codeL DL eL codeR DR eR X spec (some H)}}\"
+    IO.println s!\"REL bound {{ISA.AArch64.Rel.Approx.boundStr (ISA.AArch64.Rel.Approx.minEps fun e =>
+      ISA.AArch64.Rel.Approx.checkA codeL DL eL codeR DR eR X {{ spec with eps := e }} (some H))}}\"
     IO.println s!\"REL hint {{ISA.AArch64.Rel.Approx.AHint.toLean H}}\"
     IO.println s!\"REL cert {{X.toLean}}\"
   | .error e =>
@@ -375,6 +377,8 @@ pub fn run(
 #eval show IO Unit from do
   let X := {wt}
   IO.println s!\"REL verdict {{ISA.AArch64.Rel.Approx.checkA codeL DL eL codeR DR eR X spec none}}\"
+  IO.println s!\"REL bound {{ISA.AArch64.Rel.Approx.boundStr (ISA.AArch64.Rel.Approx.minEps fun e =>
+    ISA.AArch64.Rel.Approx.checkA codeL DL eL codeR DR eR X {{ spec with eps := e }} none)}}\"
   IO.println s!\"REL cert {{X.toLean}}\"
   IO.println \"REL end\"
 ",
@@ -396,6 +400,15 @@ pub fn run(
         return Ok(2);
     };
     let ok = verdict.trim() == "true";
+    // the least bound the check accepts (to within 2^-12, `minEps`): a report, not a proof
+    if let Some(b) = crate::equivalence::rel_line(&lr.out, "bound") {
+        if let Some((n, d)) = b.trim().split_once('/') {
+            if let (Ok(n), Ok(d)) = (n.parse::<f64>(), d.parse::<f64>()) {
+                res.insert("bound".into(), json!(n / d));
+                res.insert("bound_exact".into(), json!(b.trim()));
+            }
+        }
+    }
     if let Some(w) = crate::equivalence::rel_line(&lr.out, "why") {
         res.insert("why".into(), json!(w.trim()));
     }

@@ -1,0 +1,13 @@
+# RGBA_BGRA_320_240 (FRAMES=10, qemu exec trace TB counts; libgstvideo functions + JIT/other)
+   1039326  22.3% (jit/other) 
+     38389   0.8% libgstvideo-1.0.so.0.2810.0 gst_line_cache_get_lines
+     24000   0.5% libgstvideo-1.0.so.0.2810.0 do_unpack_lines
+     12030   0.3% libgstvideo-1.0.so.0.2810.0 convert_generic_task
+      7209   0.2% libgstvideo-1.0.so.0.2810.0 video_orc_unpack_RGBA_le
+      7209   0.2% libgstvideo-1.0.so.0.2810.0 video_orc_pack_BGRA
+      5079   0.1% libgstvideo-1.0.so.0.2810.0 _backup_video_orc_convert_UYVY_GRAY8
+      4800   0.1% libgstvideo-1.0.so.0.2810.0 get_border_temp_line
+      2400   0.1% libgstvideo-1.0.so.0.2810.0 unpack_RGBA
+      2400   0.1% libgstvideo-1.0.so.0.2810.0 pack_BGRA
+       589   0.0% libgstvideo-1.0.so.0.2810.0 gst_video_converter_new_with_pool
+       140   0.0% libgstvideo-1.0.so.0.2810.0 gst_video_converter_frame

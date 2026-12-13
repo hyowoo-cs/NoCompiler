@@ -1,0 +1,13 @@
+# NV12_RGBA_320_240 (FRAMES=10, qemu exec trace TB counts; libgstvideo functions + JIT/other)
+   1166766  19.7% (jit/other) 
+    389620   6.6% libgstvideo-1.0.so.0.2810.0 video_chroma_up_h2_u8
+     93868   1.6% libgstvideo-1.0.so.0.2810.0 gst_line_cache_get_lines
+     24000   0.4% libgstvideo-1.0.so.0.2810.0 do_convert_lines
+     21780   0.4% libgstvideo-1.0.so.0.2810.0 do_unpack_lines
+     15750   0.3% libgstvideo-1.0.so.0.2810.0 do_upsample_lines
+     14806   0.3% libgstvideo-1.0.so.0.2810.0 _backup_video_orc_convert_UYVY_GRAY8
+     14520   0.2% libgstvideo-1.0.so.0.2810.0 unpack_NV12
+     12030   0.2% libgstvideo-1.0.so.0.2810.0 convert_generic_task
+      9689   0.2% libgstvideo-1.0.so.0.2810.0 video_orc_unpack_NV12
+      7260   0.1% libgstvideo-1.0.so.0.2810.0 video_chroma_up_v2_u8
+      7209   0.1% libgstvideo-1.0.so.0.2810.0 video_orc_convert_AYUV_ARGB

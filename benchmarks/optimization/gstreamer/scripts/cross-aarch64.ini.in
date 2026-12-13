@@ -1,0 +1,15 @@
+[binaries]
+c = '@TC@/zcc'
+ar = '@TC@/zar'
+strip = 'llvm-strip'
+pkg-config = 'pkg-config'
+exe_wrapper = ['qemu-aarch64-static', '-L', '@SYS@', '-E', 'LD_LIBRARY_PATH=@PREFIX@/lib']
+
+[properties]
+pkg_config_libdir = '@PREFIX@/lib/pkgconfig'
+
+[host_machine]
+system = 'linux'
+cpu_family = 'aarch64'
+cpu = 'aarch64'
+endian = 'little'

@@ -1,0 +1,13 @@
+# YUY2_RGB_320_240 (FRAMES=10, qemu exec trace TB counts; libgstvideo functions + JIT/other)
+    808926  15.2% (jit/other) 
+    386400   7.3% libgstvideo-1.0.so.0.2810.0 video_chroma_up_h2_u8
+    115167   2.2% libgstvideo-1.0.so.0.2810.0 gst_line_cache_get_lines
+     84000   1.6% libgstvideo-1.0.so.0.2810.0 pack_RGB
+     24000   0.5% libgstvideo-1.0.so.0.2810.0 do_convert_lines
+     24000   0.5% libgstvideo-1.0.so.0.2810.0 do_upsample_lines
+     21600   0.4% libgstvideo-1.0.so.0.2810.0 do_unpack_lines
+     17105   0.3% libgstvideo-1.0.so.0.2810.0 _backup_video_orc_convert_UYVY_GRAY8
+     14400   0.3% libgstvideo-1.0.so.0.2810.0 unpack_YUY2
+     12030   0.2% libgstvideo-1.0.so.0.2810.0 convert_generic_task
+      7210   0.1% libgstvideo-1.0.so.0.2810.0 video_orc_unpack_YUY2
+      7209   0.1% libgstvideo-1.0.so.0.2810.0 video_orc_convert_AYUV_ARGB

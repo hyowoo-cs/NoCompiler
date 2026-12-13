@@ -1,0 +1,13 @@
+# UYVY_I420_320_240 (FRAMES=10, qemu exec trace TB counts; libgstvideo functions + JIT/other)
+    326526   8.8% (jit/other) 
+      3630   0.1% libgstvideo-1.0.so.0.2810.0 convert_UYVY_I420_task
+      3609   0.1% libgstvideo-1.0.so.0.2810.0 video_orc_convert_UYVY_I420
+       200   0.0% libgstvideo-1.0.so.0.2810.0 _backup_video_orc_convert_UYVY_GRAY8
+       145   0.0% libgstvideo-1.0.so.0.2810.0 gst_video_converter_new_with_pool
+       140   0.0% libgstvideo-1.0.so.0.2810.0 gst_video_converter_frame
+       109   0.0% libgstvideo-1.0.so.0.2810.0 gst_video_converter_free
+        90   0.0% libgstvideo-1.0.so.0.2810.0 convert_UYVY_I420
+        50   0.0% libgstvideo-1.0.so.0.2810.0 gst_parallelized_task_runner_run
+        40   0.0% libgstvideo-1.0.so.0.2810.0 gst_parallelized_task_runner_finish
+        38   0.0% libgstvideo-1.0.so.0.2810.0 gst_video_frame_map_id
+        29   0.0% libgstvideo-1.0.so.0.2810.0 gst_video_format_from_string

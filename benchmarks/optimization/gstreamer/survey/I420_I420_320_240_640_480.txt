@@ -1,0 +1,13 @@
+# I420_I420_320_240_640_480 (FRAMES=10, qemu exec trace TB counts; libgstvideo functions + JIT/other)
+   6175201  46.3% libgstvideo-1.0.so.0.2810.0 video_scale_h_ntap_u8
+   1864932  14.0% (jit/other) 
+    772800   5.8% libgstvideo-1.0.so.0.2810.0 _backup_video_orc_resample_h_2tap_1u8_lq
+    264542   2.0% libgstvideo-1.0.so.0.2810.0 gst_video_scaler_2d
+     49205   0.4% libgstvideo-1.0.so.0.2810.0 make_s16_taps
+     30542   0.2% libgstvideo-1.0.so.0.2810.0 gst_video_resampler_init
+     14409   0.1% libgstvideo-1.0.so.0.2810.0 video_orc_resample_v_4tap_u8_lq
+     14409   0.1% libgstvideo-1.0.so.0.2810.0 video_orc_resample_v_2tap_u8_lq
+     14401   0.1% libgstvideo-1.0.so.0.2810.0 video_scale_v_4tap_u8
+     11196   0.1% libgstvideo-1.0.so.0.2810.0 get_cubic_tap
+      9602   0.1% libgstvideo-1.0.so.0.2810.0 video_scale_v_2tap_u8
+      7209   0.1% libgstvideo-1.0.so.0.2810.0 video_orc_resample_h_multaps3_u8_lq

@@ -1,0 +1,13 @@
+# I420_10LE_I420_320_240 (FRAMES=10, qemu exec trace TB counts; libgstvideo functions + JIT/other)
+    963726  17.0% (jit/other) 
+    772800  13.7% libgstvideo-1.0.so.0.2810.0 unpack_I420_10LE
+     76778   1.4% libgstvideo-1.0.so.0.2810.0 gst_line_cache_get_lines
+     36000   0.6% libgstvideo-1.0.so.0.2810.0 do_convert_lines
+     21600   0.4% libgstvideo-1.0.so.0.2810.0 do_unpack_lines
+     12030   0.2% libgstvideo-1.0.so.0.2810.0 convert_generic_task
+     12000   0.2% libgstvideo-1.0.so.0.2810.0 pack_planar_420
+      9924   0.2% libgstvideo-1.0.so.0.2810.0 _backup_video_orc_convert_UYVY_GRAY8
+      7209   0.1% libgstvideo-1.0.so.0.2810.0 video_orc_convert_u16_to_u8
+      4800   0.1% libgstvideo-1.0.so.0.2810.0 get_temp_line
+      4800   0.1% libgstvideo-1.0.so.0.2810.0 get_border_temp_line
+      3609   0.1% libgstvideo-1.0.so.0.2810.0 video_orc_pack_I420

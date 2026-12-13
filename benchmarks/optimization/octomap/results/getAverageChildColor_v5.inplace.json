@@ -1,0 +1,89 @@
+{
+  "assumptions": [
+    {
+      "kind": "environment",
+      "name": "hL",
+      "statement": "the left file's executable bytes are in memory at their link-time addresses"
+    },
+    {
+      "kind": "environment",
+      "name": "hR",
+      "statement": "the right file's executable bytes are in memory at their link-time addresses"
+    },
+    {
+      "kind": "environment",
+      "name": "xL",
+      "statement": "… and executable"
+    },
+    {
+      "kind": "environment",
+      "name": "xR",
+      "statement": "… and executable"
+    }
+  ],
+  "axioms": [
+    "propext"
+  ],
+  "hypotheses": [
+    {
+      "category": "l2-relocation",
+      "name": "hL",
+      "what": "the left file's executable bytes are in memory at their link-time addresses"
+    },
+    {
+      "category": "l2-relocation",
+      "name": "hR",
+      "what": "the right file's executable bytes are in memory at their link-time addresses"
+    },
+    {
+      "category": "l2-relocation",
+      "name": "xL",
+      "what": "… and executable"
+    },
+    {
+      "category": "l2-relocation",
+      "name": "xR",
+      "what": "… and executable"
+    }
+  ],
+  "images": {
+    "left": {
+      "path": "/home/ec2-user/work/octomap/build/liboctomap.so.2.0.1",
+      "sha256": "4ef6003de1e829abe54dbd98648779be4159d15582a804d917d708c6e69f6ae9",
+      "text": 439056,
+      "type": "ET_DYN"
+    },
+    "right": {
+      "path": "/home/ec2-user/work/octomap/inplace-color/liboctomap.so.2.0.1",
+      "sha256": "0580e46cefa90db5c66b7ff48997c943244949afa391a28d228ba4bea18c47c6",
+      "text": 439056,
+      "type": "ET_DYN"
+    }
+  },
+  "in_place": {
+    "region": [
+      "0x6b310",
+      "0x6b570"
+    ],
+    "theorem": "RelCheck.in_place",
+    "what": "outside the region the two files' images (ET_DYN: link-time addresses) have the same bytes and permissions, ELF header and program headers"
+  },
+  "level": "L2",
+  "level1": {
+    "verdict": "accept",
+    "lemma_proofs": {
+      "goal_1": "named Lean proof"
+    },
+    "infer_seconds": 11.9,
+    "kernel_seconds": 7.5
+  },
+  "linux_model": "not applicable: ET_DYN (the relocation assumption stays a hypothesis)",
+  "module": "/tmp/claude-1000/s/605452529866/scratchpad/so_v5/Deployed.lean",
+  "property": "equivalence",
+  "route": "in-place",
+  "schema_version": 1,
+  "scope": "function",
+  "status": "proved",
+  "target": "aarch64",
+  "theorem": "RelCheck.deployed_equiv"
+}

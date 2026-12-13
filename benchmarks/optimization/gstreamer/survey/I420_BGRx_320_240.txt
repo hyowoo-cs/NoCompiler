@@ -1,0 +1,13 @@
+# I420_BGRx_320_240 (FRAMES=10, qemu exec trace TB counts; libgstvideo functions + JIT/other)
+    633726  15.3% (jit/other) 
+      7209   0.2% libgstvideo-1.0.so.0.2810.0 video_orc_convert_I420_BGRA
+      4820   0.1% libgstvideo-1.0.so.0.2810.0 convert_I420_BGRA_task
+       387   0.0% libgstvideo-1.0.so.0.2810.0 gst_video_converter_new_with_pool
+       212   0.0% libgstvideo-1.0.so.0.2810.0 _backup_video_orc_convert_UYVY_GRAY8
+       140   0.0% libgstvideo-1.0.so.0.2810.0 gst_video_converter_frame
+       109   0.0% libgstvideo-1.0.so.0.2810.0 gst_video_converter_free
+        60   0.0% libgstvideo-1.0.so.0.2810.0 convert_I420_BGRA
+        50   0.0% libgstvideo-1.0.so.0.2810.0 gst_parallelized_task_runner_run
+        40   0.0% libgstvideo-1.0.so.0.2810.0 gst_parallelized_task_runner_finish
+        38   0.0% libgstvideo-1.0.so.0.2810.0 gst_video_format_from_string
+        38   0.0% libgstvideo-1.0.so.0.2810.0 gst_video_frame_map_id

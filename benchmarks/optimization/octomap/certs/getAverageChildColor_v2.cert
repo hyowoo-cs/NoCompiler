@@ -1,0 +1,112 @@
+# getAverageChildColor: original vs candidate v2 (same code up to the division tail). Cuts at the start of
+# children 2..7 keep the 3^8 branch paths apart; r, g, b, c: sums and count so far, bounded so that the
+# tail identity x / c = (x * ceil(65536 / c)) >> 16 (x <= 2040, c <= 8) applies.
+cut L .LgetAverageChildColor_9c R .LgetAverageChildColor_9c
+  vars r g b c
+  L x12 = ld(M0, x0)
+  L x9 = r
+  L x8 = g
+  L x10 = b
+  L x11 = c
+  L free x13 x14 x15
+  R x12 = ld(M0, x0)
+  R x9 = r
+  R x8 = g
+  R x10 = b
+  R x11 = c
+  R free x13 x14 x15
+  fact r <=u 510
+  fact g <=u 510
+  fact b <=u 510
+  fact c <=u 2
+cut L .LgetAverageChildColor_e0 R .LgetAverageChildColor_e0
+  vars r g b c
+  L x12 = ld(M0, x0)
+  L x9 = r
+  L x8 = g
+  L x10 = b
+  L x11 = c
+  L free x13 x14 x15
+  R x12 = ld(M0, x0)
+  R x9 = r
+  R x8 = g
+  R x10 = b
+  R x11 = c
+  R free x13 x14 x15
+  fact r <=u 765
+  fact g <=u 765
+  fact b <=u 765
+  fact c <=u 3
+cut L .LgetAverageChildColor_124 R .LgetAverageChildColor_124
+  vars r g b c
+  L x12 = ld(M0, x0)
+  L x9 = r
+  L x8 = g
+  L x10 = b
+  L x11 = c
+  L free x13 x14 x15
+  R x12 = ld(M0, x0)
+  R x9 = r
+  R x8 = g
+  R x10 = b
+  R x11 = c
+  R free x13 x14 x15
+  fact r <=u 1020
+  fact g <=u 1020
+  fact b <=u 1020
+  fact c <=u 4
+cut L .LgetAverageChildColor_168 R .LgetAverageChildColor_168
+  vars r g b c
+  L x12 = ld(M0, x0)
+  L x9 = r
+  L x8 = g
+  L x10 = b
+  L x11 = c
+  L free x13 x14 x15
+  R x12 = ld(M0, x0)
+  R x9 = r
+  R x8 = g
+  R x10 = b
+  R x11 = c
+  R free x13 x14 x15
+  fact r <=u 1275
+  fact g <=u 1275
+  fact b <=u 1275
+  fact c <=u 5
+cut L .LgetAverageChildColor_1ac R .LgetAverageChildColor_1ac
+  vars r g b c
+  L x12 = ld(M0, x0)
+  L x9 = r
+  L x8 = g
+  L x10 = b
+  L x11 = c
+  L free x13 x14 x15
+  R x12 = ld(M0, x0)
+  R x9 = r
+  R x8 = g
+  R x10 = b
+  R x11 = c
+  R free x13 x14 x15
+  fact r <=u 1530
+  fact g <=u 1530
+  fact b <=u 1530
+  fact c <=u 6
+cut L .LgetAverageChildColor_1f0 R .LgetAverageChildColor_1f0
+  vars r g b c
+  L x12 = ld(M0, x0)
+  L x9 = r
+  L x8 = g
+  L x10 = b
+  L x11 = c
+  L free x13 x14 x15
+  R x12 = ld(M0, x0)
+  R x9 = r
+  R x8 = g
+  R x10 = b
+  R x11 = c
+  R free x13 x14 x15
+  fact r <=u 1785
+  fact g <=u 1785
+  fact b <=u 1785
+  fact c <=u 7
+outs x0

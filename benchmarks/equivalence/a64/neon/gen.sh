@@ -14,3 +14,6 @@ clang "${F[@]}" -ffp-contract=off -O2 -S fp.c -o fp_O2.s
 clang "${F[@]}" -ffp-contract=off -O2 -mcpu=cortex-a53 -S fp.c -o fp_a53.s
 clang "${F[@]}" -ffp-contract=fast -O2 -S fp.c -o fp_contract.s
 sed '/^axpy3:/,/ret/s/fadd\td0, d0, d1/fadd\td0, d1, d0/' fp_O2.s > fp_swap.s
+# fp_reassoc.c (error-bounded, `--approx`): as written (-ffp-contract=off) against -ffast-math
+clang "${F[@]}" -ffp-contract=off -O2 -S fp_reassoc.c -o fp_reassoc_O2.s
+clang "${F[@]}" -O2 -ffast-math -S fp_reassoc.c -o fp_reassoc_fast.s

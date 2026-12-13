@@ -144,6 +144,17 @@ run accept fp_contract.s:axpy3 fp_O2.s:axpy3 --outs "" --approx 1e-9 --fp-out x0
 run reject fp_contract.s:axpy3 fp_O2.s:axpy3 --outs "" --approx 1e-12 --fp-out x0 "${FPIN[@]}"
 run reject fp_contract.s:axpy3 fp_O2.s:axpy3 --outs "" --approx 1e-9 --fp-out x0 --fp-in d0:1024
 run reject fp_O2.s:sel fp_O2.s:axpy3 --outs "" --approx 1e-9 --fp-out x0 "${FPIN[@]}"
+# reassociated and fused (fp_reassoc.c, -ffast-math against as written): a sum of four, a dot
+# product of four, Horner's rule; exact equivalence rejects them
+S4=(--fp-in "[x1]:1e6" --fp-in "[x1+8]:1e6" --fp-in "[x1+16]:1e6" --fp-in "[x1+24]:1e6")
+D4=("${S4[@]//1e6/1e3}" --fp-in "[x2]:1e3" --fp-in "[x2+8]:1e3" --fp-in "[x2+16]:1e3" --fp-in "[x2+24]:1e3")
+H4=(--fp-in d0:1 "${S4[@]//1e6/1}")
+run reject fp_reassoc_fast.s:sum4 fp_reassoc_O2.s:sum4 --outs ""
+run accept fp_reassoc_fast.s:sum4 fp_reassoc_O2.s:sum4 --outs "" --approx 1e-8 --fp-out x0 "${S4[@]}"
+run reject fp_reassoc_fast.s:sum4 fp_reassoc_O2.s:sum4 --outs "" --approx 1e-10 --fp-out x0 "${S4[@]}"
+run accept fp_reassoc_fast.s:dot4 fp_reassoc_O2.s:dot4 --outs "" --approx 1e-8 --fp-out x0 "${D4[@]}"
+run accept fp_reassoc_fast.s:horner fp_reassoc_O2.s:horner --outs "" --approx 1e-14 --fp-out x0 "${H4[@]}"
+run reject fp_reassoc_fast.s:horner fp_reassoc_O2.s:horner --outs "" --approx 1e-16 --fp-out x0 "${H4[@]}"
 cd "$ROOT/examples/equivalence/a64" || exit 2
 
 echo "a64: $ok ok, $bad failed"

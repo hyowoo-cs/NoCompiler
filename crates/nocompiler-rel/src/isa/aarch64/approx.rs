@@ -12,7 +12,6 @@ use serde_json::{Map, Value, json};
 use std::path::Path;
 
 use crate::equivalence::{Opts, Side};
-use nocompiler_proof::axioms::Evidence;
 
 /// The options of an approximate check.
 #[derive(Clone, Debug, Default)]
@@ -509,19 +508,15 @@ pub fn run(
     };
     let stage1 =
         format!("{header}def spec : ISA.AArch64.Rel.Approx.ASpec := {spec}\n{body}end RelCheck\n");
-    let f1 = tmp.join("Approx1.lean");
-    std::fs::write(&f1, &stage1).map_err(|e| e.to_string())?;
-    let lr = crate::equivalence::run_lean(&f1, true, None);
-    res.insert("infer_seconds".into(), json!(lr.secs));
-    let Some(verdict) = crate::equivalence::rel_line(&lr.out, "verdict") else {
-        res.insert("verdict".into(), json!("lean-error"));
-        res.insert(
-            "error".into(),
-            json!(crate::equivalence::lean_diagnostic(&lr.out)),
-        );
+    let Some((lr, ok)) = crate::equivalence::search_module(
+        &tmp.join("Approx1.lean"),
+        &stage1,
+        "infer_seconds",
+        res,
+    )?
+    else {
         return Ok(2);
     };
-    let ok = verdict.trim() == "true";
     // the least bound the check accepts (to within 2^-12, `minEps`): a report, not a proof
     if let Some(b) = crate::equivalence::rel_line(&lr.out, "bound") {
         if let Some((n, d)) = b.trim().split_once('/') {
@@ -575,37 +570,22 @@ pub fn run(
         "{header}def spec : ISA.AArch64.Rel.Approx.ASpec := {spec}\n\
          def hint : Option ISA.AArch64.Rel.Approx.AHint := {hint}\n{thms}\nend RelCheck\n"
     );
-    let f2 = tmp.join("Stage2.lean");
-    let evidence = Evidence {
-        theorem: APPROX_EQUIV,
-        policy: crate::equivalence::relational_policy(o.kernel),
-    };
-    std::fs::write(&f2, evidence.module(&module)).map_err(|e| e.to_string())?;
-    let lr = crate::equivalence::run_lean(&f2, !o.kernel, None);
-    res.insert("kernel_seconds".into(), json!(lr.secs));
-    let errs = crate::equivalence::errors(&lr.out);
-    let axs = evidence.report(&lr).filter(|a| !a.is_empty());
-    res.insert(
-        "mode".into(),
-        json!(if o.kernel { "kernel" } else { "native" }),
-    );
-    let mut ax_list = axs.clone().unwrap_or_default();
-    ax_list.sort();
-    ax_list.dedup();
-    res.insert("axioms".into(), json!(ax_list));
-    let good = evidence.accepts(&lr, axs.as_deref()) && errs.is_empty();
+    let p = crate::equivalence::prove_module(
+        &module,
+        APPROX_EQUIV,
+        crate::equivalence::relational_policy(o.kernel),
+        o.kernel,
+        tmp,
+        res,
+    )?;
     res.insert(
         "proof".into(),
-        json!(if good { "approx-partial" } else { "failed" }),
+        json!(if p.good { "approx-partial" } else { "failed" }),
     );
-    res.insert("module".into(), json!(f2.to_string_lossy()));
-    if let Some(e) = errs.first() {
-        res.insert("error".into(), json!(e));
-    }
-    Ok(if good {
+    Ok(if p.good {
         0
     } else {
-        crate::equivalence::record_proof_failure(res, &lr, axs.as_deref())
+        crate::equivalence::record_proof_failure(res, &p.run, p.audit.as_deref())
     })
 }
 

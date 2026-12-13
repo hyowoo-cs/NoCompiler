@@ -18,7 +18,6 @@ pub mod inference;
 pub(crate) mod search;
 
 use crate::certificate::CertRegisters;
-use nocompiler_proof::axioms::Evidence;
 use serde_json::{Map, Value, json};
 use std::path::Path;
 
@@ -309,30 +308,14 @@ theorem total_equiv_left (T : Typed.TokEnv) (s : Arm64.State) (a : Logic.Val × 
         crate::equivalence::TOTAL_EQUIV
     };
     let module = format!("{head}{thms}\nend RelCheck\n");
-    let f2 = tmp.join("Stage2.lean");
-    let evidence = Evidence {
-        theorem,
-        // a native proof's hand-proved goals may use bv_decide
-        policy: if hand && !o.kernel {
-            nocompiler_proof::axioms::AxiomPolicy::Native(&["native_decide", "bv_decide"])
-        } else {
-            crate::equivalence::relational_policy(o.kernel)
-        },
+    // a native proof's hand-proved goals may use bv_decide
+    let policy = if hand && !o.kernel {
+        nocompiler_proof::axioms::AxiomPolicy::Native(&["native_decide", "bv_decide"])
+    } else {
+        crate::equivalence::relational_policy(o.kernel)
     };
-    std::fs::write(&f2, evidence.module(&module)).map_err(|e| e.to_string())?;
-    let lr = crate::equivalence::run_lean(&f2, !o.kernel, None);
-    res.insert("kernel_seconds".into(), json!(lr.secs));
-    let errs = crate::equivalence::errors(&lr.out);
-    let axs = evidence.report(&lr).filter(|a| !a.is_empty());
-    res.insert(
-        "mode".into(),
-        json!(if o.kernel { "kernel" } else { "native" }),
-    );
-    let mut ax_list = axs.clone().unwrap_or_default();
-    ax_list.sort();
-    ax_list.dedup();
-    res.insert("axioms".into(), json!(ax_list));
-    let good = evidence.accepts(&lr, axs.as_deref()) && errs.is_empty();
+    let p = crate::equivalence::prove_module(&module, theorem, policy, o.kernel, tmp, res)?;
+    let good = p.good;
     res.insert(
         "proof".into(),
         json!(if !good {
@@ -345,14 +328,10 @@ theorem total_equiv_left (T : Typed.TokEnv) (s : Arm64.State) (a : Logic.Val × 
             "partial"
         }),
     );
-    res.insert("module".into(), json!(f2.to_string_lossy()));
-    if let Some(e) = errs.first() {
-        res.insert("error".into(), json!(e));
-    }
     Ok(if good {
         0
     } else {
-        crate::equivalence::record_proof_failure(res, &lr, axs.as_deref())
+        crate::equivalence::record_proof_failure(res, &p.run, p.audit.as_deref())
     })
 }
 
@@ -457,45 +436,30 @@ end RelCheck
 ",
         header(l, r)
     );
-    let f2 = tmp.join("Stage2.lean");
-    let theorem = crate::equivalence::PARTIAL_EQUIV;
-    let evidence = Evidence {
-        theorem,
-        policy: crate::equivalence::relational_policy(o.kernel),
-    };
-    std::fs::write(&f2, evidence.module(&stage2)).map_err(|e| e.to_string())?;
-    let lr = crate::equivalence::run_lean(&f2, !o.kernel, None);
-    res.insert("kernel_seconds".into(), json!(lr.secs));
-    let errs = crate::equivalence::errors(&lr.out);
-    let axs = evidence.report(&lr).filter(|a| !a.is_empty());
-    let mut ax_list = axs.clone().unwrap_or_default();
-    ax_list.sort();
-    ax_list.dedup();
-    res.insert("axioms".into(), json!(ax_list));
-    res.insert(
-        "mode".into(),
-        json!(if o.kernel { "kernel" } else { "native" }),
-    );
+    let p = crate::equivalence::prove_module(
+        &stage2,
+        crate::equivalence::PARTIAL_EQUIV,
+        crate::equivalence::relational_policy(o.kernel),
+        o.kernel,
+        tmp,
+        res,
+    )?;
+    let good = p.good;
     res.insert("checker".into(), json!("dag"));
     res.insert("regions".into(), json!(regs));
     res.insert("zone".into(), json!(zone));
-    res.insert("module".into(), json!(f2.to_string_lossy()));
-    let good = evidence.accepts(&lr, axs.as_deref()) && errs.is_empty();
     res.insert(
         "proof".into(),
         json!(if good { "partial" } else { "failed" }),
     );
-    if let Some(e) = errs.first() {
-        res.insert("error".into(), json!(e));
-    }
     if good {
         res.insert("verdict".into(), json!("accept"));
         Ok(Some(0))
     } else {
         Ok(Some(crate::equivalence::record_proof_failure(
             res,
-            &lr,
-            axs.as_deref(),
+            &p.run,
+            p.audit.as_deref(),
         )))
     }
 }
@@ -823,22 +787,20 @@ end RelCheck
                 "pure ()"
             },
         );
-        let f1 = tmp.join("Stage1.lean");
-        std::fs::write(&f1, &stage1).map_err(|e| e.to_string())?;
-        let lr = crate::equivalence::run_lean(&f1, true, None);
-        res.insert("infer_seconds".into(), json!(lr.secs));
+        let Some((lr, ok)) = crate::equivalence::search_module(
+            &tmp.join("Stage1.lean"),
+            &stage1,
+            "infer_seconds",
+            res,
+        )?
+        else {
+            return Ok(2);
+        };
         if let Some(ns) =
             crate::equivalence::rel_line(&lr.out, "search_ns").and_then(|s| s.parse::<u64>().ok())
         {
             res.insert("lean_search_seconds".into(), json!(ns as f64 / 1e9));
         }
-        let Some(verdict) = crate::equivalence::rel_line(&lr.out, "verdict") else {
-            let err = crate::equivalence::lean_diagnostic(&lr.out);
-            res.insert("verdict".into(), json!("lean-error"));
-            res.insert("error".into(), json!(err));
-            return Ok(2);
-        };
-        let ok = verdict.trim() == "true";
         // a named proof that does not state its goal (or does not check) is an error
         if in_head > 0 {
             let errs = crate::equivalence::errors(&lr.out);

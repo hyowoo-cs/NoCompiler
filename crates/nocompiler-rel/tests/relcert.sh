@@ -108,5 +108,25 @@ done
 printf 'cut L .nowhere R .nowhere\n  L a0 = (\n' > "$TMP/bad.txt"
 if cert lean "$TMP/bad.txt" > /dev/null 2>&1; then fail "malformed text accepted"; else ok=$((ok + 1)); fi
 
+# `--pre` is read in the certificate notation on every ISA (src/certificate/mod.rs `pre_term`): a
+# malformed fact or an unknown register is invalid input (exit 3) before any Lean job
+EQ=$ROOT/examples/equivalence
+for pre in 'a1 <u' 'q9 <u 2**32'; do
+    out=$(timeout "$CASE" "$BIN" check "$EQ/sum.s" "$EQ/sum_endptr.s" --pre "$pre" 2> /dev/null)
+    rc=$?
+    if [ $rc -eq 3 ] && jq -e '.status == "invalid-input" and (.error | startswith("--pre"))' \
+        <<< "$out" > /dev/null 2>&1; then
+        ok=$((ok + 1))
+    else
+        fail "RV64 --pre '$pre': exit $rc, $out"
+    fi
+done
+for pair in "$EQ/a64/sum.s $EQ/a64/sum_idx.s" "--target thumb $EQ/thumb/tail_loop.s:tail_l $EQ/thumb/tail_loop.s:tail_r"; do
+    # shellcheck disable=SC2086
+    out=$(timeout "$CASE" "$BIN" check $pair --pre 'a1 <u' 2> /dev/null)
+    rc=$?
+    if [ $rc -eq 3 ]; then ok=$((ok + 1)); else fail "--pre on $pair: exit $rc, $out"; fi
+done
+
 echo "relcert: $ok ok, $bad failed in ${SECONDS}s"
 [ $bad -eq 0 ]

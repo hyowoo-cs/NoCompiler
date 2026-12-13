@@ -30,11 +30,14 @@ pub enum ProofCommand {
     /// obligation a hand proof gives; one file (`-o`); or the program's modules (`--modules`).
     Export(Box<ExportArgs>),
     /// Check that FILE proves THEOREM (about ELF:FUNC with --for), with only the allowed axioms.
+    #[command(after_help = nocompiler_proof::axioms::KERNEL_ONLY_HELP)]
     Check(CheckArgs),
     /// Report what the audit finds in a proof file: axioms, untrusted modules, violations.
+    #[command(after_help = nocompiler_proof::axioms::KERNEL_ONLY_HELP)]
     Inspect(InspectArgs),
     /// Check a certificate module (`safe prove --certs`) in separate Lean processes: the record,
     /// each part, then the final theorems, each compiled alone into OUTDIR.
+    #[command(after_help = nocompiler_proof::axioms::KERNEL_ONLY_HELP)]
     Replay(ReplayArgs),
 }
 

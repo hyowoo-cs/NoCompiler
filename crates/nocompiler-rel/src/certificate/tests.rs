@@ -227,6 +227,23 @@ fn lean_terms() {
     );
 }
 
+#[test]
+fn pre_terms() {
+    // `--pre`: the certificate notation on every ISA, a parenthesized Lean term as it is
+    for (isa, fact) in [
+        (Target::Riscv64, "a1 <u 2**32"),
+        (Target::Aarch64, "x1 <=u 64"),
+        (Target::Thumb, "r1 <u 16"),
+    ] {
+        let t = pre_term(fact, isa).unwrap();
+        assert!(t.starts_with('('), "{t}");
+        assert_eq!(explain_text(isa, &t), fact);
+    }
+    let lean = "(.br .bltu (.var 11) (.lit 0x100000000#64))";
+    assert_eq!(pre_term(lean, Target::Riscv64).unwrap(), lean);
+    assert!(pre_term("a1 <u", Target::Riscv64).is_err());
+}
+
 /// The `reorder` block of `Tests/Rel/Reorder/Basic.lean` (forward vs backward `out[i] = in[i] + 1`):
 /// the Lean test checks this literal (`RC`), so the two stay in sync.
 pub(crate) const REORDER_SRC: &str = "\

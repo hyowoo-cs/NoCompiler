@@ -3,7 +3,8 @@ import NoCompiler.ISA.AArch64.Rel.Main
 /-!
 # AArch64 relational checker with goals proved by hand
 
-`checkVH`: `checkV` (refutations from the table, `TableOk` checked apart) where the conditions in
+`checkH`: `check` (the search's refutations) where the conditions in `hs` are also refuted (the
+goals `prove` collects and `--lemmas` supplies). `checkVH`: `checkV` (refutations from the table, `TableOk` checked apart) where the conditions in
 `hs : HandRefs` (literal lists no environment satisfies, proved in Lean: `HandOk hs`) are also
 refuted, as RV64's `Rel.checkVH` (`decH`). `nocompiler_equiv X assuming hs` uses it on AArch64
 (`Tactic/AArch64.lean`).
@@ -20,5 +21,14 @@ theorem checkVH_sound {cL cR : Code} {DL DR : Dom} {eL eR : Word} {X : Cert} {hs
     (h : checkVH cL DL eL cR DR eR X hs = true) (ht : TableOk X.table) (hh : HandOk hs) :
     PartialEquiv cL DL eL cR DR eR (Pre X) (obsOf X) :=
   checkWith_sound (decH_sound hh (refutesV_sound ht)) h
+
+def checkH (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) (X : Cert)
+    (hs : HandRefs) : Bool :=
+  NoCompiler.Rel.Gen.checkWith isa (decH hs (refutesT X.table X.search)) preservedRegs cL DL eL cR DR eR X
+
+theorem checkH_sound {cL cR : Code} {DL DR : Dom} {eL eR : Word} {X : Cert} {hs : HandRefs}
+    (h : checkH cL DL eL cR DR eR X hs = true) (hh : HandOk hs) :
+    PartialEquiv cL DL eL cR DR eR (Pre X) (obsOf X) :=
+  checkWith_sound (decH_sound hh (refutesT_sound X.table X.search)) h
 
 end NoCompiler.ISA.AArch64.Rel

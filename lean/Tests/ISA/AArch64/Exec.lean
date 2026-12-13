@@ -44,7 +44,9 @@ Commands (numbers are hexadecimal without prefix):
                         noprint REPR, or none
   extdecode W           answers: up (upstream decodes it), ext ASM (the extension layer), or none
   extexec W             apply the extension's execution of W to the state (no profile); answers ok
-  extmut K W            as extexec, with mutant K of the dot product semantics (1 signedness
+  extmut K W            as extexec, with mutant K of the semantics (multiply by element: 1
+                        signedness, 2 next element, 3 `2` forms on the low half, 4 upper half
+                        kept; dot product: 1 signedness
                         flipped, 2 the wrong bytes of Vm, 3 the upper half kept): the mutation check
   crcmut K W            apply a mutant of upstream's CRC32/CRC32C semantics to the state (1 the
                         other polynomial, 2 the next wider data size); answers ok: the mutation
@@ -332,7 +334,23 @@ def M.exec (m : M) (ws : List String) : Except String (M × Option String) := do
           if d.q then t
           else t.writeVReg128 d.rd ((old.extractLsb' 64 64) ++ (t.readVReg128 d.rd).extractLsb' 0 64)
       pure ({ m with s := s' }, some "ok")
-    | _ => throw "not a dot product instruction"
+    | some (.inr (.mulElem d)) =>
+      -- 1 signedness of the long forms flipped, 2 the next element of Vm, 3 the `2` forms
+      -- reading the low half of Vn, 4 the 64-bit forms keeping the upper half of Vd
+      let s := m.s
+      let s' := match k with
+        | 1 => NoCompiler.ISA.AArch64.Ext.MulElem.exec { d with unsigned := !d.unsigned } s
+        | 2 =>
+          let j : Fin 8 := ⟨(d.index.val + 1) % (if d.wide then 4 else 8), by split <;> omega⟩
+          NoCompiler.ISA.AArch64.Ext.MulElem.exec { d with index := j } s
+        | 3 => NoCompiler.ISA.AArch64.Ext.MulElem.exec (if d.long then { d with q := false } else d) s
+        | _ =>
+          let old := s.readVReg128 d.rd
+          let t := NoCompiler.ISA.AArch64.Ext.MulElem.exec d s
+          if d.q || d.long then t
+          else t.writeVReg128 d.rd ((old.extractLsb' 64 64) ++ (t.readVReg128 d.rd).extractLsb' 0 64)
+      pure ({ m with s := s' }, some "ok")
+    | _ => throw "not an extension instruction"
   | ["crcmut", k, w] => do
     -- deliberately wrong semantics, for the crc32 differential test's mutation check only
     let k ← num k; let w ← num w

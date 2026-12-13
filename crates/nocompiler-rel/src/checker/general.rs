@@ -185,6 +185,12 @@ pub(crate) fn goals_head(head: &str, goals: &[GoalItem]) -> Result<String, Strin
         }
     }
     let mut imports: Vec<String> = GOAL_IMPORTS.iter().map(|x| x.to_string()).collect();
+    // the RV64 namespaces exist only in an RV64 module
+    let opens = if head.contains("import NoCompiler.ISA.RV64") {
+        "open NoCompiler NoCompiler.ISA.RV64 NoCompiler.Rel NoCompiler.ISA.RV64.Rel"
+    } else {
+        "open NoCompiler NoCompiler.Rel"
+    };
     let mut bodies = String::new();
     for (i, f) in files.iter().enumerate() {
         let src = std::fs::read_to_string(f).map_err(|e| format!("{f}: {e}"))?;
@@ -201,7 +207,7 @@ pub(crate) fn goals_head(head: &str, goals: &[GoalItem]) -> Result<String, Strin
             }
         }
         bodies.push_str(&format!(
-            "namespace RelGoalProof{i}\nopen NoCompiler NoCompiler.ISA.RV64 NoCompiler.Rel NoCompiler.ISA.RV64.Rel\n{body}\nend RelGoalProof{i}\n\n"
+            "namespace RelGoalProof{i}\n{opens}\n{body}\nend RelGoalProof{i}\n\n"
         ));
     }
     let autos: Vec<&str> = goals
@@ -212,10 +218,7 @@ pub(crate) fn goals_head(head: &str, goals: &[GoalItem]) -> Result<String, Strin
         })
         .collect();
     if !autos.is_empty() {
-        bodies.push_str(&format!(
-            "section\nopen NoCompiler NoCompiler.ISA.RV64 NoCompiler.Rel NoCompiler.ISA.RV64.Rel\n{}\nend\n\n",
-            autos.join("\n")
-        ));
+        bodies.push_str(&format!("section\n{opens}\n{}\nend\n\n", autos.join("\n")));
     }
     let mut defs =
         String::from("\n-- goals proved by hand (docs/implementation/relational-checker.md)\n");
@@ -290,7 +293,7 @@ pub(crate) fn write_goal_files(
         "`(proof lean FILE THEOREM)`; a goal may drop literals (it then settles every path that".into(),
         "contains the rest). `prove … --lemmas goals.lem` checks that each theorem states its goal. -/".into(),
         String::new(),
-        "open NoCompiler NoCompiler.ISA.RV64 NoCompiler.Rel NoCompiler.ISA.RV64.Rel".into(),
+        "open NoCompiler NoCompiler.Rel".into(),
         String::new(),
     ];
     for g in goals {

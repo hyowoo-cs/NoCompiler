@@ -52,7 +52,7 @@ Native evaluation is sound only for definitions whose compiled code is their def
 | Lean kernel | ✓ | ✓ | ✓ | — |
 | Lean compiler (native mode) | ✓ | ✓ | ✓ | — |
 | Instruction decoding | own decoder | vendored DeepMind Arm model, unmodified | own decoder | RV64: `decode_encode` proved, compared with llvm-mc over a word sweep. AArch64: upstream's proofs and differential tests (LLVM, Unicorn, Sail). Thumb-2: compared with llvm-mc and an independent audit ([audit](audit/thumb2-isa.md)) |
-| Instruction semantics | own model (RV64IM + Zba + Zbb, compressed) | vendored model; a small extension layer (dot product) of its own | own model | tested, not proved: random programs against QEMU and the Sail emulator (RV64), QEMU and LLVM (AArch64 extension, Thumb-2) |
+| Instruction semantics | own model (RV64IM + Zba + Zbb, compressed) | vendored model; a small extension layer (dot product, integer multiply by element) of its own | own model | tested, not proved: random programs against QEMU and the Sail emulator (RV64), QEMU and LLVM (AArch64 extension, Thumb-2) |
 | The machine step | fetch, decode, execute or system call | `HwStepUp` = upstream's `Arm64.Step` without hooks (proved equal against a pinned upstream) | `ISA.Armv7EM.Step` | by reading |
 | System-call model | Linux `read`/`write`/`exit` with a trace | `SysContract`, Linux an instance | none | by reading ([memory-safety.md](specification/memory-safety.md)) |
 | Result definitions | `Reach`, `Exec`, `Spec`, `VerifiedImg`, ⟦σ⟧ (`Meets`), `PartialEquiv`, `TotalRefine` | same shape | same shape | by reading ([specification/](specification/memory-safety.md)) |

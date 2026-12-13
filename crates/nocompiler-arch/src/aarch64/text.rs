@@ -79,7 +79,11 @@ fn mem(out: &mut String, m: Mem, _style: Style) {
     match m.mode {
         AddrMode::PostIndex => {
             out.push_str("], ");
-            count(out, m.disp);
+            // Structure loads and stores step by a register.
+            match m.index {
+                Some((ix, ..)) => reg(out, ix),
+                None => count(out, m.disp),
+            }
         }
         AddrMode::Offset | AddrMode::PreIndex => {
             if let Some((ix, ext, amount)) = m.index {
@@ -219,6 +223,16 @@ pub fn format(i: &Insn, style: Style) -> String {
                 let v = if narrow { v as i32 as i64 } else { v };
                 let _ = write!(out, "#{v}");
             }
+            // A single-lane transfer names its lane after the list: `{v0.h}[3]`.
+            Operand::VectorLane(v, width, index) if i.mnemonic == "ld1" || i.mnemonic == "st1" => {
+                let letter = match width {
+                    Width::W8 => 'b',
+                    Width::W16 => 'h',
+                    Width::W32 => 's',
+                    _ => 'd',
+                };
+                let _ = write!(out, "{{v{v}.{letter}}}[{index}]");
+            }
             _ => operand(&mut out, op, style),
         }
     }
@@ -278,6 +292,37 @@ mod tests {
             Style::default(),
         );
         assert_eq!(s, "[sp], #16");
+    }
+
+    #[test]
+    fn single_lane_loads_match_llvm() {
+        // `llvm-objdump` text, spaces inside the braces dropped.
+        let cases = [
+            (0x0d40_0020u32, "ld1\t{v0.b}[0], [x1]"),
+            (0x4d40_1c43, "ld1\t{v3.b}[15], [x2]"),
+            (0x0d40_5825, "ld1\t{v5.h}[3], [x1]"),
+            (0x4d40_5be5, "ld1\t{v5.h}[7], [sp]"),
+            (0x0d40_9127, "ld1\t{v7.s}[1], [x9]"),
+            (0x4ddf_9127, "ld1\t{v7.s}[3], [x9], #4"),
+            (0x4dc4_847f, "ld1\t{v31.d}[1], [x3], x4"),
+            (0x4ddf_04a2, "ld1\t{v2.b}[9], [x5], #1"),
+        ];
+        for (w, want) in cases {
+            let Some(i) = super::super::decode(&w.to_le_bytes(), Addr::new(0)) else {
+                panic!("{w:#x} does not decode")
+            };
+            assert_eq!(
+                format(
+                    &i,
+                    Style {
+                        llvm: true,
+                        ..Style::default()
+                    }
+                ),
+                want,
+                "{w:#x}"
+            );
+        }
     }
 
     #[test]

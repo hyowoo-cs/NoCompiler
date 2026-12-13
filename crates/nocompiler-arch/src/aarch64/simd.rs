@@ -166,6 +166,38 @@ pub fn decode(w: u32, addr: Addr) -> Option<Insn> {
         return Some(i);
     }
 
+    // LD1 of one lane: the other lanes keep what they held.
+    if w & 0xbfdf_0000 == 0x0d40_0000 || w & 0xbfe0_0000 == 0x0dc0_0000 {
+        let q = bits(w, 30, 30);
+        let s = bits(w, 12, 12);
+        let size = bits(w, 11, 10);
+        let (width, index, bytes) = match (bits(w, 15, 13), size, s) {
+            (0b000, _, _) => (Width::W8, (q << 3) | (s << 2) | size, 1u64),
+            (0b010, 0b00 | 0b10, _) => (Width::W16, (q << 2) | (s << 1) | (size >> 1), 2),
+            (0b100, 0b00, _) => (Width::W32, (q << 1) | s, 4),
+            (0b100, 0b01, 0) => (Width::W64, q, 8),
+            _ => return None,
+        };
+        let post = bits(w, 23, 23) != 0;
+        let rm = bits(w, 20, 16);
+        let mut i = ins(addr, "ld1");
+        i.push(Operand::VectorLane(bits(w, 4, 0) as u8, width, index as u8));
+        i.push(Operand::Mem(Mem {
+            seg: None,
+            base: Some(super::rsp_for(bits(w, 9, 5))),
+            index: (post && rm != 31)
+                .then(|| (super::gpr_for(rm, true), crate::insn::Extend::Lsl, 0)),
+            disp: if post && rm == 31 { bytes as i64 } else { 0 },
+            mode: if post {
+                AddrMode::PostIndex
+            } else {
+                AddrMode::Offset
+            },
+            size: bytes,
+        }));
+        return Some(i);
+    }
+
     // Load and store of multiple structures.
     if w & 0xBFBF_0000 == 0x0C00_0000 || w & 0xBFA0_0000 == 0x0C80_0000 {
         return load_store_structures(w, addr);
@@ -458,6 +490,11 @@ fn shift_immediate(w: u32, addr: Addr) -> Option<Insn> {
         (0b10000, 0) => ("shrn", right, true),
         (0b10000, 1) => ("sqshrun", right, true),
         (0b10001, 0) => ("rshrn", right, true),
+        (0b10001, 1) => ("sqrshrun", right, true),
+        (0b10010, 0) => ("sqshrn", right, true),
+        (0b10010, 1) => ("uqshrn", right, true),
+        (0b10011, 0) => ("sqrshrn", right, true),
+        (0b10011, 1) => ("uqrshrn", right, true),
         (0b10100, 0) => ("sshll", left, true),
         (0b10100, 1) => ("ushll", left, true),
         _ => return None,
@@ -472,13 +509,28 @@ fn shift_immediate(w: u32, addr: Addr) -> Option<Insn> {
         (other, _, _) => other,
     };
     let extend = matches!(mnem, "sxtl" | "sxtl2" | "uxtl" | "uxtl2");
+    // A narrowing shift writing the upper half of its destination is spelled
+    // with a trailing `2`, as is a lengthening one reading the upper half.
+    let mnem: &'static str = match (mnem, q) {
+        ("shrn", 1) => "shrn2",
+        ("rshrn", 1) => "rshrn2",
+        ("sqshrun", 1) => "sqshrun2",
+        ("sqrshrun", 1) => "sqrshrun2",
+        ("sqshrn", 1) => "sqshrn2",
+        ("uqshrn", 1) => "uqshrn2",
+        ("sqrshrn", 1) => "sqrshrn2",
+        ("uqrshrn", 1) => "uqrshrn2",
+        ("sshll", 1) => "sshll2",
+        ("ushll", 1) => "ushll2",
+        (other, _) => other,
+    };
 
     let mut i = ins(addr, mnem);
     if narrow {
         // A narrowing shift writes half-width lanes and reads full ones; a
         // lengthening one does the reverse.
         let wide = wide_lanes(size)?;
-        if mnem.ends_with("shll") || extend {
+        if mnem.trim_end_matches('2').ends_with("shll") || extend {
             i.push(v(rd, wide));
             i.push(v(rn, lanes(size, q)?));
         } else {
@@ -641,6 +693,14 @@ fn three_different(w: u32, addr: Addr) -> Option<Insn> {
         (0b0000, 0, 1) => "saddl2",
         (0b0000, 1, 0) => "uaddl",
         (0b0000, 1, 1) => "uaddl2",
+        (0b0001, 0, 0) => "saddw",
+        (0b0001, 0, 1) => "saddw2",
+        (0b0001, 1, 0) => "uaddw",
+        (0b0001, 1, 1) => "uaddw2",
+        (0b0011, 0, 0) => "ssubw",
+        (0b0011, 0, 1) => "ssubw2",
+        (0b0011, 1, 0) => "usubw",
+        (0b0011, 1, 1) => "usubw2",
         (0b0010, 0, 0) => "ssubl",
         (0b0010, 0, 1) => "ssubl2",
         (0b0010, 1, 0) => "usubl",
@@ -665,7 +725,9 @@ fn three_different(w: u32, addr: Addr) -> Option<Insn> {
     let wide = wide_lanes(size)?;
     let mut i = ins(addr, mnem);
     i.push(v(rd, wide));
-    i.push(v(rn, narrow));
+    // The wide forms read a wide first operand.
+    let wide_first = matches!(opcode, 0b0001 | 0b0011);
+    i.push(v(rn, if wide_first { wide } else { narrow }));
     i.push(v(rm, narrow));
     Some(i)
 }

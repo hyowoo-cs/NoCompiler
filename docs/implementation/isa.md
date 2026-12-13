@@ -81,13 +81,14 @@ All of these lower to micro-operations, with the three lowering obligations prov
 
 ### 2.2 The extension layer
 
-It adds instruction families upstream lacks (currently dot product, `SDOT` / `UDOT`) without changing
+It adds instruction families upstream lacks (currently dot product, `SDOT` / `UDOT`, and integer
+multiply by element, `MUL` / `MLA` / `MLS` / `SMULL` / `UMLAL` … `Vm.h[i]` / `Vm.s[i]`) without changing
 upstream:
 
 - It decodes only words upstream does not decode, so no upstream word changes meaning.
 - A second step constructor, `Step.ext`, steps an extension instruction under the same conditions as upstream
   ones. The hardware step runs the extension's execution on an extension word.
-- Each instruction declares its memory access (dot product is pure). A family without one does not step, so
+- Each instruction declares its memory access (both families are pure). A family without one does not step, so
   code using it is rejected.
 
 **Dot product.** Each 32-bit lane of `Vd` gets the sum of four byte products, added modulo `2^32`, signed or
@@ -98,6 +99,20 @@ unsigned, vector or by-element. The 64-bit form zeroes the upper half. Testing:
 - three deliberately wrong semantics, each of which must disagree with QEMU.
 
 Assemble with `+dotprod`.
+
+**Multiply by element.** `MUL`, `MLA`, `MLS` (`.4h`/`.8h`/`.2s`/`.4s`) multiply each lane by one lane of
+`Vm` modulo the lane width, then set, add or subtract; the 64-bit forms zero the upper half. The long
+forms `SMULL`/`UMULL`, `SMLAL`/`UMLAL`, `SMLSL`/`UMLSL` and their `2` forms widen the low (or, for `2`,
+high) half of `Vn` signed or unsigned, giving `.4s` from `.h` and `.2d` from `.s`. `Vm` is `v0`–`v15` for
+`.h` (index 0–7) and `v0`–`v31` for `.s` (index 0–3). The saturating doubling and floating-point forms of
+the class are not included. Testing as for dot product:
+
+- against QEMU on every variant (all forms, arrangements and indices, register extremes);
+- the decoder against LLVM, including every single-bit flip of each word;
+- four deliberately wrong semantics (signedness, the element, the half of `Vn`, the upper half of
+  `Vd`), each of which must disagree with QEMU.
+
+Part of base Armv8.0 AdvSIMD; no extra assembler flag.
 
 ### 2.3 Memory model
 

@@ -22,6 +22,11 @@ theorem ext_sound {f : Fn} {E : Env} {S : Ty} {s : Arm64.State} {ι : Val} {k : 
     · show (NoCompiler.ISA.AArch64.Ext.Dot.exec d s).pc = _
       simp only [NoCompiler.ISA.AArch64.Ext.Dot.exec, State.advancePC, State.writeVReg128]; rw [hpc, pcOf_succ]
     · exact (h.writeVRegM d.rd _).advancePC
+  | mulElem d =>
+    refine ⟨_, List.mem_singleton_self _, ?_, ?_⟩
+    · show (NoCompiler.ISA.AArch64.Ext.MulElem.exec d s).pc = _
+      simp only [NoCompiler.ISA.AArch64.Ext.MulElem.exec, State.advancePC, State.writeVReg128]; rw [hpc, pcOf_succ]
+    · exact (h.writeVRegM d.rd _).advancePC
 
 theorem spans_before {f : Fn} (hst : f.structOk = true) : f.spans.Pairwise Core.Span.Before := by
   obtain ⟨-, -, -, -, -, -, hpw, -⟩ := structOk_spec hst

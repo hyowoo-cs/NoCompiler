@@ -47,7 +47,7 @@ precompileModules = true
 [[lean_lib]]
 name = "AArch64Extensions"
 srcDir = "isa/aarch64"
-roots = ["NoCompiler.ISA.AArch64.Ext.Dot", "NoCompiler.ISA.AArch64.Ext.Instr"]
+roots = ["NoCompiler.ISA.AArch64.Ext.Dot", "NoCompiler.ISA.AArch64.Ext.MulElem", "NoCompiler.ISA.AArch64.Ext.Instr"]
 precompileModules = true
 
 # Fixture bytes are read by the Lean elaborator. Include them in Lake's

@@ -1,0 +1,11 @@
+# NV12_NV12_320_240_640_480 bilinear (SURVEY_METHOD=linear SURVEY_MAXTAPS=2 = videoconvertscale's default; FRAMES=10)
+   1540800  20.6% libgstvideo-1.0.so.0.2810.0 _backup_video_orc_resample_h_2tap_1u8_lq
+   1315358  17.6% (jit/other) 
+    777601  10.4% libgstvideo-1.0.so.0.2810.0 video_scale_h_ntap_u8
+    124548   1.7% libgstvideo-1.0.so.0.2810.0 gst_video_scaler_2d
+     21609   0.3% libgstvideo-1.0.so.0.2810.0 video_orc_resample_v_2tap_u8_lq
+     20284   0.3% libgstvideo-1.0.so.0.2810.0 gst_video_resampler_init
+     16762   0.2% libgstvideo-1.0.so.0.2810.0 make_s16_taps
+     14402   0.2% libgstvideo-1.0.so.0.2810.0 video_scale_v_2tap_u8
+      7209   0.1% libgstvideo-1.0.so.0.2810.0 video_orc_resample_h_2tap_1u8_lq
+      3609   0.0% libgstvideo-1.0.so.0.2810.0 video_orc_resample_h_2tap_u8_lq

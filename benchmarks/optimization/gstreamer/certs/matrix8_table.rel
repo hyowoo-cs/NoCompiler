@@ -1,0 +1,37 @@
+# video_converter_matrix8_table: original (reloads data->t_r/t_g/t_b every pixel) vs the hoist2 candidate
+# (loads them once, advances the pointer before the stores).
+# Precondition: the pixel row [p, p + 4*width) misses data->t_r..t_b, bytes [data + 232, data + 256).
+# One cut at the loop heads (R's pixel pointer is x1 itself); k = byte index (x8), r10 = 4*width as the code computes it (32-bit lsl).
+outs
+zone 0
+sep x0 + 232, 24, x1, lwu(M0, x0 + 192) * 4
+
+cut L video_converter_matrix8_table+0x1c R video_converter_matrix8_table+0x20
+  vars k r10
+  L x0 = x0
+  R x0 = x0
+  L x1 = x1
+  R x1 = x1 + k
+  L x8 = k
+  R x8 = k
+  L x9 = ld(M0, x0 + 256)
+  R x9 = ld(M0, x0 + 256)
+  L x10 = r10
+  R x10 = r10
+  L x11 = x1 + 3 + k
+  R x15 = ld(M1, x0 + 232)
+  R x16 = ld(M1, x0 + 240)
+  R x17 = ld(M1, x0 + 248)
+  L free x12 x13 x14 x15 x16 x17
+  R free x11 x12 x13 x14
+  fact ld(M0, x0 + 232) == ld(M1, x0 + 232)
+  fact ld(M0, x0 + 240) == ld(M1, x0 + 240)
+  fact ld(M0, x0 + 248) == ld(M1, x0 + 248)
+  fact k & 3 == 0
+  fact r10 & 3 == 0
+  fact r10 <=u lwu(M0, x0 + 192) * 4
+  fact k <u lwu(M0, x0 + 192) * 4
+  fact k + 4 <=u lwu(M0, x0 + 192) * 4
+  fact x0 + 256 <=u x1 || x1 + lwu(M0, x0 + 192) * 4 <=u x0 + 232
+  fact x1 <=u x1 + lwu(M0, x0 + 192) * 4
+  fact x0 + 232 <=u x0 + 256

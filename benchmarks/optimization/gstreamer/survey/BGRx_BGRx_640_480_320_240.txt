@@ -1,0 +1,13 @@
+# BGRx_BGRx_640_480_320_240 (FRAMES=10, qemu exec trace TB counts; libgstvideo functions + JIT/other)
+   6177601  40.5% libgstvideo-1.0.so.0.2810.0 video_scale_h_ntap_u8
+   4725732  31.0% (jit/other) 
+     50576   0.3% libgstvideo-1.0.so.0.2810.0 gst_video_scaler_2d
+     36464   0.2% libgstvideo-1.0.so.0.2810.0 make_s16_taps
+     19201   0.1% libgstvideo-1.0.so.0.2810.0 video_scale_v_ntap_u8
+     13596   0.1% libgstvideo-1.0.so.0.2810.0 gst_video_resampler_init
+     11200   0.1% libgstvideo-1.0.so.0.2810.0 get_cubic_tap
+      7209   0.0% libgstvideo-1.0.so.0.2810.0 video_orc_resample_v_multaps4_u8_lq
+      7209   0.0% libgstvideo-1.0.so.0.2810.0 video_orc_resample_v_muladdscaletaps4_u8_lq
+      7209   0.0% libgstvideo-1.0.so.0.2810.0 video_orc_resample_h_multaps3_u8_lq
+      7209   0.0% libgstvideo-1.0.so.0.2810.0 video_orc_resample_h_muladdtaps_u8_lq
+      7209   0.0% libgstvideo-1.0.so.0.2810.0 video_orc_resample_h_muladdscaletaps3_u8_lq

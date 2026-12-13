@@ -1,0 +1,86 @@
+# NoCompiler's own compiled Lean code (AArch64)
+
+The checker's decision procedures run as compiled Lean (`precompileModules`, `native_decide`).
+This benchmark looks at that compiled code: where the time of a real proof goes, what the C that Lean
+emits becomes on AArch64, and which functions can be replaced by faster code with a proof bound to
+the library's bytes.
+
+## Build
+
+[build.sh](build.sh) compiles the C that Lean emitted for the checker modules
+(`lean/.lake/build/ir/NoCompiler/**.c`) for AArch64 with the toolchain's own clang and lake's flags
+(`-O3 -DNDEBUG -fPIC -fvisibility=hidden -ffunction-sections ...`, `--target=aarch64-unknown-linux-gnu`)
+and links them (zig cc, glibc 2.36) against `libleanshared.so` of the aarch64 Lean 4.35.0 release
+(`AARCH64_LEAN`, the release archive streamed through `tar` for `lib/lean/libleanshared.so` and
+`include/` only). The modules: `Machine/Memory/Basic`, `Machine/Word64`, `Machine/Bytes`,
+`Rel/Symbolic/Term`, `Rel/Symbolic/Arithmetic/Norm`. Each function's code is the same as in lake's
+per-module library; they are linked into one `libncself.so`. Drivers run under `qemu-aarch64-static`.
+
+## Survey
+
+**`BitVec 64` is a `Nat` object.** `evalR`, `evalBr`, `evalI` ... call `l_BitVec_add`,
+`l_BitVec_slt`, ... in `libleanshared` (nothing inlined). `BitVec.ofNat` computes `2 ^ 64` with
+`lean_nat_pow` on every operation, and `2 ^ 64` is a big number (scalars are below `2 ^ 63`), so every
+operation allocates; a word `≥ 2 ^ 63` (every negative one) is itself a big number. On the x86 host:
+
+| operation | small operand | operand `≥ 2^63` |
+|---|---|---|
+| `BitVec.add 64` | 89 ns | 245 ns |
+| `BitVec.mul 64` | 91 ns | 241 ns |
+| `BitVec.slt 64` | 162 ns | 289 ns |
+| `uint64` add | 0.4 ns | 0.4 ns |
+
+**Leaves.** Only enum helpers are leaves: `ROp.ctorIdx` (`min tag 29`), `instDecidableEqROp`, the
+other operation enums' `ctorIdx` / `DecidableEq`, `Option` equalities. Every other function calls the
+runtime (`lean_nat_big_*`, `l_BitVec_*`, `lean_dec_ref_cold`, allocation).
+
+**Jump tables.** `evalR`, `evalBr`, `Tm` equality, `ctorIdx`, `nfRop` compile their `switch` to a
+table (`adr`, `ldrb`, `add`, `br`). `equiv prove` rejects them (`unsupported_cfg`): an indirect
+branch other than the return.
+
+**Where a proof's time goes** (no `perf` on the box: `gdb -batch` stack samples of the `lean`
+process while `lake lean` checks a generated module, about one sample per 0.7 s; the innermost
+NoCompiler frame of each busy thread counted):
+
+| module | wall | busy samples | innermost NoCompiler frame |
+|---|---|---|---|
+| liboctomap binding (`Deployed.lean`, 8 MB `.so`) | 49.5 s | 857 | `ELF.Image.le` 249, `Image.byte` 83, `ofLE`/`leOf` 69, checker (`eqUnder`, `norm`, `decTabSub`, `evalR`) about 0 |
+| OctoMap colour v5, level 1 (`Stage2.lean`) | 30 s | 52 | checker 2; imports and `bv_decide` the rest |
+
+`Image.le` and `Image.byte` read `bytes.data[i]?`; `ByteArray.data` builds an `Array UInt8` of the
+whole file in compiled code (`lean_byte_array_data`): 8.0 ms per read of an 8 MiB file.
+
+## Source changes
+
+1. **Fixed** (on main, PR #264): ELF byte reads in place (`ELF.byteAt`,
+   `ByteArray.get!`), theorem statements unchanged. liboctomap binding proof 49.5 s → 13.0 s, a small
+   `.so` binding 2.90 s → 2.52 s.
+2. **Recommended, not done:** `UInt64` (a machine word in compiled code) instead of `BitVec 64` in the
+   evaluator and the normalizer, with a lemma per operation back to `BitVec`: 89–289 ns → under 1 ns
+   per operation, no allocation.
+
+## Jump tables: `ROp.ctorIdx`
+
+`ROp.ctorIdx` (the boxed constructor index, `2·min(tag, 29) + 1`) dispatches through a byte table
+of branch offsets (`cmp; b.hi; adr; ldrb; add; br`, 29 entries at `0x1430b` in the read-only
+segment). [candidates/ROp_ctorIdx_csel.s](candidates/ROp_ctorIdx_csel.s) computes it without the
+table: `and; mov; cmp; csel; lsl; orr; ret`, 7 instructions instead of 13, no load and no indirect
+branch. Written in place at the function's entry (`0x38284`, file offset `0x37284`) of the
+`build.sh` library:
+
+- original `libncself.so` `a3fe1cfcb92e5cb9f196e4ea07bb63095a52015183718936772c282e069de310`
+- patched `27a59fe00591814be30cd4cf5a8eb569965daa322a2d7034993c52f9515838ce` (22 bytes differ)
+
+```
+nocompiler equiv prove ORIG/libncself.so PATCHED/libncself.so --function lp_nocompiler_NoCompiler_ROp_ctorIdx \
+  --in-place --strategy path --infer rust
+```
+
+`proved`: `RelCheck.deployed_equiv` on the two files and `RelCheck.in_place` over
+[0x38284, 0x38398). The checker reads the table out of the file (`nocompiler_analysis::jumptable`)
+and takes its entries as the certificate's precondition (`pre lbu(M0, A) == V`, and `lb`, 58 facts):
+the table's bytes are in memory at their link-time addresses, as `hL`/`hR` say of the code. The
+jump splits into one case per entry; the case of none is refuted with the bound check.
+Axioms: `propext`, `Classical.choice`, `Quot.sound` and the `native_decide` auxiliaries (parse,
+binding, checker). Test: [harness/ctoridx.c](harness/ctoridx.c) under qemu, all 256 tags, the same
+results on both libraries (hash `f9f845ec1dedd1ef`).

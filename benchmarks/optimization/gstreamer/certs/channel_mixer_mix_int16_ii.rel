@@ -1,0 +1,211 @@
+# gst_audio_channel_mixer_mix_int16_interleaved_interleaved: original vs the layout candidate (same loops,
+# loads, stores and registers; the one-channel remainder loop inlined). Four cuts: the frame loop, the
+# output-channel loop, the paired loop and the remainder loop; every live register equal on both sides,
+# sp 48 below the entry (the saved x19..x24 are in the common memory). A fifth cut pairs the left remainder
+# loop's head on the one-channel path with the right's inlined copy. No precondition.
+outs
+zone 0
+
+cut L gst_audio_channel_mixer_mix_int16_interleaved_interleaved+0x44 R gst_audio_channel_mixer_mix_int16_interleaved_interleaved+0x30
+  vars a8 a9 a10 a11 a12 a13 a14 a15
+  L x8 = a8
+  R x8 = a8
+  L x9 = a9
+  R x9 = a9
+  L x10 = a10
+  R x10 = a10
+  L x11 = a11
+  R x11 = a11
+  L x12 = a12
+  R x12 = a12
+  L x13 = a13
+  R x13 = a13
+  L x14 = a14
+  R x14 = a14
+  L x15 = a15
+  R x15 = a15
+  L x0 = x0
+  R x0 = x0
+  L x1 = x1
+  R x1 = x1
+  L x2 = x2
+  R x2 = x2
+  fact a10 <=u 0xffffffff
+  L sp = sp - 48
+  R sp = sp - 48
+  L free x3 x4 x5 x6 x7 x16 x17 x18 x19 x20 x21 x22 x23 x24
+  R free x3 x4 x5 x6 x7 x16 x17 x18 x19 x20 x21 x22 x23 x24
+
+cut L gst_audio_channel_mixer_mix_int16_interleaved_interleaved+0x88 R gst_audio_channel_mixer_mix_int16_interleaved_interleaved+0x44
+  vars a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18
+  L x8 = a8
+  R x8 = a8
+  L x9 = a9
+  R x9 = a9
+  L x10 = a10
+  R x10 = a10
+  L x11 = a11
+  R x11 = a11
+  L x12 = a12
+  R x12 = a12
+  L x13 = a13
+  R x13 = a13
+  L x14 = a14
+  R x14 = a14
+  L x15 = a15
+  R x15 = a15
+  L x16 = a16
+  R x16 = a16
+  L x17 = a17
+  R x17 = a17
+  L x18 = a18
+  R x18 = a18
+  L x0 = x0
+  R x0 = x0
+  L x1 = x1
+  R x1 = x1
+  L x2 = x2
+  R x2 = x2
+  fact a10 <=u 0xffffffff
+  L sp = sp - 48
+  R sp = sp - 48
+  L free x3 x4 x5 x6 x7 x19 x20 x21 x22 x23 x24
+  R free x3 x4 x5 x6 x7 x19 x20 x21 x22 x23 x24
+
+cut L gst_audio_channel_mixer_mix_int16_interleaved_interleaved+0xc4 R gst_audio_channel_mixer_mix_int16_interleaved_interleaved+0xdc
+  vars a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 a20
+  L x3 = a3
+  R x3 = a3
+  L x4 = a4
+  R x4 = a4
+  L x5 = a5
+  R x5 = a5
+  L x6 = a6
+  R x6 = a6
+  L x7 = a7
+  R x7 = a7
+  L x8 = a8
+  R x8 = a8
+  L x9 = a9
+  R x9 = a9
+  L x10 = a10
+  R x10 = a10
+  L x11 = a11
+  R x11 = a11
+  L x12 = a12
+  R x12 = a12
+  L x13 = a13
+  R x13 = a13
+  L x14 = a14
+  R x14 = a14
+  L x15 = a15
+  R x15 = a15
+  L x16 = a16
+  R x16 = a16
+  L x17 = a17
+  R x17 = a17
+  L x18 = a18
+  R x18 = a18
+  L x19 = a19
+  R x19 = a19
+  L x20 = a20
+  R x20 = a20
+  L x0 = x0
+  R x0 = x0
+  L x1 = x1
+  R x1 = x1
+  L x2 = x2
+  R x2 = x2
+  fact a10 <=u 0xffffffff
+  L sp = sp - 48
+  R sp = sp - 48
+  L free x21 x22 x23 x24
+  R free x21 x22 x23 x24
+
+cut L gst_audio_channel_mixer_mix_int16_interleaved_interleaved+0x110 R gst_audio_channel_mixer_mix_int16_interleaved_interleaved+0x128
+  vars a3 a4 a5 a6 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18
+  L x3 = a3
+  R x3 = a3
+  L x4 = a4
+  R x4 = a4
+  L x5 = a5
+  R x5 = a5
+  L x6 = a6
+  R x6 = a6
+  L x8 = a8
+  R x8 = a8
+  L x9 = a9
+  R x9 = a9
+  L x10 = a10
+  R x10 = a10
+  L x11 = a11
+  R x11 = a11
+  L x12 = a12
+  R x12 = a12
+  L x13 = a13
+  R x13 = a13
+  L x14 = a14
+  R x14 = a14
+  L x15 = a15
+  R x15 = a15
+  L x16 = a16
+  R x16 = a16
+  L x17 = a17
+  R x17 = a17
+  L x18 = a18
+  R x18 = a18
+  L x0 = x0
+  R x0 = x0
+  L x1 = x1
+  R x1 = x1
+  L x2 = x2
+  R x2 = x2
+  fact a10 <=u 0xffffffff
+  L sp = sp - 48
+  R sp = sp - 48
+  L free x7 x19 x20 x21 x22 x23 x24
+  R free x7 x19 x20 x21 x22 x23 x24
+
+# one input channel: the left remainder loop (index 0, count 1) against the right's inlined copy
+cut L gst_audio_channel_mixer_mix_int16_interleaved_interleaved+0x110 R gst_audio_channel_mixer_mix_int16_interleaved_interleaved+0x5c
+  vars a3 a4 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18
+  L x3 = a3
+  R x3 = a3
+  L x4 = a4
+  R x4 = a4
+  L x8 = a8
+  R x8 = a8
+  L x9 = a9
+  R x9 = a9
+  L x10 = a10
+  R x10 = a10
+  L x11 = a11
+  R x11 = a11
+  L x12 = a12
+  R x12 = a12
+  L x13 = a13
+  R x13 = a13
+  L x14 = a14
+  R x14 = a14
+  L x15 = a15
+  R x15 = a15
+  L x16 = a16
+  R x16 = a16
+  L x17 = a17
+  R x17 = a17
+  L x18 = a18
+  R x18 = a18
+  L x5 = 0
+  L x6 = 1
+  fact a10 == 1
+  L x0 = x0
+  R x0 = x0
+  L x1 = x1
+  R x1 = x1
+  L x2 = x2
+  R x2 = x2
+  fact a10 <=u 0xffffffff
+  L sp = sp - 48
+  R sp = sp - 48
+  L free x7 x19 x20 x21 x22 x23 x24
+  R free x5 x6 x7 x19 x20 x21 x22 x23 x24

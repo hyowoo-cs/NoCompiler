@@ -1,0 +1,21 @@
+# video_chroma_up_h2_u16: original vs the share candidate (same loads, stores, addresses, loop; the filters
+# share t = a + b + 2). One cut at the loop heads, every loop register equal on both sides; no precondition.
+outs
+zone 0
+
+cut L video_chroma_up_h2_u16+0x1c R video_chroma_up_h2_u16+0x1c
+  vars j n m a b
+  L x1 = x1
+  R x1 = x1
+  L x9 = j
+  R x9 = j
+  L x10 = n
+  R x10 = n
+  L x8 = m
+  R x8 = m
+  L x11 = a
+  R x11 = a
+  L x12 = b
+  R x12 = b
+  L free x0 x2 x13 x14 x15 x16 x17 x18
+  R free x3 x4 x13 x14 x15 x16 x17 x18

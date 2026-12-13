@@ -24,6 +24,10 @@ structure LoopReq where
   arrs : List (Tm × Rat) := []
   /-- The vector register holding the accumulator. -/
   acc : Nat := 0
+  /-- The accumulator's 64-bit lanes on each side (`1`: the low lane; `2`: a `.2d` register,
+      one element per lane per iteration, the other side's loop run twice per iteration). -/
+  lanesL : Nat := 1
+  lanesR : Nat := 1
 
 def ratLean (q : Rat) : String := s!"(({q.num} : Rat) / {q.den})"
 
@@ -31,7 +35,7 @@ def aloopLean (L : ALoop) : String :=
   s!"\{ N := {L.N}, n := {tmLean L.n}, arrs := " ++
   listLean (fun (q : Tm × Rat × Tm × Tm) =>
     s!"({tmLean q.1}, {ratLean q.2.1}, {tmLean q.2.2.1}, {tmLean q.2.2.2})") L.arrs ++
-  s!", c := {L.c}, a := {L.a}, b := {L.b}, m := {ratLean L.m}, d := {ratLean L.d} }"
+  s!", c := {L.c}, as := {L.as}, bs := {L.bs}, u := {L.u}, m := {ratLean L.m}, d := {ratLean L.d} }"
 
 def ASpec.toLean (S : ASpec) : String :=
   s!"\{ dbl := {S.dbl}, rng := " ++
@@ -64,18 +68,16 @@ def stepPins (X : Cert) (C : Cut) (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) 
       fun e => pin C C.carry e.1 e.2.1
   | none => []
 
-/-- One iteration's growths at one end: each accumulator's, their difference's. -/
+/-- One iteration's growths at one end, per element: each side's accumulators', the sums'
+    difference's. -/
 def growth (S : ASpec) (L : ALoop) (C : Cut) (θ : Nat → Option Tm) : Option (Rat × Rat × Rat) := do
-  let ta ← θ L.a
-  let tb ← θ L.b
   let R := loopRng S L C
-  let rA ← restOf S.dbl (.var L.a) ta
-  let rB ← restOf S.dbl (.var L.b) tb
-  let iA ← infer R S.dbl ta
-  let iB ← infer R S.dbl tb
-  let xA ← polyB R rA
-  let xB ← polyB R rB
-  pure (xA + iA.2, xB + iB.2, iA.2 + iB.2)
+  let lA ← lanesOf θ L.as
+  let lB ← lanesOf θ L.bs
+  let (_, gA, eA) ← lanesB R S.dbl lA
+  let (_, gB, eB) ← lanesB R S.dbl lB
+  let u : Rat := L.u
+  pure (gA / u, gB / u, (eA + eB) / u)
 
 def growths (S : ASpec) (L : ALoop) (C : Cut) (ps : List (Nat → Option Tm)) : Option (Rat × Rat) := do
   let gs ← ps.mapM (growth S L C)
@@ -84,11 +86,11 @@ def growths (S : ASpec) (L : ALoop) (C : Cut) (ps : List (Nat → Option Tm)) : 
 /-- The exact inference's cut at the loop's head on each side (the back edge's target: a
     segment from it runs a whole iteration, the comparison and the branch included), with its
     registers and facts (`propose`). -/
-def headCert (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) (base : Cert) :
-    Cert :=
+def headCert (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) (base : Cert)
+    (kL kR : Nat := 1) : Cert :=
   match (loopCands cL DL).head?.bind List.head?, (loopCands cR DR).head?.bind List.head? with
   | some hL, some hR =>
-    let X := { base with cuts := [{ pcL := hL, pcR := hR, mem := 1 }] }
+    let X := { base with cuts := [{ pcL := hL, pcR := hR, kL := kL, kR := kR, mem := 1 }] }
     if endsAlign X cL DL eL cR DR eR then propose cL DL eL cR DR eR X else base
   | _, _ => base
 
@@ -100,22 +102,28 @@ def approxLoop (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (S : ASp
   let C ← some' (match X.cuts with | [C] => some C | _ => none)
     s!"the loop inference found {X.cuts.length} cuts (one expected)"
   let r ← some' (match R.n with | .var r => some r | _ => none) "the trip count is not a register"
-  let c ← some' (regVar C.regsL r) s!"the cut does not bind the trip-count register x{r}"
+  let c ← some' ((regVar C.regsL r).orElse fun _ => regVar C.regsR r)
+    s!"the cut does not bind the trip-count register x{r} to a variable"
   let arrs ← R.arrs.mapM fun q => do
     let rb ← some' (match q.1 with | .var rb => some rb | _ => none) "an array base is not a register"
     let pl ← some' (regTm C.regsL rb) s!"the cut does not bind x{rb} on the left"
     let pr ← some' (regTm C.regsR rb) s!"the cut does not bind x{rb} on the right"
     pure (q.1, q.2, pl, pr)
-  let a := freshVar C.vars
-  let b := freshVar (a :: C.vars)
+  let fresh := fun (used : List Nat) (k : Nat) =>
+    (List.range k).foldl (fun (acc : List Nat) _ => acc ++ [freshVar (used ++ acc)]) []
+  let as := fresh C.vars R.lanesL
+  let bs := fresh (C.vars ++ as) R.lanesR
+  let u := max R.lanesL R.lanesR
   let slot := 64 + 17 * R.acc + 1
-  let xl : List (Nat × Tm) := [(slot, Tm.var a)]
-  let xr : List (Nat × Tm) := [(slot, Tm.var b)]
+  let xl : List (Nat × Tm) := as.zipIdx.map fun (a, i) => (slot + i, Tm.var a)
+  let xr : List (Nat × Tm) := bs.zipIdx.map fun (b, i) => (slot + i, Tm.var b)
   let live : Tm := .br .bne (.var c) (.lit 0)
+  let par : List Tm :=
+    if u = 1 then [] else [.br .beq (.rop .and (.var c) (.lit (BitVec.ofNat 64 (u - 1)))) (.lit 0)]
   let C' : Cut := { C with
-    vars := C.vars ++ [a, b], xregsL := xl, xregsR := xr, facts := C.facts ++ [live] }
+    vars := C.vars ++ as ++ bs, xregsL := xl, xregsR := xr, facts := C.facts ++ [live] ++ par }
   let X' : Cert := { X with cuts := [C'] }
-  let L0 : ALoop := { N := R.N, n := R.n, arrs := arrs, c := c, a := a, b := b, m := 0, d := 0 }
+  let L0 : ALoop := { N := R.N, n := R.n, arrs := arrs, c := c, as := as, bs := bs, u := u, m := 0, d := 0 }
   let ps := stepPins X' C' cL DL cR DR
   if ps.isEmpty then throw "no segment from the cut back to it"
   -- the accumulators' growth: a fixpoint from below, then a margin

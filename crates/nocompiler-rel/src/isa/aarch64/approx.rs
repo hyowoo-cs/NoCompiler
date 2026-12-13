@@ -28,6 +28,31 @@ pub struct ApproxArgs {
     pub arrays: Vec<String>,
     /// The accumulator's vector register.
     pub acc: Option<u32>,
+    /// The accumulator's 64-bit lanes on each side (`L:R`, default `1:1`).
+    pub lanes: Option<String>,
+}
+
+/// The accumulator lanes on each side (`L:R`), each 1 or 2.
+fn lanes(a: &ApproxArgs) -> Result<(u32, u32), String> {
+    let Some(t) = &a.lanes else { return Ok((1, 1)) };
+    let (l, r) = t
+        .split_once(':')
+        .ok_or(format!("--fp-lanes {t}: L:R expected"))?;
+    let p = |x: &str| {
+        x.trim()
+            .parse::<u32>()
+            .ok()
+            .filter(|&k| k == 1 || k == 2)
+            .ok_or(format!("--fp-lanes {t}: 1 or 2 lanes per side"))
+    };
+    let (l, r) = (p(l)?, p(r)?);
+    if l != 1 && r != 1 {
+        return Err(format!("--fp-lanes {t}: one side has one lane"));
+    }
+    if (l != 1 || r != 1) && a.fp32 {
+        return Err("--fp-lanes: 64-bit lanes only (not with --fp32)".into());
+    }
+    Ok((l, r))
 }
 
 const APPROX_EQUIV: &str = "RelCheck.approx_equiv";
@@ -113,8 +138,8 @@ fn xreg(text: &str) -> Result<u32, String> {
 /// The `LoopReq` term, if a loop is declared.
 pub fn loop_req(a: &ApproxArgs) -> Result<Option<String>, String> {
     let Some(t) = &a.trip else {
-        if !a.arrays.is_empty() || a.acc.is_some() {
-            return Err("--fp-array/--fp-acc need --fp-trip".into());
+        if !a.arrays.is_empty() || a.acc.is_some() || a.lanes.is_some() {
+            return Err("--fp-array/--fp-acc/--fp-lanes need --fp-trip".into());
         }
         return Ok(None);
     };
@@ -139,8 +164,9 @@ pub fn loop_req(a: &ApproxArgs) -> Result<Option<String>, String> {
     if acc >= 32 {
         return Err("--fp-acc: 0..31 expected".into());
     }
+    let (ll, lr) = lanes(a)?;
     Ok(Some(format!(
-        "{{ N := {n}, n := Tm.var {}, arrs := [{}], acc := {acc} }}",
+        "{{ N := {n}, n := Tm.var {}, arrs := [{}], acc := {acc}, lanesL := {ll}, lanesR := {lr} }}",
         xreg(r)?,
         arrs.join(", ")
     )))
@@ -208,6 +234,19 @@ pub fn run(
             addr(p).map_err(|e| format!("--pre {e}"))?
         });
     }
+    // two elements per iteration: the trip count assumed even (also in the loop's `ALoop.Pre`)
+    let (ll, lr) = lanes(a).unwrap_or((1, 1));
+    if ll != lr {
+        if let Some(t) = &a.trip {
+            if let Some((reg, _)) = t.rsplit_once(':') {
+                let r = xreg(reg).map_err(|e| format!("--fp-trip {e}"))?;
+                pre.push(format!(
+                    "(Tm.br .beq (Tm.rop .and (Tm.var {r}) (Tm.lit 1)) (Tm.lit 0))"
+                ));
+            }
+        }
+    }
+    let (kl, kr) = (lr.max(ll) / ll, lr.max(ll) / lr);
     let outs_l = outs
         .iter()
         .map(|x| x.to_string())
@@ -251,7 +290,7 @@ pub fn run(
             "def req : ISA.AArch64.Rel.Approx.LoopReq := {req}
 #eval show IO Unit from do
   let X0 := ISA.AArch64.Rel.Approx.headCert codeL DL eL codeR DR eR
-    {{ outs := [{outs_l}], zone := {zone}, pre := [{pre}] }}
+    {{ outs := [{outs_l}], zone := {zone}, pre := [{pre}] }} {kl} {kr}
   match ISA.AArch64.Rel.Approx.approxLoop codeL DL codeR DR X0 spec req with
   | .ok (X1, S) =>
     let X := {wt}

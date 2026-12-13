@@ -215,6 +215,11 @@ pub struct FunctionOptions {
     /// With --fp-trip: the vector register holding the accumulator (default 0, `d0`/`s0`).
     #[arg(long, value_name = "J")]
     fp_acc: Option<u32>,
+    /// With --fp-trip: the accumulator's 64-bit lanes on each side, `L:R` (`1:2`: the right
+    /// side sums two elements per iteration in a `.2d` register, the left side's loop runs twice
+    /// per iteration; the trip count is assumed even).
+    #[arg(long, value_name = "L:R")]
+    fp_lanes: Option<String>,
 }
 
 /// Developer overrides (hidden): the per-stage budgets, the path checker's mode, and the
@@ -445,6 +450,7 @@ impl EquivArgs {
                 trip: f.fp_trip,
                 arrays: f.fp_array,
                 acc: f.fp_acc,
+                lanes: f.fp_lanes,
             }),
         };
         let (mut report, code) = prove_functions(&o, f.target);

@@ -788,4 +788,124 @@ theorem pair_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Rat)} (hr : Ranges
   rw [abs_neg'] at t1
   grind
 
+
+/-! ### Several accumulators (a vector register's lanes) -/
+
+/-- The sum of leaves' values. -/
+def sumV (ρ : Env) (dbl : Bool) (l : List Tm) : Rat := l.foldr (fun a acc => leafV ρ dbl a + acc) 0
+
+/-- The monomials of `p` without one `(1, [a])` per accumulator `a`. -/
+def restFrom (p : List Mono) : List Tm → Option (List Mono)
+  | [] => some p
+  | a :: as => if p.contains (1, [a]) then restFrom (p.erase (1, [a])) as else none
+
+theorem restFrom_sound (ρ : Env) (dbl : Bool) :
+    ∀ (as : List Tm) (p r : List Mono), restFrom p as = some r →
+      polyV ρ dbl p = sumV ρ dbl as + polyV ρ dbl r
+  | [], p, r, h => by
+    simp only [restFrom, Option.some.injEq] at h; subst h; simp only [sumV, List.foldr]; grind
+  | a :: as, p, r, h => by
+    simp only [restFrom] at h
+    split at h
+    · rename_i hc
+      have hp := List.perm_cons_erase (List.contains_iff_mem.1 hc)
+      have IH := restFrom_sound ρ dbl as _ r h
+      have hm : polyV ρ dbl ((1, [a]) :: p.erase (1, [a])) = leafV ρ dbl a + polyV ρ dbl (p.erase (1, [a])) := by
+        simp [polyV, monoV, prodL]
+      rw [polyV_perm ρ dbl hp, hm, IH]
+      simp only [sumV, List.foldr]
+      grind
+    · cases h
+
+/-- A term's exact value minus its accumulators: the rest. -/
+def restOfL (dbl : Bool) (as : List Tm) (t : Tm) : Option (List Mono) :=
+  restFrom (canon (monos dbl t)) as
+
+theorem restOfL_sound {ρ : Env} {dbl : Bool} {as : List Tm} {t : Tm} {r : List Mono}
+    (h : restOfL dbl as t = some r) : exT ρ dbl t = sumV ρ dbl as + polyV ρ dbl r := by
+  rw [← monos_sound, ← polyV_canon]; exact restFrom_sound ρ dbl as _ r h
+
+/-- Two sides with the same rest: their results differ by their accumulators' sums'
+    difference, up to the two inferred errors. -/
+theorem pairL_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Rat)} (hr : RangesOk ρ dbl rng)
+    (hu : ρ.u = fpU) {as bs : List Tm} {tL tR : Tm} {rL rR : List Mono} {bL bR : Rat × Rat}
+    (hL : restOfL dbl as tL = some rL) (hR : restOfL dbl bs tR = some rR) (hp : rL.isPerm rR = true)
+    (iL : infer rng dbl tL = some bL) (iR : infer rng dbl tR = some bR) :
+    ∃ vL vR, valW dbl (tL.W ρ) = some vL ∧ valW dbl (tR.W ρ) = some vR ∧
+      (vL - vR).abs ≤ (sumV ρ dbl as - sumV ρ dbl bs).abs + (bL.2 + bR.2) := by
+  obtain ⟨vL, hvL, -, heL, -⟩ := infer_sound hr hu tL iL
+  obtain ⟨vR, hvR, -, heR, -⟩ := infer_sound hr hu tR iR
+  refine ⟨vL, vR, hvL, hvR, ?_⟩
+  rw [restOfL_sound hL] at heL
+  rw [restOfL_sound hR, ← polyV_perm ρ dbl (List.isPerm_iff.1 hp)] at heR
+  have e : vL - vR = (vL - (sumV ρ dbl as + polyV ρ dbl rL)) + (sumV ρ dbl as - sumV ρ dbl bs) +
+      -(vR - (sumV ρ dbl bs + polyV ρ dbl rL)) := by grind
+  rw [e]
+  have t1 := abs_add_le ((vL - (sumV ρ dbl as + polyV ρ dbl rL)) + (sumV ρ dbl as - sumV ρ dbl bs))
+    (-(vR - (sumV ρ dbl bs + polyV ρ dbl rL)))
+  have t2 := abs_add_le (vL - (sumV ρ dbl as + polyV ρ dbl rL)) (sumV ρ dbl as - sumV ρ dbl bs)
+  rw [abs_neg'] at t1
+  grind
+
+/-- The larger of two bounds. -/
+def maxR (a b : Rat) : Rat := if a ≤ b then b else a
+
+theorem le_maxR_l (a b : Rat) : a ≤ maxR a b := by unfold maxR; split <;> grind
+theorem le_maxR_r (a b : Rat) : b ≤ maxR a b := by unfold maxR; split <;> grind
+
+/-- One iteration of each lane (accumulator `a`, its next value `t`): the lanes' rests, the
+    largest growth of a lane's magnitude, the sum of their inferred errors. -/
+def lanesB (rng : List (Tm × Rat)) (dbl : Bool) : List (Tm × Tm) → Option (List Mono × Rat × Rat)
+  | [] => some ([], 0, 0)
+  | (a, t) :: l =>
+    match restOf dbl a t, infer rng dbl t, lanesB rng dbl l with
+    | some r, some i, some (rs, g, es) =>
+      match polyB rng r with
+      | some x => some (r ++ rs, maxR (x + i.2) g, i.2 + es)
+      | none => none
+    | _, _, _ => none
+
+theorem lanesB_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Rat)} (hr : RangesOk ρ dbl rng)
+    (hu : ρ.u = fpU) :
+    ∀ (l : List (Tm × Tm)) {rs : List Mono} {g es : Rat}, lanesB rng dbl l = some (rs, g, es) →
+      (∀ p ∈ l, ∃ v, valW dbl (p.2.W ρ) = some v ∧ (v - leafV ρ dbl p.1).abs ≤ g) ∧
+      (sumV ρ dbl (l.map (·.2)) - (sumV ρ dbl (l.map (·.1)) + polyV ρ dbl rs)).abs ≤ es ∧ 0 ≤ g
+  | [], rs, g, es, h => by
+    simp only [lanesB, Option.some.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl, rfl⟩ := h
+    refine ⟨by simp, ?_, by decide⟩
+    simp only [List.map_nil, sumV, polyV, List.foldr]
+    rw [show ((0:Rat) - (0 + 0)) = 0 by grind]
+    show (0:Rat).abs ≤ 0
+    decide
+  | (a, t) :: l, rs, g, es, h => by
+    simp only [lanesB] at h
+    split at h
+    · rename_i r i rs' g' es' hR hi hl
+      split at h
+      · rename_i x hx
+        simp only [Option.some.injEq, Prod.mk.injEq] at h
+        obtain ⟨rfl, rfl, rfl⟩ := h
+        obtain ⟨IH1, IH2, IH3⟩ := lanesB_sound hr hu l hl
+        obtain ⟨v, hv, hgrow⟩ := grow_sound hr hu hR hi hx
+        obtain ⟨v', hv', -, he, -⟩ := infer_sound hr hu t hi
+        rw [hv] at hv'; cases hv'
+        rw [restOf_sound hR] at he
+        have hlv : leafV ρ dbl t = v := by simp [leafV, hv]
+        refine ⟨?_, ?_, ?_⟩
+        · intro p hp
+          rcases List.mem_cons.1 hp with rfl | hp
+          · exact ⟨v, hv, Rat.le_trans hgrow (le_maxR_l _ _)⟩
+          · obtain ⟨w, hw, hb⟩ := IH1 p hp
+            exact ⟨w, hw, Rat.le_trans hb (le_maxR_r _ _)⟩
+        · simp only [List.map_cons, sumV, List.foldr, polyV_append] at IH2 ⊢
+          rw [hlv]
+          have := abs_add_le (v - (leafV ρ dbl a + polyV ρ dbl r))
+            (List.foldr (fun a acc => leafV ρ dbl a + acc) 0 (l.map (·.2)) -
+              (List.foldr (fun a acc => leafV ρ dbl a + acc) 0 (l.map (·.1)) + polyV ρ dbl rs'))
+          grind
+        · exact Rat.le_trans IH3 (le_maxR_r _ _)
+      · cases h
+    · cases h
+
 end NoCompiler.ISA.AArch64.Rel.Approx

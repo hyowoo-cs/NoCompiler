@@ -132,7 +132,14 @@ fn fact_of(op: LdOp, m: &P, q: &(P, bool)) -> Option<(u64, u64)> {
         (Some(x), Some(v)) => Some((x, v)),
         _ => match (l.as_lit(), read(r)) {
             (Some(v), Some(x)) => Some((x, v)),
-            _ => None,
+            // the normal form of `ld == v`: `ld + c == 0`, `c = -v`
+            _ => match (&**l, r.as_lit()) {
+                (Tm::Rop(ROp::Add, a, c), Some(0)) => match (read(a), c.as_lit()) {
+                    (Some(x), Some(c)) => Some((x, 0u64.wrapping_sub(c))),
+                    _ => None,
+                },
+                _ => None,
+            },
         },
     }
 }
@@ -215,8 +222,23 @@ mod tests {
                 br(BrOp::Beq, &ld(LdOp::Lbu, &m, &lit(0x13)), &lit(1)),
                 false,
             ),
+            (
+                br(
+                    BrOp::Beq,
+                    &rop(
+                        ROp::Add,
+                        &ld(LdOp::Lbu, &m, &lit(0x14)),
+                        &lit(2u64.wrapping_neg()),
+                    ),
+                    &lit(0),
+                ),
+                true,
+            ),
         ];
-        assert_eq!(table_facts(&p, LdOp::Lbu, &m), vec![(0x10, 7), (0x11, 9)]);
+        assert_eq!(
+            table_facts(&p, LdOp::Lbu, &m),
+            vec![(0x10, 7), (0x11, 9), (0x14, 2)]
+        );
         assert_eq!(
             table_ite(&mk(Tm::Var(0)), &[(0x10, 7), (0x11, 9)]),
             mk(Tm::Ite(

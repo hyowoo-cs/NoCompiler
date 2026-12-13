@@ -105,6 +105,9 @@ impl Cfg {
                 // a call to a function run as part of this one returns to the next instruction
                 Flow::Call(t) if inside(t.get()) => None,
                 Flow::Next | Flow::Return => None,
+                // `br xN` through a table: no static successor here (the checker splits it by
+                // value, `jumpCases`); a loop through it is not seen
+                Flow::IndirectBranch if insn.mnemonic == "br" => None,
                 _ => return Err(format!("unsupported control flow at {pc}")),
             };
             insns.push((insn, target));

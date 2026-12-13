@@ -208,6 +208,9 @@ jump through a table). `tableLd_eval`: under the path its value is the read's. -
 def factOf (op : LdOp) (m : Tm) : Tm × Bool → Option (Word × Word)
   | (.br .beq (.ld op' m' (.lit x)) (.lit v), true) => if op' = op ∧ m' = m then some (x, v) else none
   | (.br .beq (.lit v) (.ld op' m' (.lit x)), true) => if op' = op ∧ m' = m then some (x, v) else none
+  -- the normal form of `ld == v`: `ld + c == 0`, `c = -v`
+  | (.br .beq (.rop .add (.ld op' m' (.lit x)) (.lit c)) (.lit 0), true) =>
+    if op' = op ∧ m' = m then some (x, 0 - c) else none
   | _ => none
 
 /-- The path's facts `ld op m (lit x) == lit v` (either order) as `(x, v)`. -/
@@ -234,6 +237,17 @@ theorem factOf_sound {ρ : Env} {op : LdOp} {m : Tm} {q : Tm × Bool} {xv : Word
       have e : (v == loadVal op' (Tm.M ρ m') x) = true := hb
       rw [h1, h2] at e
       exact (beq_iff_eq.mp e).symm
+    next => cases h
+  next op' m' x c =>
+    split at h
+    next hc =>
+      obtain ⟨h1, h2⟩ := hc
+      cases h
+      have e : (loadVal op' (Tm.M ρ m') x + c == 0) = true := hb
+      rw [h1, h2] at e
+      have e' := beq_iff_eq.mp e
+      show loadVal op (Tm.M ρ m) x = 0 - c
+      rw [← e', BitVec.add_sub_cancel]
     next => cases h
   next => cases h
 

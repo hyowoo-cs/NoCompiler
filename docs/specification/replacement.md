@@ -120,7 +120,7 @@ A candidate built as a relocatable object (`conv/scripts/build-obj.sh`: no C ext
 | RV64 static `ET_EXEC`, one or several functions, typed candidates, optional hand region proofs | `l4_contracts` (whole process) | `verified-l4` |
 | AArch64 ELF pair with a certificate module | `RelCheck.deployed_l4` | `verified-l4` |
 | Thumb-2 firmware pair | `RelCheck.deployed_l4` | `verified-l4` |
-| two RV64 ELF files, `--in-place` | `RelCheck.deployed_equiv` | `verified-l2` |
+| two RV64, AArch64 or Thumb-2 (ELF32) ELF files, `--in-place` | `RelCheck.deployed_equiv`, `RelCheck.in_place` | `verified-l2` |
 | two AArch64/RV64 ELF files, several functions, `--in-place` | `RelCheck.deployed_equiv` per function, `RelCheck.in_place` over the union | `verified-l2` |
 | two assembly functions | region theorem only | `verified-replacement` |
 

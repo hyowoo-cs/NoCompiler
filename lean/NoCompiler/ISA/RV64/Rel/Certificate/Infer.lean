@@ -250,8 +250,8 @@ def candFacts (vars : List Nat) (pre : List Tm) (inv : List Tm) : List Tm :=
 def arrivals (X : Cert) (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) :
     List (Nat × Side × Side × Path × List (Nat × Tm)) :=
   let starts := (entrySide eL, X.rightEntryZ eR, factsPath X.pre, true, true, ([] : List (Nat × Tm))) ::
-    X.cuts.map fun C => (cutSide false C.pcLo C.regsL C.slotsL C.mem,
-      cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory, factsPath (C.facts ++ C.uniFacts), C.stepL,
+    X.cuts.map fun C => (cutSide false C.pcLo C.regsL C.slotsL C.mem C.xregsL,
+      cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory C.xregsR, factsPath (C.facts ++ C.uniFacts), C.stepL,
       C.stepR, C.carry)
   starts.flatMap fun (σL, σR, P, sl, sr, cr) =>
     ((segEnds X cL DL cR DR σL σR P sl sr).getD []).filterMap fun (a, b, Q) =>
@@ -262,8 +262,8 @@ def arrivals (X : Cert) (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom
 def pathCount (X : Cert) (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) :
     Nat × Nat :=
   let starts := (entrySide eL, X.rightEntryZ eR, factsPath X.pre, true, true) ::
-    X.cuts.map fun C => (cutSide false C.pcLo C.regsL C.slotsL C.mem,
-      cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory, factsPath (C.facts ++ C.uniFacts), C.stepL,
+    X.cuts.map fun C => (cutSide false C.pcLo C.regsL C.slotsL C.mem C.xregsL,
+      cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory C.xregsR, factsPath (C.facts ++ C.uniFacts), C.stepL,
       C.stepR)
   let ns := starts.map fun (σL, σR, P, sl, sr) => ((segEnds X cL DL cR DR σL σR P sl sr).getD []).length
   (ns.foldl max 0, ns.foldl (· + ·) 0)
@@ -541,7 +541,7 @@ def explain (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word
   let starts := ("entry", entrySide eL, X.rightEntryZ eR, factsPath X.pre, true, true,
       ([] : List (Nat × Tm))) ::
     X.cuts.map fun C => (s!"cut {showPc (some C.pcL)}~{showPc (some C.pcR)}",
-      cutSide false C.pcLo C.regsL C.slotsL C.mem, cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory,
+      cutSide false C.pcLo C.regsL C.slotsL C.mem C.xregsL, cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory C.xregsR,
       factsPath (C.facts ++ C.uniFacts), C.stepL, C.stepR, C.carry)
   for (nm, σL, σR, P, sl, sr, cr) in starts do
     match Gen.sideRun NoCompiler.ISA.RV64.Rel.Lowered.isa (Gen.cfgL NoCompiler.ISA.RV64.Rel.Lowered.isa decArith X cL DL) X.fuel sl σL P with

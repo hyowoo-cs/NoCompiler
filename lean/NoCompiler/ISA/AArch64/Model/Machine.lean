@@ -119,7 +119,8 @@ def access : Arm64.Instr → Arm64.State → Access
   | .fpImm .., _ | .fpCondCompare .., _ | .fpCondSelect .., _ | .fpDataProc3 .., _
   | .fpFixedConv .., _ | .simdInsDup .., _ | .simdThreeSame .., _ | .simdTwoRegMisc .., _
   | .simdAcrossLanes .., _ | .simdPermute .., _ | .simdExt .., _ | .simdTbl .., _
-  | .simdAddpScalar .., _ | .simdDupScalar .., _ | .simdPmull .., _ | .simdThreeDiff .., _ => .pure
+  | .simdAddpScalar .., _ | .simdFaddpScalar .., _ | .simdFpElem .., _ | .simdDupScalar .., _ | .simdPmull .., _
+  | .simdThreeDiff .., _ => .pure
   -- upstream's decoder reads two unallocated encodings as `simdImmShift` (modified immediate
   -- with o2 = 1; shift by immediate with opcode 11101): no step for those
   | .simdImmShift _ _ immh _ opc _ _, _ =>

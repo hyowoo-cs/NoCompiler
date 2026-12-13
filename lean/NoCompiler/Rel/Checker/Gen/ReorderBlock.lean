@@ -25,16 +25,16 @@ def blockAt (blocks : List Block) (C : Cut) : Option Block :=
 def blockSegOk (checks : SegmentChecks) (extend : Rel.Side → Rel.Side → Path → Path) (X : Cert)
     (cL : Img) (DL : DomT) (cR : Img) (DR : DomT) (C : Cut) (B : Block) : Bool :=
   B.ok I dec cL DL cR DR &&
-    B.entryOk I dec (cutSide false C.pcLo C.regsL C.slotsL C.mem)
-      (cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory) (factsPath C.facts) &&
+    B.entryOk I dec (cutSide false C.pcLo C.regsL C.slotsL C.mem C.xregsL)
+      (cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory C.xregsR) (factsPath C.facts) &&
     (X.entryMemR == 0 || ((B.entryC I.ra).mem != 0 && (B.entryC I.ra).mem != X.entryMemR &&
       B.mX != 0 && B.mX != X.entryMemR)) &&
     match B.R.left.exitC, B.R.right.exitC with
     | some EL, some ER =>
       let C2 := B.exitCut I.ra I.sp EL ER
       C2.wf && checkSegWith I dec checks extend X cL DL cR DR true true []
-        (cutSide false C2.pcLo C2.regsL C2.slotsL C2.mem)
-        (cutSide true (some C2.pcR) C2.regsR C2.slotsR C2.rightMemory) (factsPath C2.facts)
+        (cutSide false C2.pcLo C2.regsL C2.slotsL C2.mem C2.xregsL)
+        (cutSide true (some C2.pcR) C2.regsR C2.slotsR C2.rightMemory C2.xregsR) (factsPath C2.facts)
     | _, _ => false
 
 /-- The general checker with reorder blocks at some of its cuts. -/
@@ -48,8 +48,8 @@ def checkWithBlocks (checks : SegmentChecks) (extend : Rel.Side → Rel.Side →
       | some B => blockSegOk I dec checks extend X cL DL cR DR C B
       | none =>
         checkSegWith I dec checks extend X cL DL cR DR C.stepL C.stepR C.carry
-          (cutSide false C.pcLo C.regsL C.slotsL C.mem)
-          (cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory) (factsPath C.facts)) &&
+          (cutSide false C.pcLo C.regsL C.slotsL C.mem C.xregsL)
+          (cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory C.xregsR) (factsPath C.facts)) &&
     X.exits.all (fun p => !I.inDom DL p && !I.inDom DR p)
 
 end
@@ -66,7 +66,7 @@ theorem cut_facts {C : Cut} (hwf : C.wf = true) {ρ : Env} {uL uR : M.S} {raw : 
     (hc : CutHolds (M := M) I.ra C ρ raw uL uR) :
     (factsPath C.facts).Holds (startEnv (M := M) ρ uL uR) :=
   factsPath_holds fun f hf => by
-    have := hc.2.2.2.2.2.2.2.2.2.2 f hf
+    have := hc.2.2.2.2.2.2.2.2.2.2.1 f hf
     unfold startEnv
     rw [Tm.B, noHv_eval _ f (by
       simp only [Cut.wf, Bool.and_eq_true, List.all_eq_true] at hwf
@@ -115,10 +115,15 @@ private theorem seg_sound_blocks {checks : SegmentChecks} {Observation : M.S →
         subst hn
         cases stL <;> cases stR <;> simp at hst hmL hmR <;> omega
       have hpair := List.all_eq_true.1 hseg' oR hoR
-      have derived := extendSound ρ oL.1 oR.1 oR.2 hPR
-      have next : ∀ C ∈ X.cuts, oL.1.pc = C.pcLo → oR.1.pc = some C.pcR →
-          checkCut I dec C cr oL.1 oR.1 (extend oL.1 oR.1 oR.2) = true →
-          checks.cut C cr oL.1 oR.1 (extend oL.1 oR.1 oR.2) = true → Observation sL sR := by
+      -- the ends as the checks see them (`Isa.atCut`)
+      have hrepL := hI.atCut_sound _ _ _ hrepL
+      have hrepR := hI.atCut_sound _ _ _ hrepR
+      generalize I.atCut oL.1 = aL at hpair hrepL
+      generalize I.atCut oR.1 = aR at hpair hrepR
+      have derived := extendSound ρ aL aR oR.2 hPR
+      have next : ∀ C ∈ X.cuts, aL.pc = C.pcLo → aR.pc = some C.pcR →
+          checkCut I dec C cr aL aR (extend aL aR oR.2) = true →
+          checks.cut C cr aL aR (extend aL aR oR.2) = true → Observation sL sR := by
         intro C hCm hpl hpr hcc _
         have hcut := checkCut_sound hI hdec hcc hrepL hrepR hpl hpr derived
         have hck' := hck
@@ -126,7 +131,7 @@ private theorem seg_sound_blocks {checks : SegmentChecks} {Observation : M.S →
         simp only [Bool.and_eq_true, List.all_eq_true] at hck'
         have ⟨hwf, keepMem⟩ := hck'.1.1.1 C hCm
         have hsegC := hck'.1.2 C hCm
-        have hctx' := hctx.cut hI hwf keepMem cr oL.1 oR.1 u'L u'R
+        have hctx' := hctx.cut hI hwf keepMem cr aL aR u'L u'R
         have hnra : I.ra ∉ C.vars := fun hm => by
           simp only [Cut.wf, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hwf
           have := hwf.1.1.1.1.1.1.1 I.ra hm; have := hI.ra_lt; omega
@@ -147,8 +152,8 @@ private theorem seg_sound_blocks {checks : SegmentChecks} {Observation : M.S →
           simp only [Bool.and_eq_true] at hrest
           obtain ⟨hwf2, hseg2⟩ := hrest
           generalize hC2 : B.exitCut I.ra I.sp EL ER = C2 at hc5 hwf2 hseg2
-          have hra5 : ρ5.w I.ra = (startEnv (M := M) (ρ.cutUsing (pin C cr oL.1 oR.1)
-              (C.memories oL.1 oR.1)) u'L u'R).w I.ra := h5w _ hI.ra_lt
+          have hra5 : ρ5.w I.ra = (startEnv (M := M) (ρ.cutUsing (pin C cr aL aR)
+              (C.memories aL aR)) u'L u'R).w I.ra := h5w _ hI.ra_lt
           have hctx5 : Ctx I (startEnv (M := M) ρ5 uE vE) s0 DL DR X.entryMemR rightMem := by
             refine ⟨?_, ?_, ?_, fun i hi => ?_, h5u.trans hctx'.uf, fun hsplit => ?_⟩
             · show ¬ M.inDom DL (M.retPc (ρ5.w I.ra)); rw [hra5]; exact hctx'.retL

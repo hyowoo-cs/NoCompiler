@@ -212,8 +212,8 @@ theorem exit_holds (hI : Sym M I) {B : Block} {EL ER : Cut} (hck : B.exitOk I.ra
   have rnR : ∀ t, Tm.wordsIn ER.vars t = true →
       (rn (renθ I.ra B.bind ER.vars B.offXR) t).eval ρ5 = t.eval ρR :=
     fun t ht => exit_rn (hEw ρR hwR) hvR (hu5.trans huR.symm) ht
-  obtain ⟨hpL, -, hxL, -, hxiL, -, hrL, -, hmL, -, hfsL⟩ := hcL
-  obtain ⟨hpR, -, hxR, -, hxiR, -, hrR, -, hmR, -, hfsR⟩ := hcR
+  obtain ⟨hpL, -, hxL, -, hxiL, -, hrL, -, hmL, -, hfsL, -, -⟩ := hcL
+  obtain ⟨hpR, -, hxR, -, hxiR, -, hrR, -, hmR, -, hfsR, -, -⟩ := hcR
   have hpL' : M.pc uE = EL.pcL := by simpa [Cut.pcLo, hrlL] using hpL
   have hpR' : M.pc vE = ER.pcL := by simpa [Cut.pcLo, hrlR] using hpR
   have hmX : ρ5.m B.mX = M.mem uE := by simp [ρ5]
@@ -287,7 +287,8 @@ theorem exit_holds (hI : Sym M I) {B : Block} {EL ER : Cut} (hck : B.exitOk I.ra
       zW (B.zLo I.ra I.sp) B.zv B.nZ) B.mX).M ρ5
     rw [cutMem_M, hmX, stM_append, stM_append, zone, idem ER ρR B.offXR vE hslR rnR hmR,
       keepSame B.keepR vE (fun k hk => hkp k (List.mem_append_right _ hk)) hkR]
-  · intro f hf
+  · refine ⟨fun f hf => ?_, fun q hq => by simp [Block.exitCut] at hq,
+      fun q hq => by simp [Block.exitCut] at hq⟩
     rcases List.mem_append.1 hf with hf | hf
     · obtain ⟨f0, hf0, rfl⟩ := List.mem_map.1 hf
       unfold Tm.B; rw [rnL _ (hfL f0 hf0)]; exact hfsL f0 hf0

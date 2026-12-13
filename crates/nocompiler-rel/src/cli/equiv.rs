@@ -196,6 +196,55 @@ pub struct FunctionOptions {
     /// Select the architecture of the assembly pair.
     #[arg(long, value_parser = proof_target)]
     target: Option<Target>,
+    /// AArch64: error-bounded equivalence; the declared floating-point outputs (--fp-out) may
+    /// differ by at most EPS (N, N/M, 1e-9, 2^-30), everything else stays exact.
+    #[arg(long, value_name = "EPS")]
+    approx: Option<String>,
+    /// With --approx: a floating-point output, its address over the entry registers or a register
+    /// `dJ` (`sJ` with --fp32) or a lane `vJ.I`, e.g. d0 for a returned double (repeatable).
+    #[arg(long, value_name = "ADDR|dJ")]
+    fp_out: Vec<String>,
+    /// With --approx: an input and the bound of its magnitude, `dJ:B` or `[ADDR]:B` (repeatable).
+    #[arg(long, value_name = "TERM:BOUND")]
+    fp_in: Vec<String>,
+    /// With --approx: binary32 values instead of binary64.
+    #[arg(long)]
+    fp32: bool,
+    /// With --approx: a loop; its trip-count register and the bound assumed on it, `xR:N`, or
+    /// `N` with the register found from the loop's `subs` (the error bound grows with N).
+    #[arg(long, value_name = "xR:N")]
+    fp_trip: Option<String>,
+    /// With --fp-trip: an array the loop reads, its base register and the bound of each of its
+    /// trip-count elements, `xR:B` (repeatable).
+    #[arg(long, value_name = "xR:BOUND")]
+    fp_array: Vec<String>,
+    /// With --fp-trip: the vector register holding the accumulator (default 0, `d0`/`s0`).
+    #[arg(long, value_name = "J")]
+    fp_acc: Option<u32>,
+    /// With --fp-trip: the accumulator's 64-bit lanes on each side, `L:R` (`1:2`: the right
+    /// side sums two elements per iteration in a `.2d` register, the left side's loop runs twice
+    /// per iteration). A hint: it assumes nothing, the trip count's multiple is
+    /// --fp-trip-multiple's.
+    #[arg(long, value_name = "L:R")]
+    fp_lanes: Option<String>,
+    /// With --fp-trip: a map loop's output array, its base register `xR`: each of its trip-count
+    /// elements within EPS of the other side's (each array the loop reads is assumed to be this
+    /// one or disjoint from it).
+    #[arg(long, value_name = "xR")]
+    fp_aout: Option<String>,
+    /// With --fp-trip and no --fp-array: the bound of every element of the arrays the loop
+    /// reads, which are then found from its floating-point loads (reported as `inferred`).
+    #[arg(long, value_name = "B")]
+    fp_elem: Option<String>,
+    /// With --fp-trip: the trip count is assumed a multiple of K (a power of two; part of the
+    /// specification, listed in the report's `assumptions`). A loop whose accumulators take
+    /// several elements per iteration (`--fp-lanes 1:2`) is rejected without it.
+    #[arg(long, value_name = "K")]
+    fp_trip_multiple: Option<u64>,
+    /// With --approx: also report the least bound the check accepts (`bound`, to within
+    /// 2^-12; a search of many checks, a report and not a proof).
+    #[arg(long)]
+    approx_bound: bool,
 }
 
 /// Developer overrides (hidden): the per-stage budgets, the path checker's mode, and the
@@ -271,6 +320,7 @@ impl FunctionOptions {
             ("--no-sty", self.no_sty),
             ("--no-cap", self.no_cap),
             ("--target", self.target.is_some()),
+            ("--approx", self.approx.is_some()),
         ]
         .into_iter()
         .find_map(|(n, on)| on.then_some(n))
@@ -398,6 +448,26 @@ impl EquivArgs {
             );
         }
         let f = self.functions;
+        // the floating-point options only mean something under --approx: never ignore them
+        if f.approx.is_none() {
+            let given = [
+                ("--fp-out", !f.fp_out.is_empty()),
+                ("--fp-in", !f.fp_in.is_empty()),
+                ("--fp32", f.fp32),
+                ("--fp-trip", f.fp_trip.is_some()),
+                ("--fp-array", !f.fp_array.is_empty()),
+                ("--fp-acc", f.fp_acc.is_some()),
+                ("--fp-lanes", f.fp_lanes.is_some()),
+                ("--fp-aout", f.fp_aout.is_some()),
+                ("--fp-elem", f.fp_elem.is_some()),
+                ("--fp-trip-multiple", f.fp_trip_multiple.is_some()),
+                ("--approx-bound", f.approx_bound),
+            ];
+            let set: Vec<&str> = given.iter().filter(|g| g.1).map(|g| g.0).collect();
+            if !set.is_empty() {
+                return usage(format!("{} need --approx EPS", set.join(", ")));
+            }
+        }
         let d = self.dev;
         let o = Opts {
             left: self.orig,
@@ -429,6 +499,20 @@ impl EquivArgs {
             sides: d.sides,
             target: f.target.map(|t| t.as_str().to_owned()),
             replacement: false,
+            approx: f.approx.map(|eps| crate::isa::aarch64::approx::ApproxArgs {
+                eps,
+                outs: f.fp_out,
+                ins: f.fp_in,
+                fp32: f.fp32,
+                trip: f.fp_trip,
+                arrays: f.fp_array,
+                acc: f.fp_acc,
+                lanes: f.fp_lanes,
+                aout: f.fp_aout,
+                elem: f.fp_elem,
+                trip_mul: f.fp_trip_multiple,
+                bound: f.approx_bound,
+            }),
         };
         let (mut report, code) = prove_functions(&o, f.target);
         let (status, code) = cli::prove_result(&report, code, o.proves(), o.kernel);

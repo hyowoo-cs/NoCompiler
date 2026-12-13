@@ -216,7 +216,8 @@ theorem exec_sat0 (q u : Bool) (size : BitVec 2) (opc rm rn rd : BitVec 5) (s : 
     exec (.simdThreeSame q u size rm opc rn rd) s =
       applySimdSatResult s rd (evalSimdThreeSameExt q u size opc (s.readVReg128 rd) (s.readVReg128 rn)
         (s.readVReg128 rm))
-        (evalSimdThreeSameExtSatFlags q u size opc (s.readVReg128 rn) (s.readVReg128 rm)) := by
+        (evalSimdThreeSameExtSatFlags q u size opc (s.readVReg128 rd) (s.readVReg128 rn)
+          (s.readVReg128 rm)) := by
   rcases bv2_cases size with rfl | rfl | rfl | rfl <;>
     rcases ho with rfl | rfl | rfl | rfl <;> cases q <;> cases u <;> rfl
 
@@ -552,11 +553,13 @@ theorem cov_vHalve (C : Ctx ld ρ σ s p) (q u : Bool) (size : BitVec 2) (rm opc
       ← getSimdLane_zext (okE_le he), ← getSimdLane_zext (okE_le he)]
   · cases hv
 
-theorem cov_simdThreeSame (C : Ctx ld ρ σ s p) (q u : Bool) (size : BitVec 2) (rm : BitVec 5)
+/-- The integer three-same operations (`vThreeSameAll`; the floating-point ones first,
+    `cov_simdThreeSame`, SoundVecFp.lean). -/
+theorem cov_vThreeSameAll (C : Ctx ld ρ σ s p) (q u : Bool) (size : BitVec 2) (rm : BitVec 5)
     (opc : BitVec 5) (rn rd : BitVec 5) :
     Cov ρ (exec (.simdThreeSame q u size rm opc rn rd) s)
-      (step1 ld p (.simdThreeSame q u size rm opc rn rd) σ) := by
-  simp only [step1]
+      (match vThreeSameAll σ q u size rm opc rn rd with
+        | some σ' => .next { σ' with pc := some (p + 4) } | none => .stuck) := by
   split
   · rename_i σ' hv
     unfold vThreeSameAll at hv

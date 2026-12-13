@@ -730,7 +730,9 @@ def simdDst : Arm64.Instr → Option (Option Arm64.Reg × Option (BitVec 5))
   | .fpDataProc1 _ _ _ rd | .fpDataProc2 _ _ _ _ rd | .fpImm _ _ rd | .fpCondSelect _ _ _ _ rd
   | .fpDataProc3 _ _ _ _ _ _ rd | .simdThreeSame _ _ _ _ _ _ rd | .simdTwoRegMisc _ _ _ _ _ rd
   | .simdAcrossLanes _ _ _ _ _ rd | .simdPermute _ _ _ _ _ rd | .simdExt _ _ _ _ rd
-  | .simdTbl _ _ _ _ _ rd | .simdAddpScalar _ rd | .simdDupScalar _ _ rd | .simdPmull _ _ _ _ rd
+  | .simdTbl _ _ _ _ _ rd | .simdAddpScalar _ rd | .simdFaddpScalar _ _ rd | .simdDupScalar _ _ rd
+  | .simdFpElem _ _ _ _ _ _ rd
+  | .simdPmull _ _ _ _ rd
   | .simdThreeDiff _ _ _ _ _ _ rd => some (none, some rd)
   | .simdImmShift _ _ immh _ opc _ rd =>
     if (immh = 0 ∧ opc.getLsbD 0 = true) ∨ (immh ≠ 0 ∧ opc = 0b11101) then none

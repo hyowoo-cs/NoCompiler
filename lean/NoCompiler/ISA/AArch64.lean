@@ -57,6 +57,9 @@ import NoCompiler.ISA.AArch64.Rel.Infer
 import NoCompiler.ISA.AArch64.Rel.Lemmas
 import NoCompiler.ISA.AArch64.Rel.Lowered
 import NoCompiler.ISA.AArch64.Rel.Main
+import NoCompiler.ISA.AArch64.Rel.Approx
+import NoCompiler.ISA.AArch64.Rel.ApproxInfer
+import NoCompiler.ISA.AArch64.Rel.ApproxLoopInfer
 import NoCompiler.ISA.AArch64.Rel.SigPre
 import NoCompiler.ISA.AArch64.Rel.SoundCarry
 import NoCompiler.ISA.AArch64.Rel.SoundData
@@ -67,6 +70,7 @@ import NoCompiler.ISA.AArch64.Rel.SoundOps
 import NoCompiler.ISA.AArch64.Rel.SoundStep
 import NoCompiler.ISA.AArch64.Rel.SoundVec
 import NoCompiler.ISA.AArch64.Rel.SoundVec3
+import NoCompiler.ISA.AArch64.Rel.SoundVecFp
 import NoCompiler.ISA.AArch64.Rel.SoundVecAcross
 import NoCompiler.ISA.AArch64.Rel.SoundVecDiff
 import NoCompiler.ISA.AArch64.Rel.SoundVecDot

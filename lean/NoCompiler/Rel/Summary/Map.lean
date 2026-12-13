@@ -146,7 +146,7 @@ variable {Img DomT : Type} (I : Isa Img DomT) (dec : Path → Tm → Option Bool
 
 def MapSpec.hd : Word := S.C.pcL
 
-def MapSpec.start : Rel.Side := cutSide false (some S.hd) S.C.regsL S.C.slotsL S.C.mem
+def MapSpec.start : Rel.Side := cutSide false (some S.hd) S.C.regsL S.C.slotsL S.C.mem S.C.xregsL
 
 def MapSpec.cfg (c : Img) (D : DomT) : Cfg Img DomT :=
   ⟨c, D, I.inDom, [(S.hd, 1), (S.E.pcL, 1)], dec, resolveP dec, [], [], []⟩
@@ -333,7 +333,7 @@ theorem map_step (hI : Sym M I) (hdec : DecSound dec) {c : Img} {D : DomT}
     have hn : noHv f = true := by
       simp only [Cut.wf, Bool.and_eq_true, List.all_eq_true] at hwf
       exact hwf.1.1.1.1.2 f hf
-    have := hc.2.2.2.2.2.2.2.2.2.2 f hf
+    have := hc.2.2.2.2.2.2.2.2.2.2.1 f hf
     show (f.eval ρs).B = true
     rw [show ρs = { ρ with h := fun side r => if side then Gen.regN (M := M) u r else Gen.regN (M := M) u r } from rfl,
       noHv_eval _ f hn]

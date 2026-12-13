@@ -41,6 +41,13 @@ structure Isa (Img : Type := Code) (DomT : Type := Dom) where
   sp : Nat
   /-- Extra per-ISA well-formedness check at cuts and returns (e.g. `itState = 0` on Thumb-2). -/
   cutOk : Side → Side → Bool := fun _ _ => true
+  /-- Slot `r` (from 64 on) of a symbolic state may be bound at a cut: its term's value is the
+      machine's `xw` (`Sym.xget_sound`). -/
+  xget : (Nat → Tm) → Nat → Bool := fun _ _ => false
+  /-- A rewrite of a state at the end of a segment, before the cut or return check, that keeps
+      what it represents (`Sym.atCut_sound`); e.g. AArch64 puts a vector register's lanes back
+      as the 64-bit halves a cut can bind. -/
+  atCut : Side → Side := fun σ => σ
   /-- Calls may be summarized (`summ`): the instruction set keeps no state beyond the registers
       below 32 and memory (`Sym.calls_ok`). -/
   calls : Bool := false
@@ -117,12 +124,18 @@ def pathCap : Nat := 4096
 section
 variable {Img DomT : Type} (I : Isa Img DomT)
 
-def cfgL (dec : Path → Tm → Option Bool) (X : Cert) (c : Img) (D : DomT) : Cfg Img DomT :=
-  ⟨c, D, I.inDom, (X.cuts.filter (!·.retL)).map (fun C => (C.pcL, C.kL)), dec, resolveP dec,
-    X.calls, X.exits, []⟩
+/-- The visit of a cut point that ends a segment: `k`, or `k0` in a segment from the entry. -/
+def visitK (entry : Bool) (k0 k : Nat) : Nat := if entry && k0 != 0 then k0 else k
 
-def cfgR (dec : Path → Tm → Option Bool) (X : Cert) (c : Img) (D : DomT) : Cfg Img DomT :=
-  ⟨c, D, I.inDom, X.cuts.map (fun C => (C.pcR, C.kR)), dec, resolveP dec, X.calls, X.exits, []⟩
+def cfgL (dec : Path → Tm → Option Bool) (X : Cert) (c : Img) (D : DomT) (entry : Bool := false) :
+    Cfg Img DomT :=
+  ⟨c, D, I.inDom, (X.cuts.filter (!·.retL)).map (fun C => (C.pcL, visitK entry C.k0L C.kL)), dec,
+    resolveP dec, X.calls, X.exits, []⟩
+
+def cfgR (dec : Path → Tm → Option Bool) (X : Cert) (c : Img) (D : DomT) (entry : Bool := false) :
+    Cfg Img DomT :=
+  ⟨c, D, I.inDom, X.cuts.map (fun C => (C.pcR, visitK entry C.k0R C.kR)), dec, resolveP dec,
+    X.calls, X.exits, []⟩
 
 /-- The two ends of a fork on `c` as one side: a register or the memory the ends disagree on is
     `ite c a b`. -/
@@ -250,7 +263,13 @@ def pinBase (C : Cut) (cr : List (Nat × Tm)) (σL σR : Side) (v : Nat) : Optio
         | none =>
           match C.slotsR.find? (fun s => s.2.2 == .var v) with
           | some s => some (nf (.ld (ldOfWidth s.2.1) σR.mem s.1))
-          | none => cr.lookup v
+          | none =>
+            match C.xregsL.find? (fun p => p.2 == .var v) with
+            | some p => some (σL.regs p.1)
+            | none =>
+              match C.xregsR.find? (fun p => p.2 == .var v) with
+              | some p => some (σR.regs p.1)
+              | none => cr.lookup v
   else none
 
 /-- Every variable of `t` in `vs` has a value under `θ`. -/
@@ -293,6 +312,11 @@ def pinIt (C : Cut) (cr : List (Nat × Tm)) (σL σR : Side) : Nat → Nat → O
     | some t => some t
     | none => if v ∈ C.vars then pinLin C (pinIt C cr σL σR n) σL σR v else none
 
+/-- A slot bound at a cut: from 64 on, its term free of `hv` and not a literal (so it still
+    stands for an unknown word, `Mach.xrep_init`). -/
+def xregOk (q : Nat × Tm) : Bool :=
+  decide (64 ≤ q.1) && noHv q.2 && !q.2.isB && (match q.2 with | .lit _ => false | _ => true)
+
 def pin (C : Cut) (cr : List (Nat × Tm)) (σL σR : Side) (v : Nat) : Option Tm :=
   if v ∈ C.vars then pinIt C cr σL σR C.vars.length v else none
 
@@ -306,6 +330,10 @@ def checkCut (C : Cut) (cr : List (Nat × Tm)) (σL σR : Side) (P : Path) : Boo
     C.vars.all (fun v => match θ v with | some t => isWT t | none => false) && (C.base σL σR).isM && (C.memRight.isNone || (C.memRight != some C.mem && σR.mem.isM)) &&
     C.regsL.all (fun q => eqUnder dec 4 P (substUsing θ μ q.2) (get σL q.1)) &&
     C.regsR.all (fun q => eqUnder dec 4 P (substUsing θ μ q.2) (get σR q.1)) &&
+    C.xregsL.all (fun q => xregOk q && I.xget σL.regs q.1 &&
+      eqUnder dec 4 P (substUsing θ μ q.2) (σL.regs q.1)) &&
+    C.xregsR.all (fun q => xregOk q && I.xget σR.regs q.1 &&
+      eqUnder dec 4 P (substUsing θ μ q.2) (σR.regs q.1)) &&
     memEq I (eqUnder dec 4 P) none (substUsing θ μ C.memL) σL.mem &&
     memEq I (eqUnder dec 4 P) none (substUsing θ μ C.memR) σR.mem &&
     C.facts.all (fun f => dec P (norm (simpP dec P (substUsing θ μ f))) == some true)
@@ -351,24 +379,25 @@ def sideRun (K : Cfg Img DomT) (fuel : Nat) (step : Bool) (σ : Side) (P : Path)
 
 /-- One segment: every left path, then every right path under its conditions. -/
 def checkSegWith (checks : SegmentChecks) (extend : Side → Side → Path → Path) (X : Cert) (cL : Img) (DL : DomT) (cR : Img) (DR : DomT)
-    (stL stR : Bool) (cr : List (Nat × Tm)) (σL σR : Side) (P : Path) : Bool :=
-  match sideRun I (cfgL I dec X cL DL) X.fuel stL σL P with
+    (stL stR : Bool) (cr : List (Nat × Tm)) (σL σR : Side) (P : Path) (entry : Bool := false) : Bool :=
+  match sideRun I (cfgL I dec X cL DL entry) X.fuel stL σL P with
   | none => false
   | some outsL => outsL.all fun oL =>
-    match sideRun I (cfgR I dec X cR DR) X.fuel stR σR oL.2 with
+    match sideRun I (cfgR I dec X cR DR entry) X.fuel stR σR oL.2 with
     | none => false
-    | some outsR => outsR.all fun oR => checkPairUsing I dec checks X cr oL.1 oR.1 (extend oL.1 oR.1 oR.2)
+    | some outsR => outsR.all fun oR =>
+      checkPairUsing I dec checks X cr (I.atCut oL.1) (I.atCut oR.1) (extend (I.atCut oL.1) (I.atCut oR.1) oR.2)
 
 /-- Verify the entry segment from two supplied symbolic states, then every cut. -/
 def checkWithChecks (checks : SegmentChecks) (extend : Side → Side → Path → Path) (cL : Img) (DL : DomT) (cR : Img) (DR : DomT)
     (X : Cert) (left right : Side) (cutFacts : Cut → List Tm := fun _ => []) : Bool :=
   X.cuts.all (fun C => C.wf && C.keepsEntryMemories X) &&
     checkSegWith I dec checks extend X cL DL cR DR true true [] left right
-      (factsPath X.pre) &&
+      (factsPath X.pre) true &&
     (X.cuts.all fun C =>
       checkSegWith I dec checks extend X cL DL cR DR C.stepL C.stepR C.carry
-        (cutSide false C.pcLo C.regsL C.slotsL C.mem)
-        (cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory) (factsPath (C.facts ++ cutFacts C))) &&
+        (cutSide false C.pcLo C.regsL C.slotsL C.mem C.xregsL)
+        (cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory C.xregsR) (factsPath (C.facts ++ cutFacts C))) &&
     X.exits.all (fun p => !I.inDom DL p && !I.inDom DR p)
 
 /-- Check from the certificate's right entry, with its permitted stack zone. The legacy

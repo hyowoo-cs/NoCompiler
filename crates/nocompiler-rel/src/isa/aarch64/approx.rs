@@ -1,0 +1,606 @@
+//! Error-bounded equivalence of AArch64 floating-point code (`--approx`; docs/specification/equivalence.md "AArch64"):
+//! the declared floating-point outputs (`--fp-out ADDR`: a float stored at an address over the
+//! entry registers) need only be finite and within the bound of each other, under the input ranges
+//! (`--fp-in TERM:BOUND`: `dJ`/`sJ`, the low lane of vector register `J`, or `[ADDR]`, the float in
+//! entry memory at `ADDR`; each a finite float with magnitude at most `BOUND`). Everything else is
+//! compared exactly. The theorem is `ISA.AArch64.Rel.Approx.ApproxEquiv`, by `checkA_sound`.
+//!
+//! Straight-line code, or one reduction loop (`--fp-trip xR:N`, `--fp-array xR:B`): the trip count
+//! is assumed at most N and the bound grows with it (`ALoop`). Binary64 unless `--fp32`.
+
+use serde_json::{Map, Value, json};
+use std::path::Path;
+
+use crate::equivalence::{Opts, Side};
+
+/// The options of an approximate check.
+#[derive(Clone, Debug, Default)]
+pub struct ApproxArgs {
+    /// The absolute error bound.
+    pub eps: String,
+    pub outs: Vec<String>,
+    pub ins: Vec<String>,
+    pub fp32: bool,
+    /// A reduction loop: trip-count register and its bound (`xR:N`).
+    pub trip: Option<String>,
+    /// The arrays it reads: base register and element bound (`xR:B`).
+    pub arrays: Vec<String>,
+    /// The accumulator's vector register.
+    pub acc: Option<u32>,
+    /// The accumulator's 64-bit lanes on each side (`L:R`, default `1:1`).
+    pub lanes: Option<String>,
+    /// A map loop's output array: its base register (`xR`), as many elements as the trip count.
+    pub aout: Option<String>,
+    /// The bound of every array's elements, the arrays read from the loop (`fill`).
+    pub elem: Option<String>,
+    /// `--fp-trip-multiple K`: the trip count is assumed a multiple of `K` (part of the
+    /// specification, reported in `assumptions`; default 1).
+    pub trip_mul: Option<u64>,
+    /// `--approx-bound`: also search the least bound the check accepts (a report, `minEps`).
+    pub bound: bool,
+}
+
+/// What the options leave out, from the loop's instructions (`approx_shape`, not trusted): the
+/// trip-count register (`--fp-trip N`), the arrays (`--fp-elem B` without `--fp-array`: the
+/// bases of the floating-point loads on either side, each element bounded by `B`), and for a
+/// reduction the accumulator's register and lanes. Returns what was inferred.
+pub fn fill(a: &mut ApproxArgs, l: &Side, r: &Side) -> Result<Map<String, Value>, String> {
+    let mut inf = Map::new();
+    let Some(t) = a.trip.clone() else {
+        if a.elem.is_some() {
+            return Err("--fp-elem needs --fp-trip".into());
+        }
+        return Ok(inf);
+    };
+    let need_trip = !t.contains(':');
+    let need_arrays = a.elem.is_some() && a.arrays.is_empty();
+    let need_acc = a.aout.is_none() && a.acc.is_none() && a.lanes.is_none();
+    if !(need_trip || need_arrays || need_acc) {
+        return Ok(inf);
+    }
+    let (Some(sl), Some(sr)) = (super::approx_shape::shape(l), super::approx_shape::shape(r))
+    else {
+        return Err("--fp-trip: no loop found on both sides".into());
+    };
+    if need_trip {
+        let c = sl
+            .counter
+            .or(sr.counter)
+            .ok_or("--fp-trip N: no counter (subs xN, xN, #k) in the loop; give xR:N")?;
+        a.trip = Some(format!("x{c}:{}", t.trim()));
+        inf.insert("trip".into(), json!(format!("x{c}")));
+    }
+    if need_arrays {
+        let b = a.elem.clone().unwrap_or_default();
+        let mut bases = sl.arrays.clone();
+        for x in &sr.arrays {
+            if !bases.contains(x) {
+                bases.push(*x);
+            }
+        }
+        if bases.is_empty() {
+            return Err("--fp-elem: the loop loads no floats".into());
+        }
+        a.arrays = bases.iter().map(|x| format!("x{x}:{b}")).collect();
+        inf.insert(
+            "arrays".into(),
+            json!(bases.iter().map(|x| format!("x{x}")).collect::<Vec<_>>()),
+        );
+    }
+    if need_acc {
+        if let (Some((jl, ll)), Some((jr, lr))) = (sl.acc, sr.acc) {
+            if jl != jr {
+                return Err(format!(
+                    "the accumulators are v{jl} and v{jr}; give --fp-acc"
+                ));
+            }
+            a.acc = Some(jl as u32);
+            if (ll, lr) != (1, 1) {
+                a.lanes = Some(format!("{ll}:{lr}"));
+            }
+            inf.insert("acc".into(), json!(jl));
+            inf.insert("lanes".into(), json!(format!("{ll}:{lr}")));
+        }
+    }
+    Ok(inf)
+}
+
+/// The accumulator lanes on each side (`L:R`), each 1 or 2.
+fn lanes(a: &ApproxArgs) -> Result<(u32, u32), String> {
+    let Some(t) = &a.lanes else { return Ok((1, 1)) };
+    let (l, r) = t
+        .split_once(':')
+        .ok_or(format!("--fp-lanes {t}: L:R expected"))?;
+    let p = |x: &str| {
+        x.trim()
+            .parse::<u32>()
+            .ok()
+            .filter(|&k| k == 1 || k == 2 || (k == 4 && a.fp32))
+            .ok_or(format!(
+                "--fp-lanes {t}: 1 or 2 lanes per side (4 with --fp32: a .4s register)"
+            ))
+    };
+    let (l, r) = (p(l)?, p(r)?);
+    if l != 1 && r != 1 {
+        return Err(format!("--fp-lanes {t}: one side has one lane"));
+    }
+    Ok((l, r))
+}
+
+const APPROX_EQUIV: &str = "RelCheck.approx_equiv";
+
+/// A non-negative rational as a Lean `Rat` term: `N`, `N/M`, a decimal (`0.25`, `1e-9`), or a power
+/// of two (`2^-30`, `2**-30`).
+pub fn rat(text: &str) -> Result<String, String> {
+    let t = text.trim();
+    let bad = || format!("{text}: a non-negative number expected (N, N/M, 1.5e-9, 2^-30)");
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    if let Some(e) = t.strip_prefix("2^").or_else(|| t.strip_prefix("2**")) {
+        let k: i64 = e.parse().map_err(|_| bad())?;
+        return Ok(format!("((2 : Rat) ^ ({k} : Int))"));
+    }
+    if let Some((n, d)) = t.split_once('/') {
+        if digits(n) && digits(d) && d.bytes().any(|b| b != b'0') {
+            return Ok(format!("(({n} : Rat) / {d})"));
+        }
+        return Err(bad());
+    }
+    let (mant, exp) = match t.split_once(['e', 'E']) {
+        Some((m, e)) => (m, e.parse::<i64>().map_err(|_| bad())?),
+        None => (t, 0),
+    };
+    let (ip, fp) = mant.split_once('.').unwrap_or((mant, ""));
+    if !(digits(ip) || ip.is_empty())
+        || !(digits(fp) || fp.is_empty())
+        || (ip.is_empty() && fp.is_empty())
+    {
+        return Err(bad());
+    }
+    let num = format!("{ip}{fp}");
+    let num = num.trim_start_matches('0');
+    let num = if num.is_empty() { "0" } else { num };
+    let e = exp - fp.len() as i64;
+    Ok(if e >= 0 {
+        format!("(({num} : Rat) * 10 ^ {e})")
+    } else {
+        format!("(({num} : Rat) / 10 ^ {})", -e)
+    })
+}
+
+fn addr(text: &str) -> Result<String, String> {
+    let t = crate::certificate::parse_expr(
+        text,
+        &std::collections::BTreeMap::new(),
+        nocompiler_typed::target::Target::Aarch64,
+    )
+    .map_err(|e| format!("{text}: {e}"))?;
+    Ok(crate::certificate::lean(&t))
+}
+
+/// An input term: `dJ`/`sJ` (`var (vS J 0)`, the lane the scalar operations read), or `[ADDR]`
+/// (a load of 8 bytes, 4 with `--fp32`).
+fn input(text: &str, fp32: bool) -> Result<String, String> {
+    let t = text.trim();
+    if let Some(a) = t.strip_prefix('[').and_then(|r| r.strip_suffix(']')) {
+        let op = if fp32 { ".lwu" } else { ".ld" };
+        return Ok(format!("(Tm.ld {op} (.mvar 0) {})", addr(a)?));
+    }
+    // `vJ.I` (binary64): lane I of vJ, a slot of its own
+    if let Some((j, i)) = vlane(t).filter(|&(_, i)| !fp32 && i < 2) {
+        return Ok(format!("(Tm.var {})", 64 + 17 * j + 1 + i));
+    }
+    let lane = t
+        .strip_prefix('d')
+        .filter(|_| !fp32)
+        .or_else(|| t.strip_prefix('s').filter(|_| fp32))
+        .and_then(|j| j.parse::<u32>().ok())
+        .filter(|&j| j < 32)
+        .ok_or(format!(
+            "--fp-in {text}: d0..d31, vJ.0/vJ.1 (s0..s31 with --fp32) or [ADDR] expected"
+        ))?;
+    // the whole lane: the scalar operations read 64 bits and a binary32 one takes the low 32
+    Ok(format!("(Tm.var {})", 64 + 17 * lane + 1))
+}
+
+/// `vJ.I`: register J < 32, lane I.
+fn vlane(text: &str) -> Option<(u32, u32)> {
+    let (j, i) = text.trim().strip_prefix('v')?.split_once('.')?;
+    let (j, i) = (j.parse::<u32>().ok()?, i.parse::<u32>().ok()?);
+    (j < 32).then_some((j, i))
+}
+
+/// A register output `(J, I)`: `dJ` (`sJ` with `--fp32`) is lane 0 of vJ, `vJ.I` lane I (of 2
+/// binary64 lanes, 4 binary32 ones).
+fn vreg_out(text: &str, fp32: bool) -> Option<(u32, u32)> {
+    let t = text.trim();
+    if let Some((j, i)) = vlane(t) {
+        return (i < if fp32 { 4 } else { 2 }).then_some((j, i));
+    }
+    t.strip_prefix(if fp32 { 's' } else { 'd' })
+        .and_then(|j| j.parse::<u32>().ok())
+        .filter(|&j| j < 32)
+        .map(|j| (j, 0))
+}
+
+/// A general register `xR` (R < 31) as `var R`.
+fn xreg(text: &str) -> Result<u32, String> {
+    text.trim()
+        .strip_prefix('x')
+        .and_then(|r| r.parse::<u32>().ok())
+        .filter(|&r| r < 31)
+        .ok_or(format!("{text}: x0..x30 expected"))
+}
+
+/// The multiple the trip count is assumed to be (`--fp-trip-multiple`, a power of two; 1 if not
+/// given). Never taken from the hints: lanes that need it make the check reject.
+fn trip_mul(a: &ApproxArgs) -> Result<u64, String> {
+    match a.trip_mul {
+        None => Ok(1),
+        Some(k) if k.is_power_of_two() => Ok(k),
+        Some(k) => Err(format!("--fp-trip-multiple {k}: a power of two expected")),
+    }
+}
+
+/// The loop's specification (`ALoopSpec`), if a loop is declared: the trip count's register and
+/// bound, the arrays, and the multiple the trip count is assumed to be (the elements per
+/// iteration of the side with more lanes).
+pub fn loop_spec(a: &ApproxArgs) -> Result<Option<String>, String> {
+    let Some(t) = &a.trip else {
+        if !a.arrays.is_empty() || a.acc.is_some() || a.lanes.is_some() || a.aout.is_some() {
+            return Err("--fp-array/--fp-acc/--fp-lanes/--fp-aout need --fp-trip".into());
+        }
+        return Ok(None);
+    };
+    let (r, n) = t
+        .rsplit_once(':')
+        .ok_or(format!("--fp-trip {t}: xR:N expected"))?;
+    let n: u64 = n
+        .trim()
+        .parse()
+        .map_err(|_| format!("--fp-trip {t}: N a natural number"))?;
+    let arrs = a
+        .arrays
+        .iter()
+        .map(|x| {
+            let (b, bound) = x
+                .rsplit_once(':')
+                .ok_or(format!("--fp-array {x}: xR:BOUND expected"))?;
+            Ok(format!("(Tm.var {}, {})", xreg(b)?, rat(bound)?))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    lanes(a)?;
+    Ok(Some(format!(
+        "{{ N := {n}, n := Tm.var {}, arrs := [{}], mul := {} }}",
+        xreg(r)?,
+        arrs.join(", "),
+        trip_mul(a)?
+    )))
+}
+
+/// The `LoopReq` term (how the accumulators are found), if a loop is declared.
+pub fn loop_req(a: &ApproxArgs) -> Result<Option<String>, String> {
+    if a.trip.is_none() {
+        return Ok(None);
+    }
+    let acc = a.acc.unwrap_or(0);
+    if acc >= 32 {
+        return Err("--fp-acc: 0..31 expected".into());
+    }
+    let (ll, lr) = lanes(a)?;
+    Ok(Some(format!(
+        "{{ acc := {acc}, lanesL := {ll}, lanesR := {lr} }}"
+    )))
+}
+
+/// The `ASpec` term.
+pub fn spec(a: &ApproxArgs) -> Result<String, String> {
+    if a.outs.is_empty() && a.aout.is_none() {
+        return Err("--approx: give the outputs with --fp-out ADDR (or --fp-aout xR)".into());
+    }
+    let rng = a
+        .ins
+        .iter()
+        .map(|x| {
+            let (t, b) = x
+                .rsplit_once(':')
+                .ok_or(format!("--fp-in {x}: TERM:BOUND expected"))?;
+            Ok(format!("({}, {})", input(t, a.fp32)?, rat(b)?))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    // `dJ`/`sJ`/`vJ.I`: a register output (a vector register's lane); else an address
+    let mut outs = Vec::new();
+    let mut vouts = Vec::new();
+    for x in &a.outs {
+        match vreg_out(x, a.fp32) {
+            Some((j, i)) => vouts.push(format!("({j}, {i})")),
+            None => outs.push(addr(x)?),
+        }
+    }
+    let lp = match loop_spec(a)? {
+        Some(l) => format!(", loop := some {l}"),
+        None => String::new(),
+    };
+    let ao = match &a.aout {
+        Some(x) => format!(
+            ", aout := some (Tm.var {})",
+            xreg(x).map_err(|e| format!("--fp-aout {e}"))?
+        ),
+        None => String::new(),
+    };
+    Ok(format!(
+        "{{ dbl := {}, rng := [{}], outs := [{}], eps := {}{lp}, vouts := [{}]{ao} }}",
+        !a.fp32,
+        rng.join(", "),
+        outs.join(", "),
+        rat(&a.eps)?,
+        vouts.join(", ")
+    ))
+}
+
+/// The approximate check: stage 1 runs `checkA` (compiled), stage 2 proves `ApproxEquiv`.
+#[allow(clippy::too_many_arguments)]
+pub fn run(
+    o: &Opts,
+    a: &ApproxArgs,
+    l: &Side,
+    r: &Side,
+    outs: &[u8],
+    zone: u64,
+    tmp: &Path,
+    res: &mut Map<String, Value>,
+) -> Result<u8, String> {
+    if super::typed(l, r) {
+        return Err("--approx: untyped pairs only for now".into());
+    }
+    res.insert("approx".into(), json!(true));
+    res.insert("zone".into(), json!(zone));
+    let mut filled = a.clone();
+    match fill(&mut filled, l, r) {
+        Ok(inf) if !inf.is_empty() => {
+            res.insert("inferred".into(), Value::Object(inf));
+        }
+        Ok(_) => {}
+        Err(e) => {
+            res.insert("verdict".into(), json!("cert-error"));
+            res.insert("error".into(), json!(e));
+            return Ok(2);
+        }
+    }
+    let a = &filled;
+    // what the theorem assumes beyond the code (the specification; hints assume nothing)
+    let mut assumptions: Vec<String> = a.ins.iter().map(|x| format!("input {x}")).collect();
+    if let Some(t) = &a.trip {
+        if let Some((reg, n)) = t.rsplit_once(':') {
+            assumptions.push(format!("trip count {reg} <= {n}"));
+            if let Ok(k) = trip_mul(a) {
+                if k > 1 {
+                    assumptions.push(format!("trip count {reg} a multiple of {k}"));
+                }
+            }
+        }
+        assumptions.extend(a.arrays.iter().map(|x| format!("array {x}")));
+        if let Some(o) = &a.aout {
+            assumptions.push(format!("arrays read are {o} or disjoint from it"));
+        }
+    }
+    res.insert("assumptions".into(), json!(assumptions));
+    let spec = match spec(a) {
+        Ok(s) => s,
+        Err(e) => {
+            res.insert("verdict".into(), json!("cert-error"));
+            res.insert("error".into(), json!(e));
+            return Ok(2);
+        }
+    };
+    let mut pre = Vec::new();
+    for p in &o.pre {
+        pre.push(if p.trim_start().starts_with('(') {
+            p.clone()
+        } else {
+            addr(p).map_err(|e| format!("--pre {e}"))?
+        });
+    }
+    // the trip count at most N (as in the loop's `ALoop.Pre`, for a signed exit test: the vector
+    // side's, a map loop's empty case) and a multiple of `--fp-trip-multiple` (the specification's,
+    // never the lanes')
+    let (ll, lr) = lanes(a).unwrap_or((1, 1));
+    let mul = trip_mul(a).unwrap_or(1);
+    if ll != lr || a.aout.is_some() || mul > 1 {
+        if let Some(t) = &a.trip {
+            if let Some((reg, n)) = t.rsplit_once(':') {
+                let r = xreg(reg).map_err(|e| format!("--fp-trip {e}"))?;
+                let n: u64 = n.trim().parse().map_err(|_| format!("--fp-trip {t}"))?;
+                pre.push(format!("(Tm.bnot (Tm.br .bltu (Tm.lit {n}) (Tm.var {r})))"));
+                if mul > 1 {
+                    pre.push(format!(
+                        "(Tm.br .beq (Tm.rop .and (Tm.var {r}) (Tm.lit {})) (Tm.lit 0))",
+                        mul - 1
+                    ));
+                }
+            }
+        }
+    }
+    let (kl, kr) = (lr.max(ll) / ll, lr.max(ll) / lr);
+    let outs_l = outs
+        .iter()
+        .map(|x| x.to_string())
+        .collect::<Vec<_>>()
+        .join(", ");
+    let cert = format!(
+        "{{ outs := [{outs_l}], zone := {zone}, pre := [{}] }}",
+        pre.join(", ")
+    );
+    let (chk, snd, table) = if o.kernel {
+        (
+            "ISA.AArch64.Rel.Approx.checkAV",
+            "ISA.AArch64.Rel.Approx.checkAV_sound rel_ok tab_ok",
+            true,
+        )
+    } else {
+        (
+            "ISA.AArch64.Rel.Approx.checkA",
+            "ISA.AArch64.Rel.Approx.checkA_sound rel_ok",
+            false,
+        )
+    };
+    let req = match loop_req(a) {
+        Ok(r) => r,
+        Err(e) => {
+            res.insert("verdict".into(), json!("cert-error"));
+            res.insert("error".into(), json!(e));
+            return Ok(2);
+        }
+    };
+    let header = format!(
+        "import NoCompiler.ISA.AArch64.Rel.ApproxLoopInfer\n{}",
+        super::header(l, r)
+    );
+    // the refutations the approximate checker itself asks for (`withTableA`)
+    let with_table = |x: &str, h: &str| {
+        format!(
+            "if {table} then ISA.AArch64.Rel.Approx.withTableA codeL DL eL codeR DR eR {x} spec {h} else {x}"
+        )
+    };
+    // the least bound the check accepts, only on request (`--approx-bound`): a search of many checks
+    let bound_line = |h: &str, ind: &str| {
+        if a.bound {
+            format!(
+                "{ind}IO.println s!\"REL bound {{Rel.Approx.boundStr (Rel.Approx.minEps fun e =>\n{ind}  ISA.AArch64.Rel.Approx.checkA codeL DL eL codeR DR eR X {{ spec with eps := e }} {h})}}\"\n"
+            )
+        } else {
+            String::new()
+        }
+    };
+    let body = match &req {
+        // the exact inference's cut at the loop head, then the loop's hints (ApproxLoopInfer.lean)
+        Some(req) => format!(
+            "def req : ISA.AArch64.Rel.Approx.LoopReq := {req}
+#eval show IO Unit from do
+  let X0 := ISA.AArch64.Rel.Approx.headCert codeL DL eL codeR DR eR
+    {{ outs := [{outs_l}], zone := {zone}, pre := [{pre}] }} {kl} {kr}
+  match ISA.AArch64.Rel.Approx.approxLoop codeL DL codeR DR X0 spec req with
+  | .ok (X1, H) =>
+    let X := {wt}
+    IO.println s!\"REL verdict {{ISA.AArch64.Rel.Approx.checkA codeL DL eL codeR DR eR X spec (some H)}}\"
+{bound_h}    IO.println s!\"REL hint {{ISA.AArch64.Rel.Approx.AHint.toLean H}}\"
+    IO.println s!\"REL cert {{X.toLean}}\"
+  | .error e =>
+    IO.println \"REL verdict false\"
+    IO.println s!\"REL why {{e}}\"
+    IO.println s!\"REL cert {{X0.toLean}}\"
+  IO.println \"REL end\"
+",
+            pre = pre.join(", "),
+            wt = with_table("X1", "(some H)"),
+            bound_h = bound_line("(some H)", "    "),
+        ),
+        None => format!(
+            "def cert0 : Cert := {cert}
+#eval show IO Unit from do
+  let X := {wt}
+  IO.println s!\"REL verdict {{ISA.AArch64.Rel.Approx.checkA codeL DL eL codeR DR eR X spec none}}\"
+{bound_n}  IO.println s!\"REL cert {{X.toLean}}\"
+  IO.println \"REL end\"
+",
+            wt = with_table("cert0", "none"),
+            bound_n = bound_line("none", "  "),
+        ),
+    };
+    let stage1 =
+        format!("{header}def spec : ISA.AArch64.Rel.Approx.ASpec := {spec}\n{body}end RelCheck\n");
+    let Some((lr, ok)) = crate::equivalence::search_module(
+        &tmp.join("Approx1.lean"),
+        &stage1,
+        "infer_seconds",
+        res,
+    )?
+    else {
+        return Ok(2);
+    };
+    // the least bound the check accepts (to within 2^-12, `minEps`): a report, not a proof
+    if let Some(b) = crate::equivalence::rel_line(&lr.out, "bound") {
+        if let Some((n, d)) = b.trim().split_once('/') {
+            if let (Ok(n), Ok(d)) = (n.parse::<f64>(), d.parse::<f64>()) {
+                res.insert("bound".into(), json!(n / d));
+                res.insert("bound_exact".into(), json!(b.trim()));
+            }
+        }
+    }
+    if let Some(w) = crate::equivalence::rel_line(&lr.out, "why") {
+        res.insert("why".into(), json!(w.trim()));
+    }
+    res.insert(
+        "verdict".into(),
+        json!(if ok { "accept" } else { "reject" }),
+    );
+    if !ok || !o.proves() {
+        return Ok(if ok { 0 } else { 1 });
+    }
+    let cert = crate::equivalence::rel_cert(&lr.out).ok_or("no certificate printed")?;
+    let mut thms = if o.kernel {
+        String::new()
+    } else {
+        "set_option nocompiler.native true\n".to_string()
+    };
+    if o.kernel {
+        let (main, ents) = crate::equivalence::split_table(&cert)?;
+        for (k, e) in ents.iter().enumerate() {
+            thms += &format!("def ref_{k} : List (Tm × Bool) × List Logic.Cert := {e}\n");
+        }
+        thms += &format!(
+            "\ndef cert : Cert := {main}\n\ntheorem tab_ok : TableOk cert.table := by nocompiler_table\n"
+        );
+    } else {
+        thms += &format!("@[irreducible] def cert : Cert := {cert}\n\n");
+    }
+    thms += &format!(
+        "theorem rel_ok : {chk} codeL DL eL codeR DR eR cert spec hint = true := by nocompiler_kernel\n\
+         /-- Any two finished runs from the same entry state whose declared inputs are finite floats\n    \
+         within their bounds end alike, except that each declared output need only be a finite float\n    \
+         within `spec.eps` of the other side's. -/\n\
+         theorem approx_equiv : ISA.AArch64.Rel.Approx.ApproxEquiv codeL DL eL codeR DR eR\n    \
+         (ISA.AArch64.Rel.Pre cert) (ISA.AArch64.Rel.obsOf cert) spec := {snd}\n"
+    );
+    // the hints (not part of the statement: `approx_equiv` mentions `spec` only)
+    let hint = match crate::equivalence::rel_line(&lr.out, "hint") {
+        Some(t) if req.is_some() => format!("some {}", t.trim()),
+        _ => "none".to_string(),
+    };
+    let module = format!(
+        "{header}def spec : ISA.AArch64.Rel.Approx.ASpec := {spec}\n\
+         def hint : Option ISA.AArch64.Rel.Approx.AHint := {hint}\n{thms}\nend RelCheck\n"
+    );
+    let p = crate::equivalence::prove_module(
+        &module,
+        APPROX_EQUIV,
+        crate::equivalence::relational_policy(o.kernel),
+        o.kernel,
+        tmp,
+        res,
+    )?;
+    res.insert(
+        "proof".into(),
+        json!(if p.good { "approx-partial" } else { "failed" }),
+    );
+    Ok(if p.good {
+        0
+    } else {
+        crate::equivalence::record_proof_failure(res, &p.run, p.audit.as_deref())
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rat;
+
+    #[test]
+    fn rationals() {
+        assert_eq!(rat("1e-9").unwrap(), "((1 : Rat) / 10 ^ 9)");
+        assert_eq!(rat("0.25").unwrap(), "((25 : Rat) / 10 ^ 2)");
+        assert_eq!(rat("1024").unwrap(), "((1024 : Rat) * 10 ^ 0)");
+        assert_eq!(rat("3/4").unwrap(), "((3 : Rat) / 4)");
+        assert_eq!(rat("2^-30").unwrap(), "((2 : Rat) ^ (-30 : Int))");
+        assert!(rat("-1").is_err());
+        assert!(rat("x").is_err());
+    }
+}

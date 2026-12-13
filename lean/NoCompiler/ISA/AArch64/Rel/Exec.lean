@@ -456,6 +456,35 @@ one that reorders or contracts them is not (docs/specification/equivalence.md, "
 /-- The uninterpreted function of an operation: a tag (`fpU`'s cases), double precision, fields. -/
 def fpK (tag : Nat) (dbl : Bool) (f : Nat) : Nat := tag + 16 * ((if dbl then 1 else 0) + 2 * f)
 
+/-- Vector floating point (`simdThreeSame`, the encodings of upstream's `simdFpThreeSameOk`:
+    `fadd`, `fsub`, `faddp`, `fmul`, `fmla`, `fmls` on `.2s`/`.4s`/`.2d`): each lane the scalar
+    operation's uninterpreted function of the lanes (`fmla`/`fmls` the `fmadd`/`fmsub` of addend
+    `vd`), `faddp`'s lane `i` of pair `i` of `Vm:Vn`. -/
+def vFp3 (σ : Side) (q u : Bool) (size : BitVec 2) (rm : VReg) (opc : BitVec 5) (rn rd : VReg) : Side :=
+  let dbl := size.getLsbD 0
+  let a := size.getLsbD 1
+  let e := if dbl then 64 else 32
+  let n := (if q then 128 else 64) / e
+  let L (r : VReg) (i : Nat) : Tm := rdL σ r.toNat e i
+  let g (i : Nat) : Tm :=
+    if opc = 0b11001#5 then .uf (fpK 2 dbl (2 * (if a then 1 else 0))) (L rn i) (L rm i) (L rd i)
+    else if opc = 0b11011#5 then .uf (fpK 1 dbl 0) (L rn i) (L rm i) (.lit 0)
+    else if u = false then .uf (fpK 1 dbl (if a then 3 else 2)) (L rn i) (L rm i) (.lit 0)
+    else if i < n / 2 then .uf (fpK 1 dbl 2) (L rn (2 * i)) (L rn (2 * i + 1)) (.lit 0)
+    else .uf (fpK 1 dbl 2) (L rm (2 * (i - n / 2))) (L rm (2 * (i - n / 2) + 1)) (.lit 0)
+  wrV σ rd.toNat e (lowQ q e g)
+
+/-- Floating-point by element (the encodings of upstream's `simdFpElemOk`): lane `i` the scalar
+    operation's uninterpreted function of `Vn`'s lane `i` and `Vm`'s lane `idx` (`fmla`/`fmls`
+    the `fmadd`/`fmsub` of addend `Vd`'s lane `i`). -/
+def vFpElem (σ : Side) (q sz : Bool) (idx op : BitVec 2) (rm rn rd : VReg) : Side :=
+  let e := if sz then 64 else 32
+  let L (r : VReg) (i : Nat) : Tm := rdL σ r.toNat e i
+  let g (i : Nat) : Tm :=
+    if op = 2#2 then .uf (fpK 1 sz 0) (L rn i) (L rm idx.toNat) (.lit 0)
+    else .uf (fpK 2 sz (2 * (if op = 1#2 then 1 else 0))) (L rn i) (L rm idx.toNat) (L rd i)
+  wrV σ rd.toNat e (lowQ q e g)
+
 /-- `ftype` 00 (single) or 01 (double): `some dbl`; others (half precision) are not covered. -/
 def fpDbl (ftype : BitVec 2) : Option Bool :=
   if ftype = 0#2 then some false else if ftype = 1#2 then some true else none
@@ -471,6 +500,9 @@ def fpRd (σ : Side) (r : BitVec 5) : Tm := rdL σ r.toNat 64 0
 def fp1Op (opc : Nat) : Bool := opc = 1 || opc = 2 || opc = 3
 
 def fpStep (σ : Side) : Arm64.Instr → Option Side
+  | .simdFaddpScalar sz rn rd =>
+    let e := if sz then 64 else 32
+    some (fpWr σ rd (.uf (fpK 1 sz 2) (rdL σ rn.toNat e 0) (rdL σ rn.toNat e 1) (.lit 0)))
   | .fpDataProc2 ftype rm opc rn rd =>
     match fpDbl ftype with
     | some dbl =>
@@ -593,6 +625,8 @@ def step1 (ld : LdOp → Tm → Tm → Tm) (pc : Word) (i : Arm64.Instr) (σ : S
     match fpStep σ (.fpDataProc1 ftype opc rn rd) with | some σ' => go σ' | none => .stuck
   | .fpDataProc2 ftype rm opc rn rd =>
     match fpStep σ (.fpDataProc2 ftype rm opc rn rd) with | some σ' => go σ' | none => .stuck
+  | .simdFaddpScalar sz rn rd =>
+    match fpStep σ (.simdFaddpScalar sz rn rd) with | some σ' => go σ' | none => .stuck
   | .fpDataProc3 ftype o1 rm o0 ra rn rd =>
     match fpStep σ (.fpDataProc3 ftype o1 rm o0 ra rn rd) with | some σ' => go σ' | none => .stuck
   | .fpImm ftype imm8 rd =>
@@ -626,8 +660,11 @@ def step1 (ld : LdOp → Tm → Tm → Tm) (pc : Word) (i : Arm64.Instr) (σ : S
     match vInsDup σ q op imm5 imm4 rn rd with | some σ' => go σ' | none => .stuck
   | .simdImmShift q op immh immb opc rn rd =>
     match vImmShiftAll σ q op immh immb opc rn rd with | some σ' => go σ' | none => .stuck
+  | .simdFpElem q sz idx op rm rn rd =>
+    if simdFpElemOk q sz idx op then go (vFpElem σ q sz idx op rm rn rd) else .stuck
   | .simdThreeSame q u size rm opc rn rd =>
-    match vThreeSameAll σ q u size rm opc rn rd with | some σ' => go σ' | none => .stuck
+    if simdFpThreeSameOk q u size opc then go (vFp3 σ q u size rm opc rn rd)
+    else match vThreeSameAll σ q u size rm opc rn rd with | some σ' => go σ' | none => .stuck
   | .simdTwoRegMisc q u size opc rn rd =>
     match vTwoMisc σ q u size opc rn rd with | some σ' => go σ' | none => .stuck
   | .simdPermute q size rm opc rn rd =>

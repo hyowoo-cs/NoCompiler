@@ -48,6 +48,13 @@ def reachesIn (c : Code) (D : Dom) (src dst : Word) : Bool :=
 /-- `h ≤ p` as addresses. -/
 def h0le (h p : Word) : Bool := decide (h.toNat ≤ p.toNat)
 
+/-- The instruction writes the flags (NZCV). -/
+def setsFlags : Arm64.Instr → Bool
+  | .addSubImm _ op .. | .addSubShift _ op .. | .addSubExt _ op .. | .addSubCarry _ op .. => op.setsFlags
+  | .logicalImm _ op .. | .logicalShift _ op .. => op == .ANDS || op == .BICS
+  | .condCompareReg .. | .condCompareImm .. | .fpCompare .. | .fpCondCompare .. => true
+  | _ => false
+
 /-- Each loop (by back edge): the head, then the block leaders up to its last back edge. A
     backward branch counts only if its target reaches it (otherwise it closes no loop). -/
 def loopCands (c : Code) (D : Dom) : List (List Word) :=
@@ -59,10 +66,17 @@ def loopCands (c : Code) (D : Dom) : List (List Word) :=
     | some t => if t.toNat ≤ pc.toNat ∧ D.mem t ∧ reachesIn c D t pc then some (t, pc) else none
     | none => none
   let heads := (backs.map (·.1)).eraseDups.toArray.qsort (fun a b => a.toNat < b.toNat) |>.toList
-  -- a `b.cond` reads the flags, which a cut does not relate: its latch point is the
-  -- instruction before it (the comparison)
+  -- a `b.cond` reads the flags, which a cut does not relate: its latch point is the last
+  -- instruction before it that sets them (the comparison; other instructions, such as a
+  -- floating-point accumulation, may sit between), else the instruction before it
   let latchPt := fun (b : Word × Word) => match instrAt c b.2 with
-    | some (.bCond _ _) => if h0le b.1 (b.2 - 4) then (b.1, b.2 - 4) else b
+    | some (.bCond _ _) =>
+      let setter := (List.range 16).find? fun k =>
+        let p := b.2 - BitVec.ofNat 64 (4 * (k + 1))
+        h0le b.1 p && ((instrAt c p).map setsFlags).getD false
+      match setter with
+      | some k => (b.1, b.2 - BitVec.ofNat 64 (4 * (k + 1)))
+      | none => if h0le b.1 (b.2 - 4) then (b.1, b.2 - 4) else b
     | _ => b
   heads.map fun h => withLatches (backs.map latchPt) h <|
     let last := (backs.filter (·.1 == h)).foldl (fun m b => if m.toNat < b.2.toNat then b.2 else m) h
@@ -71,11 +85,12 @@ def loopCands (c : Code) (D : Dom) : List (List Word) :=
 
 /-- The pairs of path ends of one segment (as the checker explores them). -/
 def segEnds (X : Cert) (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (σL σR : Side) (P : Path)
-    (stL stR : Bool := true) : Option (List (Side × Side × Path)) := do
-  let outsL ← NoCompiler.Rel.Gen.sideRun isa (NoCompiler.Rel.Gen.cfgL isa decInfer X cL DL) X.fuel stL σL P
+    (stL stR : Bool := true) (entry : Bool := false) : Option (List (Side × Side × Path)) := do
+  let outsL ← NoCompiler.Rel.Gen.sideRun isa (NoCompiler.Rel.Gen.cfgL isa decInfer X cL DL entry) X.fuel stL σL P
   let ps ← outsL.mapM fun oL => do
-    let outsR ← NoCompiler.Rel.Gen.sideRun isa (NoCompiler.Rel.Gen.cfgR isa decInfer X cR DR) X.fuel stR σR oL.2
-    pure (outsR.map fun oR => (oL.1, oR.1, oR.2))
+    let outsR ← NoCompiler.Rel.Gen.sideRun isa (NoCompiler.Rel.Gen.cfgR isa decInfer X cR DR entry) X.fuel stR σR oL.2
+    -- the ends as the checks see them (`Isa.atCut`)
+    pure (outsR.map fun oR => (atCut oL.1, atCut oR.1, oR.2))
   pure ps.flatten
 
 /-- Rel/Infer.lean's `endsAlign` with the AArch64 step. -/
@@ -85,7 +100,7 @@ def endsAlign (X : Cert) (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Do
     | none, none => true
     | some _, some _ => (cutIdx X e.1 e.2.1).isSome
     | _, _ => false
-  match segEnds X cL DL cR DR (entrySide eL) (X.rightEntry eR) (factsPath X.pre) with
+  match segEnds X cL DL cR DR (entrySide eL) (X.rightEntry eR) (factsPath X.pre) (entry := true) with
   | none => false
   | some es => es.all ok && es.all fun e =>
       match e.1.pc with
@@ -95,7 +110,8 @@ def endsAlign (X : Cert) (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Do
 def samples (X : Cert) (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word)
     (rounds cap : Nat) : List Sample := Id.run do
   let toS := fun (e : Side × Side × Path) => (cutIdx X e.1 e.2.1).map fun i => Sample.mk i e.1 e.2.1 e.2.2
-  let first := ((segEnds X cL DL cR DR (entrySide eL) (X.rightEntry eR) (factsPath X.pre)).getD []).filterMap toS
+  let first := ((segEnds X cL DL cR DR (entrySide eL) (X.rightEntry eR) (factsPath X.pre)
+    (entry := true)).getD []).filterMap toS
   let mut all := first
   let mut front := first
   for _ in [0:rounds] do
@@ -220,18 +236,19 @@ def candFacts (vars : List Nat) (pre : List Tm) (inv : List Tm) : List Tm :=
 /-- Every arrival at a cut, with the cut's valuation of the variables. -/
 def arrivals (X : Cert) (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) :
     List (Nat × Side × Side × Path × List (Nat × Tm)) :=
-  let starts := (entrySide eL, X.rightEntry eR, factsPath X.pre, true, true, ([] : List (Nat × Tm))) ::
-    X.cuts.map fun C => (cutSide false C.pcLo C.regsL C.slotsL C.mem,
-      cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory, factsPath C.facts, C.stepL, C.stepR, C.carry)
-  starts.flatMap fun (σL, σR, P, sl, sr, cr) =>
-    ((segEnds X cL DL cR DR σL σR P sl sr).getD []).filterMap fun (a, b, Q) =>
+  let starts := (entrySide eL, X.rightEntry eR, factsPath X.pre, true, true, ([] : List (Nat × Tm)), true) ::
+    X.cuts.map fun C => (cutSide false C.pcLo C.regsL C.slotsL C.mem C.xregsL,
+      cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory C.xregsR, factsPath C.facts, C.stepL, C.stepR, C.carry,
+      false)
+  starts.flatMap fun (σL, σR, P, sl, sr, cr, en) =>
+    ((segEnds X cL DL cR DR σL σR P sl sr en).getD []).filterMap fun (a, b, Q) =>
       (cutIdx X a b).map fun i => (i, a, b, Q, cr)
 
 def pathCount (X : Cert) (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) :
     Nat × Nat :=
   let starts := (entrySide eL, X.rightEntry eR, factsPath X.pre, true, true) ::
-    X.cuts.map fun C => (cutSide false C.pcLo C.regsL C.slotsL C.mem,
-      cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory, factsPath C.facts, C.stepL, C.stepR)
+    X.cuts.map fun C => (cutSide false C.pcLo C.regsL C.slotsL C.mem C.xregsL,
+      cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory C.xregsR, factsPath C.facts, C.stepL, C.stepR)
   let ns := starts.map fun (σL, σR, P, sl, sr) => ((segEnds X cL DL cR DR σL σR P sl sr).getD []).length
   (ns.foldl max 0, ns.foldl (· + ·) 0)
 
@@ -357,18 +374,21 @@ def explain (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word
   let starts := ("entry", entrySide eL, X.rightEntry eR, factsPath X.pre, true, true,
       ([] : List (Nat × Tm))) ::
     X.cuts.map fun C => (s!"cut {showPc (some C.pcL)}~{showPc (some C.pcR)}",
-      cutSide false C.pcLo C.regsL C.slotsL C.mem, cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory,
+      cutSide false C.pcLo C.regsL C.slotsL C.mem C.xregsL, cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory C.xregsR,
       factsPath C.facts, C.stepL, C.stepR, C.carry)
   let dec := decArith
   for (nm, σL, σR, P, sl, sr, cr) in starts do
-    match NoCompiler.Rel.Gen.sideRun isa (NoCompiler.Rel.Gen.cfgL isa dec X cL DL) X.fuel sl σL P with
+    let en := nm == "entry"
+    match NoCompiler.Rel.Gen.sideRun isa (NoCompiler.Rel.Gen.cfgL isa dec X cL DL en) X.fuel sl σL P with
     | none => out := out ++ [s!"{nm}: left exploration failed (unsupported instruction, unknown flags, jump out of the function, or fuel)"]
     | some outsL =>
       for oL in outsL do
-        match NoCompiler.Rel.Gen.sideRun isa (NoCompiler.Rel.Gen.cfgR isa dec X cR DR) X.fuel sr σR oL.2 with
+        match NoCompiler.Rel.Gen.sideRun isa (NoCompiler.Rel.Gen.cfgR isa dec X cR DR en) X.fuel sr σR oL.2 with
         | none => out := out ++ [s!"{nm}: right exploration failed after left end {showPc oL.1.pc}"]
         | some outsR =>
-          for oR in outsR do
+          for oR0 in outsR do
+            let oL := (atCut oL.1, oL.2)
+            let oR := (atCut oR0.1, oR0.2)
             if !NoCompiler.Rel.Gen.checkPair isa dec keep X cr oL.1 oR.1 oR.2 then
               let what := match oL.1.pc, oR.1.pc with
                 | none, none =>
@@ -462,8 +482,8 @@ def uniCount (X : Rel.Cert) : Nat := X.cuts.foldl (fun n C => n + C.uniL.length 
 def pathCountU (X : Rel.Cert) (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) :
     Nat × Nat :=
   let starts := (entrySide eL, X.rightEntry eR, factsPath X.pre, true, true) ::
-    X.cuts.map fun C => (cutSide false C.pcLo C.regsL C.slotsL C.mem,
-      cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory, factsPath (C.facts ++ C.uniFactsG),
+    X.cuts.map fun C => (cutSide false C.pcLo C.regsL C.slotsL C.mem C.xregsL,
+      cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory C.xregsR, factsPath (C.facts ++ C.uniFactsG),
       C.stepL, C.stepR)
   let ns := starts.map fun (σL, σR, P, sl, sr) => ((segEnds X cL DL cR DR σL σR P sl sr).getD []).length
   (ns.foldl max 0, ns.foldl (· + ·) 0)

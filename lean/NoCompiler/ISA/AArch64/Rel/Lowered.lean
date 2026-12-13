@@ -2,6 +2,7 @@ import NoCompiler.ISA.AArch64.Rel.SoundVecSat
 import NoCompiler.ISA.AArch64.Rel.SoundVecPerm
 import NoCompiler.ISA.AArch64.Rel.SoundVecMulElem
 import NoCompiler.ISA.AArch64.Rel.SoundFp
+import NoCompiler.ISA.AArch64.Rel.SoundVecFp
 import NoCompiler.ISA.AArch64.Rel.VecMem
 import NoCompiler.ISA.AArch64.Lowering.Extension
 import NoCompiler.Rel.Checker.Gen.MicroOp
@@ -1019,10 +1020,12 @@ private theorem vector_step_coverage {ld : LdOp → Tm → Tm → Tm} {ρ : Env}
   rcases op with ⟨i, hi⟩
   cases i <;> simp only [NoCompiler.ISA.AArch64.Lowering.vectorOnly] at hi <;> try contradiction
   case simdThreeSame => exact cov_simdThreeSame ctx _ _ _ _ _ _ _
+  case simdFpElem => exact cov_simdFpElem ctx _ _ _ _ _ _ _
   case simdThreeDiff => exact cov_simdThreeDiff ctx _ _ _ _ _ _ _
   case simdAcrossLanes => exact cov_simdAcrossLanes ctx _ _ _ _ _ _
   case fpDataProc1 => exact cov_fpMatch ctx _ (fun _ h => cov_fp1 ctx _ _ _ _ h)
   case fpDataProc2 => exact cov_fpMatch ctx _ (fun _ h => cov_fp2 ctx _ _ _ _ _ h)
+  case simdFaddpScalar => exact cov_fpMatch ctx _ (fun _ h => cov_faddp ctx _ _ _ h)
   case fpDataProc3 => exact cov_fpMatch ctx _ (fun _ h => cov_fp3 ctx _ _ _ _ _ _ _ h)
   case fpImm => exact cov_fpMatch ctx _ (fun _ h => cov_fpImm ctx _ _ _ h)
   case fpCompare => exact cov_fpMatch ctx _ (fun _ h => cov_fpCompare ctx _ _ _ _ _ h)

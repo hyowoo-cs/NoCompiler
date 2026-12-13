@@ -67,7 +67,7 @@ theorem inv_start (hwf : S.C.wf = true) (hretL : S.C.retL = false) {w0 : Nat →
   have hrep : Rep M I.ra (startEnv (M := M) ρ u u) S.start u := by
     have := (cutSide_rep (M := M) hwf hc rfl).1
     rw [hpcLo] at this; exact this
-  have hf := hc.2.2.2.2.2.2.2.2.2.2
+  have hf := hc.2.2.2.2.2.2.2.2.2.2.1
   refine ⟨ρ, hrep, factsPath_holds fun f hf' => ?_, hf, hw, hk, hN⟩
   have hn : noHv f = true := by
     simp only [Cut.wf, Bool.and_eq_true, List.all_eq_true] at hwf

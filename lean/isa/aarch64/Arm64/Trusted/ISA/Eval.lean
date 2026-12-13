@@ -1424,6 +1424,89 @@ def simdThreeSameFpMnemonic (u : Bool) (size : BitVec 2) (opcode : BitVec 5) : O
   | 0b11111#5 => if !u then some (if !s1 then "FRECPS" else "FRSQRTS") else (if !s1 then some "FDIV" else none)
   | _ => none
 
+/-- Lane loop over the lanes `0 … numLanes-1`, lane `i` given by `g i` (the result's lanes
+    past them zero). -/
+def genSimdLanes (q : Bool) (esize : Nat) (g : Nat → BitVec 128) : BitVec 128 :=
+  let totalBits := if q then 128 else 64
+  let numLanes := totalBits / esize
+  let mask : BitVec 128 := (1#128 <<< esize) - 1#128
+  Id.run do
+    let mut acc : BitVec 128 := 0#128
+    for i in [0:numLanes] do
+      acc := acc ||| (((g i) &&& mask) <<< (i * esize))
+    return acc
+
+/-- A vector floating-point lane (`dbl`: 64-bit lanes, else 32-bit): the scalar 2-source
+    operation `opcode` (`fp2Op`: 0 `FMUL`, 2 `FADD`, 3 `FSUB`) on the lanes' low bits, with its
+    `FPSR` flags (`FPCR = 0`, as for the scalar operations). -/
+def simdFp2Lane (dbl : Bool) (opcode : BitVec 4) (a b : BitVec 128) : BitVec 128 × BitVec 32 :=
+  if dbl then
+    ((evalFp2Op64 opcode (a.truncate 64) (b.truncate 64)).zeroExtend 128,
+      evalFp2OpFlags64 opcode (a.truncate 64) (b.truncate 64))
+  else
+    ((evalFp2Op32 opcode (a.truncate 32) (b.truncate 32)).zeroExtend 128,
+      evalFp2OpFlags32 opcode (a.truncate 32) (b.truncate 32))
+
+/-- A vector fused multiply-add lane: `d + n·m` (`FMLA`) or `d - n·m` (`FMLS`, `sub`), the
+    scalar `fp3Op` (`FMADD` / `FMSUB`) with addend `d`, with its `FPSR` flags. -/
+def simdFp3Lane (dbl sub : Bool) (d n m : BitVec 128) : BitVec 128 × BitVec 32 :=
+  if dbl then
+    ((evalFp3Op64 false sub (n.truncate 64) (m.truncate 64) (d.truncate 64)).zeroExtend 128,
+      evalFp3OpFlags64 false sub (n.truncate 64) (m.truncate 64) (d.truncate 64))
+  else
+    ((evalFp3Op32 false sub (n.truncate 32) (m.truncate 32) (d.truncate 32)).zeroExtend 128,
+      evalFp3OpFlags32 false sub (n.truncate 32) (m.truncate 32) (d.truncate 32))
+
+/-- The vector floating-point `simdThreeSame` encodings modeled (`size = a:sz`, `sz = 1` double;
+    `sz = 1, q = 0` is reserved): `FADD`/`FSUB` (`u = 0`, opcode `11010`), `FADDP` (`u = 1`,
+    `11010`, `a = 0`), `FMUL` (`u = 1`, `11011`, `a = 0`), `FMLA`/`FMLS` (`u = 0`, `11001`). -/
+def simdFpThreeSameOk (q u : Bool) (size : BitVec 2) (opcode : BitVec 5) : Bool :=
+  let dbl := size.getLsbD 0
+  let a := size.getLsbD 1
+  !(dbl && !q) &&
+    ((opcode == 0b11010#5 && (!u || !a)) || (opcode == 0b11011#5 && u && !a) ||
+      (opcode == 0b11001#5 && !u))
+
+/-- Vector floating-point `simdThreeSame` (the encodings of `simdFpThreeSameOk`; `a` = sub for
+    `FSUB`/`FMLS`): each lane the scalar operation, `FADDP`'s lane `i` the sum of pair `i` of the
+    concatenation `Vm:Vn` (`Vn` low); with the `FPSR` flags, the lanes' ORed. -/
+def simdFpThreeSame (q u : Bool) (size : BitVec 2) (opcode : BitVec 5) (vd vn vm : BitVec 128) :
+    BitVec 128 × BitVec 32 :=
+  let dbl := size.getLsbD 0
+  let a := size.getLsbD 1
+  let esize := if dbl then 64 else 32
+  let numLanes := (if q then 128 else 64) / esize
+  let half := numLanes / 2
+  let lane (i : Nat) (src : BitVec 128) : BitVec 128 := getSimdLane src esize i
+  let g (i : Nat) : BitVec 128 × BitVec 32 :=
+    if opcode == 0b11001#5 then simdFp3Lane dbl a (lane i vd) (lane i vn) (lane i vm)
+    else if opcode == 0b11011#5 then simdFp2Lane dbl 0#4 (lane i vn) (lane i vm)
+    else if !u then simdFp2Lane dbl (if a then 3#4 else 2#4) (lane i vn) (lane i vm)
+    else
+      let src := if i < half then vn else vm
+      let j := if i < half then i else i - half
+      simdFp2Lane dbl 2#4 (lane (2 * j) src) (lane (2 * j + 1) src)
+  (genSimdLanes q esize (fun i => (g i).1),
+    (List.range numLanes).foldl (fun acc i => acc ||| (g i).2) 0#32)
+
+/-- The floating-point by-element encodings modeled: `op` 0 `FMLA`, 1 `FMLS`, 2 `FMUL`; a double
+    (`sz`) needs `q` and an index below 2. -/
+def simdFpElemOk (q sz : Bool) (idx op : BitVec 2) : Bool :=
+  op != 3#2 && !(sz && (!q || 2#2 <= idx))
+
+/-- Floating-point by element: lane `i` the scalar operation of `Vn`'s lane `i` and `Vm`'s lane
+    `idx` (`FMLA`/`FMLS` with addend `Vd`'s lane `i`); the `FPSR` flags the lanes' ORed. -/
+def simdFpElem (q sz : Bool) (idx op : BitVec 2) (vd vn vm : BitVec 128) : BitVec 128 × BitVec 32 :=
+  let esize := if sz then 64 else 32
+  let numLanes := (if q then 128 else 64) / esize
+  let lane (i : Nat) (src : BitVec 128) : BitVec 128 := getSimdLane src esize i
+  let m := lane idx.toNat vm
+  let g (i : Nat) : BitVec 128 × BitVec 32 :=
+    if op == 2#2 then simdFp2Lane sz 0#4 (lane i vn) m
+    else simdFp3Lane sz (op == 1#2) (lane i vd) (lane i vn) m
+  (genSimdLanes q esize (fun i => (g i).1),
+    (List.range numLanes).foldl (fun acc i => acc ||| (g i).2) 0#32)
+
 /-- Evaluate `simdThreeSame` encodings beyond core logical/add/sub/cmp/sshl/addp. -/
 def evalSimdThreeSameExt (q u : Bool) (size : BitVec 2) (opcode : BitVec 5)
     (vd vn vm : BitVec 128) : Except String (BitVec 128) :=
@@ -1519,6 +1602,8 @@ def evalSimdThreeSameExt (q u : Bool) (size : BitVec 2) (opcode : BitVec 5)
       let v2 := simdLaneSInt esize b
       aslSignedSat esize (aslRShr (2 * v1 * v2) esize u))
     .ok res
+  else if simdFpThreeSameOk q u size opcode then
+    .ok (simdFpThreeSame q u size opcode vd vn vm).1
   else
     match simdThreeSameFpMnemonic u size opcode with
     | some mnem =>
@@ -1526,9 +1611,10 @@ def evalSimdThreeSameExt (q u : Bool) (size : BitVec 2) (opcode : BitVec 5)
     | none =>
       .error s!"unsupported AdvSIMD: simdThreeSame (q={if q then 1 else 0} u={if u then 1 else 0} size={size.toNat} opcode={opcode.toNat}) — architecturally UNDEFINED"
 
-/-- Optional `FPSR.QC` saturation flag for `evalSimdThreeSameExt` (`some` only for saturating opcodes). -/
+/-- Optional `FPSR` flags for `evalSimdThreeSameExt` (`some` only for saturating opcodes, `QC`,
+    and the vector floating-point ones, their lanes' flags). -/
 def evalSimdThreeSameExtSatFlags (q u : Bool) (size : BitVec 2) (opcode : BitVec 5)
-    (vn vm : BitVec 128) : Option (BitVec 32) :=
+    (vd vn vm : BitVec 128) : Option (BitVec 32) :=
   let esize := 8 <<< size.toNat
   if (opcode == 0b00001#5 || opcode == 0b00101#5) && !(size == 0b11#2 && !q) then
     let isSub := opcode == 0b00101#5
@@ -1557,6 +1643,8 @@ def evalSimdThreeSameExtSatFlags (q u : Bool) (size : BitVec 2) (opcode : BitVec
       let v2 := simdLaneSInt esize b
       aslSignedSatFlag esize (aslRShr (2 * v1 * v2) esize u))
     some (if sat then fpsrQC else 0#32)
+  else if simdFpThreeSameOk q u size opcode then
+    some (simdFpThreeSame q u size opcode vd vn vm).2
   else
     none
 
@@ -2264,11 +2352,11 @@ def execInstWithSvc (svc : State → State) (inst : Instr) (s : State) : State :
       | _, _ =>
         applySimdSatResult s rd
           (evalSimdThreeSameExt q u size opcode (s.readVReg128 rd) vn vm)
-          (evalSimdThreeSameExtSatFlags q u size opcode vn vm)
+          (evalSimdThreeSameExtSatFlags q u size opcode (s.readVReg128 rd) vn vm)
     else if size == 0b11#2 && !q then
       applySimdSatResult s rd
         (evalSimdThreeSameExt q u size opcode (s.readVReg128 rd) vn vm)
-        (evalSimdThreeSameExtSatFlags q u size opcode vn vm)
+        (evalSimdThreeSameExtSatFlags q u size opcode (s.readVReg128 rd) vn vm)
     else if opcode == 0b10000#5 then
       let res := zipSimdLanes q esize vn vm (fun a b => if u then a - b else a + b)
       (s.writeVReg128 rd res).advancePC
@@ -2327,7 +2415,7 @@ def execInstWithSvc (svc : State → State) (inst : Instr) (s : State) : State :
     else
       applySimdSatResult s rd
         (evalSimdThreeSameExt q u size opcode (s.readVReg128 rd) vn vm)
-        (evalSimdThreeSameExtSatFlags q u size opcode vn vm)
+        (evalSimdThreeSameExtSatFlags q u size opcode (s.readVReg128 rd) vn vm)
 
   | .simdTwoRegMisc q u size opcode rn rd =>
     let vn := s.readVReg128 rn
@@ -2899,6 +2987,26 @@ def execInstWithSvc (svc : State → State) (inst : Instr) (s : State) : State :
   | .simdAddpScalar rn rd =>
     let vn := s.readVReg128 rn
     (s.writeVReg64 rd (vn.extractLsb' 0 64 + vn.extractLsb' 64 64)).advancePC
+
+  -- Floating-point by element (`FMLA`/`FMLS`/`FMUL`, the encodings of `simdFpElemOk`).
+  | .simdFpElem q sz idx op rm rn rd =>
+    if simdFpElemOk q sz idx op then
+      let r := simdFpElem q sz idx op (s.readVReg128 rd) (s.readVReg128 rn) (s.readVReg128 rm)
+      ((s.writeVReg128 rd r.1).orFpsr r.2).advancePC
+    else
+      { s with status := .Exception s!"unsupported AdvSIMD: simdFpElem (q={if q then 1 else 0} sz={if sz then 1 else 0} idx={idx.toNat} op={op.toNat}) — architecturally UNDEFINED" }
+
+  -- Scalar pairwise floating-point add `FADDP`: the vendored scalar addition of the two low lanes.
+  | .simdFaddpScalar sz rn rd =>
+    let vn := s.readVReg128 rn
+    if sz then
+      let a := vn.extractLsb' 0 64
+      let b := vn.extractLsb' 64 64
+      ((s.writeVReg64 rd (evalFp2Op64 0b0010#4 a b)).orFpsr (evalFp2OpFlags64 0b0010#4 a b)).advancePC
+    else
+      let a := vn.extractLsb' 0 32
+      let b := vn.extractLsb' 32 32
+      ((s.writeVReg32 rd (evalFp2Op32 0b0010#4 a b)).orFpsr (evalFp2OpFlags32 0b0010#4 a b)).advancePC
 
   -- Scalar duplicate element `DUP <V><d>, <Vn>.<T>[<index>]`.
   | .simdDupScalar imm5 rn rd =>

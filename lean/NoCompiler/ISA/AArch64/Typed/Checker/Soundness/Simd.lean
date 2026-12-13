@@ -96,6 +96,8 @@ theorem simd_step {i : Arm64.Instr} {g : Option Arm64.Reg} {v : Option (BitVec 5
   case simdExt => exact ⟨ext_eff _ _ _ _ _, ext_unif _ _ _ _ _, fun _ => rfl⟩
   case simdTbl => exact ⟨tbl_eff _ _ _ _ _ _, tbl_unif _ _ _ _ _ _, fun _ => rfl⟩
   case simdAddpScalar => exact ⟨addp_eff _ _, addp_unif _ _, fun _ => rfl⟩
+  case simdFaddpScalar => exact ⟨faddp_eff _ _ _, faddp_unif _ _ _, fun _ => rfl⟩
+  case simdFpElem => exact ⟨fpElem_eff _ _ _ _ _ _ _, fpElem_unif _ _ _ _ _ _ _, fun _ => rfl⟩
   case simdDupScalar => exact ⟨dupS_eff _ _ _, dupS_unif _ _ _, fun _ => rfl⟩
   case simdPmull => exact ⟨pmull_eff _ _ _ _ _, pmull_unif _ _ _ _ _, fun _ => rfl⟩
   case simdThreeDiff => exact ⟨threeDiff_eff _ _ _ _ _ _ _, threeDiff_unif _ _ _ _ _ _ _, fun _ => rfl⟩
@@ -111,6 +113,8 @@ theorem simd_flk {i : Arm64.Instr} {d} (h : NoCompiler.ISA.AArch64.Typed.Fn.simd
   case simdExt => exact ext_flk _ _ _ _ _
   case simdTbl => exact tbl_flk _ _ _ _ _ _
   case simdAddpScalar => exact addp_flk _ _
+  case simdFaddpScalar => exact faddp_flk _ _ _
+  case simdFpElem => exact fpElem_flk _ _ _ _ _ _ _
   case simdDupScalar => exact dupS_flk _ _ _
   case simdPmull => exact pmull_flk _ _ _ _ _
   case simdThreeDiff => exact threeDiff_flk _ _ _ _ _ _ _

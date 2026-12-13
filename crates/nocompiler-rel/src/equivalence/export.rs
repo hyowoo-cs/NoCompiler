@@ -186,6 +186,71 @@ pub(crate) fn relational_policy(kernel: bool) -> AxiomPolicy<'static> {
     }
 }
 
+/// A theorem module checked (`prove_module`).
+pub(crate) struct Proved {
+    /// The theorem checked, with no error and only the policy's axioms.
+    pub good: bool,
+    pub run: Run,
+    /// The axioms the theorem depends on (`None`: no audit printed).
+    pub audit: Option<Vec<String>>,
+}
+
+/// The theorem stage shared by the relational paths (exact and approximate): `module` with the
+/// axiom audit of `theorem` written to `tmp/Stage2.lean` and checked (natively unless
+/// `kernel`); the report gets `kernel_seconds`, `mode`, `axioms`, `module` and the first error.
+/// On a failure the caller records it with `record_proof_failure`.
+pub(crate) fn prove_module(
+    module: &str,
+    theorem: &str,
+    policy: AxiomPolicy<'_>,
+    kernel: bool,
+    tmp: &Path,
+    res: &mut Map<String, Value>,
+) -> Result<Proved, String> {
+    let f2 = tmp.join("Stage2.lean");
+    let evidence = Evidence { theorem, policy };
+    std::fs::write(&f2, evidence.module(module)).map_err(|e| e.to_string())?;
+    let run = run_lean(&f2, !kernel, None);
+    res.insert("kernel_seconds".into(), json!(run.secs));
+    let errs = errors(&run.out);
+    let audit = evidence.report(&run).filter(|a| !a.is_empty());
+    res.insert(
+        "mode".into(),
+        json!(if kernel { "kernel" } else { "native" }),
+    );
+    let mut ax_list = audit.clone().unwrap_or_default();
+    ax_list.sort();
+    ax_list.dedup();
+    res.insert("axioms".into(), json!(ax_list));
+    res.insert("module".into(), json!(f2.to_string_lossy()));
+    if let Some(e) = errs.first() {
+        res.insert("error".into(), json!(e));
+    }
+    let good = evidence.accepts(&run, audit.as_deref()) && errs.is_empty();
+    Ok(Proved { good, run, audit })
+}
+
+/// The search stage shared by the relational paths: `text` written to `file` and run; the
+/// report gets `seconds_key`. `None` (a `lean-error` verdict recorded) when no `REL verdict`
+/// line was printed, else the run and the verdict.
+pub(crate) fn search_module(
+    file: &Path,
+    text: &str,
+    seconds_key: &str,
+    res: &mut Map<String, Value>,
+) -> Result<Option<(Run, bool)>, String> {
+    std::fs::write(file, text).map_err(|e| e.to_string())?;
+    let run = run_lean(file, true, None);
+    res.insert(seconds_key.into(), json!(run.secs));
+    let Some(verdict) = rel_line(&run.out, "verdict") else {
+        res.insert("verdict".into(), json!("lean-error"));
+        res.insert("error".into(), json!(lean_diagnostic(&run.out)));
+        return Ok(None);
+    };
+    let ok = verdict.trim() == "true";
+    Ok(Some((run, ok)))
+}
+
 pub(crate) fn write(p: &Path, s: &str) -> Result<(), String> {
     std::fs::write(p, s).map_err(|e| format!("{}: {e}", p.display()))
 }

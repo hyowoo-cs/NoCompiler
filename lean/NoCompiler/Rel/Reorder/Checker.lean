@@ -100,7 +100,7 @@ variable {Img DomT : Type} (I : Isa Img DomT) (dec : Path → Tm → Option Bool
 
 def Spec.h : Word := S.C.pcL
 
-def Spec.start : Rel.Side := cutSide false (some S.h) S.C.regsL S.C.slotsL S.C.mem
+def Spec.start : Rel.Side := cutSide false (some S.h) S.C.regsL S.C.slotsL S.C.mem S.C.xregsL
 
 /-- A start-side term: at the head visit, simplified under the cut's facts (a slot the cut
     declares resolves to its value). -/
@@ -185,7 +185,8 @@ def Spec.static : Bool :=
     S.C.memR.under (fb 0) && S.C.facts.all (·.under (fb 0)) &&
     S.rank.cvBelow (fb 0) && S.N.cvBelow (fb 0) &&
     S.jumps.all (fun J => J.h != S.h && J.h != S.exit) &&
-    S.maps.all (fun J => J.hd != S.h && J.hd != S.exit)
+    S.maps.all (fun J => J.hd != S.h && J.hd != S.exit) &&
+    S.C.xregsL.all (fun q => q.2.under (fb 0)) && S.C.xregsR.all (fun q => q.2.under (fb 0))
 
 /-- The explored ends with their jumps. -/
 def Spec.runs (c : Img) (D : DomT) : Option (List (Rel.Side × Path × List JRec)) :=

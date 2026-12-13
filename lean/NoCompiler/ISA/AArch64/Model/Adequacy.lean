@@ -122,7 +122,7 @@ theorem exec_mem_pure {i : Arm64.Instr} {s : Arm64.State} (h : access i s = .pur
   all_goals first
     | exact threeSame_mem _ _ _ _ _ _ _ _ | exact twoReg_mem _ _ _ _ _ _ _ | exact across_mem _ _ _ _ _ _ _
     | exact permute_mem _ _ _ _ _ _ _ | exact ext_mem _ _ _ _ _ _ | exact tbl_mem _ _ _ _ _ _ _
-    | exact addp_mem _ _ _ | exact dupS_mem _ _ _ _ | exact pmull_mem _ _ _ _ _ _
+    | exact addp_mem _ _ _ | exact faddp_mem _ _ _ _ | exact fpElem_mem _ _ _ _ _ _ _ _ | exact dupS_mem _ _ _ _ | exact pmull_mem _ _ _ _ _ _
     | exact threeDiff_mem _ _ _ _ _ _ _ _ | exact fp1_mem _ _ _ _ _ | exact fp2_mem _ _ _ _ _ _
     | exact fpImm_mem _ _ _ _ | exact fpSel_mem _ _ _ _ _ _ | exact fp3_mem _ _ _ _ _ _ _ _
     | exact fcmp_mem _ _ _ _ _ _ | exact fccmp_mem _ _ _ _ _ _ _ | exact fmov_mem _ _ _ _ _ _ _

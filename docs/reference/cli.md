@@ -158,6 +158,18 @@ nocompiler equiv check examples/equivalence/sum.s examples/equivalence/sum_wrong
 | `--lemmas FILE.lem` | rewrite lemmas; its `(goal …)` items are path-checker goals proved by hand (`--goal-secs N`, `--goal-rounds N`) |
 | `--strategy auto\|dag\|path\|bitvector` | the checker: `auto` (default) tries the shared-graph checker, then the path checker; `dag` only the shared graph; `path` only the path checker; `bitvector` the RV64 loop-free bit-vector checker |
 | `--region REG:OFF:LEN[:ro]` | memory regions for the shared-graph checker |
+| `--approx EPS` | AArch64: error-bounded equivalence; the `--fp-out` outputs may differ by at most `EPS` (`1e-9`, `3/4`, `2^-30`); every `--fp-*` option needs it (a usage error otherwise). Its Lean jobs run under `--timeout` and `--mem`, like the exact path's |
+| `--fp-out ADDR\|dJ\|vJ.I` | with `--approx`: a floating-point output, its address over the entry registers, a register `dJ` (`sJ` with `--fp32`; `d0`: a returned `double`) or a lane `vJ.I` (a returned `float64x2_t` / `float32x4_t`) (repeatable) |
+| `--fp-in TERM:B` | with `--approx`: an input (`d0`, `[x1+8]`) and the bound of its magnitude (repeatable) |
+| `--fp32` | with `--approx`: binary32 values (`s0`) instead of binary64 |
+| `--fp-trip xR:N` | with `--approx`: one reduction loop; its trip-count register, assumed at most `N` (the bound grows with `N`) |
+| `--fp-array xR:B` | with `--fp-trip`: an array the loop reads (base register), each element a finite float of magnitude at most `B` (repeatable) |
+| `--fp-acc J` | with `--fp-trip`: the vector register holding the accumulator (default 0) |
+| `--fp-elem B` | with `--fp-trip` and no `--fp-array`: every array the loop reads (the base registers of its floating-point loads, on either side) has elements bounded by `B`; with `--fp-trip N` (no register) the trip-count register is the one the loop's `subs xR, xR, #k` counts down, and without `--fp-acc`/`--fp-lanes` a reduction's accumulator and lanes are read from its `fadd`/`fmla`/`fmadd`. What was inferred is in the report's `inferred` |
+| `--fp-aout xR` | with `--fp-trip`: a map loop's output array (base register): each of its trip-count elements finite and within `EPS` of the other side's; every `--fp-array` is assumed to be this array or disjoint from it |
+| `--fp-lanes L:R` | with `--fp-trip`: the accumulator's 64-bit lanes on each side (`1:2`: the right side sums two elements per iteration in a `.2d` register, or a `.2s` one with `--fp32`; `1:4` with `--fp32`: a `.4s` register). A hint, it assumes nothing: several elements per iteration need `--fp-trip-multiple`, else the pair is rejected |
+| `--approx-bound` | with `--approx`: also report the least bound the check accepts (`bound`, `bound_exact`; to within 2^-12, a search of many checks, a report and not a proof). Without it the check runs once, at `EPS` |
+| `--fp-trip-multiple K` | with `--fp-trip`: the trip count is assumed a multiple of `K` (a power of two). Part of the specification, listed with the other assumptions (trip bound, input and array bounds, disjointness) in the report's `assumptions` |
 | `--sext REGS`, `--range r:lo:hi` | sign-extended 32-bit arguments; signed entry ranges |
 | `--target riscv64\|aarch64\|thumb` | force the target (otherwise from the ELF or the source) |
 | `--keep DIR`, `--mem`, `--timeout` | keep generated files; limits (each checker stage gets a share of `--timeout`) |

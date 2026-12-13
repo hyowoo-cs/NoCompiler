@@ -158,9 +158,9 @@ theorem uniFacts_sound {X : Cert} {cL cR : Code} {DL DR : Dom} {s t : State}
       Gen.Ctx (M := traceMach s.trace) NoCompiler.ISA.RV64.Rel.Lowered.isa env s DL DR X.entryMemR t.mem →
       Core.Steps ((traceMach s.trace).step cL) ((traceMach s.trace).inD DL) s u →
       Core.Steps ((traceMach s.trace).step cR) ((traceMach s.trace).inD DR) t v →
-      Gen.Rep (traceMach s.trace) NoCompiler.ISA.RV64.Rel.Lowered.isa.ra env (cutSide false C.pcLo C.regsL C.slotsL C.mem) u →
+      Gen.Rep (traceMach s.trace) NoCompiler.ISA.RV64.Rel.Lowered.isa.ra env (cutSide false C.pcLo C.regsL C.slotsL C.mem C.xregsL) u →
       Gen.Rep (traceMach s.trace) NoCompiler.ISA.RV64.Rel.Lowered.isa.ra env
-        (cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory) v →
+        (cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory C.xregsR) v →
       (∀ r, env.h false r = Gen.regN (M := traceMach s.trace) u r) →
       (∀ r, env.h true r = Gen.regN (M := traceMach s.trace) v r) →
       ∀ f ∈ Cut.uniFacts C, f.B env = true := by

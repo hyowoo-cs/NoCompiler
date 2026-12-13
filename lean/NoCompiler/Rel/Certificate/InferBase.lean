@@ -247,11 +247,15 @@ def capTms (tm : Logic.IExpr → Option Tm) (cs : List Typed.Cap) : List (Bool �
 
 def cutLean (C : Cut) : String :=
   s!"\{ pcL := {hexW C.pcL}, pcR := {hexW C.pcR}, kL := {C.kL}, kR := {C.kR}, vars := {C.vars}, " ++
+  (if C.k0L != 0 then s!"k0L := {C.k0L}, " else "") ++ (if C.k0R != 0 then s!"k0R := {C.k0R}, " else "") ++
   (match C.memRight with | none => "" | some m => s!"memRight := some {m}, ") ++
   (if C.keepMemL then "keepMemL := true, " else "") ++
   (if C.keepMemR then "keepMemR := true, " else "") ++
   s!"mem := {C.mem}, regsL := {listLean (fun (q : Reg × Tm) => s!"({q.1.val}, {tmLean q.2})") C.regsL}, " ++
   s!"      regsR := {listLean (fun (q : Reg × Tm) => s!"({q.1.val}, {tmLean q.2})") C.regsR}, " ++
+  (if C.xregsL.isEmpty && C.xregsR.isEmpty then "" else
+    s!"xregsL := {listLean (fun (q : Nat × Tm) => s!"({q.1}, {tmLean q.2})") C.xregsL}, " ++
+    s!"xregsR := {listLean (fun (q : Nat × Tm) => s!"({q.1}, {tmLean q.2})") C.xregsR}, ") ++
   s!"      facts := {listLean tmLean C.facts}, " ++
   s!"slotsL := {listLean (fun (q : Tm × Nat × Tm) => s!"({tmLean q.1}, {q.2.1}, {tmLean q.2.2})") C.slotsL}, " ++
   s!"slotsR := {listLean (fun (q : Tm × Nat × Tm) => s!"({tmLean q.1}, {q.2.1}, {tmLean q.2.2})") C.slotsR}, baseR := {C.baseR}, " ++

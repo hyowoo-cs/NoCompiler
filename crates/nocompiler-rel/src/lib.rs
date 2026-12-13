@@ -25,5 +25,6 @@ pub(crate) mod equivalence;
 pub(crate) mod isa;
 pub(crate) mod linalg;
 pub(crate) mod reorder;
+pub(crate) mod search;
 pub(crate) mod smt;
 pub(crate) mod symbolic;

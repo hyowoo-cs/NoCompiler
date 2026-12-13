@@ -4,3 +4,4 @@
 pub mod emu;
 pub mod linked_region;
 pub mod rules;
+pub(crate) mod search;

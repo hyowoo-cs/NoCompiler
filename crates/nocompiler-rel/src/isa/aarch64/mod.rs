@@ -13,6 +13,7 @@
 //! Nothing here is trusted: the verdict is a Lean theorem whose axioms are checked.
 
 pub mod inference;
+pub(crate) mod search;
 
 use crate::certificate::CertRegisters;
 use nocompiler_proof::axioms::Evidence;
@@ -545,7 +546,26 @@ pub fn general(
     // the Lean proposer: the buffers' entry facts from sample runs (no wrap, no overlap with the
     // stack zone or a written buffer), as the Rust proposers put in their certificates
     let mut lean_pre = given_pre.clone();
-    if o.infer != "rust" && o.cert.is_none() {
+    // the same facts as search terms (None: a fact given as Lean source)
+    let mut lean_pre_t: Option<Vec<crate::symbolic::term::P>> = Some(Vec::new());
+    for p in &o.pre {
+        let t = if p.trim_start().starts_with('(') {
+            None
+        } else {
+            crate::certificate::parse_expr(
+                p,
+                &std::collections::BTreeMap::new(),
+                nocompiler_typed::target::Target::Aarch64,
+            )
+            .ok()
+            .and_then(|t| crate::search::of_t(&t))
+        };
+        match (t, lean_pre_t.as_mut()) {
+            (Some(t), Some(v)) => v.push(t),
+            _ => lean_pre_t = None,
+        }
+    }
+    if o.cert.is_none() {
         for f in crate::isa::aarch64::inference::buffer_pre(l, r, outs, zone) {
             let t = crate::certificate::parse_expr(
                 &f,
@@ -553,7 +573,15 @@ pub fn general(
                 nocompiler_typed::target::Target::Aarch64,
             )
             .map_err(|e| format!("buffer fact {f}: {e}"))?;
-            lean_pre.push(crate::certificate::lean(&t));
+            if o.infer != "rust" {
+                lean_pre.push(crate::certificate::lean(&t));
+            }
+            if let Some(v) = lean_pre_t.as_mut() {
+                match crate::search::of_t(&t) {
+                    Some(t) => v.push(t),
+                    None => lean_pre_t = None,
+                }
+            }
         }
     }
     let pre = format!("(([{}] : List Tm) ++ {auto})", given_pre.join(", "));
@@ -607,6 +635,22 @@ pub fn general(
         };
         format!(
             "let X0 : Cert := {gv}\n  let X0 := ({prepare}) X0\n  \
+             let ok0 := ISA.AArch64.Rel.check codeL DL eL codeR DR eR X0\n  \
+             let X := if ok0 && {k} then ISA.AArch64.Rel.withTable codeL DL eL codeR DR eR X0 else X0\n  \
+             let ok := ok0",
+            k = o.kernel
+        )
+    } else if let Some(cert) = if rust && !typed(l, r) {
+        ported_search(o, l, r, outs, zone, &lean_pre_t, res)
+    } else {
+        crate::checker::general::search_only("skipped (typed or Lean proposer)");
+        None
+    } {
+        // the ported Lean search found a certificate its own check accepts: Lean checks it once
+        res.insert("inference".into(), json!("rust"));
+        res.insert("candidates".into(), json!(1));
+        format!(
+            "let X0 : Cert := {cert}\n  let X0 := ({prepare}) X0\n  \
              let ok0 := ISA.AArch64.Rel.check codeL DL eL codeR DR eR X0\n  \
              let X := if ok0 && {k} then ISA.AArch64.Rel.withTable codeL DL eL codeR DR eR X0 else X0\n  \
              let ok := ok0",
@@ -812,4 +856,60 @@ end RelCheck
         res.insert("pre_weaker".into(), json!(weaker));
     }
     prove_cert(o, l, r, &cert, weaker, uni > 0, tmp, res)
+}
+
+/// The ported Lean proposer (`crate::search`) on an untyped pair: the certificate (Lean source)
+/// when its own check accepts one. Its precondition is the given facts and the buffers' entry
+/// facts (`buffer_pre`), as the Lean proposer gets them.
+fn ported_search(
+    o: &Opts,
+    l: &Side,
+    r: &Side,
+    outs: &[u8],
+    zone: u64,
+    pre: &Option<Vec<crate::symbolic::term::P>>,
+    res: &mut Map<String, Value>,
+) -> Option<String> {
+    let Some(pre) = pre.clone() else {
+        crate::checker::general::search_only("skipped (a fact given as Lean)");
+        return None;
+    };
+    let start = std::time::Instant::now();
+    let (sl, sr) = match (search::A64::new(l), search::A64::new(r)) {
+        (Ok(a), Ok(b)) => (a, b),
+        (Err(e), _) | (_, Err(e)) => {
+            res.insert("search".into(), json!({ "error": e }));
+            return None;
+        }
+    };
+    let out = crate::search::run(
+        &sl,
+        l.entry,
+        &sr,
+        r.entry,
+        outs.iter().map(|&x| x as usize).collect(),
+        zone,
+        pre,
+        o.kernel,
+    );
+    res.insert(
+        "search".into(),
+        json!({
+            "found": out.cert.is_some(),
+            "tries": out.stats.tries,
+            "solved": out.stats.solved,
+            "checks": out.stats.checks,
+            "smt_queries": out.queries,
+            "seconds": (start.elapsed().as_secs_f64() * 100.0).round() / 100.0,
+            "why": out.why,
+        }),
+    );
+    if std::env::var_os("REL_SEARCH_DEBUG").is_some() {
+        eprintln!("search: {}", res["search"]);
+        eprintln!("search cert: {:?}", out.cert);
+        if std::env::var_os("REL_SEARCH_ONLY").is_some() {
+            std::process::exit(0);
+        }
+    }
+    out.cert
 }

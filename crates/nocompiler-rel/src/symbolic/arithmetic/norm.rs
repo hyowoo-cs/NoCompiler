@@ -96,7 +96,7 @@ impl LinW {
         }
     }
     /// `x · y`: `mulT` per summand of `x`.
-    fn mul_l(&self, y: &LinW) -> LinW {
+    pub(crate) fn mul_l(&self, y: &LinW) -> LinW {
         let mut acc = LinW::lit(0);
         for (k, a) in self.ts.iter().rev() {
             acc = mul_t(*k, a, y).add(&acc);
@@ -202,7 +202,7 @@ fn eqz(d: &LinW) -> P {
     }
 }
 
-fn nf_br(op: BrOp, a: &P, b: &P) -> P {
+pub(crate) fn nf_br(op: BrOp, a: &P, b: &P) -> P {
     if let (Some(x), Some(y)) = (a.as_lit(), b.as_lit()) {
         return blit(eval_br(op, x, y));
     }
@@ -252,7 +252,7 @@ fn nf_sh(op: ShOp, a: &P, n: u64) -> P {
     }
 }
 
-fn nf_ite(c: &P, a: &P, b: &P) -> P {
+pub(crate) fn nf_ite(c: &P, a: &P, b: &P) -> P {
     match &**c {
         Tm::Blit(true) => return a.clone(),
         Tm::Blit(false) => return b.clone(),
@@ -427,7 +427,7 @@ fn mask_low(a: &P, b: &P) -> (P, P) {
     }
 }
 
-fn nf_rop(op: ROp, a: &P, b: &P) -> P {
+pub(crate) fn nf_rop(op: ROp, a: &P, b: &P) -> P {
     if let (Some(x), Some(y)) = (a.as_lit(), b.as_lit()) {
         return lit(eval_r(op, x, y));
     }
@@ -593,7 +593,7 @@ fn resolve(op: LdOp, m: &P, a: &P) -> P {
     mk(Tm::Ld(op, m.clone(), a.clone()))
 }
 
-fn nf(t: &P) -> P {
+pub(crate) fn nf(t: &P) -> P {
     match &**t {
         Tm::Rop(op, a, b) => nf_rop(*op, a, b),
         Tm::Rwop(op, a, b) => nf_rw(*op, a, b),

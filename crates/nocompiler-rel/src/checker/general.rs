@@ -811,6 +811,19 @@ pub(crate) fn general(
                 "  let X := X0\n"
             }
             + "  let ok := chk X"
+    } else if let Some(c) = if o.infer != "lean" && !typed && ez == 0 {
+        ported_search(o, l, r, outs, zone, res)
+    } else {
+        search_only("skipped (typed, Lean proposer, or entry zone)");
+        None
+    } {
+        // the ported Lean search found a certificate its own check accepts: Lean checks it once
+        res.insert("inference".into(), json!("rust"));
+        res.insert("candidates".into(), json!(1));
+        format!(
+            "let X0 : Cert := {c}\n  let ok := chk X0\n  let X := if ok && {} then withTableH hand codeL DL eL codeR DR eR X0 else X0",
+            o.kernel
+        )
     } else if o.infer != "lean" {
         let t0 = Instant::now();
         let mut cmd = self_command(&["cert", "infer"])?;
@@ -899,19 +912,6 @@ pub(crate) fn general(
             }
             // the entry facts given (`--pre`, `--sext`, `--range`) and the signatures' bounds join
             // each candidate's precondition and its cuts' facts, as in the Lean proposer
-            if o.proves() && !o.kernel {
-                // one Lean run: the proof module picks the candidate (Houdini, check) and proves it
-                let pick = format!(
-                    "(pickCert codeL DL eL codeR DR eR {pre} {uni} {} [{}] {base}).1",
-                    if sty { "true" } else { "false" },
-                    cands.join(", ")
-                );
-                if g.prove(&pick, false, res)? {
-                    res.insert("verdict".into(), json!("accept"));
-                    return Ok(0);
-                }
-                res.insert("proof".into(), json!("failed"));
-            }
             // each candidate with the signatures' entry facts, the facts that are not inductive
             // dropped (Houdini), then the checker; then again with the types' unary facts
             format!(
@@ -1214,4 +1214,97 @@ pub(crate) fn general(
         res.insert("verdict".into(), json!("not-proved"));
     }
     Ok(if good { 0 } else { 1 })
+}
+
+/// The ported Lean proposer (`crate::search`) on an untyped pair: the certificate (Lean source)
+/// when its own check accepts one. Its precondition is the given entry facts (Lean terms), as
+/// the Lean proposer's.
+fn ported_search(
+    o: &Opts,
+    l: &Side,
+    r: &Side,
+    outs: &[u8],
+    zone: u64,
+    res: &mut Map<String, Value>,
+) -> Option<String> {
+    use crate::symbolic::term as tm;
+    let mut pre = Vec::new();
+    for f in &o.pre {
+        let Some(t) = crate::certificate::LeanParser::new(f)
+            .value()
+            .and_then(|v| crate::certificate::tm_of_lean(&v))
+            .ok()
+            .and_then(|t| crate::search::of_t(&t))
+        else {
+            search_only(&format!("skipped (fact {f})"));
+            return None;
+        };
+        pre.push(t);
+    }
+    // the facts of `--sext` and `--range`, as the Lean text above states them
+    for x in o.sext.split(',').filter(|x| !x.trim().is_empty()) {
+        let v = crate::search::var(u64::from(reg(x).ok()?));
+        pre.push(tm::br(
+            tm::BrOp::Beq,
+            &v,
+            &tm::rwop(tm::RWOp::Addw, &v, &tm::lit(0)),
+        ));
+    }
+    for x in &o.range {
+        let p: Vec<&str> = x.split(':').collect();
+        let v = crate::search::var(u64::from(reg(p.first()?).ok()?));
+        let lo = tm::lit(int0(p.get(1)?).ok()? as u64);
+        let hi = tm::lit(int0(p.get(2)?).ok()? as u64);
+        pre.push(tm::br(tm::BrOp::Bge, &v, &lo));
+        pre.push(tm::br(tm::BrOp::Bge, &hi, &v));
+    }
+    let start = Instant::now();
+    let (sl, sr) = match (
+        crate::isa::rv64::search::Rv64::new(l),
+        crate::isa::rv64::search::Rv64::new(r),
+    ) {
+        (Ok(a), Ok(b)) => (a, b),
+        (Err(e), _) | (_, Err(e)) => {
+            res.insert("search".into(), json!({ "error": e }));
+            return None;
+        }
+    };
+    let out = crate::search::run(
+        &sl,
+        l.entry,
+        &sr,
+        r.entry,
+        outs.iter().map(|&x| x as usize).collect(),
+        zone,
+        pre,
+        false,
+    );
+    res.insert(
+        "search".into(),
+        json!({
+            "found": out.cert.is_some(),
+            "tries": out.stats.tries,
+            "solved": out.stats.solved,
+            "checks": out.stats.checks,
+            "smt_queries": out.queries,
+            "seconds": (start.elapsed().as_secs_f64() * 100.0).round() / 100.0,
+            "why": out.why,
+        }),
+    );
+    if std::env::var_os("REL_SEARCH_DEBUG").is_some() {
+        eprintln!("search: {}", res["search"]);
+        eprintln!("search cert: {:?}", out.cert);
+        if std::env::var_os("REL_SEARCH_ONLY").is_some() {
+            std::process::exit(0);
+        }
+    }
+    out.cert
+}
+
+/// `REL_SEARCH_ONLY` (a screen of the ported search without Lean): stop here.
+pub(crate) fn search_only(why: &str) {
+    if std::env::var_os("REL_SEARCH_ONLY").is_some() {
+        eprintln!("search: {{\"skipped\":{why:?}}}");
+        std::process::exit(0);
+    }
 }

@@ -1,0 +1,633 @@
+import NoCompiler.FP.Round
+
+/-
+The rounding lemma for upstream's operations (Arm64/Trusted/ISA/Float.lean), round to nearest
+even, finite operands, exact result at most the largest finite value in magnitude: the result is
+finite and within `u·|exact| + η` of the exact result.
+-/
+namespace NoCompiler.FP
+open Arm64
+
+/-! ## Unpacked operands -/
+
+theorem unpackRaw_sign (fmt : FpFormat) (x : BitVec fmt.width) :
+    (fmt.unpackRaw x.toNat).1 = x.msb := by
+  unfold FpFormat.unpackRaw
+  rw [BitVec.msb_eq_getLsbD_last]
+  simp only [BitVec.getLsbD, Nat.testBit_eq_decide_div_mod_eq, Nat.shiftRight_eq_div_pow,
+    Nat.and_one_is_mod]
+  have : fmt.width - 1 = fmt.expBits + fmt.fracBits := by simp only [FpFormat.width]; omega
+  rw [this]
+  have hb := Nat.mod_lt (x.toNat / 2 ^ (fmt.expBits + fmt.fracBits)) (show 2 > 0 by decide)
+  generalize x.toNat / 2 ^ (fmt.expBits + fmt.fracBits) % 2 = b at hb
+  cases h : decide (b = 1) <;> simp at h ⊢ <;> omega
+
+theorem unpackFp_finite (fmt : FpFormat) (x : BitVec fmt.width) {s : Bool} {sig : Nat} {e : Int}
+    (h : fmt.unpackFp x = .finite s sig e) :
+    s = x.msb ∧ sig ≠ 0 ∧ sig < 2 ^ (fmt.fracBits + 1) ∧ fmt.minExp2 ≤ e := by
+  have hs := unpackRaw_sign fmt x
+  unfold FpFormat.unpackFp at h
+  generalize hr : fmt.unpackRaw x.toNat = r at h hs
+  obtain ⟨sg, ex, fr⟩ := r
+  have hfr : fr < 2 ^ fmt.fracBits := by
+    have : fr = x.toNat % 2 ^ fmt.fracBits := by
+      unfold FpFormat.unpackRaw at hr; simp only [Nat.one_shiftLeft, Nat.and_two_pow_sub_one_eq_mod,
+        Prod.mk.injEq] at hr; exact hr.2.2.symm
+    rw [this]; exact Nat.mod_lt _ (Nat.two_pow_pos _)
+  simp only at h hs
+  split at h
+  · split at h <;> cases h
+  · split at h
+    · cases h
+    · unfold FpFormat.unpackFinite at h
+      rw [hr] at h
+      simp only at h
+      split at h
+      · cases h
+        rename_i h1 h2
+        refine ⟨hs, ?_, by rw [Nat.pow_succ]; omega, Int.le_refl _⟩
+        simp_all
+      · cases h
+        rename_i h1 h2
+        refine ⟨hs, ?_, ?_, ?_⟩
+        · rw [or_two_pow _ _ hfr]; have := Nat.two_pow_pos fmt.fracBits; omega
+        · rw [or_two_pow _ _ hfr, Nat.pow_succ]; omega
+        · rw [minExp2_eq]; simp only [Int.ofNat_eq_natCast] at *; simp at h2; omega
+
+theorem unpackFp_zero (fmt : FpFormat) (x : BitVec fmt.width) {s : Bool}
+    (h : fmt.unpackFp x = .zero s) : s = x.msb := by
+  have hs := unpackRaw_sign fmt x
+  unfold FpFormat.unpackFp at h
+  generalize fmt.unpackRaw x.toNat = r at h hs
+  obtain ⟨sg, ex, fr⟩ := r
+  simp only at h hs
+  split at h
+  · split at h <;> cases h
+  · split at h
+    · cases h; exact unpackRaw_sign fmt x
+    · unfold FpFormat.unpackFinite at h; split at h <;> simp_all
+
+/-- A finite operand: a finite number or a zero. -/
+theorem fpVal_some (fmt : FpFormat) (x : BitVec fmt.width) {v : Rat} (h : fpVal fmt x = some v) :
+    (∃ sig e, fmt.unpackFp x = .finite x.msb sig e ∧ v = sgnR x.msb * (sig : Rat) * p2 e ∧
+        sig ≠ 0 ∧ sig < 2 ^ (fmt.fracBits + 1) ∧ fmt.minExp2 ≤ e) ∨
+      (fmt.unpackFp x = .zero x.msb ∧ v = 0) := by
+  unfold fpVal at h
+  cases hu : fmt.unpackFp x with
+  | finite s sig e =>
+    obtain ⟨hs, h1, h2, h3⟩ := unpackFp_finite fmt x hu
+    subst hs
+    rw [hu] at h; simp only [valU, Option.some.injEq] at h
+    exact Or.inl ⟨sig, e, rfl, h.symm, h1, h2, h3⟩
+  | zero s =>
+    have hs := unpackFp_zero fmt x hu
+    subst hs
+    rw [hu] at h; simp only [valU, Option.some.injEq] at h
+    exact Or.inr ⟨rfl, h.symm⟩
+  | nan _ => rw [hu] at h; simp [valU] at h
+  | inf _ => rw [hu] at h; simp [valU] at h
+
+theorem processNaNs2_none (fmt : FpFormat) (a b : BitVec fmt.width) {x y : Rat}
+    (ha : fpVal fmt a = some x) (hb : fpVal fmt b = some y) : processNaNs2 fmt a b = none := by
+  unfold processNaNs2
+  rcases fpVal_some fmt a ha with ⟨_, _, hA, _⟩ | ⟨hA, _⟩ <;>
+    rcases fpVal_some fmt b hb with ⟨_, _, hB, _⟩ | ⟨hB, _⟩ <;> simp [hA, hB]
+
+/-! ## Rounding a signed value -/
+
+/-- The rounding lemma with a sign: `X = ±(sig + δ)·2^exp2`. -/
+theorem roundDyadic_near' (fmt : FpFormat) (hF : FmtOk fmt) (sign : Bool) (sig : Nat) (exp2 : Int)
+    (st : Bool) (δ : Rat) (hδ0 : 0 ≤ δ) (hδ1 : δ < 1) (hst : st = false → δ = 0)
+    (hbits : st = true → fmt.fracBits + 2 ≤ rdBits sig) (X : Rat)
+    (hX : X = sgnR sign * (((sig : Rat) + δ) * p2 exp2)) (hmax : X.abs ≤ maxFin fmt) :
+    ∃ r, fpVal fmt (BitVec.ofNat fmt.width (roundDyadic fmt .RNE sign sig exp2 st).1) = some r ∧
+      (r - X).abs ≤ uR fmt * X.abs + etaR fmt := by
+  have hm0 : 0 ≤ ((sig : Rat) + δ) * p2 exp2 :=
+    Rat.mul_nonneg (by have : (0 : Rat) ≤ sig := by exact_mod_cast Nat.zero_le _
+                       grind) (Rat.le_of_lt (p2_pos _))
+  have hXa : X.abs = ((sig : Rat) + δ) * p2 exp2 := by
+    rw [hX, abs_mul', sgnR_abs, abs_of_nonneg hm0, Rat.one_mul]
+  rw [hXa] at hmax ⊢
+  obtain ⟨r, hr, he⟩ := roundDyadic_near fmt hF sign sig exp2 st δ hδ0 hδ1 hst hbits hmax
+  refine ⟨sgnR sign * r, hr, ?_⟩
+  have e : sgnR sign * r - X = sgnR sign * (r - ((sig : Rat) + δ) * p2 exp2) := by rw [hX]; grind
+  rw [e, abs_mul', sgnR_abs, Rat.one_mul]; exact he
+
+theorem fpVal_zero (fmt : FpFormat) (hF : FmtOk fmt) (s : Bool) :
+    fpVal fmt (BitVec.ofNat fmt.width (fmt.packZero s)) = some 0 := by
+  unfold FpFormat.packZero
+  rw [fpVal_pack fmt s 0 0 (by have := maxExp_ge fmt hF; omega) (Nat.two_pow_pos _)]
+  simp
+
+theorem near_zero (fmt : FpFormat) : ((0 : Rat) - 0).abs ≤ uR fmt * (0 : Rat).abs + etaR fmt := by
+  have h0 : (0 : Rat).abs = 0 := by decide
+  rw [Rat.sub_self, h0]; have := p2_pos (fmt.minExp2 - 1); unfold etaR; grind
+
+theorem near_exact (fmt : FpFormat) (x : Rat) : (x - x).abs ≤ uR fmt * x.abs + etaR fmt := by
+  rw [Rat.sub_self]
+  have h0 : (0 : Rat).abs = 0 := by decide
+  rw [h0]
+  have := Rat.mul_nonneg (Rat.le_of_lt (p2_pos (-((fmt.fracBits : Int) + 1)))) (abs_nonneg' x)
+  have := p2_pos (fmt.minExp2 - 1); unfold etaR uR at *; grind
+
+/-! ## Multiplication -/
+
+theorem fpMul_near (fmt : FpFormat) (hF : FmtOk fmt) (a b : BitVec fmt.width) {x y : Rat}
+    (ha : fpVal fmt a = some x) (hb : fpVal fmt b = some y) (hmax : (x * y).abs ≤ maxFin fmt) :
+    ∃ r, fpVal fmt (fpMul fmt .RNE a b).1 = some r ∧
+      (r - x * y).abs ≤ uR fmt * (x * y).abs + etaR fmt := by
+  unfold fpMul
+  rw [processNaNs2_none fmt a b ha hb]
+  simp only
+  rcases fpVal_some fmt a ha with ⟨sA, eA, hA, hx, hsA, _⟩ | ⟨hA, hx⟩ <;>
+    rcases fpVal_some fmt b hb with ⟨sB, eB, hB, hy, hsB, _⟩ | ⟨hB, hy⟩ <;>
+    simp only [hA, hB]
+  · apply roundDyadic_near' fmt hF _ _ _ false 0 Rat.le_refl (by decide) (fun _ => rfl)
+      (by simp) _ _ hmax
+    rw [hx, hy, p2_add]; push_cast
+    cases a.msb <;> cases b.msb <;> simp [sgnR] <;> grind
+  all_goals
+    refine ⟨0, fpVal_zero fmt hF _, ?_⟩
+    subst hx hy
+    simp only [Rat.zero_mul, Rat.mul_zero]
+    exact near_zero fmt
+
+/-! ## Addition of finite dyadics -/
+
+/-- `addFiniteDyadic` after ordering the operands (`e1 ≥ e2`). -/
+def addBody (fmt : FpFormat) (s1 : Bool) (m1 : Nat) (e1 : Int) (s2 : Bool) (m2 : Nat) (e2 : Int) :
+    Nat × BitVec 32 :=
+  let diff : Nat := (e1 - e2).toNat
+  let maxShift : Nat := 2 * fmt.fracBits + 6
+  let (m1Aligned, m2Aligned, expAligned, sticky) : Nat × Nat × Int × Bool :=
+    if diff ≤ maxShift then
+      (m1 <<< diff, m2, e2, false)
+    else
+      let rshift := diff - maxShift
+      let m2Shifted := if rshift > 256 then 0 else m2 >>> rshift
+      let st := if rshift > 256 then (m2 != 0) else (m2 &&& ((1 <<< rshift) - 1)) != 0
+      (m1 <<< maxShift, m2Shifted, e1 - Int.ofNat maxShift, st)
+  if s1 == s2 then
+    roundDyadic fmt .RNE s1 (m1Aligned + m2Aligned) expAligned sticky
+  else if !sticky then
+    if m1Aligned == m2Aligned then
+      (fmt.packZero (FpRoundMode.RNE == .RTN), 0#32)
+    else if m1Aligned > m2Aligned then
+      roundDyadic fmt .RNE s1 (m1Aligned - m2Aligned) expAligned false
+    else
+      roundDyadic fmt .RNE s2 (m2Aligned - m1Aligned) expAligned false
+  else
+    roundDyadic fmt .RNE s1 (m1Aligned - m2Aligned - 1) expAligned true
+
+theorem addFiniteDyadic_eq (fmt : FpFormat) (sA : Bool) (mA : Nat) (eA : Int) (sB : Bool) (mB : Nat)
+    (eB : Int) :
+    addFiniteDyadic fmt .RNE sA mA eA sB mB eB =
+      if eA ≥ eB then addBody fmt sA mA eA sB mB eB else addBody fmt sB mB eB sA mA eA := by
+  unfold addFiniteDyadic
+  by_cases h : eA ≥ eB
+  · rw [ite_eq_left_of_eq_true _ _ (eq_true h), ite_eq_left_of_eq_true _ _ (eq_true h)]; rfl
+  · rw [ite_eq_right_of_eq_false _ _ (eq_false h), ite_eq_right_of_eq_false _ _ (eq_false h)]; rfl
+
+theorem natSubR {a b : Nat} (h : b ≤ a) : ((a - b : Nat) : Rat) = (a : Rat) - (b : Rat) := by
+  have e : a - b + b = a := by omega
+  have : ((a - b : Nat) : Rat) + (b : Rat) = (a : Rat) := by exact_mod_cast e
+  grind
+
+theorem rdBits_ge {n j : Nat} (h : 2 ^ j ≤ n) : j + 1 ≤ rdBits n := by
+  have hn : n ≠ 0 := by have := Nat.two_pow_pos j; omega
+  simp only [rdBits, hn, beq_iff_eq, ↓reduceIte]
+  have := (Nat.le_log2 hn).mpr h; omega
+
+theorem p2_neg_mul (r : Nat) : ((2 ^ r : Nat) : Rat) * p2 (-(r : Int)) = 1 := by
+  rw [p2_natR, ← p2_add, show (r : Int) + -(r : Int) = 0 by omega, p2_zero]
+
+/-- The rounding lemma for `addFiniteDyadic` with ordered operands. -/
+theorem addBody_near (fmt : FpFormat) (hF : FmtOk fmt) (s1 : Bool) (m1 : Nat) (e1 : Int) (s2 : Bool)
+    (m2 : Nat) (e2 : Int) (he : e2 ≤ e1) (h10 : m1 ≠ 0) (h2l : m2 < 2 ^ (2 * fmt.fracBits + 2))
+    (X : Rat) (hX : X = sgnR s1 * (m1 : Rat) * p2 e1 + sgnR s2 * (m2 : Rat) * p2 e2)
+    (hmax : X.abs ≤ maxFin fmt) :
+    ∃ r, fpVal fmt (BitVec.ofNat fmt.width (addBody fmt s1 m1 e1 s2 m2 e2).1) = some r ∧
+      (r - X).abs ≤ uR fmt * X.abs + etaR fmt := by
+  unfold addBody
+  dsimp only
+  generalize hD : (e1 - e2).toNat = D
+  have hDI : (D : Int) = e1 - e2 := by omega
+  have hsg2 : s1 ≠ s2 → sgnR s2 = -sgnR s1 := by
+    intro h; cases s1 <;> cases s2 <;> simp_all [sgnR] <;> grind
+  by_cases hd : D ≤ 2 * fmt.fracBits + 6
+  · simp only [hd, ↓reduceIte, Nat.shiftLeft_eq]
+    have hp : p2 e1 = ((2 ^ D : Nat) : Rat) * p2 e2 := by
+      rw [p2_natR, ← p2_add]; congr 1; omega
+    by_cases hs : s1 = s2
+    · subst hs
+      simp only [beq_self_eq_true, ↓reduceIte]
+      apply roundDyadic_near' fmt hF _ _ _ false 0 Rat.le_refl (by decide) (fun _ => rfl) (by simp) _ _ hmax
+      rw [hX, hp]; push_cast; grind
+    · have hb : (s1 == s2) = false := by simp [hs]
+      simp only [hb, Bool.not_false, Bool.false_eq_true, ↓reduceIte]
+      have hy := hsg2 hs
+      by_cases heq : m1 * 2 ^ D = m2
+      · simp only [heq, beq_self_eq_true, ↓reduceIte]
+        refine ⟨0, fpVal_zero fmt hF _, ?_⟩
+        have : X = 0 := by
+          rw [hX, hp, hy]
+          have : ((m1 : Rat) * ((2 ^ D : Nat) : Rat)) = (m2 : Rat) := by rw [← heq]; push_cast; rfl
+          grind
+        rw [this]; exact near_zero fmt
+      · have hb2 : (m1 * 2 ^ D == m2) = false := by simp [heq]
+        simp only [hb2, Bool.false_eq_true, ↓reduceIte]
+        by_cases hgt : m1 * 2 ^ D > m2
+        · simp only [hgt, ↓reduceIte]
+          apply roundDyadic_near' fmt hF _ _ _ false 0 Rat.le_refl (by decide) (fun _ => rfl) (by simp) _ _ hmax
+          rw [hX, hp, hy, natSubR (by omega)]; push_cast; grind
+        · simp only [hgt, ↓reduceIte]
+          apply roundDyadic_near' fmt hF _ _ _ false 0 Rat.le_refl (by decide) (fun _ => rfl) (by simp) _ _ hmax
+          rw [hX, hp, hy, natSubR (by omega)]
+          have : sgnR s1 * sgnR s1 = 1 := sgnR_mul_self s1
+          push_cast; grind
+  · simp only [hd, ↓reduceIte]
+    generalize hr : D - (2 * fmt.fracBits + 6) = r
+    have hr1 : 1 ≤ r := by omega
+    have h256 : 2 ^ (2 * fmt.fracBits + 2) ≤ 2 ^ 256 :=
+      Nat.pow_le_pow_right (by decide) (by have := hF.fracLe; omega)
+    have hsh : (if r > 256 then 0 else m2 >>> r) = m2 / 2 ^ r := by
+      split
+      · have : 2 ^ 256 ≤ 2 ^ r := Nat.pow_le_pow_right (by decide) (by omega)
+        exact (Nat.div_eq_of_lt (by omega)).symm
+      · rw [Nat.shiftRight_eq_div_pow]
+    have hst : (if r > 256 then (m2 != 0) else (m2 &&& ((1 <<< r) - 1)) != 0) = (m2 % 2 ^ r != 0) := by
+      split
+      · have : 2 ^ 256 ≤ 2 ^ r := Nat.pow_le_pow_right (by decide) (by omega)
+        rw [Nat.mod_eq_of_lt (by omega)]
+      · rw [Nat.one_shiftLeft, Nat.and_two_pow_sub_one_eq_mod]
+    simp only [hsh, hst]
+    simp only [Nat.shiftLeft_eq]
+    generalize hM : 2 * fmt.fracBits + 6 = M at hr
+    have hMf : fmt.fracBits + 2 ≤ M := by omega
+    generalize hq2 : m2 / 2 ^ r = q2
+    generalize hrem : m2 % 2 ^ r = rem
+    have hm2 : q2 * 2 ^ r + rem = m2 := by rw [← hq2, ← hrem, Nat.mul_comm]; exact Nat.div_add_mod m2 _
+    have hremlt : rem < 2 ^ r := by rw [← hrem]; exact Nat.mod_lt _ (Nat.two_pow_pos _)
+    -- the far operand in units of the result's alignment
+    have hq2l : q2 < 2 ^ (2 * fmt.fracBits + 1) := by
+      rw [← hq2]; apply (Nat.div_lt_iff_lt_mul (Nat.two_pow_pos r)).mpr
+      have : 2 ^ (2 * fmt.fracBits + 2) ≤ 2 ^ (2 * fmt.fracBits + 1) * 2 ^ r := by
+        rw [← Nat.pow_add]; exact Nat.pow_le_pow_right (by decide) (by omega)
+      omega
+    have hm1M : 2 ^ M ≤ m1 * 2 ^ M := Nat.le_mul_of_pos_left _ (by omega)
+    have hMbig : 2 ^ (2 * fmt.fracBits + 1) * 2 ≤ 2 ^ M := by
+      rw [← Nat.pow_succ]; exact Nat.pow_le_pow_right (by decide) (by omega)
+    generalize hδd : (rem : Rat) * p2 (-(r : Int)) = δ
+    have hδ0 : 0 ≤ δ := by
+      rw [← hδd]; exact Rat.mul_nonneg (by exact_mod_cast Nat.zero_le _) (Rat.le_of_lt (p2_pos _))
+    have hδ1 : δ < 1 := by
+      rw [← hδd, ← p2_neg_mul r]
+      apply Rat.mul_lt_mul_of_pos_right _ (p2_pos _)
+      exact_mod_cast hremlt
+    have hδz : rem = 0 → δ = 0 := by intro h; rw [← hδd, h]; simp
+    have hδp : rem ≠ 0 → 0 < δ := by
+      intro h; rw [← hδd]
+      exact Rat.mul_pos (by exact_mod_cast Nat.pos_of_ne_zero h) (p2_pos _)
+    have hp1 : p2 e1 = ((2 ^ M : Nat) : Rat) * p2 (e1 - Int.ofNat M) := by
+      rw [p2_natR, ← p2_add]; congr 1; simp; omega
+    have hp2 : (m2 : Rat) * p2 e2 = ((q2 : Rat) + δ) * p2 (e1 - Int.ofNat M) := by
+      rw [← hm2, ← hδd]
+      have e : e2 = (e1 - Int.ofNat M) + (-(r : Int)) := by simp; omega
+      rw [e, p2_add]
+      have := p2_neg_mul r
+      push_cast
+      have e3 : ((q2 : Rat) * (2 : Rat) ^ r + (rem : Rat)) * (p2 (e1 - Int.ofNat M) * p2 (-(r : Int))) =
+          ((q2 : Rat) * (((2 ^ r : Nat) : Rat) * p2 (-(r : Int))) + (rem : Rat) * p2 (-(r : Int))) *
+            p2 (e1 - Int.ofNat M) := by push_cast; grind
+      rw [e3, this]; grind
+    by_cases hs : s1 = s2
+    · subst hs
+      simp only [beq_self_eq_true, ↓reduceIte]
+      apply roundDyadic_near' fmt hF _ _ _ _ δ hδ0 hδ1 (by intro h; simp at h; exact hδz h)
+        (fun _ => Nat.le_trans hMf (Nat.le_trans (Nat.le_succ M) (rdBits_ge (by omega)))) _ _ hmax
+      rw [hX, Rat.mul_assoc (sgnR s1) (m2 : Rat), hp2, hp1]; push_cast; grind
+    · have hb : (s1 == s2) = false := by simp [hs]
+      simp only [hb, Bool.false_eq_true, ↓reduceIte]
+      have hy := hsg2 hs
+      by_cases hz : rem = 0
+      · have hz' : (rem != 0) = false := by simp [hz]
+        have hne : (m1 * 2 ^ M == q2) = false := by simp; omega
+        have hgt : m1 * 2 ^ M > q2 := by omega
+        simp only [hz', Bool.not_false, ↓reduceIte, hne, Bool.false_eq_true, hgt]
+        apply roundDyadic_near' fmt hF _ _ _ false 0 Rat.le_refl (by decide) (fun _ => rfl) (by simp) _ _ hmax
+        rw [hX, Rat.mul_assoc (sgnR s2) (m2 : Rat), hp2, hp1, hy, hδz hz, natSubR (by omega)]
+        push_cast; grind
+      · have hz' : (rem != 0) = true := by simp [hz]
+        simp only [hz', Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+        have hd0 := hδp hz
+        apply roundDyadic_near' fmt hF _ _ _ true (1 - δ) (by grind) (by grind) (by simp)
+          (fun _ => by
+            have h2M : 2 ^ M = 2 ^ (M - 1) * 2 := by rw [← Nat.pow_succ]; congr 1; omega
+            have : 2 ^ (M - 1) ≤ m1 * 2 ^ M - q2 - 1 := by omega
+            have := rdBits_ge this
+            omega) _ _ hmax
+        rw [hX, Rat.mul_assoc (sgnR s2) (m2 : Rat), hp2, hp1, hy, natSubR (by omega), natSubR (by omega)]
+        push_cast; grind
+
+/-! ## Addition, negation, subtraction -/
+
+theorem fpAdd_near (fmt : FpFormat) (hF : FmtOk fmt) (a b : BitVec fmt.width) {x y : Rat}
+    (ha : fpVal fmt a = some x) (hb : fpVal fmt b = some y) (hmax : (x + y).abs ≤ maxFin fmt) :
+    ∃ r, fpVal fmt (fpAdd fmt .RNE a b).1 = some r ∧
+      (r - (x + y)).abs ≤ uR fmt * (x + y).abs + etaR fmt := by
+  unfold fpAdd
+  rw [processNaNs2_none fmt a b ha hb]
+  simp only
+  have hle : 2 ^ (fmt.fracBits + 1) ≤ 2 ^ (2 * fmt.fracBits + 2) :=
+    Nat.pow_le_pow_right (by decide) (by omega)
+  rcases fpVal_some fmt a ha with ⟨sA, eA, hA, hx, hsA, hlA, _⟩ | ⟨hA, hx⟩ <;>
+    rcases fpVal_some fmt b hb with ⟨sB, eB, hB, hy, hsB, hlB, _⟩ | ⟨hB, hy⟩ <;>
+    simp only [hA, hB]
+  · rw [addFiniteDyadic_eq]
+    split
+    · exact addBody_near fmt hF _ _ _ _ _ _ (by omega) hsA (by omega) _ (by rw [hx, hy]) hmax
+    · refine addBody_near fmt hF _ _ _ _ _ _ (by omega) hsB (by omega) _ (by rw [hx, hy]; grind) hmax
+  · subst hy; rw [Rat.add_zero]; exact ⟨x, ha, near_exact fmt x⟩
+  · subst hx; rw [Rat.zero_add]; exact ⟨y, hb, near_exact fmt y⟩
+  · subst hx hy; exact ⟨0, fpVal_zero fmt hF _, by rw [Rat.add_zero]; exact near_zero fmt⟩
+
+theorem unpackRaw_neg (fmt : FpFormat) (hF : FmtOk fmt) (x : BitVec fmt.width) :
+    fmt.unpackRaw (fpNeg fmt x).toNat =
+      (!(fmt.unpackRaw x.toNat).1, (fmt.unpackRaw x.toNat).2) := by
+  have hk : 2 ^ (fmt.expBits + fmt.fracBits) < 2 ^ fmt.width := by
+    unfold FpFormat.width; exact Nat.pow_lt_pow_right (by decide) (by omega)
+  have hx := x.isLt
+  have hW : 2 ^ fmt.width = 2 ^ (fmt.expBits + fmt.fracBits) * 2 := by
+    unfold FpFormat.width; rw [← Nat.pow_succ]; congr 1; omega
+  unfold fpNeg FpFormat.unpackRaw
+  simp only [BitVec.toNat_xor, BitVec.toNat_ofNat, Nat.one_shiftLeft, Nat.mod_eq_of_lt hk,
+    Nat.shiftRight_eq_div_pow, Nat.and_two_pow_sub_one_eq_mod, Nat.and_one_is_mod, Prod.mk.injEq]
+  refine ⟨?_, ?_, ?_⟩
+  · rw [Nat.xor_div_two_pow, Nat.div_self (Nat.two_pow_pos _)]
+    have : x.toNat / 2 ^ (fmt.expBits + fmt.fracBits) < 2 :=
+      (Nat.div_lt_iff_lt_mul (Nat.two_pow_pos _)).mpr (by rw [Nat.mul_comm]; omega)
+    generalize x.toNat / 2 ^ (fmt.expBits + fmt.fracBits) = t at this
+    rcases (show t = 0 ∨ t = 1 by omega) with h | h <;> subst h <;> decide
+  · rw [Nat.xor_div_two_pow, Nat.xor_mod_two_pow]
+    have : 2 ^ (fmt.expBits + fmt.fracBits) / 2 ^ fmt.fracBits % 2 ^ fmt.expBits = 0 := by
+      rw [Nat.pow_add, Nat.mul_div_cancel _ (Nat.two_pow_pos _), Nat.mod_self]
+    rw [this, Nat.xor_zero]
+  · rw [Nat.xor_mod_two_pow]
+    have : 2 ^ (fmt.expBits + fmt.fracBits) % 2 ^ fmt.fracBits = 0 := by
+      rw [Nat.pow_add]; exact Nat.mul_mod_left _ _
+    rw [this, Nat.xor_zero]
+
+theorem fpVal_neg (fmt : FpFormat) (hF : FmtOk fmt) (x : BitVec fmt.width) :
+    fpVal fmt (fpNeg fmt x) = (fpVal fmt x).map (fun v => -v) := by
+  have h := unpackRaw_neg fmt hF x
+  unfold fpVal FpFormat.unpackFp FpFormat.unpackFinite
+  dsimp only
+  rw [h]
+  generalize fmt.unpackRaw x.toNat = r
+  obtain ⟨sg, ex, fr⟩ := r
+  simp only
+  split
+  · split <;> simp [valU]
+  · split
+    · simp [valU]
+    · split <;> simp [valU, sgnR] <;> cases sg <;> simp <;> grind
+
+theorem fpSub_near (fmt : FpFormat) (hF : FmtOk fmt) (a b : BitVec fmt.width) {x y : Rat}
+    (ha : fpVal fmt a = some x) (hb : fpVal fmt b = some y) (hmax : (x - y).abs ≤ maxFin fmt) :
+    ∃ r, fpVal fmt (fpSub fmt .RNE a b).1 = some r ∧
+      (r - (x - y)).abs ≤ uR fmt * (x - y).abs + etaR fmt := by
+  unfold fpSub
+  rw [processNaNs2_none fmt a b ha hb]
+  have hb' : fpVal fmt (fpNeg fmt b) = some (-y) := by rw [fpVal_neg fmt hF, hb]; rfl
+  have e : x - y = x + -y := by grind
+  rw [e] at hmax ⊢
+  exact fpAdd_near fmt hF a _ ha hb' hmax
+
+/-! ## The bit-level class tests on finite operands -/
+
+theorem unpackRaw_spec (fmt : FpFormat) (raw : Nat) :
+    fmt.unpackRaw raw = ((raw / 2 ^ (fmt.expBits + fmt.fracBits)) % 2 != 0,
+      (raw / 2 ^ fmt.fracBits) % 2 ^ fmt.expBits, raw % 2 ^ fmt.fracBits) := by
+  simp only [FpFormat.unpackRaw, Nat.one_shiftLeft, Nat.and_two_pow_sub_one_eq_mod,
+    Nat.shiftRight_eq_div_pow, Nat.and_one_is_mod]
+
+theorem fpAbs_toNat (fmt : FpFormat) (x : BitVec fmt.width) :
+    (fpAbs fmt x).toNat = 2 ^ fmt.fracBits * ((x.toNat / 2 ^ fmt.fracBits) % 2 ^ fmt.expBits) +
+      x.toNat % 2 ^ fmt.fracBits := by
+  have hk : 2 ^ (fmt.expBits + fmt.fracBits) - 1 < 2 ^ fmt.width := by
+    have : 2 ^ (fmt.expBits + fmt.fracBits) < 2 ^ fmt.width := by
+      unfold FpFormat.width; exact Nat.pow_lt_pow_right (by decide) (by omega)
+    have := Nat.two_pow_pos (fmt.expBits + fmt.fracBits)
+    omega
+  unfold fpAbs
+  simp only [BitVec.toNat_and, BitVec.toNat_ofNat, Nat.one_shiftLeft, Nat.mod_eq_of_lt hk,
+    Nat.and_two_pow_sub_one_eq_mod]
+  rw [Nat.pow_add, Nat.mul_comm (2 ^ fmt.expBits), Nat.mod_mul]; omega
+
+/-- `unpackFp` from the raw fields. -/
+theorem unpackFp_raw (fmt : FpFormat) (x : BitVec fmt.width) {sg : Bool} {ex fr : Nat}
+    (hr : fmt.unpackRaw x.toNat = (sg, ex, fr)) :
+    fmt.unpackFp x =
+      if ex = fmt.maxExp then (if fr = 0 then .inf sg else .nan (((fr >>> (fmt.fracBits - 1)) &&& 1) == 0))
+      else if ex = 0 ∧ fr = 0 then .zero sg
+      else if ex = 0 then .finite sg fr fmt.minExp2
+      else .finite sg ((1 <<< fmt.fracBits) ||| fr) (Int.ofNat ex - fmt.bias - Int.ofNat fmt.fracBits) := by
+  unfold FpFormat.unpackFp FpFormat.unpackFinite
+  dsimp only
+  rw [hr]
+  dsimp only
+  by_cases h1 : ex = fmt.maxExp
+  · simp only [h1, beq_self_eq_true, ↓reduceIte]
+    by_cases h2 : fr = 0 <;> simp [h2]
+  · have : (ex == fmt.maxExp) = false := by simp [h1]
+    simp only [this, h1, Bool.false_eq_true, ↓reduceIte]
+    by_cases h2 : ex = 0 <;> by_cases h3 : fr = 0 <;> simp [h2, h3]
+
+/-- On a finite operand (a number or a zero): the raw exponent is below the maximum. -/
+theorem raw_exp_lt (fmt : FpFormat) (x : BitVec fmt.width) {v : Rat} (h : fpVal fmt x = some v) :
+    (x.toNat / 2 ^ fmt.fracBits) % 2 ^ fmt.expBits < fmt.maxExp := by
+  have hm := maxExp_eq fmt
+  have hE := Nat.mod_lt (x.toNat / 2 ^ fmt.fracBits) (Nat.two_pow_pos fmt.expBits)
+  rcases Nat.lt_or_ge ((x.toNat / 2 ^ fmt.fracBits) % 2 ^ fmt.expBits) fmt.maxExp with h' | h'
+  · exact h'
+  · exfalso
+    have he : (x.toNat / 2 ^ fmt.fracBits) % 2 ^ fmt.expBits = fmt.maxExp := by omega
+    unfold fpVal at h
+    rw [unpackFp_raw fmt x (unpackRaw_spec fmt x.toNat), if_pos he] at h
+    split at h <;> simp [valU] at h
+
+theorem maxExp_shift_lt (fmt : FpFormat) : fmt.maxExp <<< fmt.fracBits < 2 ^ fmt.width := by
+  rw [Nat.shiftLeft_eq, maxExp_eq]; unfold FpFormat.width
+  have : (2 ^ fmt.expBits - 1) * 2 ^ fmt.fracBits < 2 ^ fmt.expBits * 2 ^ fmt.fracBits :=
+    Nat.mul_lt_mul_of_pos_right (by have := Nat.two_pow_pos fmt.expBits; omega) (Nat.two_pow_pos _)
+  rw [← Nat.pow_add] at this
+  have := Nat.pow_le_pow_right (show 0 < 2 by decide)
+    (show fmt.expBits + fmt.fracBits ≤ 1 + fmt.expBits + fmt.fracBits by omega)
+  omega
+
+theorem abs_lt_max (fmt : FpFormat) (x : BitVec fmt.width) {v : Rat} (h : fpVal fmt x = some v) :
+    (fpAbs fmt x).toNat < fmt.maxExp * 2 ^ fmt.fracBits := by
+  have h1 := raw_exp_lt fmt x h
+  have h2 := Nat.mod_lt x.toNat (Nat.two_pow_pos fmt.fracBits)
+  rw [fpAbs_toNat]
+  generalize (x.toNat / 2 ^ fmt.fracBits) % 2 ^ fmt.expBits = ex at h1
+  generalize x.toNat % 2 ^ fmt.fracBits = fr at h2
+  have := Nat.mul_le_mul_left (2 ^ fmt.fracBits) (show ex + 1 ≤ fmt.maxExp by omega)
+  rw [Nat.mul_add, Nat.mul_comm (2 ^ fmt.fracBits) fmt.maxExp] at this
+  omega
+
+theorem fpIsNaN_false (fmt : FpFormat) (x : BitVec fmt.width) {v : Rat} (h : fpVal fmt x = some v) :
+    fpIsNaN fmt x = false := by
+  have := abs_lt_max fmt x h
+  unfold fpIsNaN
+  simp only [gt_iff_lt, BitVec.lt_def, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (maxExp_shift_lt fmt),
+    decide_eq_false_iff_not, Nat.not_lt]
+  rw [Nat.shiftLeft_eq]; omega
+
+theorem fpIsInf_false (fmt : FpFormat) (x : BitVec fmt.width) {v : Rat} (h : fpVal fmt x = some v) :
+    fpIsInf fmt x = false := by
+  have := abs_lt_max fmt x h
+  unfold fpIsInf
+  simp only [beq_eq_false_iff_ne, ne_eq, BitVec.toNat_eq, BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt (maxExp_shift_lt fmt)]
+  rw [Nat.shiftLeft_eq]; omega
+
+theorem fpIsSignalingNaN_false (fmt : FpFormat) (x : BitVec fmt.width) {v : Rat}
+    (h : fpVal fmt x = some v) : fpIsSignalingNaN fmt x = false := by
+  unfold fpIsSignalingNaN; rw [fpIsNaN_false fmt x h]; rfl
+
+theorem fpIsZero_iff (fmt : FpFormat) (x : BitVec fmt.width) {v : Rat} (h : fpVal fmt x = some v) :
+    fpIsZero fmt x = true ↔ fmt.unpackFp x = .zero x.msb := by
+  have h1 := raw_exp_lt fmt x h
+  have hs := unpackRaw_sign fmt x
+  rw [unpackRaw_spec] at hs
+  unfold fpIsZero
+  simp only [beq_iff_eq, BitVec.toNat_eq, fpAbs_toNat, BitVec.toNat_ofNat, Nat.zero_mod]
+  rw [unpackFp_raw fmt x (unpackRaw_spec fmt x.toNat), if_neg (by omega)]
+  simp only at hs
+  rw [hs]
+  generalize (x.toNat / 2 ^ fmt.fracBits) % 2 ^ fmt.expBits = ex at h1
+  generalize x.toNat % 2 ^ fmt.fracBits = fr
+  have hp := Nat.two_pow_pos fmt.fracBits
+  constructor
+  · intro hz
+    have hex : ex = 0 := by
+      rcases Nat.eq_zero_or_pos ex with h | h
+      · exact h
+      · have := Nat.mul_le_mul_left (2 ^ fmt.fracBits) h; omega
+    have hfr : fr = 0 := by omega
+    simp [hex, hfr]
+  · intro hz
+    by_cases h0 : ex = 0 ∧ fr = 0
+    · rw [h0.1, h0.2]; simp
+    · rw [if_neg h0] at hz; split at hz <;> cases hz
+
+theorem unpackFinite_of (fmt : FpFormat) (x : BitVec fmt.width) {s : Bool} {sig : Nat} {e : Int}
+    (h : fmt.unpackFp x = .finite s sig e) : fmt.unpackFinite x.toNat = (s, sig, e) := by
+  have hr := unpackRaw_spec fmt x.toNat
+  rw [unpackFp_raw fmt x hr] at h
+  unfold FpFormat.unpackFinite
+  rw [hr]
+  dsimp only
+  split at h
+  · split at h <;> cases h
+  · split at h
+    · cases h
+    · split at h
+      · cases h; simp_all
+      · cases h; simp_all
+
+/-! ## Fused multiply-add -/
+
+theorem sgnR_bne (a b : Bool) : sgnR (a != b) = sgnR a * sgnR b := by
+  cases a <;> cases b <;> simp [sgnR] <;> grind
+
+theorem fpFma_near (fmt : FpFormat) (hF : FmtOk fmt) (c a b : BitVec fmt.width) {z x y : Rat}
+    (hc : fpVal fmt c = some z) (ha : fpVal fmt a = some x) (hb : fpVal fmt b = some y)
+    (hmax : (x * y + z).abs ≤ maxFin fmt) :
+    ∃ r, fpVal fmt (fpFma fmt .RNE c a b).1 = some r ∧
+      (r - (x * y + z)).abs ≤ uR fmt * (x * y + z).abs + etaR fmt := by
+  unfold fpFma
+  simp only [fpIsSignalingNaN_false fmt c hc, fpIsSignalingNaN_false fmt a ha,
+    fpIsSignalingNaN_false fmt b hb, fpIsNaN_false fmt c hc, fpIsNaN_false fmt a ha,
+    fpIsNaN_false fmt b hb, fpIsInf_false fmt c hc, fpIsInf_false fmt a ha, fpIsInf_false fmt b hb,
+    Bool.false_and, Bool.and_false, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
+  have hzA := fpIsZero_iff fmt a ha
+  have hzB := fpIsZero_iff fmt b hb
+  have hzC := fpIsZero_iff fmt c hc
+  have hle : 2 ^ (fmt.fracBits + 1) ≤ 2 ^ (2 * fmt.fracBits + 2) :=
+    Nat.pow_le_pow_right (by decide) (by omega)
+  by_cases hab : (fpIsZero fmt a || fpIsZero fmt b) = true
+  · have hxy : x * y = 0 := by
+      simp only [Bool.or_eq_true] at hab
+      rcases hab with h | h
+      · rcases fpVal_some fmt a ha with ⟨_, _, hA, _⟩ | ⟨_, hx⟩
+        · rw [hzA.mp h] at hA; cases hA
+        · rw [hx, Rat.zero_mul]
+      · rcases fpVal_some fmt b hb with ⟨_, _, hB, _⟩ | ⟨_, hy⟩
+        · rw [hzB.mp h] at hB; cases hB
+        · rw [hy, Rat.mul_zero]
+    simp only [hab, ↓reduceIte, hxy, Rat.zero_add] at hmax ⊢
+    split
+    · rename_i h
+      rcases fpVal_some fmt c hc with ⟨_, _, hC, _⟩ | ⟨_, hz⟩
+      · rw [hzC.mp h] at hC; cases hC
+      · subst hz; exact ⟨0, fpVal_zero fmt hF _, near_zero fmt⟩
+    · exact ⟨z, hc, near_exact fmt z⟩
+  · simp only [hab, Bool.false_eq_true, ↓reduceIte]
+    simp only [Bool.or_eq_true, not_or, Bool.not_eq_true] at hab
+    obtain ⟨hza, hzb⟩ := hab
+    rcases fpVal_some fmt a ha with ⟨sA, eA, hA, hx, hsA, hlA, _⟩ | ⟨hA, _⟩
+    · rcases fpVal_some fmt b hb with ⟨sB, eB, hB, hy, hsB, hlB, _⟩ | ⟨hB, _⟩
+      · split
+        · rename_i h
+          rcases fpVal_some fmt c hc with ⟨_, _, hC, _⟩ | ⟨_, hz⟩
+          · rw [hzC.mp h] at hC; cases hC
+          · subst hz; rw [Rat.add_zero] at hmax ⊢; exact fpMul_near fmt hF a b ha hb hmax
+        · rename_i h
+          rcases fpVal_some fmt c hc with ⟨sC, eC, hC, hz, hsC, hlC, _⟩ | ⟨hC, _⟩
+          · rw [unpackFinite_of fmt a hA, unpackFinite_of fmt b hB, unpackFinite_of fmt c hC]
+            dsimp only
+            have hp : sA * sB < 2 ^ (2 * fmt.fracBits + 2) := by
+              have := Nat.mul_lt_mul_of_lt_of_le hlA (Nat.le_of_lt hlB) (Nat.two_pow_pos _)
+              rw [← Nat.pow_add] at this; rw [show 2 * fmt.fracBits + 2 = fmt.fracBits + 1 + (fmt.fracBits + 1) by omega]
+              exact this
+            have hp0 : sA * sB ≠ 0 := Nat.mul_ne_zero hsA hsB
+            have hX : x * y + z = sgnR c.msb * (sC : Rat) * p2 eC +
+                sgnR (a.msb != b.msb) * ((sA * sB : Nat) : Rat) * p2 (eA + eB) := by
+              rw [hx, hy, hz, sgnR_bne, p2_add]; push_cast; grind
+            rw [addFiniteDyadic_eq]
+            split
+            · exact addBody_near fmt hF _ _ _ _ _ _ (by omega) hsC hp _ hX hmax
+            · exact addBody_near fmt hF _ _ _ _ _ _ (by omega) hp0 (by omega) _ (by rw [hX]; grind) hmax
+          · exact absurd (hzC.mpr hC) h
+      · exact absurd (hzB.mpr hB) (by simp [hzb])
+    · exact absurd (hzA.mpr hA) (by simp [hza])
+
+/-! ## The instruction dispatchers -/
+
+theorem fp3Op_near (fmt : FpFormat) (hF : FmtOk fmt) (o1 o0 : Bool) (vn vm va : BitVec fmt.width)
+    {n m a : Rat} (hn : fpVal fmt vn = some n) (hm : fpVal fmt vm = some m) (ha : fpVal fmt va = some a)
+    (hmax : ((if o1 != o0 then -n else n) * m + (if o1 then -a else a)).abs ≤ maxFin fmt) :
+    ∃ r, fpVal fmt (fp3Op fmt o1 o0 vn vm va).1 = some r ∧
+      (r - ((if o1 != o0 then -n else n) * m + (if o1 then -a else a))).abs ≤
+        uR fmt * ((if o1 != o0 then -n else n) * m + (if o1 then -a else a)).abs + etaR fmt := by
+  unfold fp3Op
+  have hn' : fpVal fmt (if o1 != o0 then fpNeg fmt vn else vn) = some (if o1 != o0 then -n else n) := by
+    split
+    · rw [fpVal_neg fmt hF, hn]; rfl
+    · exact hn
+  have ha' : fpVal fmt (if o1 then fpNeg fmt va else va) = some (if o1 then -a else a) := by
+    split
+    · rw [fpVal_neg fmt hF, ha]; rfl
+    · exact ha
+  exact fpFma_near fmt hF _ _ _ ha' hn' hm hmax
+
+theorem fp2Op_mul (fmt : FpFormat) (a b : BitVec fmt.width) :
+    (fp2Op fmt 0#4 a b) = fpMul fmt .RNE a b := rfl
+theorem fp2Op_add (fmt : FpFormat) (a b : BitVec fmt.width) :
+    (fp2Op fmt 2#4 a b) = fpAdd fmt .RNE a b := rfl
+theorem fp2Op_sub (fmt : FpFormat) (a b : BitVec fmt.width) :
+    (fp2Op fmt 3#4 a b) = fpSub fmt .RNE a b := rfl
+
+end NoCompiler.FP

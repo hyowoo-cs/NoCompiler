@@ -34,9 +34,10 @@ def maxFin (fmt : FpFormat) : Rat := ((2 ^ (fmt.fracBits + 1) - 1 : Nat) : Rat) 
 structure FmtOk (fmt : FpFormat) : Prop where
   frac : 1 ≤ fmt.fracBits
   exp : 2 ≤ fmt.expBits
+  fracLe : fmt.fracBits ≤ 127
 
-theorem fmtOk32 : FmtOk fpFormat32 := ⟨by decide, by decide⟩
-theorem fmtOk64 : FmtOk fpFormat64 := ⟨by decide, by decide⟩
+theorem fmtOk32 : FmtOk fpFormat32 := ⟨by decide, by decide, by decide⟩
+theorem fmtOk64 : FmtOk fpFormat64 := ⟨by decide, by decide, by decide⟩
 
 theorem sgnR_abs (s : Bool) : (sgnR s).abs = 1 := by cases s <;> decide
 

@@ -32,6 +32,73 @@ pub struct ApproxArgs {
     pub lanes: Option<String>,
     /// A map loop's output array: its base register (`xR`), as many elements as the trip count.
     pub aout: Option<String>,
+    /// The bound of every array's elements, the arrays read from the loop (`fill`).
+    pub elem: Option<String>,
+}
+
+/// What the options leave out, from the loop's instructions (`approx_shape`, not trusted): the
+/// trip-count register (`--fp-trip N`), the arrays (`--fp-elem B` without `--fp-array`: the
+/// bases of the floating-point loads on either side, each element bounded by `B`), and for a
+/// reduction the accumulator's register and lanes. Returns what was inferred.
+pub fn fill(a: &mut ApproxArgs, l: &Side, r: &Side) -> Result<Map<String, Value>, String> {
+    let mut inf = Map::new();
+    let Some(t) = a.trip.clone() else {
+        if a.elem.is_some() {
+            return Err("--fp-elem needs --fp-trip".into());
+        }
+        return Ok(inf);
+    };
+    let need_trip = !t.contains(':');
+    let need_arrays = a.elem.is_some() && a.arrays.is_empty();
+    let need_acc = a.aout.is_none() && a.acc.is_none() && a.lanes.is_none();
+    if !(need_trip || need_arrays || need_acc) {
+        return Ok(inf);
+    }
+    let (Some(sl), Some(sr)) = (super::approx_shape::shape(l), super::approx_shape::shape(r))
+    else {
+        return Err("--fp-trip: no loop found on both sides".into());
+    };
+    if need_trip {
+        let c = sl
+            .counter
+            .or(sr.counter)
+            .ok_or("--fp-trip N: no counter (subs xN, xN, #k) in the loop; give xR:N")?;
+        a.trip = Some(format!("x{c}:{}", t.trim()));
+        inf.insert("trip".into(), json!(format!("x{c}")));
+    }
+    if need_arrays {
+        let b = a.elem.clone().unwrap_or_default();
+        let mut bases = sl.arrays.clone();
+        for x in &sr.arrays {
+            if !bases.contains(x) {
+                bases.push(*x);
+            }
+        }
+        if bases.is_empty() {
+            return Err("--fp-elem: the loop loads no floats".into());
+        }
+        a.arrays = bases.iter().map(|x| format!("x{x}:{b}")).collect();
+        inf.insert(
+            "arrays".into(),
+            json!(bases.iter().map(|x| format!("x{x}")).collect::<Vec<_>>()),
+        );
+    }
+    if need_acc {
+        if let (Some((jl, ll)), Some((jr, lr))) = (sl.acc, sr.acc) {
+            if jl != jr {
+                return Err(format!(
+                    "the accumulators are v{jl} and v{jr}; give --fp-acc"
+                ));
+            }
+            a.acc = Some(jl as u32);
+            if (ll, lr) != (1, 1) {
+                a.lanes = Some(format!("{ll}:{lr}"));
+            }
+            inf.insert("acc".into(), json!(jl));
+            inf.insert("lanes".into(), json!(format!("{ll}:{lr}")));
+        }
+    }
+    Ok(inf)
 }
 
 /// The accumulator lanes on each side (`L:R`), each 1 or 2.
@@ -273,6 +340,19 @@ pub fn run(
     }
     res.insert("approx".into(), json!(true));
     res.insert("zone".into(), json!(zone));
+    let mut filled = a.clone();
+    match fill(&mut filled, l, r) {
+        Ok(inf) if !inf.is_empty() => {
+            res.insert("inferred".into(), Value::Object(inf));
+        }
+        Ok(_) => {}
+        Err(e) => {
+            res.insert("verdict".into(), json!("cert-error"));
+            res.insert("error".into(), json!(e));
+            return Ok(2);
+        }
+    }
+    let a = &filled;
     let spec = match spec(a) {
         Ok(s) => s,
         Err(e) => {

@@ -165,6 +165,7 @@ nocompiler equiv check examples/equivalence/sum.s examples/equivalence/sum_wrong
 | `--fp-trip xR:N` | with `--approx`: one reduction loop; its trip-count register, assumed at most `N` (the bound grows with `N`) |
 | `--fp-array xR:B` | with `--fp-trip`: an array the loop reads (base register), each element a finite float of magnitude at most `B` (repeatable) |
 | `--fp-acc J` | with `--fp-trip`: the vector register holding the accumulator (default 0) |
+| `--fp-elem B` | with `--fp-trip` and no `--fp-array`: every array the loop reads (the base registers of its floating-point loads, on either side) has elements bounded by `B`; with `--fp-trip N` (no register) the trip-count register is the one the loop's `subs xR, xR, #k` counts down, and without `--fp-acc`/`--fp-lanes` a reduction's accumulator and lanes are read from its `fadd`/`fmla`/`fmadd`. What was inferred is in the report's `inferred` |
 | `--fp-aout xR` | with `--fp-trip`: a map loop's output array (base register): each of its trip-count elements finite and within `EPS` of the other side's; every `--fp-array` is assumed to be this array or disjoint from it |
 | `--fp-lanes L:R` | with `--fp-trip`: the accumulator's 64-bit lanes on each side (`1:2`: the right side sums two elements per iteration in a `.2d` register, or a `.2s` one with `--fp32`; `1:4` with `--fp32`: a `.4s` register; the trip count is assumed a multiple of the lanes) |
 | `--sext REGS`, `--range r:lo:hi` | sign-extended 32-bit arguments; signed entry ranges |

@@ -13,6 +13,7 @@
 //! Nothing here is trusted: the verdict is a Lean theorem whose axioms are checked.
 
 pub mod approx;
+pub mod approx_shape;
 pub mod inference;
 
 use crate::certificate::CertRegisters;

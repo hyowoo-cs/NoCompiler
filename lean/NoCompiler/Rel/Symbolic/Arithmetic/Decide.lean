@@ -771,7 +771,7 @@ def itePrep (dec : Path → Tm → Option Bool) (P : Path) (c : Tm) : Option (Pa
 
 /-- Arithmetic decision: the `ite`s the path decides fixed and those it collapses replaced
     first, then with the case split on shift amounts. -/
-def decArithWith (ref : List (Tm × Bool) → Bool) (P : Path) (c : Tm) : Option Bool :=
+def decArithCore (ref : List (Tm × Bool) → Bool) (P : Path) (c : Tm) : Option Bool :=
   let plain := fun (P : Path) (c : Tm) =>
     match decArith1 ref P c with
     | some b => some b
@@ -782,6 +782,31 @@ def decArithWith (ref : List (Tm × Bool) → Bool) (P : Path) (c : Tm) : Option
   match itePrep (decArith1 ref) P c with
   | some (P', c') => plain P' c'
   | none => plain P c
+
+/-- A path literal that equates a word term with a constant: `a == k`, or its normal form
+    `u + c == 0` (`u` is `-c`). -/
+def eqOf : Tm × Bool → Option (Tm × Word)
+  | (.br .beq a (.lit k), true) =>
+    match a with
+    | .lit _ => none
+    | .rop .add u (.lit c) =>
+      if k = 0 ∧ u.isW then some (u, 0 - c) else if a.isW then some (a, k) else none
+    | a => if a.isW then some (a, k) else none
+  | _ => none
+
+/-- The condition with every term the path equates with a constant replaced by it (a bitwise
+    form of a value the path fixes, as a jump table's case leaves, folds to a constant). -/
+def substEqs (P : Path) (c : Tm) : Tm :=
+  norm ((P.filterMap eqOf).foldl (fun t e => replaceTm e.1 (.lit e.2) t) c)
+
+/-- `decArithCore`, then, if it is undecided, on the condition with the path's equalities
+    substituted. -/
+def decArithWith (ref : List (Tm × Bool) → Bool) (P : Path) (c : Tm) : Option Bool :=
+  match decArithCore ref P c with
+  | some b => some b
+  | none =>
+    let c' := substEqs P c
+    if c' = c then none else decArithCore ref P c'
 
 /-- The cheap tier: the path's literal, its equalities (`decLin`), then one refutation of the
     goal's negation, but no case split (`decSplit`) and no `ite` preparation. For an explorer's
@@ -2244,8 +2269,8 @@ theorem itePrep_sound {dec : Path → Tm → Option Bool} (hd : DecSound dec) {P
     · cases h; exact ⟨hP1, hc1⟩
   · exact iteColl_sound hd h hP
 
-theorem decArithWith_sound {ref : List (Tm × Bool) → Bool} (href : RefSound ref) :
-    DecSound (decArithWith ref) := by
+theorem decArithCore_sound {ref : List (Tm × Bool) → Bool} (href : RefSound ref) :
+    DecSound (decArithCore ref) := by
   have hplain : ∀ ρ P c b, (match decArith1 ref P c with
       | some b => some b
       | none => decSplit (decArith1 ref) P c) = some b → P.Holds ρ → c.B ρ = b := by
@@ -2254,7 +2279,7 @@ theorem decArithWith_sound {ref : List (Tm × Bool) → Bool} (href : RefSound r
     · rename_i b0 h0; cases h; exact decArith1_sound href ρ P c _ h0 hP
     · exact decSplit_sound (decArith1_sound href) ρ P c b h hP
   intro ρ P c b h hP
-  unfold decArithWith at h
+  unfold decArithCore at h
   simp only at h
   split at h
   · exact hplain ρ P c b h hP
@@ -2265,6 +2290,67 @@ theorem decArithWith_sound {ref : List (Tm × Bool) → Bool} (href : RefSound r
       exact hplain ρ P' c' b h hP'
     · exact hplain ρ P c b h hP
 
+theorem eqOf_sound {ρ : Env} {q : Tm × Bool} {e : Tm × Word} (hq : q.1.B ρ = q.2)
+    (h : eqOf q = some e) : e.1.eval ρ = (Tm.lit e.2).eval ρ := by
+  unfold eqOf at h
+  split at h
+  · rename_i a k
+    have hk : (a.W ρ == k) = true := hq
+    have hk' : a.W ρ = k := beq_iff_eq.mp hk
+    split at h
+    · cases h
+    · rename_i u c
+      split at h
+      · rename_i hc
+        cases h
+        have e1 : u.W ρ + c = k := hk'
+        rw [Tm.eval_of_isW hc.2 ρ]
+        show V.w (u.W ρ) = V.w (0 - c)
+        rw [hc.1] at e1
+        congr 1; bv_omega
+      · split at h
+        · rename_i ha
+          cases h
+          rw [Tm.eval_of_isW ha ρ]; show V.w _ = V.w k; rw [hk']
+        · cases h
+    · split at h
+      · rename_i ha
+        cases h
+        rw [Tm.eval_of_isW ha ρ]; show V.w _ = V.w k; rw [hk']
+      · cases h
+  · cases h
+
+theorem substEqs_B {ρ : Env} {P : Path} (hP : P.Holds ρ) (c : Tm) :
+    (substEqs P c).B ρ = c.B ρ := by
+  unfold substEqs
+  rw [norm_B]
+  have hall : ∀ e ∈ P.filterMap eqOf, e.1.eval ρ = (Tm.lit e.2).eval ρ := by
+    intro e he
+    obtain ⟨q, hq, hx⟩ := List.mem_filterMap.mp he
+    exact eqOf_sound (hP q hq) hx
+  suffices ∀ (es : List (Tm × Word)), (∀ e ∈ es, e.1.eval ρ = (Tm.lit e.2).eval ρ) → ∀ t : Tm,
+      (es.foldl (fun t e => replaceTm e.1 (.lit e.2) t) t).B ρ = t.B ρ from this _ hall c
+  intro es
+  induction es with
+  | nil => intro _ t; rfl
+  | cons e es ih =>
+    intro hes t
+    simp only [List.foldl_cons]
+    rw [ih (fun e' h => hes e' (List.mem_cons_of_mem _ h))]
+    unfold Tm.B
+    rw [replaceTm_eval ρ (hes e (List.mem_cons_self ..))]
+
+theorem decArithWith_sound {ref : List (Tm × Bool) → Bool} (href : RefSound ref) :
+    DecSound (decArithWith ref) := by
+  intro ρ P c b h hP
+  unfold decArithWith at h
+  split at h
+  · rename_i b0 h0; cases h; exact decArithCore_sound href ρ P c _ h0 hP
+  · simp only at h
+    split at h
+    · cases h
+    · rw [← substEqs_B hP c]
+      exact decArithCore_sound href ρ P _ b h hP
 
 theorem decFast_sound : DecSound decFast := decArith1_sound refutes_sound'
 

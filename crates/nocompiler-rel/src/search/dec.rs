@@ -135,16 +135,24 @@ impl Dec {
         if std::env::var_os("REL_SEARCH_FULLDEC").is_none() {
             return self.dec1(p, &c);
         }
-        let has_ites = std::iter::once(&c)
-            .chain(p.iter().map(|q| &q.0))
-            .any(|t| !ites_of(t).is_empty());
-        if !has_ites {
-            return plain(p, &c);
-        }
-        match self.ite_prep(p, &c) {
-            Some((p2, c2)) => plain(&p2, &c2),
-            None => plain(p, &c),
-        }
+        // `decArithWith`: `decArithCore`, then on the condition with the path's equalities
+        // substituted
+        let core = |c: &P| -> Option<bool> {
+            let has_ites = std::iter::once(c)
+                .chain(p.iter().map(|q| &q.0))
+                .any(|t| !ites_of(t).is_empty());
+            if !has_ites {
+                return plain(p, c);
+            }
+            match self.ite_prep(p, c) {
+                Some((p2, c2)) => plain(&p2, &c2),
+                None => plain(p, c),
+            }
+        };
+        core(&c).or_else(|| {
+            let c2 = subst_eqs(p, &c);
+            if c2 == c { None } else { core(&c2) }
+        })
     }
 
     /// The default decision: the path's literal, else the whole path with the goal's negation
@@ -445,4 +453,30 @@ fn ite_fix(c: &P, v: bool, t: &P) -> P {
 /// `iteTo`.
 fn ite_to(t0: &P, r: &P, t: &P) -> P {
     rewrite(t, &|u| Rc::ptr_eq(u, t0).then(|| r.clone()))
+}
+
+/// `eqOf`: a path literal that equates a word term with a constant (`a == k`, or `u + c == 0`).
+fn eq_of(q: &(P, bool)) -> Option<(P, u64)> {
+    if !q.1 {
+        return None;
+    }
+    let Tm::Br(BrOp::Beq, a, k) = &*q.0 else {
+        return None;
+    };
+    let k = k.as_lit()?;
+    match &**a {
+        Tm::Lit(_) => None,
+        Tm::Rop(ROp::Add, u, c) if c.as_lit().is_some() && k == 0 && u.is_w() => {
+            Some((u.clone(), 0u64.wrapping_sub(c.as_lit().unwrap_or(0))))
+        }
+        _ => a.is_w().then(|| (a.clone(), k)),
+    }
+}
+
+/// `substEqs`: the condition with every term the path equates with a constant replaced by it.
+fn subst_eqs(p: &[(P, bool)], c: &P) -> P {
+    let t = p.iter().filter_map(eq_of).fold(c.clone(), |t, (u, k)| {
+        crate::search::jump::replace_tm(&u, &lit(k), &t)
+    });
+    norm(&t)
 }

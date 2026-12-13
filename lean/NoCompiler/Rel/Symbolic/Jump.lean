@@ -15,41 +15,6 @@ target. Exactly one condition holds in any valuation, and its target is the term
 -/
 namespace NoCompiler.Rel
 
-/-- Replace every occurrence of `u` by `v`. -/
-def replaceTm (u v : Tm) (t : Tm) : Tm :=
-  if t = u then v else
-  match t with
-  | .rop op a b => .rop op (replaceTm u v a) (replaceTm u v b)
-  | .rwop op a b => .rwop op (replaceTm u v a) (replaceTm u v b)
-  | .uop op a => .uop op (replaceTm u v a)
-  | .sh op a n => .sh op (replaceTm u v a) n
-  | .shw op a n => .shw op (replaceTm u v a) n
-  | .ld op m a => .ld op (replaceTm u v m) (replaceTm u v a)
-  | .b2w c => .b2w (replaceTm u v c)
-  | .br op a b => .br op (replaceTm u v a) (replaceTm u v b)
-  | .bnot c => .bnot (replaceTm u v c)
-  | .ite c a b => .ite (replaceTm u v c) (replaceTm u v a) (replaceTm u v b)
-  | .st w m a x => .st w (replaceTm u v m) (replaceTm u v a) (replaceTm u v x)
-  | .uf f a b c => .uf f (replaceTm u v a) (replaceTm u v b) (replaceTm u v c)
-  | t => t
-
-theorem replaceTm_eval (ρ : Env) {u v : Tm} (h : u.eval ρ = v.eval ρ) :
-    ∀ t, (replaceTm u v t).eval ρ = t.eval ρ := by
-  intro t
-  induction t with
-  | var | hv | lit | blit | mvar =>
-    unfold replaceTm; split
-    · next e => rw [e]; exact h.symm
-    · rfl
-  | ite c a b ihc iha ihb =>
-    unfold replaceTm; split
-    · next e => rw [e]; exact h.symm
-    · simp only [Tm.eval, ihc, iha, ihb]
-  | _ =>
-    unfold replaceTm; split
-    · next e => rw [e]; exact h.symm
-    · simp_all [Tm.eval]
-
 /-- The comparisons `a == k` with a constant `k` in `t`, either order. -/
 def eqLits : Tm → List (Tm × Word)
   -- the normal form of `a == k`: `a + c == 0`, `k = -c`

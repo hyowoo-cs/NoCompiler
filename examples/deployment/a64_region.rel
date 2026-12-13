@@ -1,0 +1,3 @@
+# the region of a64_region_l.s: x0 at its exit (the original code after the region)
+outs x0
+exit 0x12a0

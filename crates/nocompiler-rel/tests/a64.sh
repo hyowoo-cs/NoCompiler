@@ -159,6 +159,15 @@ FPIN=(--fp-in d0:1024 --fp-in "[x1+8*x2+8]:1024" --fp-in "[x1+16*x2]:1024")
 run accept fp_contract.s:axpy3 fp_O2.s:axpy3 --outs "" --approx 1e-9 --fp-out x0 "${FPIN[@]}"
 run reject fp_contract.s:axpy3 fp_O2.s:axpy3 --outs "" --approx 1e-12 --fp-out x0 "${FPIN[@]}"
 run reject fp_contract.s:axpy3 fp_O2.s:axpy3 --outs "" --approx 1e-9 --fp-out x0 --fp-in d0:1024
+# a floating-point option without --approx is a usage error (no report), never ignored
+case "fp_usage" in *"$FILTER"*)
+    if ! "$BIN" prove fp_contract.s:axpy3 fp_O2.s:axpy3 --outs "" --fp-out x0 --fp-trip 8 > /dev/null 2> "$TMP/u" &&
+        grep -q "need --approx" "$TMP/u"; then
+        ok=$((ok + 1)); echo "ok   fp_usage: --fp-* without --approx rejected"
+    else
+        bad=$((bad + 1)); echo "FAIL fp_usage: --fp-* without --approx not rejected"
+    fi ;;
+esac
 run reject fp_O2.s:sel fp_O2.s:axpy3 --outs "" --approx 1e-9 --fp-out x0 "${FPIN[@]}"
 # reassociated and fused (fp_reassoc.c, -ffast-math against as written): a sum of four, a dot
 # product of four, Horner's rule; exact equivalence rejects them

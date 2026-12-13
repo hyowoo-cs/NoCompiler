@@ -438,6 +438,24 @@ impl EquivArgs {
             );
         }
         let f = self.functions;
+        // the floating-point options only mean something under --approx: never ignore them
+        if f.approx.is_none() {
+            let given = [
+                ("--fp-out", !f.fp_out.is_empty()),
+                ("--fp-in", !f.fp_in.is_empty()),
+                ("--fp32", f.fp32),
+                ("--fp-trip", f.fp_trip.is_some()),
+                ("--fp-array", !f.fp_array.is_empty()),
+                ("--fp-acc", f.fp_acc.is_some()),
+                ("--fp-lanes", f.fp_lanes.is_some()),
+                ("--fp-aout", f.fp_aout.is_some()),
+                ("--fp-elem", f.fp_elem.is_some()),
+            ];
+            let set: Vec<&str> = given.iter().filter(|g| g.1).map(|g| g.0).collect();
+            if !set.is_empty() {
+                return usage(format!("{} need --approx EPS", set.join(", ")));
+            }
+        }
         let d = self.dev;
         let o = Opts {
             left: self.orig,

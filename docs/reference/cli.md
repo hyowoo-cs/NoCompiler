@@ -158,7 +158,7 @@ nocompiler equiv check examples/equivalence/sum.s examples/equivalence/sum_wrong
 | `--lemmas FILE.lem` | rewrite lemmas; its `(goal …)` items are path-checker goals proved by hand (`--goal-secs N`, `--goal-rounds N`) |
 | `--strategy auto\|dag\|path\|bitvector` | the checker: `auto` (default) tries the shared-graph checker, then the path checker; `dag` only the shared graph; `path` only the path checker; `bitvector` the RV64 loop-free bit-vector checker |
 | `--region REG:OFF:LEN[:ro]` | memory regions for the shared-graph checker |
-| `--approx EPS` | AArch64: error-bounded equivalence; the `--fp-out` outputs may differ by at most `EPS` (`1e-9`, `3/4`, `2^-30`) |
+| `--approx EPS` | AArch64: error-bounded equivalence; the `--fp-out` outputs may differ by at most `EPS` (`1e-9`, `3/4`, `2^-30`); every `--fp-*` option needs it (a usage error otherwise). Its Lean jobs run under `--timeout` and `--mem`, like the exact path's |
 | `--fp-out ADDR\|dJ\|vJ.I` | with `--approx`: a floating-point output, its address over the entry registers, a register `dJ` (`sJ` with `--fp32`; `d0`: a returned `double`) or a lane `vJ.I` (a returned `float64x2_t` / `float32x4_t`) (repeatable) |
 | `--fp-in TERM:B` | with `--approx`: an input (`d0`, `[x1+8]`) and the bound of its magnitude (repeatable) |
 | `--fp32` | with `--approx`: binary32 values (`s0`) instead of binary64 |

@@ -48,6 +48,10 @@ for f in switch_l switch_r switch_wrong; do
     clang --target=aarch64-unknown-elf -march=armv8.2-a -c "a64_$f.s" -o "$scratch/a64_$f.o"
     ld.lld --build-id=none -z max-page-size=4096 -T layout.ld -e f "$scratch/a64_$f.o" -o "a64-$f.elf"
 done
+# a region out of place (`equiv prove ORIG.so:START:END CAND.s --patched OUT.so --new-segment`): the
+# candidate's exit is an address of the original's code (`b orig_0x12a0`, a64_region.rel `exit`)
+clang --target=aarch64-unknown-elf -march=armv8.2-a -c a64_region_l.s -o "$scratch/a64_region_l.o"
+ld.lld --build-id=sha1 -z max-page-size=4096 -shared "$scratch/a64_region_l.o" -o a64-region_l.so
 # the L4 example (lean/Tests/Rel/L4Main.lean): tests/regression/equivalence/replace_main_{l,r}.s at the L3 addresses
 for f in l r; do
     clang --target=riscv64-unknown-elf -march=rv64im_zba_zbb -mabi=lp64 -mno-relax \

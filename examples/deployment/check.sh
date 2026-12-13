@@ -44,6 +44,10 @@ expect proved a64-in-place-2 "$dir/a64-inplace2_l.elf" "$dir/a64-inplace2_r.elf"
 # unused text, and in a new segment (the PT_NOTE turned into a PT_LOAD)
 expect proved placed-unused "$dir/a64-placed_l.so:add3" "$dir/a64_placed_cand.s" --patched "$work/placed-unused.so"
 expect proved placed-segment "$dir/a64-placed_l.so:add3" "$dir/a64_placed_cand.s" --patched "$work/placed-segment.so" --new-segment
+# a region of sum3 out of place: its exit goes back to the original's code after the region; a
+# candidate that exits past it (skipping the doubling) is rejected
+expect proved placed-region "$dir/a64-region_l.so:0x1298:0x12a0" "$dir/a64_region_cand.s" --patched "$work/placed-region.so" --new-segment --cert "$dir/a64_region.rel"
+expect not-established placed-region-wrong "$dir/a64-region_l.so:0x1298:0x12a0" "$dir/a64_region_wrong.s" --patched "$work/placed-region-wrong.so" --new-segment --cert "$dir/a64_region.rel"
 # a byte changed outside the zone (k, in .rodata) must fail `outside_zone` (sameOutsideZ)
 tamper() { # NAME
     local name=$1 so="$work/$1.so"

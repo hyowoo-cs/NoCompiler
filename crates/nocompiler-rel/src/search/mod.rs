@@ -528,6 +528,9 @@ pub(crate) fn run(
     let (x, ok) = infer::infer(&pair, &dec, outs, zone, pre, min, &mut stats);
     let why = if ok {
         None
+    } else if stats.tries == 0 && stats.checks == 0 {
+        // one side has loops, the other none: nothing to pair (as Lean's `infer`)
+        Some("no pairing of the loops (one side has none)".into())
     } else if stats.tries > 0 && stats.solved == 0 {
         // (exploring the loops without cuts would only run out of fuel)
         Some(format!(

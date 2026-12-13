@@ -429,6 +429,42 @@ def vAcrossAll (σ : Side) (q u : Bool) (size : BitVec 2) (opc rn rd : BitVec 5)
   | some σ' => some σ'
   | none => vMinMaxV σ q u size opc rn rd
 
+/-! ## Permutes
+
+`uzp1`/`uzp2`/`zip1`/`zip2`/`trn1`/`trn2` (`simdPermute`) and `ext` (`simdExt`) move lanes: each
+result lane is a lane of a source register, exactly. -/
+
+/-- The source of result lane `i` of a permute over `n` lanes: from `rm` (`true`) or `rn`, and its
+    index. Upstream's loops: `uzp` `001`/`101`, `zip` `011`/`111`, `trn` `010`/`110`. -/
+def permSrc (opc : BitVec 3) (n i : Nat) : Bool × Nat :=
+  let h := n / 2
+  if opc = 0b001#3 then (decide (h ≤ i), if i < h then 2 * i else 2 * (i - h))
+  else if opc = 0b101#3 then (decide (h ≤ i), if i < h then 2 * i + 1 else 2 * (i - h) + 1)
+  else if opc = 0b011#3 then (i % 2 == 1, i / 2)
+  else if opc = 0b111#3 then (i % 2 == 1, h + i / 2)
+  else if opc = 0b010#3 then (i % 2 == 1, 2 * (i / 2))
+  else (i % 2 == 1, 2 * (i / 2) + 1)
+
+def vPermute (σ : Side) (q : Bool) (size : BitVec 2) (rm : BitVec 5) (opc : BitVec 3)
+    (rn rd : BitVec 5) : Option Side :=
+  if (size = 3#2 ∧ q = false) ∨ opc = 0#3 ∨ opc = 4#3 then none else
+  let e := 8 <<< size.toNat
+  let n := (if q then 128 else 64) / e
+  some (wrV σ rd.toNat e fun i =>
+    if i < n then rdL σ (if (permSrc opc n i).1 then rm else rn).toNat e (permSrc opc n i).2
+    else .lit 0)
+
+/-- `ext`: byte `i` of the result is byte `i + idx` of `rn` then `rm` (the low halves when `q` is
+    clear). -/
+def vExt (σ : Side) (q : Bool) (rm : BitVec 5) (imm4 : BitVec 4) (rn rd : BitVec 5) : Option Side :=
+  if q = false ∧ imm4.getLsbD 3 = true then none else
+  let n := if q then 16 else 8
+  some (wrV σ rd.toNat 8 fun i =>
+    if i < n then
+      (if i + imm4.toNat < n then rdL σ rn.toNat 8 (i + imm4.toNat)
+       else rdL σ rm.toNat 8 (i + imm4.toNat - n))
+    else .lit 0)
+
 /-! ## Dot product (the extension layer's `SDOT`/`UDOT`, `Ext/Dot.lean`) -/
 
 /-- A byte lane as the dot product's integer: zero- or sign-extended. -/

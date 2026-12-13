@@ -1,4 +1,5 @@
 import NoCompiler.ISA.AArch64.Rel.SoundVecSat
+import NoCompiler.ISA.AArch64.Rel.SoundVecPerm
 import NoCompiler.ISA.AArch64.Rel.SoundVecMulElem
 import NoCompiler.ISA.AArch64.Rel.SoundFp
 import NoCompiler.ISA.AArch64.Rel.VecMem
@@ -961,6 +962,8 @@ private theorem vector_step_coverage {ld : LdOp → Tm → Tm → Tm} {ρ : Env}
   case fpCondSelect => exact cov_fpMatch ctx _ (fun _ h => cov_fpCondSelect ctx _ _ _ _ _ h)
   case simdImmShift => exact cov_simdImmShift ctx _ _ _ _ _ _ _
   case simdTwoRegMisc => exact cov_simdTwoRegMisc ctx _ _ _ _ _ _
+  case simdPermute => exact cov_simdPermute ctx _ _ _ _ _ _
+  case simdExt => exact cov_simdExt ctx _ _ _ _ _
   all_goals exact trivial
 
 /-- A failed vector evaluation reports zero in the scratch slot. Until its

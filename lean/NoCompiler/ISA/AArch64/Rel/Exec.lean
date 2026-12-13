@@ -630,6 +630,10 @@ def step1 (ld : LdOp → Tm → Tm → Tm) (pc : Word) (i : Arm64.Instr) (σ : S
     match vThreeSameAll σ q u size rm opc rn rd with | some σ' => go σ' | none => .stuck
   | .simdTwoRegMisc q u size opc rn rd =>
     match vTwoMisc σ q u size opc rn rd with | some σ' => go σ' | none => .stuck
+  | .simdPermute q size rm opc rn rd =>
+    match vPermute σ q size rm opc rn rd with | some σ' => go σ' | none => .stuck
+  | .simdExt q rm imm4 rn rd =>
+    match vExt σ q rm imm4 rn rd with | some σ' => go σ' | none => .stuck
   | _ => .stuck
 
 end NoCompiler.ISA.AArch64.Rel

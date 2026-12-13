@@ -6,7 +6,7 @@ The per-cell comparison of the reorder rule (`pairCheck`): for every explored en
 and of a right unit, relabelled into one valuation, and every left cell `a` and right cell `b`,
 either the path proves `a ≠ b`, or the byte the two ends hold at `a` is equal; the right side's
 loads from its start memory are first redirected to the left start memory where the path proves
-them outside out ∪ zone (`agreeR`). This discharges `reorder_check`'s per-cell hypothesis
+them outside out ∪ zone, and its one-byte loads at the compared cell (`agreeR`). This discharges `reorder_check`'s per-cell hypothesis
 (`pair_sound`), giving the rule from checker runs alone (`reorder_full`).
 -/
 namespace NoCompiler.Rel.Reorder
@@ -66,7 +66,7 @@ def pairCheck (SL SR : Spec) (endsL endsR : List (Rel.Side × Path)) (outT lenT 
         eqUnder dec 4 Q l
           (agreeR (decN dec) Q (Tm.relabel labL outT) (Tm.relabel labL lenT)
             (.rop .add (.var (2 * I.sp)) (.lit (BitVec.ofNat 64 SL.zoneHi))) (SL.zone + SL.zoneHi)
-            (2 * SR.C.mem + 1) (2 * SL.C.mem)
+            (2 * SR.C.mem + 1) (2 * SL.C.mem) ta
             (canon (decN dec) Q (ta :: ldAddrs l)
               ((linkRws dec Q links).foldl (fun t e => rwTm e.1 e.2 t)
                 (byteAt (Tm.relabel labR oR.1.mem) ta 0))))
@@ -185,7 +185,7 @@ theorem pair_sound (hI : Sym M I) (hdec : DecSound dec) {cL cR : Img} {DL DR : D
       (∀ y, ¬ (y - outT.W (env0 w0)).toNat < (lenT.W (env0 w0)).toNat → ¬ SL.Z I w0 y →
         M.mem u y = M.mem v y) →
       M.mem u x = M.mem v x → M.mem u' x = M.mem v' x := by
-  intro i j u u' v v' x _ _ su sv hxu hxv hag _
+  intro i j u u' v v' x _ _ su sv hxu hxv hag hux
   obtain ⟨_, _, ρas, hwa, hua, hrepa, hFa, eL, heL, hPL, hrL, hJL, hBL⟩ := su
   obtain ⟨_, _, ρbs, hwb, hub, hrepb, hFb, eR, heR, hPR, hrR, hJR, hBR⟩ := sv
   let oL : Rel.Side × Path := (eL.1, eL.2.1)
@@ -270,19 +270,45 @@ theorem pair_sound (hI : Sym M I) (hdec : DecSound dec) {cL cR : Img} {DL DR : D
       simp only [o1, o2, ite_false, Nat.mul_mod_right, ite_true,
         Nat.mul_div_cancel_left _ (show 0 < 2 by decide)]
       exact hm.symm
+    -- and at the cell (outside the zone) itself
+    have hagc : SL.zone + SL.zoneHi ≤ ((Tm.relabel labL (SL.sT dec a)).W ρj -
+          ((Tm.rop .add (.var (2 * I.sp)) (.lit (BitVec.ofNat 64 SL.zoneHi))).W ρj -
+            BitVec.ofNat 64 (SL.zone + SL.zoneHi))).toNat →
+        ρj.m (2 * SR.C.mem + 1) ((Tm.relabel labL (SL.sT dec a)).W ρj) =
+          ρj.m (2 * SL.C.mem) ((Tm.relabel labL (SL.sT dec a)).W ρj) := by
+      intro h2
+      rw [hsp] at h2
+      have nz : ¬ (zoneR (w0 I.sp) SL.zone SL.zoneHi).mem ((Tm.relabel labL (SL.sT dec a)).W ρj) := by
+        have e : w0 I.sp + BitVec.ofNat 64 SL.zoneHi - BitVec.ofNat 64 (SL.zone + SL.zoneHi) =
+            w0 I.sp - BitVec.ofNat 64 SL.zone := by
+          rw [BitVec.ofNat_add]; bv_omega
+        rw [e] at h2
+        unfold zoneR Machine.Region.mem; simp only; omega
+      rw [hta] at nz ⊢
+      have hm := hux
+      rw [start_mem hzL (visit_wz hvL) hrepa _ (by rw [hspa]; exact nz),
+        start_mem hzR hwzR hrepb _ (by rw [hspb, hzone, hzh]; exact nz)] at hm
+      have o1 : (2 * SR.C.mem + 1) % 2 = 0 ↔ False := by simp [Nat.add_mod]
+      have o2 : (2 * SR.C.mem + 1) / 2 = SR.C.mem := by simp [Nat.add_div]
+      show (if (2 * SR.C.mem + 1) % 2 = 0 then ρas.m ((2 * SR.C.mem + 1) / 2)
+          else ρbs.m ((2 * SR.C.mem + 1) / 2)) _ =
+        (if 2 * SL.C.mem % 2 = 0 then ρas.m (2 * SL.C.mem / 2) else ρbs.m (2 * SL.C.mem / 2)) _
+      simp only [o1, o2, ite_false, Nat.mul_mod_right, ite_true,
+        Nat.mul_div_cancel_left _ (show 0 < 2 by decide)]
+      exact hm.symm
     have hc := (canon_eval (decN_sound hdec) hQ (Tm.relabel labL (SL.sT dec a) ::
       ldAddrs (byteAt (Tm.relabel labL oL.1.mem) (Tm.relabel labL (SL.sT dec a)) 0))
       ((linkRws dec _ links).foldl (fun t e => rwTm e.1 e.2 t)
         (byteAt (Tm.relabel labR oR.1.mem) (Tm.relabel labL (SL.sT dec a)) 0))).trans
       (linkRws_eval hdec hQ links _)
-    have hr := agreeR_eval (decN_sound hdec) hQ hz64 hag' (canon (decN dec) ((eqT (Tm.relabel labL (SL.sT dec a))
+    have hr := agreeR_eval (decN_sound hdec) hQ hz64 hag' hagc (canon (decN dec) ((eqT (Tm.relabel labL (SL.sT dec a))
         (Tm.relabel labR (SR.sT dec b)), true) :: (relPath labL oL.2 ++ relPath labR oR.2 ++ links.map (·, true)))
       (Tm.relabel labL (SL.sT dec a) ::
         ldAddrs (byteAt (Tm.relabel labL oL.1.mem) (Tm.relabel labL (SL.sT dec a)) 0))
       ((linkRws dec ((eqT (Tm.relabel labL (SL.sT dec a)) (Tm.relabel labR (SR.sT dec b)), true) ::
           (relPath labL oL.2 ++ relPath labR oR.2 ++ links.map (·, true))) links).foldl
         (fun t e => rwTm e.1 e.2 t) (byteAt (Tm.relabel labR oR.1.mem) (Tm.relabel labL (SL.sT dec a)) 0)))
-    rw [show (agreeR (decN dec) _ _ _ _ _ _ _ (canon (decN dec) _ _ ((linkRws dec _ links).foldl
+    rw [show (agreeR (decN dec) _ _ _ _ _ _ _ _ (canon (decN dec) _ _ ((linkRws dec _ links).foldl
       (fun t e => rwTm e.1 e.2 t) (byteAt (Tm.relabel labR oR.1.mem)
       (Tm.relabel labL (SL.sT dec a)) 0)))).W ρj = _ from congrArg V.W (hr.trans hc)] at e
     rw [Tm.eval_W, byteAt_W, byteAt_W, relabelL_M, relabelR_M _ _ hu' hww, hta] at e

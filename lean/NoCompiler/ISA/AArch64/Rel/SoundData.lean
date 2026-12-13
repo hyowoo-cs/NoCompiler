@@ -406,6 +406,55 @@ theorem sext_bits (x : Word) (k : Nat) (hk : k < 63) :
       rw [show (18446744073709551615#64) = BitVec.allOnes 64 by decide, BitVec.getLsbD_allOnes]; simp [hi]
     cases x.getLsbD k <;> simp [ha]
 
+/-- `sbfiz`: the sign-extended low `k + 1` bits shifted left by `pos` are the positioned field with the
+    sign filled above it (`evalBitfield`'s insert form), when the field ends inside the word. -/
+theorem sext_shl_bits (x : Word) (k pos : Nat) (hk : k < 63) (hp : pos + (k + 1) ≤ 64) :
+    ((x &&& BitVec.ofNat 64 (Nat.shiftLeft 1 (k + 1) - 1)) <<< pos) |||
+        ((if x.getLsbD k = true then 18446744073709551615#64 else 0#64) &&&
+          (if pos + (k + 1) ≥ 64 then 0#64 else ~~~(BitVec.ofNat 64 (Nat.shiftLeft 1 (pos + (k + 1)) - 1)))) =
+      ((x.setWidth (k + 1)).signExtend 64) <<< pos := by
+  have e : ∀ n, Nat.shiftLeft 1 n - 1 = 2 ^ n - 1 := fun n => by
+    show (1 <<< n) - 1 = _
+    rw [Nat.shiftLeft_eq, Nat.one_mul]
+  rw [e, e]
+  ext i hi
+  have hb : ∀ n j, (BitVec.ofNat 64 (2 ^ n - 1)).getLsbD j = (decide (j < 64) && decide (j < n)) :=
+    fun n j => by rw [BitVec.getLsbD_ofNat, Nat.testBit_two_pow_sub_one]
+  have ha : (18446744073709551615#64).getLsbD i = true := by
+    rw [show (18446744073709551615#64) = BitVec.allOnes 64 by decide, BitVec.getLsbD_allOnes]; simp [hi]
+  rw [← BitVec.getLsbD_eq_getElem, ← BitVec.getLsbD_eq_getElem]
+  simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft, hb,
+    BitVec.getLsbD_signExtend, BitVec.getLsbD_setWidth, hi, decide_true, Bool.true_and]
+  have hm : (BitVec.setWidth (k + 1) x).msb = x.getLsbD k := by
+    rw [BitVec.msb_eq_getLsbD_last, BitVec.getLsbD_setWidth]; simp
+  have hs : ∀ c : Bool, (if c = true then 18446744073709551615#64 else 0#64).getLsbD i = c := by
+    intro c; cases c <;> simp [ha]
+  have ht : (if pos + (k + 1) ≥ 64 then 0#64 else ~~~BitVec.ofNat 64 (2 ^ (pos + (k + 1)) - 1)).getLsbD i =
+      decide (pos + (k + 1) ≤ i) := by
+    split
+    · simp only [BitVec.getLsbD_zero]; by_cases h : pos + (k + 1) ≤ i <;> simp [h] <;> omega
+    · simp only [BitVec.getLsbD_not, hb, hi, decide_true, Bool.true_and]
+      by_cases h : i < pos + (k + 1) <;> simp [h] <;> omega
+  rw [hm, hs, ht]
+  generalize x.getLsbD k = a
+  generalize x.getLsbD (i - pos) = b
+  by_cases h1 : i < pos <;> by_cases h2 : i - pos < k + 1 <;> by_cases h3 : pos + (k + 1) ≤ i <;>
+    cases a <;> cases b <;> simp [h1, h2, h3, show i - pos < 64 by omega] <;> omega
+
+theorem sbfizTerm_W {ρ : Env} {src : Tm} {s pos : Nat} {t : Tm} (h : sbfizTerm src s pos = some t) :
+    s < 32 ∧ t.W ρ = ((src.W ρ).setWidth (s + 1)).signExtend 64 <<< pos := by
+  unfold sbfizTerm at h
+  split at h
+  · injection h with e; subst e; subst_vars
+    exact ⟨by decide, by simp only [W_nfSh, evalSh, nf_W, Tm.W_uop, evalU]⟩
+  split at h
+  · injection h with e; subst e; subst_vars
+    exact ⟨by decide, by simp only [W_nfSh, evalSh, nf_W, Tm.W_uop, evalU]⟩
+  split at h
+  · injection h with e; subst e; subst_vars
+    exact ⟨by decide, by simp only [W_nfSh, evalSh, sx32T_W]⟩
+  · cases h
+
 theorem bop_beq : (BitfieldOp.SBFM == BitfieldOp.UBFM) = false ∧ (BitfieldOp.BFM == BitfieldOp.UBFM) = false ∧
     (BitfieldOp.UBFM == BitfieldOp.SBFM) = false ∧ (BitfieldOp.BFM == BitfieldOp.SBFM) = false ∧
     (BitfieldOp.UBFM == BitfieldOp.UBFM) = true ∧ (BitfieldOp.SBFM == BitfieldOp.SBFM) = true ∧
@@ -415,6 +464,18 @@ def narrowValue (w : Arm64.RegWidth) (v : Word) : Word :=
   match w with
   | .W32 => (v.truncate 32).zeroExtend 64
   | .W64 => v
+
+theorem sbfiz_weq {ρ : Env} {src t : Tm} {s : Word} {S R : Nat} (hsrc : src.W ρ = narrowValue .W64 s)
+    (hc : ¬ S ≥ R) (hb : sbfizTerm src S (64 - R) = some t) :
+    WEq .W64 (t.W ρ)
+      (((s &&& BitVec.ofNat 64 (Nat.shiftLeft 1 (S + 1) - 1)) <<< (64 - R)) |||
+        ((if s.getLsbD S = true then 18446744073709551615#64 else 0#64) &&&
+          (if 64 - R + (S + 1) ≥ 64 then 0#64
+           else ~~~(BitVec.ofNat 64 (Nat.shiftLeft 1 (64 - R + (S + 1)) - 1))))) := by
+  obtain ⟨hk, hv⟩ := sbfizTerm_W (ρ := ρ) hb
+  rw [hv, hsrc]
+  simp only [narrowValue, WEq]
+  exact (sext_shl_bits _ _ _ (by omega) (by omega)).symm
 
 theorem bitfieldTerm_weq {ρ : Env} (w : Arm64.RegWidth) (op : Arm64.BitfieldOp)
     {dst src : Tm} {d s : Word} (hdst : dst.W ρ = narrowValue w d)
@@ -431,6 +492,10 @@ theorem bitfieldTerm_weq {ρ : Env} (w : Arm64.RegWidth) (op : Arm64.BitfieldOp)
     generalize imms % _ = S at hb ⊢
   iterate 8 (all_goals (try (split at hb <;> rename_i c <;>
     (try simp only [c, ite_true, ite_false, Bool.false_eq_true] at ⊢))))
+  -- `sbfiz`: the field's sign extension shifted to its place
+  all_goals first
+    | exact sbfiz_weq hsrc ‹_› hb
+    | skip
   all_goals (first | (cases hb; done) | (injection hb with e; subst e))
   all_goals simp only [hsrc, hdst, narrowValue, nf_W, Tm.W_rop, evalR, W_nfSh, W_nfShW,
     evalSh, evalShW, Tm.W_lit, Tm.W_uop, evalU, sx32T_W]

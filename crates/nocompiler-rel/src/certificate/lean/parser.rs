@@ -275,3 +275,224 @@ pub(in crate::certificate) fn tidy(t: T) -> T {
 pub fn tm_of_lean(v: &LVal) -> Result<T, String> {
     Ok(tidy(tm_raw(v)?))
 }
+
+/// A certificate's Lean text (`parse_certificate_lean`'s output) as the search port's
+/// certificate, for the Rust explanation of a given certificate (`REL_CERT_EXPLAIN`). Fields the
+/// port does not model are dropped; Lean's check stays the authority.
+pub(crate) fn search_cert_of_lean(text: &str) -> Result<crate::search::check::Cert, String> {
+    use crate::search::check::Cert;
+    let c = LeanParser::new(text).value()?;
+    let tm = |v: &LVal| -> Result<crate::symbolic::term::P, String> {
+        crate::search::of_t(&tm_of_lean(v)?).ok_or_else(|| "a term the port does not model".into())
+    };
+    let int = |v: Option<&LVal>, d: i128| v.and_then(|x| x.int().ok()).unwrap_or(d);
+    let terms = |v: Option<&LVal>| -> Result<Vec<_>, String> {
+        v.map(|x| x.list().iter().map(tm).collect())
+            .unwrap_or(Ok(vec![]))
+    };
+    let outs = c
+        .get("outs")
+        .map(|o| {
+            o.list()
+                .iter()
+                .filter_map(|r| r.int().ok())
+                .map(|r| r as usize)
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut x = Cert::new(outs, int(c.get("zone"), 0) as u64, terms(c.get("pre"))?);
+    x.exits = c
+        .get("exits")
+        .map(|v| {
+            v.list()
+                .iter()
+                .filter_map(|a| a.int().ok())
+                .map(|a| a as u64)
+                .collect()
+        })
+        .unwrap_or_default();
+    for (k, cut) in c
+        .get("cuts")
+        .map(|v| v.list().to_vec())
+        .unwrap_or_default()
+        .iter()
+        .enumerate()
+    {
+        x.cuts.push(search_cut_of_lval(cut, k as i128 + 1)?);
+    }
+    Ok(x)
+}
+
+fn search_tm(v: &LVal) -> Result<crate::symbolic::term::P, String> {
+    crate::search::of_t(&tm_of_lean(v)?).ok_or_else(|| "a term the port does not model".into())
+}
+
+/// A Lean `Cut` literal as the search port's cut (`mem` defaulting to `mem0`).
+pub(crate) fn search_cut_of_lval(
+    cut: &LVal,
+    mem0: i128,
+) -> Result<crate::search::check::Cut, String> {
+    use crate::search::check::Cut;
+    let int = |v: Option<&LVal>, d: i128| v.and_then(|x| x.int().ok()).unwrap_or(d);
+    let terms = |v: Option<&LVal>| -> Result<Vec<_>, String> {
+        v.map(|x| x.list().iter().map(search_tm).collect())
+            .unwrap_or(Ok(vec![]))
+    };
+    let mut y = Cut::new(
+        int(cut.get("pcL"), 0) as u64,
+        int(cut.get("pcR"), 0) as u64,
+        int(cut.get("kL"), 1) as usize,
+        int(cut.get("kR"), 1) as usize,
+        int(cut.get("mem"), mem0) as u64,
+    );
+    y.vars = cut
+        .get("vars")
+        .map(|v| {
+            v.list()
+                .iter()
+                .filter_map(|i| i.int().ok())
+                .map(|i| i as u64)
+                .collect()
+        })
+        .unwrap_or_default();
+    let regs = |key: &str| -> Result<Vec<(usize, crate::symbolic::term::P)>, String> {
+        cut.get(key)
+            .map(|v| {
+                v.list()
+                    .iter()
+                    .map(|q| Ok((q.list()[0].int()? as usize, search_tm(&q.list()[1])?)))
+                    .collect()
+            })
+            .unwrap_or(Ok(vec![]))
+    };
+    y.regs_l = regs("regsL")?;
+    y.regs_r = regs("regsR")?;
+    y.facts = terms(cut.get("facts"))?;
+    let slots = |key: &str| -> Result<Vec<_>, String> {
+        cut.get(key)
+            .map(|v| {
+                v.list()
+                    .iter()
+                    .map(|q| {
+                        let q = q.list();
+                        Ok((search_tm(&q[0])?, q[1].int()? as u64, search_tm(&q[2])?))
+                    })
+                    .collect()
+            })
+            .unwrap_or(Ok(vec![]))
+    };
+    y.slots_l = slots("slotsL")?;
+    y.slots_r = slots("slotsR")?;
+    y.base_r = cut.get("baseR").and_then(|v| v.boolean()).unwrap_or(false);
+    Ok(y)
+}
+
+/// A reorder `AExp` literal.
+fn aexp_of_lval(v: &LVal) -> Result<crate::search::reorder::AExp, String> {
+    use crate::search::reorder::AExp;
+    let LVal::Tm(n, a) = v else {
+        return Err(format!("an AExp expected, got {v:?}"));
+    };
+    let arg = |k: usize| a.get(k).ok_or(format!("{n}: missing argument"));
+    let sub = |k: usize| -> Result<Box<AExp>, String> { Ok(Box::new(aexp_of_lval(arg(k)?)?)) };
+    Ok(match n.as_str() {
+        "lit" => AExp::Lit(wrap64(arg(0)?.int()?)),
+        "reg" => AExp::Reg(arg(0)?.int()? as usize),
+        "slot" => AExp::Slot(arg(0)?.int()? as usize, wrap64(arg(1)?.int()?)),
+        "cvar" => AExp::Cvar(arg(0)?.int()? as u64),
+        "add" => AExp::Add(sub(0)?, sub(1)?),
+        "mul" => AExp::Mul(sub(0)?, sub(1)?),
+        "rw" => AExp::Rw(
+            crate::symbolic::term::RWOp::parse(arg(0)?.name()?).ok_or("rw: operation")?,
+            sub(1)?,
+            sub(2)?,
+        ),
+        _ => return Err(format!("unknown AExp constructor {n}")),
+    })
+}
+
+fn spec_of_lval(v: &LVal) -> Result<crate::search::reorder::Spec, String> {
+    for k in ["jumps", "maps", "bufs", "ccs", "exitBufs", "decls"] {
+        if v.get(k).is_some_and(|x| !x.list().is_empty()) {
+            return Err(format!("reorder (search port): `{k}` is not modelled"));
+        }
+    }
+    let int = |k: &str, d: i128| v.get(k).and_then(|x| x.int().ok()).unwrap_or(d);
+    let need = |k: &str| v.get(k).ok_or(format!("reorder spec: no {k}"));
+    let exitc = match v.get("exitC") {
+        Some(LVal::Tm(n, a)) if n == "some" => Some(search_cut_of_lval(&a[0], 1)?),
+        _ => None,
+    };
+    let wzone = match v.get("wzone") {
+        Some(LVal::Tm(n, a)) if n == "some" => {
+            let t = a[0].list();
+            Some((t[0].int()? as u64, t[1].int()? as u64))
+        }
+        _ => None,
+    };
+    Ok(crate::search::reorder::Spec {
+        c: search_cut_of_lval(need("C")?, 1)?,
+        exit: int("exit", 0) as u64,
+        rank: aexp_of_lval(need("rank")?)?,
+        n: aexp_of_lval(need("N")?)?,
+        cells: need("cells")?
+            .list()
+            .iter()
+            .map(aexp_of_lval)
+            .collect::<Result<_, _>>()?,
+        zone: int("zone", 0) as u64,
+        zone_hi: int("zoneHi", 0) as u64,
+        wzone,
+        fuel: int("fuel", 64) as usize,
+        exitc,
+    })
+}
+
+/// A `reorder … block`'s Lean `Block` literal (`parse_certificate`'s `reorders`) as the search
+/// port's block.
+pub(crate) fn search_block_of_lean(text: &str) -> Result<crate::search::reorder::Block, String> {
+    let v = LeanParser::new(text).value()?;
+    for k in ["preL", "preR"] {
+        if v.get(k).is_some() {
+            return Err(format!(
+                "reorder block (search port): `{k}` is not modelled"
+            ));
+        }
+    }
+    let r = v.get("R").ok_or("block: no R")?;
+    if r.get("links").is_some_and(|x| !x.list().is_empty()) {
+        return Err("reorder block (search port): links are not modelled".into());
+    }
+    let pairs = |k: &str| -> Result<Vec<_>, String> {
+        v.get(k)
+            .map(|x| {
+                x.list()
+                    .iter()
+                    .map(|q| Ok((search_tm(&q.list()[0])?, search_tm(&q.list()[1])?)))
+                    .collect()
+            })
+            .unwrap_or(Ok(vec![]))
+    };
+    let int = |k: &str, d: i128| v.get(k).and_then(|x| x.int().ok()).unwrap_or(d) as u64;
+    Ok(crate::search::reorder::Block {
+        l: spec_of_lval(r.get("left").ok_or("block: no left")?)?,
+        r: spec_of_lval(r.get("right").ok_or("block: no right")?)?,
+        out: search_tm(r.get("out").ok_or("block: no out")?)?,
+        len: search_tm(r.get("len").ok_or("block: no len")?)?,
+        bind: v
+            .get("bind")
+            .map(|x| {
+                x.list()
+                    .iter()
+                    .map(|q| Ok((q.list()[0].int()? as u64, search_tm(&q.list()[1])?)))
+                    .collect::<Result<Vec<_>, String>>()
+            })
+            .unwrap_or(Ok(vec![]))?,
+        keep_l: pairs("keepL")?,
+        keep_r: pairs("keepR")?,
+        off: int("off", 65536),
+        off_xl: int("offXL", 131072),
+        off_xr: int("offXR", 196608),
+        m_x: int("mX", 7),
+    })
+}

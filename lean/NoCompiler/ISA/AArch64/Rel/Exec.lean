@@ -236,6 +236,13 @@ def moveT (σ : Side) (w : Width) (op : MoveWideOp) (rd : Arm64.Reg) (imm : BitV
   | .MOVN => .lit (~~~sh)
   | .MOVK => nf (.rop .or (nf (.rop .and (rdW σ w rd) (.lit (~~~(0xffff#64 <<< hw))))) (.lit sh))
 
+/-- `sbfiz` (64-bit, a field of 8, 16 or 32 bits): the sign-extended field shifted left by `pos`. -/
+def sbfizTerm (src : Tm) (s pos : Nat) : Option Tm :=
+  if s = 7 then some (nfSh .slli (nf (.uop .sextb src)) pos)
+  else if s = 15 then some (nfSh .slli (nf (.uop .sexth src)) pos)
+  else if s = 31 then some (nfSh .slli (sx32T src) pos)
+  else none
+
 /-- `UBFM`, `SBFM`, `BFM` (`evalBitfield`), the terms of its formula. -/
 def bitfieldTerm (w : Arm64.RegWidth) (op : Arm64.BitfieldOp) (dst src : Tm) (immr imms : Nat) :
     Option Tm :=
@@ -269,7 +276,8 @@ def bitfieldTerm (w : Arm64.RegWidth) (op : Arm64.BitfieldOp) (dst src : Tm) (im
     | .UBFM => some positioned
     | .BFM =>
       some (nf (.rop .or (nf (.rop .and (dst) (.lit (~~~(lowMask <<< pos))))) positioned))
-    | .SBFM => none
+    -- `sbfiz`: the low `len` bits sign-extended, then shifted to `pos` (64-bit, `len` 8, 16 or 32)
+    | .SBFM => if w == .W64 then sbfizTerm src s pos else none
 
 def bitfieldT (σ : Side) (w : Width) (op : BitfieldOp) (rd rn : Arm64.Reg) (immr imms : Nat) :
     Option Tm :=

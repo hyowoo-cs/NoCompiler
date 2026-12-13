@@ -1,7 +1,8 @@
 //! Lean terms (`symbolic::term::Tm`) as QF_BV queries, and a persistent incremental solver for the
 //! many small questions of certificate search (`search`): Lean's `Rel/Checker/Smt.lean`
 //! (`smtW`, `smtB`, `smtScript`), with the 32-bit and one-operand operations translated too.
-//! Loads, memories and the remaining operations are one uninterpreted constant per distinct term,
+//! Loads (a narrow one at its width, extended), memories and the remaining operations are one
+//! uninterpreted constant per distinct term,
 //! which only weakens a query (an `unsat` stays an `unsat` of the real meaning). Untrusted: a
 //! wrong answer only makes the search propose a certificate the Lean check rejects.
 
@@ -132,6 +133,21 @@ impl Enc {
                 let k = self.b(c);
                 let (x, y) = (self.w(a), self.w(b));
                 format!("(ite {k} {x} {y})")
+            }
+            // a narrow load: an atom of its width, extended as `loadVal` extends it (so
+            // `0xffffffff & lbu(m, a)` and `lbu(m, a)` agree)
+            Tm::Ld(op, ..) if *op != LdOp::Ld => {
+                let (n, signed) = match op {
+                    LdOp::Lb => (8, true),
+                    LdOp::Lbu => (8, false),
+                    LdOp::Lh => (16, true),
+                    LdOp::Lhu => (16, false),
+                    LdOp::Lw => (32, true),
+                    _ => (32, false),
+                };
+                let a = self.atom(t, &format!("(_ BitVec {n})"));
+                let ext = if signed { "sign_extend" } else { "zero_extend" };
+                format!("((_ {ext} {}) {a})", 64 - n)
             }
             _ => self.atom(t, "(_ BitVec 64)"),
         }

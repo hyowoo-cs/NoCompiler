@@ -48,6 +48,8 @@ pub(crate) struct Cert {
     pub pre: Vec<P>,
     pub cuts: Vec<Cut>,
     pub fuel: usize,
+    /// `Cert.exits`: addresses outside both regions where a path ends (compared like a return).
+    pub exits: Vec<u64>,
 }
 
 impl Cert {
@@ -58,6 +60,7 @@ impl Cert {
             pre,
             cuts: vec![],
             fuel: 4096,
+            exits: vec![],
         }
     }
 
@@ -298,7 +301,7 @@ pub(crate) fn eq_under(dec: &Dec, n: usize, p: &[(P, bool)], a: &P, b: &P) -> bo
     if Rc::ptr_eq(&a2, &b2) || dec.dec(p, &br(BrOp::Beq, &a2, &b2)) == Some(true) {
         return true;
     }
-    match ite_cond(&a2).or_else(|| ite_cond(&b2)) {
+    match split_cond(&a2, &b2) {
         Some(c) => {
             let (l, pol) = lit_of(&norm(&c));
             let mut p1 = vec![(l.clone(), pol)];
@@ -309,6 +312,38 @@ pub(crate) fn eq_under(dec: &Dec, n: usize, p: &[(P, bool)], a: &P, b: &P) -> bo
         }
         None => false,
     }
+}
+
+/// Lean `iteOccUpTo`: `acc` plus the `ite` occurrences of `t`, stopping once past `k`.
+fn ite_occ_up_to(k: usize, t: &P, acc: usize) -> usize {
+    if acc > k {
+        return acc;
+    }
+    match &**t {
+        Tm::Ite(c, a, b) => {
+            let acc = ite_occ_up_to(k, c, acc + 1);
+            let acc = ite_occ_up_to(k, a, acc);
+            ite_occ_up_to(k, b, acc)
+        }
+        Tm::Rop(_, a, b) | Tm::Rwop(_, a, b) | Tm::Br(_, a, b) | Tm::Ld(_, a, b) => {
+            ite_occ_up_to(k, b, ite_occ_up_to(k, a, acc))
+        }
+        Tm::Uop(_, a) | Tm::Sh(_, a, _) | Tm::Shw(_, a, _) | Tm::B2w(a) | Tm::Bnot(a) => {
+            ite_occ_up_to(k, a, acc)
+        }
+        Tm::St(_, m, a, v) | Tm::Uf(_, m, a, v) => {
+            ite_occ_up_to(k, v, ite_occ_up_to(k, a, ite_occ_up_to(k, m, acc)))
+        }
+        _ => acc,
+    }
+}
+
+/// Lean `splitCond`: no case split past 128 `ite` occurrences.
+fn split_cond(a: &P, b: &P) -> Option<P> {
+    if ite_occ_up_to(128, b, ite_occ_up_to(128, a, 0)) > 128 {
+        return None;
+    }
+    ite_cond(a).or_else(|| ite_cond(b))
 }
 
 /// `byteAt`.
@@ -347,6 +382,7 @@ pub(crate) fn mem_eq(
 pub(crate) struct Cfg<'a> {
     pub isa: &'a dyn Isa,
     pub cuts: Vec<(u64, usize)>,
+    pub exits: Vec<u64>,
 }
 
 /// The most path ends one exploration may return.
@@ -388,6 +424,9 @@ pub(crate) fn explore(
         // `arrive`: stop at a return or the visit of a cut point that ends the segment
         let arrive = |cnt: &Vec<(u64, usize)>, s: &Side| -> Option<Vec<(u64, usize)>> {
             let q = s.pc?;
+            if k.exits.contains(&q) {
+                return None;
+            }
             match k.cuts.iter().find(|c| c.0 == q) {
                 Some(&(_, n)) => {
                     let m = cnt.iter().find(|c| c.0 == q).map(|c| c.1).unwrap_or(0) + 1;
@@ -402,7 +441,7 @@ pub(crate) fn explore(
                 None => Some(cnt.clone()),
             }
         };
-        match k.isa.sym(pc, &s, &ldf) {
+        match k.isa.sym(pc, &s, &ldf, &|a| k.exits.contains(&a)) {
             Res::Stuck => {
                 trace(|| format!("explore: stuck at {pc:#x}"));
                 return None;
@@ -479,6 +518,7 @@ pub(crate) fn cfg_l<'a>(isa: &'a dyn Isa, x: &Cert) -> Cfg<'a> {
     Cfg {
         isa,
         cuts: x.cuts.iter().map(|c| (c.pc_l, c.k_l)).collect(),
+        exits: x.exits.clone(),
     }
 }
 
@@ -486,6 +526,7 @@ pub(crate) fn cfg_r<'a>(isa: &'a dyn Isa, x: &Cert) -> Cfg<'a> {
     Cfg {
         isa,
         cuts: x.cuts.iter().map(|c| (c.pc_r, c.k_r)).collect(),
+        exits: x.exits.clone(),
     }
 }
 
@@ -687,21 +728,95 @@ pub(crate) fn check_cut(
             .all(|f| dec.dec(p, &norm(&simp_p(dec, p, &su(f)))) == Some(true))
 }
 
+/// Which part of `check_cut` fails, in words (for `explain`): the same checks in order.
+pub(crate) fn cut_why(
+    isa_l: &dyn Isa,
+    isa_r: &dyn Isa,
+    dec: &Dec,
+    c: &Cut,
+    sl: &Side,
+    sr: &Side,
+    p: &Path,
+) -> String {
+    let th = pin(c, sl, sr);
+    let thf = |i: u64| th.get(&i).cloned();
+    let mu = |j: u64| memories(c, sl, sr, j);
+    let su = |t: &P| subst(&thf, &mu, t);
+    let eq = |a: &P, b: &P| eq_under(dec, 4, p, a, b);
+    let short = |t: &P| {
+        let s = format!("{t:?}");
+        if s.len() > 300 {
+            format!("{}…", &s[..300])
+        } else {
+            s
+        }
+    };
+    if let Some(v) = c.vars.iter().find(|v| !th.get(v).is_some_and(is_wt)) {
+        return format!("variable {v} not pinned (or not a word)");
+    }
+    if !matches!(&*cut_base(c, sl, sr), Tm::Mvar(_) | Tm::St(..)) {
+        return "the memory base is not a store chain".into();
+    }
+    for (side, regs, st) in [("L", &c.regs_l, sl), ("R", &c.regs_r, sr)] {
+        if let Some(q) = regs.iter().find(|q| !eq(&su(&q.1), &st.get(q.0))) {
+            return format!(
+                "{side} register {}: cut {} vs path {}",
+                q.0,
+                short(&su(&q.1)),
+                short(&st.get(q.0))
+            );
+        }
+    }
+    if !mem_eq(isa_l, &eq, None, &su(&cut_mem(&c.slots_l, c.mem)), &sl.mem) {
+        return "L memory".into();
+    }
+    if !mem_eq(isa_r, &eq, None, &su(&cut_mem(&c.slots_r, c.mem)), &sr.mem) {
+        return "R memory".into();
+    }
+    if std::env::var_os("REL_EXPLAIN_SKIP_FACTS").is_some() {
+        // the facts by SMT directly (what the goals' `bv_decide` proofs would establish)
+        for (i, f) in c.facts.iter().enumerate() {
+            let mut q = p.to_vec();
+            q.push((su(f), false));
+            if !crate::smt::tm::refutes_full(&q) {
+                if let Some(d) = std::env::var_os("REL_EXPLAIN_DUMP") {
+                    let _ = std::fs::write(d, crate::smt::tm::script(&q));
+                }
+                return format!("fact {i} not proved by SMT either");
+            }
+        }
+        return "accepted (facts by SMT)".into();
+    }
+    match c
+        .facts
+        .iter()
+        .position(|f| dec.dec(p, &norm(&simp_p(dec, p, &su(f)))) != Some(true))
+    {
+        Some(i) => format!(
+            "fact {i} not decided true: {}",
+            tm_lean(&norm(&simp_p(dec, p, &su(&c.facts[i]))))
+        ),
+        None => "accepted".into(),
+    }
+}
+
 impl Pair<'_> {
     /// `checkPair` with the default checks (results, kept registers, memory outside the zone).
     pub fn check_pair(&self, dec: &Dec, x: &Cert, sl: &Side, sr: &Side, p: &Path) -> bool {
+        let final_ = || {
+            let eq = |a: &P, b: &P| eq_under(dec, 4, p, a, b);
+            x.outs
+                .iter()
+                .chain(self.l.keep().iter())
+                .all(|&r| eq(&sl.get(r), &sr.get(r)))
+                && mem_eq(self.l, &eq, Some(x.zone), &sl.mem, &sr.mem)
+        };
         match (sl.pc, sr.pc) {
-            (None, None) => {
-                let eq = |a: &P, b: &P| eq_under(dec, 4, p, a, b);
-                x.outs
-                    .iter()
-                    .chain(self.l.keep().iter())
-                    .all(|&r| eq(&sl.get(r), &sr.get(r)))
-                    && mem_eq(self.l, &eq, Some(x.zone), &sl.mem, &sr.mem)
-            }
+            (None, None) => final_(),
             (Some(a), Some(b)) => match x.cuts.iter().find(|c| c.pc_l == a && c.pc_r == b) {
                 Some(c) => check_cut(self.l, self.r, dec, c, sl, sr, p),
-                None => false,
+                // two ends at the same exit address: compared like two returns
+                None => a == b && x.exits.contains(&a) && final_(),
             },
             _ => false,
         }
@@ -722,6 +837,9 @@ impl Pair<'_> {
                 .starts(x)
                 .iter()
                 .all(|(sl, sr, p, _)| self.check_seg(dec, x, sl, sr, p))
+            && x.exits
+                .iter()
+                .all(|&a| !self.l.in_dom(a) && !self.r.in_dom(a))
     }
 
     /// The first failing pair of path ends, in words (for reports).
@@ -732,22 +850,50 @@ impl Pair<'_> {
             } else {
                 format!("cut {}", i)
             };
-            match self.seg_ends(dec, x, &sl, &sr, &p, true, true) {
-                None => return Some(format!("{nm}: exploration failed")),
-                Some(es) => {
-                    for (a, b, q) in es {
-                        if !self.check_pair(dec, x, &a, &b, &q) {
-                            return Some(format!(
-                                "{nm}: left end {:?}, right end {:?}",
-                                a.pc.map(|v| format!("{v:#x}")),
-                                b.pc.map(|v| format!("{v:#x}"))
-                            ));
-                        }
-                    }
-                }
+            if let Some(w) = self.explain_from(dec, x, &nm, &sl, &sr, &p) {
+                return Some(w);
             }
         }
         None
+    }
+
+    /// The first failing pair of path ends of the segment from `sl`, `sr`, in words.
+    pub fn explain_from(
+        &self,
+        dec: &Dec,
+        x: &Cert,
+        nm: &str,
+        sl: &Side,
+        sr: &Side,
+        p: &Path,
+    ) -> Option<String> {
+        match self.seg_ends(dec, x, sl, sr, p, true, true) {
+            None => Some(format!("{nm}: exploration failed")),
+            Some(es) => {
+                for (a, b, q) in es {
+                    if !self.check_pair(dec, x, &a, &b, &q) {
+                        let part = match (a.pc, b.pc) {
+                            (Some(pa), Some(pb)) => x
+                                .cuts
+                                .iter()
+                                .find(|c| c.pc_l == pa && c.pc_r == pb)
+                                .map(|c| cut_why(self.l, self.r, dec, c, &a, &b, &q))
+                                .unwrap_or_else(|| "no cut at this pair".into()),
+                            _ => "the exit".into(),
+                        };
+                        if part.starts_with("accepted") {
+                            continue;
+                        }
+                        return Some(format!(
+                            "{nm}: left end {:?}, right end {:?}: {part}",
+                            a.pc.map(|v| format!("{v:#x}")),
+                            b.pc.map(|v| format!("{v:#x}"))
+                        ));
+                    }
+                }
+                None
+            }
+        }
     }
 }
 

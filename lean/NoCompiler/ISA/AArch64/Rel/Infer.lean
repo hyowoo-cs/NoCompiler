@@ -365,9 +365,9 @@ def infer (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) 
       if check cL DL eL cR DR eR X2 then return (withTable cL DL eL cR DR eR X2, true)
   return (last, false)
 
-/-- Why the checker rejects: the failing pairs of path ends, in words. -/
-def explain (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) (X : Cert) :
-    List String := Id.run do
+/-- Why the checker rejects, with decider `dec`: the failing pairs of path ends, in words. -/
+def explainWith (dec : Path → Tm → Option Bool) (cL : Code) (DL : Dom) (eL : Word) (cR : Code)
+    (DR : Dom) (eR : Word) (X : Cert) : List String := Id.run do
   let mut out : List String := []
   for C in X.cuts do
     if !C.wf then out := out ++ [s!"cut {showPc (some C.pcL)}~{showPc (some C.pcR)}: ill-formed (variables below 32 or hv terms)"]
@@ -376,7 +376,6 @@ def explain (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word
     X.cuts.map fun C => (s!"cut {showPc (some C.pcL)}~{showPc (some C.pcR)}",
       cutSide false C.pcLo C.regsL C.slotsL C.mem C.xregsL, cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory C.xregsR,
       factsPath C.facts, C.stepL, C.stepR, C.carry)
-  let dec := decArith
   for (nm, σL, σR, P, sl, sr, cr) in starts do
     let en := nm == "entry"
     match NoCompiler.Rel.Gen.sideRun isa (NoCompiler.Rel.Gen.cfgL isa dec X cL DL en) X.fuel sl σL P with
@@ -410,6 +409,11 @@ def explain (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word
                 | _, _ => "one side returns while the other reaches a cut"
               out := out ++ [s!"{nm}: left end {showPc oL.1.pc}, right end {showPc oR.1.pc}: {what}"]
   return out
+
+/-- Why the checker rejects: the failing pairs of path ends, in words (the full decider). -/
+def explain (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) (X : Cert) :
+    List String :=
+  explainWith decArith cL DL eL cR DR eR X
 
 end NoCompiler.ISA.AArch64.Rel
 

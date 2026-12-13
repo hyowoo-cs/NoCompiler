@@ -322,9 +322,36 @@ def vlaneI (op size sh : Nat) (a : Tm) : Option Tm :=
     else none
   else none
 
+/-- The order key of a signed `e`-bit lane: `(t + 2^(e-1)) mod 2^e` orders as the lane's signed value. -/
+def sKeyT (e : Nat) (t : Tm) : Tm := mskT e (.rop .add t (.lit (BitVec.ofNat 64 (2 ^ (e - 1)))))
+
+/-- Upstream's signed key of `smaxv`/`sminv` (`bestStep`): the word with bit `e - 1` flipped. -/
+def sFlipT (e : Nat) (t : Tm) : Tm := .rop .xor t (.lit (BitVec.ofNat 64 (2 ^ (e - 1))))
+
+/-- The maxima and minima as word terms instead of uninterpreted functions, so that a `cmp`/`csel`
+    network and a vector one meet (a goal a hand proof can close): `smax`/`umax` (ops 15/16) and
+    `smin`/`umin` (17/18) of the low `e` bits; one step of `smaxv`/`umaxv` (19/20) and
+    `sminv`/`uminv` (21/22), which compare the whole words as upstream's loop does (`bestStep`)
+    and keep the low `e` bits. -/
+def vlaneMM (op size : Nat) (a b : Tm) : Option Tm :=
+  let e := 8 <<< size
+  if size < 3 then
+    if op = 15 then some (.ite (.br .bltu (sKeyT e a) (sKeyT e b)) (mskT e b) (mskT e a))
+    else if op = 16 then some (.ite (.br .bltu (mskT e a) (mskT e b)) (mskT e b) (mskT e a))
+    else if op = 17 then some (.ite (.br .bltu (sKeyT e a) (sKeyT e b)) (mskT e a) (mskT e b))
+    else if op = 18 then some (.ite (.br .bltu (mskT e a) (mskT e b)) (mskT e a) (mskT e b))
+    else if op = 19 then some (mskT e (.ite (.br .bltu (sFlipT e a) (sFlipT e b)) b a))
+    else if op = 20 then some (mskT e (.ite (.br .bltu a b) b a))
+    else if op = 21 then some (mskT e (.ite (.br .bltu (sFlipT e b) (sFlipT e a)) b a))
+    else if op = 22 then some (mskT e (.ite (.br .bltu b a) b a))
+    else none
+  else none
+
 /-- A lane-function term of one or two lanes. -/
 def vlaneT (op size sh : Nat) (a b : Tm) : Tm :=
-  (vlaneI op size sh a).getD (.uf (vlaneK op size sh) a b (.lit 0))
+  match vlaneMM op size a b with
+  | some t => t
+  | none => (vlaneI op size sh a).getD (.uf (vlaneK op size sh) a b (.lit 0))
 
 /-- A narrowing result: the `64 / e` lanes of size `e` from `g` of `vn`'s lanes of size `2 e`, in
     the low half (upper half zero), or with `q` in the upper half (`vd`'s low half kept). -/

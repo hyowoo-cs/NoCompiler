@@ -1,4 +1,7 @@
 import NoCompiler.Rel.Certificate.InferBase
+import NoCompiler.Rel.Approx.Infer
+import NoCompiler.Rel.Approx.Mem
+import NoCompiler.Rel.Approx.Bound
 import NoCompiler.Rel.Certificate
 import NoCompiler.Rel.Composition.RegionPair
 import NoCompiler.Rel.Checker.Gen.Check

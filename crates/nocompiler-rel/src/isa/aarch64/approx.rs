@@ -439,7 +439,7 @@ pub fn run(
   | .ok (X1, H) =>
     let X := {wt}
     IO.println s!\"REL verdict {{ISA.AArch64.Rel.Approx.checkA codeL DL eL codeR DR eR X spec (some H)}}\"
-    IO.println s!\"REL bound {{ISA.AArch64.Rel.Approx.boundStr (ISA.AArch64.Rel.Approx.minEps fun e =>
+    IO.println s!\"REL bound {{Rel.Approx.boundStr (Rel.Approx.minEps fun e =>
       ISA.AArch64.Rel.Approx.checkA codeL DL eL codeR DR eR X {{ spec with eps := e }} (some H))}}\"
     IO.println s!\"REL hint {{ISA.AArch64.Rel.Approx.AHint.toLean H}}\"
     IO.println s!\"REL cert {{X.toLean}}\"
@@ -457,7 +457,7 @@ pub fn run(
 #eval show IO Unit from do
   let X := {wt}
   IO.println s!\"REL verdict {{ISA.AArch64.Rel.Approx.checkA codeL DL eL codeR DR eR X spec none}}\"
-  IO.println s!\"REL bound {{ISA.AArch64.Rel.Approx.boundStr (ISA.AArch64.Rel.Approx.minEps fun e =>
+  IO.println s!\"REL bound {{Rel.Approx.boundStr (Rel.Approx.minEps fun e =>
     ISA.AArch64.Rel.Approx.checkA codeL DL eL codeR DR eR X {{ spec with eps := e }} none)}}\"
   IO.println s!\"REL cert {{X.toLean}}\"
   IO.println \"REL end\"

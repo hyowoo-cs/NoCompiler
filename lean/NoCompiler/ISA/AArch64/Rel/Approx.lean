@@ -1,6 +1,6 @@
 import NoCompiler.ISA.AArch64.Rel.ApproxInfer
 import NoCompiler.ISA.AArch64.Rel.Main
-import NoCompiler.ISA.AArch64.Rel.ApproxMem
+import NoCompiler.Rel.Approx.Mem
 
 /-!
 # Error-bounded equivalence of AArch64 functions
@@ -12,17 +12,20 @@ declared inputs (`ASpec.rng`: finite floats of bounded magnitude). Every other o
 outside the outputs included, stays bit-exact.
 
 `checkA`: the relational checker with an approximate return check (`approxFinal`): the outputs by
-`approxOk` (ApproxInfer.lean), the rest of memory by `memEqX` (`memEq` that also lets a store
+`approxOk` (the ISA-free error analysis, `NoCompiler/Rel/Approx/Infer.lean`; AArch64's
+`fpU_ok`, ApproxInfer.lean), the rest of memory by `memEqX` (`memEq` that also lets a store
 inside an output differ). `checkA_sound`: an accepted certificate proves `ApproxEquiv`. The
 specification (`ASpec`: outputs, `eps`, input ranges, the loop's trip bound and arrays) is apart
 from the proof's hints (`AHint`: the loop's cut variables and growths), which `combine` fills in
 for the checker (`AFull`); `ASpec.Pre` reads only the specification.
-Straight-line code, or one reduction loop (`ALoop`: the trip count assumed at most `N`; the
-invariant `LInv` bounds the accumulators and their difference by the iterations done); one entry
-memory.
+Straight-line code, or one loop (`ALoop`: the trip count assumed at most `N`): a reduction (the
+invariant `LInv` bounds the accumulators and their difference by the iterations done) or a map
+loop (`AFull.aout`, `MInv`: the memories differ only in the output elements written, each within
+`eps`; the memory lemmas are ISA-free, `NoCompiler/Rel/Approx/Mem.lean`); one entry memory. This
+file is the AArch64 adapter: the statement over AArch64 states and the checker instance.
 -/
 namespace NoCompiler.ISA.AArch64.Rel.Approx
-open NoCompiler.Rel NoCompiler.Rel.Gen NoCompiler.FP Arm64
+open NoCompiler.Rel NoCompiler.Rel.Gen NoCompiler.Rel.Approx NoCompiler.FP Arm64
 open NoCompiler.ISA.AArch64 (preservedRegs)
 open NoCompiler.ISA.AArch64.Rel (mach isa Obs obsOf RelEntry sym_sound)
 
@@ -77,10 +80,6 @@ def AFull.w (S : AFull) : Nat := if S.dbl then 8 else 4
 
 /-- An output lane's size in bits. -/
 def AFull.e (S : AFull) : Nat := if S.dbl then 64 else 32
-
-/-- A finite float of magnitude at most `X` at address `x`. -/
-def finAt (dbl : Bool) (w : Nat) (M : Mem) (x : Word) (X : Rat) : Prop :=
-  ∃ v, valW dbl (BitVec.ofNat 64 (readLE M x w)) = some v ∧ v.abs ≤ X
 
 /-- A loop's precondition: the trip count at most `N` and a multiple of `u`, each array's
     elements finite and bounded. -/
@@ -472,11 +471,6 @@ def LInv (S : AFull) (L : ALoop) (C : Cut) (env : Env) : Prop :=
       finAt S.dbl S.w (env.m C.mem) (q.2.2.1.W env + BitVec.ofNat 64 (S.w * i)) q.2.1 ∧
       finAt S.dbl S.w (env.m C.mem) (q.2.2.2.W env + BitVec.ofNat 64 (S.w * i)) q.2.1
 
-/-- An output element: finite on both sides and within `ε`. -/
-def ElemOk (dbl : Bool) (w : Nat) (eps : Rat) (mL mR : Mem) (x : Word) : Prop :=
-  ∃ a b, valW dbl (BitVec.ofNat 64 (readLE mL x w)) = some a ∧
-    valW dbl (BitVec.ofNat 64 (readLE mR x w)) = some b ∧ (a - b).abs ≤ eps
-
 /-- The elements counted at the cut. -/
 def ALoop.done (L : ALoop) (env : Env) : Nat := (L.n.W env).toNat - (env.w L.c).toNat
 
@@ -572,17 +566,6 @@ theorem accT_zero {ρ : Env} (q : Nat × Nat) (h : ρ.w q.1 = 0) : (accT q).W ρ
   · apply BitVec.eq_of_getLsbD_eq
     intro b hb
     rw [cutT32_bit _ _ _ _ hb, show (Tm.var q.1).W ρ = ρ.w q.1 from rfl, h]; simp
-
-theorem valW_low {w w' : Word} (h : ∀ b, b < 32 → w.getLsbD b = w'.getLsbD b) :
-    valW false w = valW false w' := by
-  unfold valW
-  have e : view false w = view false w' := by
-    show w.truncate 32 = w'.truncate 32
-    apply BitVec.eq_of_getLsbD_eq
-    intro b hb
-    simp only [BitVec.truncate_eq_setWidth, BitVec.getLsbD_setWidth]
-    simp [hb, h b hb]
-  rw [e]
 
 theorem small32_lt {ρ : Env} {t : Tm} (hu : ρ.u = fpU) (h : small32 t = true) : (t.W ρ).toNat < 2 ^ 32 := by
   cases t with
@@ -768,70 +751,6 @@ theorem memories_zero {C : Cut} {σL σR : Side} (hr : C.memRight ≠ some 0) (h
     C.memories σL σR 0 = none := by
   simp [Cut.memories, hr, Ne.symm hm]
 
-/-- A store at element `K` read back in the precision's layout. -/
-theorem valW_store {dbl : Bool} {w : Nat} (hw : (w = 8 ∧ dbl = true) ∨ (w = 4 ∧ dbl = false))
-    (v : Word) : valW dbl (BitVec.ofNat 64 (v.toNat % 256 ^ w)) = valW dbl v := by
-  rcases hw with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-  · congr 1
-    apply BitVec.eq_of_toNat_eq
-    have := v.isLt
-    simp only [BitVec.toNat_ofNat]
-    rw [show (256 : Nat) ^ 8 = 2 ^ 64 from rfl, Nat.mod_mod, Nat.mod_eq_of_lt this]
-  · apply valW_low
-    intro b hb
-    rw [show (256 : Nat) ^ 4 = 2 ^ 32 from rfl, BitVec.getLsbD_ofNat, Nat.testBit_mod_two_pow,
-      BitVec.testBit_toNat]
-    simp [hb, show b < 64 by omega]
-
-/-- An array element past the one a store wrote keeps its bytes. -/
-theorem finAt_store {dbl : Bool} {w K j n : Nat} {A B : Word} {m : Mem} {v : Nat} {X : Rat}
-    (hw0 : 0 < w) (hn : w * n ≤ 2 ^ 64) (hj : j < n) (hKj : K + 1 ≤ j) (hd : disjOk w n B A)
-    (h : finAt dbl w m (A + BitVec.ofNat 64 (w * j)) X) :
-    finAt dbl w (writeLE m (B + BitVec.ofNat 64 (w * K)) v w) (A + BitVec.ofNat 64 (w * j)) X := by
-  obtain ⟨x, hx, hb⟩ := h
-  have h1 := Nat.mul_le_mul_left w hKj
-  have h2 := Nat.mul_le_mul_left w (Nat.le_of_lt hj)
-  have e : readLE (writeLE m (B + BitVec.ofNat 64 (w * K)) v w) (A + BitVec.ofNat 64 (w * j)) w =
-      readLE m (A + BitVec.ofNat 64 (w * j)) w :=
-    NoCompiler.Machine.readLE_congr fun i hi => store_miss m v hw0 (by omega)
-      (Or.inr (by have := disj_off hd hj hi hn; omega))
-  exact ⟨x, by rw [e]; exact hx, hb⟩
-
-/-- The output elements after one more store on each side. -/
-theorem prefix_store {dbl : Bool} {w K : Nat} {eps : Rat} {B : Word} {mL mR : Mem} {vL vR : Word}
-    (hw : (w = 8 ∧ dbl = true) ∨ (w = 4 ∧ dbl = false)) (hK : w * (K + 1) ≤ 2 ^ 64)
-    (heq : ∀ x, ¬ inArr w K B x → mL x = mR x)
-    (hpre : ∀ i, i < K → ElemOk dbl w eps mL mR (B + BitVec.ofNat 64 (w * i)))
-    (hv : ∃ a b, valW dbl vL = some a ∧ valW dbl vR = some b ∧ (a - b).abs ≤ eps) :
-    (∀ x, ¬ inArr w (K + 1) B x → writeLE mL (B + BitVec.ofNat 64 (w * K)) vL.toNat w x =
-        writeLE mR (B + BitVec.ofNat 64 (w * K)) vR.toNat w x) ∧
-      ∀ i, i < K + 1 → ElemOk dbl w eps (writeLE mL (B + BitVec.ofNat 64 (w * K)) vL.toNat w)
-        (writeLE mR (B + BitVec.ofNat 64 (w * K)) vR.toNat w) (B + BitVec.ofNat 64 (w * i)) := by
-  have hw0 : 0 < w := by rcases hw with ⟨rfl, -⟩ | ⟨rfl, -⟩ <;> decide
-  have hw8 : w ≤ 8 := by rcases hw with ⟨rfl, -⟩ | ⟨rfl, -⟩ <;> decide
-  have hKK := Nat.mul_le_mul_left w (Nat.le_add_right K 1)
-  refine ⟨fun x hx => ?_, fun i hi => ?_⟩
-  · unfold inArr at hx
-    rw [store_miss mL _ hw0 hK (Or.inr (by omega)), store_miss mR _ hw0 hK (Or.inr (by omega))]
-    exact heq x (by unfold inArr; omega)
-  · rcases Nat.lt_succ_iff_lt_or_eq.1 hi with hi | rfl
-    · have hb : ∀ (m : Mem) (v : Nat) b, b < w →
-          writeLE m (B + BitVec.ofNat 64 (w * K)) v w (B + BitVec.ofNat 64 (w * i) + BitVec.ofNat 64 b) =
-            m (B + BitVec.ofNat 64 (w * i) + BitVec.ofNat 64 b) := by
-        intro m v b hb
-        apply store_miss m v hw0 hK (Or.inl ?_)
-        have h1 : w * i + b < w * K := by
-          have := Nat.mul_le_mul_left w (show i + 1 ≤ K by omega); rw [Nat.mul_add] at this; omega
-        rw [BitVec.add_assoc, ← BitVec.ofNat_add, off_add _ (by omega)]; exact h1
-      obtain ⟨a, b, ha, hb', hab⟩ := hpre i hi
-      refine ⟨a, b, ?_, ?_, hab⟩
-      · rw [NoCompiler.Machine.readLE_congr fun j hj => hb mL _ j hj]; exact ha
-      · rw [NoCompiler.Machine.readLE_congr fun j hj => hb mR _ j hj]; exact hb'
-    · obtain ⟨a, b, ha, hb, hab⟩ := hv
-      refine ⟨a, b, ?_, ?_, hab⟩
-      · rw [store_hit _ _ _ hw8, valW_store hw]; exact ha
-      · rw [store_hit _ _ _ hw8, valW_store hw]; exact hb
-
 theorem AFull.w_cases (S : AFull) : (S.w = 8 ∧ S.dbl = true) ∨ (S.w = 4 ∧ S.dbl = false) := by
   unfold AFull.w; cases S.dbl <;> simp
 
@@ -941,7 +860,7 @@ theorem storeOk_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
       exact NoCompiler.Machine.readLE_congr fun i hi => (hmeq _ (by
         unfold inArr; have := disj_off (hdis q hqm) hK hi hwn; omega)).symm
     have hsw := swapM_eq ρ mR C.mem _ hg vR hlds
-    obtain ⟨a, b, ha, hb, hab⟩ := approxOk_sound hr hu hap
+    obtain ⟨a, b, ha, hb, hab⟩ := approxOk_sound hr (ufOk_of hu) hap
     rw [hsw] at hb
     refine ⟨vL.W ρ, vR.W ρ, ?_, ?_, a, b, ha, hb, hab⟩
     · show writeLE (ρ.m C.mem) (aL.W ρ) (vL.W ρ).toNat S.w = _
@@ -1131,8 +1050,8 @@ theorem loop_preserve {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
           · rename_i rA gA eA rB gB eB hA hB
             simp only [Bool.and_eq_true, decide_eq_true_eq] at hacc
             obtain ⟨⟨⟨hperm, h1⟩, h2⟩, h3⟩ := hacc
-            obtain ⟨sA1, sA2, -⟩ := lanesB_sound hR hu lA hA
-            obtain ⟨sB1, sB2, -⟩ := lanesB_sound hR hu lB hB
+            obtain ⟨sA1, sA2, -⟩ := lanesB_sound hR (ufOk_of hu) lA hA
+            obtain ⟨sB1, sB2, -⟩ := lanesB_sound hR (ufOk_of hu) lB hB
             obtain ⟨lA1, lA2, lA3⟩ := lanesOf_spec (dbl := S.dbl) hu hwv L.as hlA
             obtain ⟨lB1, lB2, lB3⟩ := lanesOf_spec (dbl := S.dbl) hu hwv L.bs hlB
             refine ⟨?_, ?_, ?_⟩
@@ -1226,7 +1145,7 @@ theorem pairOut_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
   · rename_i rL rR iL iR hrL hrR hiL hiR
     simp only [Bool.and_eq_true, decide_eq_true_eq] at h
     obtain ⟨hperm, hle⟩ := h
-    obtain ⟨vL, vR, hvL, hvR, g⟩ := pairL_sound hr hu hrL hrR hperm hiL hiR
+    obtain ⟨vL, vR, hvL, hvR, g⟩ := pairL_sound hr (ufOk_of hu) hrL hrR hperm hiL hiR
     have := nat_sub_le_rat L.N (ρ.w L.c).toNat hd
     exact ⟨vL, vR, hvL, hvR, by grind⟩
   · cases h
@@ -1344,7 +1263,7 @@ theorem checkWithF_sound {dec : Path → Tm → Option Bool} (hdec : DecSound de
         intro tL tR ho
         simp only [outOk, Bool.or_eq_true] at ho
         rcases ho with ho | ho
-        · exact approxOk_sound hr hu ho
+        · exact approxOk_sound hr (ufOk_of hu) ho
         · split at ho
           · rename_i L C hl hx
             have hl' : S.loop = some L := by simpa [AFull.normed] using hl
@@ -1417,7 +1336,7 @@ theorem checkWithF_sound {dec : Path → Tm → Option Bool} (hdec : DecSound de
           have ho := hout A hA'
           simp only [outOk, Bool.or_eq_true] at ho
           rcases ho with ho | ho
-          · exact approxOk_sound hr hu ho
+          · exact approxOk_sound hr (ufOk_of hu) ho
           · split at ho
             · rename_i L C hl hx
               have hl' : S.loop = some L := by simpa [AFull.normed] using hl

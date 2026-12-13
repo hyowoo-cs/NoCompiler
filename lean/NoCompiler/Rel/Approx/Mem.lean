@@ -1,7 +1,9 @@
 import NoCompiler.Rel.Symbolic.Arithmetic.NormSound
+import NoCompiler.Rel.Approx.Infer
 
 /-!
-# Reading one memory as another (map loops, `Approx.lean`)
+# Memory for error-bounded equivalence (ISA-free): reading one memory as another, the arrays a map
+  loop writes, floats in memory
 
 At a map loop's cut each side has its own memory (they differ in the output elements written so
 far). An iteration reads input elements, which lie outside those, so the right side's loads may
@@ -9,7 +11,7 @@ be read from the left memory: `swapM a b t` is `t` with memory `a` replaced by `
 every use of memory `a` in `t` is a load that `good` accepts (`ldsOnly`), and the two memories
 agree on what those loads read, `t` has the same value (`swapM_eq`).
 -/
-namespace NoCompiler.ISA.AArch64.Rel.Approx
+namespace NoCompiler.Rel.Approx
 open NoCompiler.Rel
 
 /-- `t` with memory `a` replaced by memory `b`. -/
@@ -181,4 +183,90 @@ theorem store_hit (m : Mem) (a : Word) (v : Nat) {w : Nat} (hw : w ≤ 8) :
   have := readLE_writeLE_in m a v (k := 0) (n := w) (by omega) hw
   simpa using this
 
-end NoCompiler.ISA.AArch64.Rel.Approx
+/-! ## Floats in memory -/
+
+/-- A finite float of magnitude at most `X` at address `x`. -/
+def finAt (dbl : Bool) (w : Nat) (M : Mem) (x : Word) (X : Rat) : Prop :=
+  ∃ v, valW dbl (BitVec.ofNat 64 (readLE M x w)) = some v ∧ v.abs ≤ X
+
+/-- An output element: finite on both sides and within `ε`. -/
+def ElemOk (dbl : Bool) (w : Nat) (eps : Rat) (mL mR : Mem) (x : Word) : Prop :=
+  ∃ a b, valW dbl (BitVec.ofNat 64 (readLE mL x w)) = some a ∧
+    valW dbl (BitVec.ofNat 64 (readLE mR x w)) = some b ∧ (a - b).abs ≤ eps
+
+theorem valW_low {w w' : Word} (h : ∀ b, b < 32 → w.getLsbD b = w'.getLsbD b) :
+    valW false w = valW false w' := by
+  unfold valW
+  have e : view false w = view false w' := by
+    show w.truncate 32 = w'.truncate 32
+    apply BitVec.eq_of_getLsbD_eq
+    intro b hb
+    simp only [BitVec.truncate_eq_setWidth, BitVec.getLsbD_setWidth]
+    simp [hb, h b hb]
+  rw [e]
+
+/-- A store at element `K` read back in the precision's layout. -/
+theorem valW_store {dbl : Bool} {w : Nat} (hw : (w = 8 ∧ dbl = true) ∨ (w = 4 ∧ dbl = false))
+    (v : Word) : valW dbl (BitVec.ofNat 64 (v.toNat % 256 ^ w)) = valW dbl v := by
+  rcases hw with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+  · congr 1
+    apply BitVec.eq_of_toNat_eq
+    have := v.isLt
+    simp only [BitVec.toNat_ofNat]
+    rw [show (256 : Nat) ^ 8 = 2 ^ 64 from rfl, Nat.mod_mod, Nat.mod_eq_of_lt this]
+  · apply valW_low
+    intro b hb
+    rw [show (256 : Nat) ^ 4 = 2 ^ 32 from rfl, BitVec.getLsbD_ofNat, Nat.testBit_mod_two_pow,
+      BitVec.testBit_toNat]
+    simp [hb, show b < 64 by omega]
+
+/-- An array element past the one a store wrote keeps its bytes. -/
+theorem finAt_store {dbl : Bool} {w K j n : Nat} {A B : Word} {m : Mem} {v : Nat} {X : Rat}
+    (hw0 : 0 < w) (hn : w * n ≤ 2 ^ 64) (hj : j < n) (hKj : K + 1 ≤ j) (hd : disjOk w n B A)
+    (h : finAt dbl w m (A + BitVec.ofNat 64 (w * j)) X) :
+    finAt dbl w (writeLE m (B + BitVec.ofNat 64 (w * K)) v w) (A + BitVec.ofNat 64 (w * j)) X := by
+  obtain ⟨x, hx, hb⟩ := h
+  have h1 := Nat.mul_le_mul_left w hKj
+  have h2 := Nat.mul_le_mul_left w (Nat.le_of_lt hj)
+  have e : readLE (writeLE m (B + BitVec.ofNat 64 (w * K)) v w) (A + BitVec.ofNat 64 (w * j)) w =
+      readLE m (A + BitVec.ofNat 64 (w * j)) w :=
+    NoCompiler.Machine.readLE_congr fun i hi => store_miss m v hw0 (by omega)
+      (Or.inr (by have := disj_off hd hj hi hn; omega))
+  exact ⟨x, by rw [e]; exact hx, hb⟩
+
+/-- The output elements after one more store on each side. -/
+theorem prefix_store {dbl : Bool} {w K : Nat} {eps : Rat} {B : Word} {mL mR : Mem} {vL vR : Word}
+    (hw : (w = 8 ∧ dbl = true) ∨ (w = 4 ∧ dbl = false)) (hK : w * (K + 1) ≤ 2 ^ 64)
+    (heq : ∀ x, ¬ inArr w K B x → mL x = mR x)
+    (hpre : ∀ i, i < K → ElemOk dbl w eps mL mR (B + BitVec.ofNat 64 (w * i)))
+    (hv : ∃ a b, valW dbl vL = some a ∧ valW dbl vR = some b ∧ (a - b).abs ≤ eps) :
+    (∀ x, ¬ inArr w (K + 1) B x → writeLE mL (B + BitVec.ofNat 64 (w * K)) vL.toNat w x =
+        writeLE mR (B + BitVec.ofNat 64 (w * K)) vR.toNat w x) ∧
+      ∀ i, i < K + 1 → ElemOk dbl w eps (writeLE mL (B + BitVec.ofNat 64 (w * K)) vL.toNat w)
+        (writeLE mR (B + BitVec.ofNat 64 (w * K)) vR.toNat w) (B + BitVec.ofNat 64 (w * i)) := by
+  have hw0 : 0 < w := by rcases hw with ⟨rfl, -⟩ | ⟨rfl, -⟩ <;> decide
+  have hw8 : w ≤ 8 := by rcases hw with ⟨rfl, -⟩ | ⟨rfl, -⟩ <;> decide
+  have hKK := Nat.mul_le_mul_left w (Nat.le_add_right K 1)
+  refine ⟨fun x hx => ?_, fun i hi => ?_⟩
+  · unfold inArr at hx
+    rw [store_miss mL _ hw0 hK (Or.inr (by omega)), store_miss mR _ hw0 hK (Or.inr (by omega))]
+    exact heq x (by unfold inArr; omega)
+  · rcases Nat.lt_succ_iff_lt_or_eq.1 hi with hi | rfl
+    · have hb : ∀ (m : Mem) (v : Nat) b, b < w →
+          writeLE m (B + BitVec.ofNat 64 (w * K)) v w (B + BitVec.ofNat 64 (w * i) + BitVec.ofNat 64 b) =
+            m (B + BitVec.ofNat 64 (w * i) + BitVec.ofNat 64 b) := by
+        intro m v b hb
+        apply store_miss m v hw0 hK (Or.inl ?_)
+        have h1 : w * i + b < w * K := by
+          have := Nat.mul_le_mul_left w (show i + 1 ≤ K by omega); rw [Nat.mul_add] at this; omega
+        rw [BitVec.add_assoc, ← BitVec.ofNat_add, off_add _ (by omega)]; exact h1
+      obtain ⟨a, b, ha, hb', hab⟩ := hpre i hi
+      refine ⟨a, b, ?_, ?_, hab⟩
+      · rw [NoCompiler.Machine.readLE_congr fun j hj => hb mL _ j hj]; exact ha
+      · rw [NoCompiler.Machine.readLE_congr fun j hj => hb mR _ j hj]; exact hb'
+    · obtain ⟨a, b, ha, hb, hab⟩ := hv
+      refine ⟨a, b, ?_, ?_, hab⟩
+      · rw [store_hit _ _ _ hw8, valW_store hw]; exact ha
+      · rw [store_hit _ _ _ hw8, valW_store hw]; exact hb
+
+end NoCompiler.Rel.Approx

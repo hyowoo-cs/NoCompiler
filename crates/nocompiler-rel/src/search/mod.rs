@@ -10,10 +10,12 @@
 //! The instruction set enters through [`Isa`]: its symbolic step, its branch targets, and the
 //! registers an invariant ranges over.
 
+pub(crate) mod bytes;
 pub(crate) mod check;
 pub(crate) mod dec;
 pub(crate) mod infer;
 pub(crate) mod ir;
+pub(crate) mod reorder;
 
 use crate::equivalence::Side as Func;
 use crate::symbolic::arithmetic::norm::{LinW, lin, lit_of, norm};
@@ -70,9 +72,20 @@ pub(crate) trait Isa {
     /// Register slots of a side (certificate registers first).
     fn nslots(&self) -> usize;
     fn sp(&self) -> usize;
+    /// The return-link register (Lean `Isa.ra`).
+    fn ra(&self) -> usize {
+        1
+    }
     fn in_dom(&self, pc: u64) -> bool;
-    /// One instruction; `ld` resolves a load under the current path.
-    fn sym(&self, pc: u64, s: &Side, ld: &dyn Fn(LdOp, &P, &P) -> P) -> Res;
+    /// One instruction; `ld` resolves a load under the current path. `exit`: the certificate's exit
+    /// addresses (outside the domain), which a direct branch may also reach.
+    fn sym(
+        &self,
+        pc: u64,
+        s: &Side,
+        ld: &dyn Fn(LdOp, &P, &P) -> P,
+        exit: &dyn Fn(u64) -> bool,
+    ) -> Res;
     /// The instruction addresses of the domain, ascending.
     fn pcs(&self) -> Vec<u64>;
     /// The address after the instruction at `pc`.
@@ -364,6 +377,8 @@ pub(crate) struct Dec {
     pub pres_hits: Cell<usize>,
     /// `decArith1` answers by path and goal.
     pub(crate) memo1: RefCell<HashMap<DecKey, Option<bool>>>,
+    /// Lean `decBytes` on top (the checker with reorder blocks).
+    pub(crate) bytes: Cell<bool>,
 }
 
 impl Dec {
@@ -379,27 +394,33 @@ impl Dec {
         }
         self.queries.set(self.queries.get() + 1);
         let t0 = std::time::Instant::now();
-        let b = if std::env::var_os("REL_SEARCH_LEANDEC").is_some() {
-            crate::symbolic::arithmetic::decide::refutes(lits)
-        } else {
+        // `REL_SEARCH_LEANDEC=1`: the port of Lean's decision only; `=both`: it first, then SMT
+        let b = match std::env::var("REL_SEARCH_LEANDEC").ok().as_deref() {
+            Some("both") => {
+                crate::symbolic::arithmetic::decide::refutes(lits)
+                    || crate::smt::tm::refutes_full(lits)
+            }
+            Some(_) => crate::symbolic::arithmetic::decide::refutes(lits),
             // a quick SMT attempt, then Lean's Presburger refutation (interval facts with case
             // splits, which the bit-vector solvers can find hard), then the SMT solvers in full
-            crate::smt::tm::refutes_quick(lits) || {
-                let t1 = std::time::Instant::now();
-                // (on the goal and the literals Lean deems relevant to it, as `decArith1`:
-                // a contradictory subset refutes the path)
-                let pres = std::env::var_os("REL_SEARCH_NOPRES").is_none()
-                    && lits.split_last().is_some_and(|(g, p)| {
-                        let mut q = vec![g.clone()];
-                        q.extend(crate::symbolic::arithmetic::decide::relevant(p, g));
-                        crate::symbolic::arithmetic::decide::refutes(&q)
-                    });
-                self.pres_us
-                    .set(self.pres_us.get() + t1.elapsed().as_micros());
-                if pres {
-                    self.pres_hits.set(self.pres_hits.get() + 1);
+            None => {
+                crate::smt::tm::refutes_quick(lits) || {
+                    let t1 = std::time::Instant::now();
+                    // (on the goal and the literals Lean deems relevant to it, as `decArith1`:
+                    // a contradictory subset refutes the path)
+                    let pres = std::env::var_os("REL_SEARCH_NOPRES").is_none()
+                        && lits.split_last().is_some_and(|(g, p)| {
+                            let mut q = vec![g.clone()];
+                            q.extend(crate::symbolic::arithmetic::decide::relevant(p, g));
+                            crate::symbolic::arithmetic::decide::refutes(&q)
+                        });
+                    self.pres_us
+                        .set(self.pres_us.get() + t1.elapsed().as_micros());
+                    if pres {
+                        self.pres_hits.set(self.pres_hits.get() + 1);
+                    }
+                    pres || crate::smt::tm::refutes_full(lits)
                 }
-                pres || crate::smt::tm::refutes_full(lits)
             }
         };
         self.ref_us
@@ -638,4 +659,64 @@ pub(crate) fn ported_search<I: Isa>(
         }
     }
     out.cert
+}
+
+/// `REL_CERT_EXPLAIN`: the port's own check of a given certificate (its Lean text) with Rust's
+/// decisions, and the first failing pair of path ends (diagnosis only; Lean's check decides).
+pub(crate) fn explain_given<I: Isa>(
+    new: fn(&Func) -> Result<I, String>,
+    l: &Func,
+    r: &Func,
+    text: &str,
+    blocks: &[String],
+    pre: &[P],
+) -> Value {
+    let (sl, sr) = match (new(l), new(r)) {
+        (Ok(a), Ok(b)) => (a, b),
+        (Err(e), _) | (_, Err(e)) => return json!({ "error": e }),
+    };
+    let mut x = match crate::certificate::search_cert_of_lean(text) {
+        Ok(x) => x,
+        Err(e) => return json!({ "error": e }),
+    };
+    x.pre.extend(pre.iter().cloned());
+    let start = std::time::Instant::now();
+    let pair = check::Pair {
+        l: &sl,
+        r: &sr,
+        el: l.entry,
+        er: r.entry,
+    };
+    let dec = Dec::default();
+    // Lean `checkB`'s decision: `decBytes` on top
+    dec.bytes.set(!blocks.is_empty());
+    let (ok, why) = if blocks.is_empty() {
+        let ok = pair.check(&dec, &x);
+        (ok, if ok { None } else { pair.explain(&dec, &x) })
+    } else {
+        let bs = match blocks
+            .iter()
+            .map(|b| crate::certificate::search_block_of_lean(b))
+            .collect::<Result<Vec<_>, _>>()
+        {
+            Ok(bs) => bs,
+            Err(e) => return json!({ "error": e }),
+        };
+        let wf = x.cuts.iter().all(|c| {
+            c.vars.iter().all(|&v| v >= 32)
+                && c.regs_l.iter().chain(c.regs_r.iter()).all(|q| no_hv(&q.1))
+        });
+        let why = if wf {
+            reorder::check_with_blocks(&pair, &dec, &x, &bs, sl.ra() as u64)
+        } else {
+            Some("a cut is not well formed".into())
+        };
+        (why.is_none(), why)
+    };
+    json!({
+        "accepts": ok,
+        "why": why,
+        "smt_queries": dec.queries.get(),
+        "seconds": (start.elapsed().as_secs_f64() * 100.0).round() / 100.0,
+    })
 }

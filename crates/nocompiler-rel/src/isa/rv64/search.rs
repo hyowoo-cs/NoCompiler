@@ -88,7 +88,13 @@ impl Isa for Rv64 {
     fn in_dom(&self, pc: u64) -> bool {
         self.code.contains_key(&pc)
     }
-    fn sym(&self, pc: u64, s: &Side, ld: &dyn Fn(LdOp, &P, &P) -> P) -> Res {
+    fn sym(
+        &self,
+        pc: u64,
+        s: &Side,
+        ld: &dyn Fn(LdOp, &P, &P) -> P,
+        _exit: &dyn Fn(u64) -> bool,
+    ) -> Res {
         let Some(&i) = self.code.get(&pc) else {
             return Res::Dead;
         };

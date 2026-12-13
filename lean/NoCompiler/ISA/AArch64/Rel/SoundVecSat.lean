@@ -311,6 +311,10 @@ theorem vlaneT_W (C : Ctx ld ρ σ s p) {op size : Nat} (sh : Nat) (ho : op < 32
     (vlaneT op size sh a b).W ρ = BitVec.ofNat 64 ((vlaneR op (8 <<< size) sh ((a.W ρ).zeroExtend 128)
       ((b.W ρ).zeroExtend 128)).toNat % 2 ^ (8 <<< size)) := by
   unfold vlaneT
+  cases hM : vlaneMM op size a b with
+  | some t => exact vlaneMM_W ρ sh hs hM
+  | none =>
+  simp only
   cases hI : vlaneI op size sh a with
   | some t =>
     simp only [Option.getD_some]

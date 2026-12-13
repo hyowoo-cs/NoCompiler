@@ -27,7 +27,7 @@ def eqUnderDirect (dec : Path → Tm → Option Bool) (P : Path) (a b : Tm) : Bo
 
 /-- The condition `eqUnder` splits on. -/
 def eqUnderCond (dec : Path → Tm → Option Bool) (P : Path) (a b : Tm) : Option Tm :=
-  iteCond (norm (simpP dec P a)) <|> iteCond (norm (simpP dec P b))
+  splitCond (norm (simpP dec P a)) (norm (simpP dec P b))
 
 /-- `eqUnder` at an `ite`: both sides of its condition. -/
 theorem eqUnder_of_ite {dec : Path → Tm → Option Bool} {n : Nat} {P : Path} {a b c : Tm}

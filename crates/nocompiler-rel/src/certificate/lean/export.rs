@@ -60,6 +60,9 @@ pub(in crate::certificate) fn jump_res(d: u64) -> u64 {
 /// 8-byte word `ld(M0, r + k)` at a register plus a constant (`slot`), `+`, `-`, `*`, the 32-bit
 /// operations (`addw(a, b)`, `mulw(a, b)`, …), and, in ranks and counts only (`cv`), the head's
 /// cut variables (`cvar`).
+/// A block variable in a rank or count (`block_vars`): `BVAR_MARK + REG`.
+pub(in crate::certificate) const BVAR_MARK: u64 = 1 << 40;
+
 pub(in crate::certificate) fn aexp(t: &T, cv: bool) -> Result<String, String> {
     let slot = |a: &T| -> Option<(u64, u64)> {
         match a {
@@ -73,6 +76,7 @@ pub(in crate::certificate) fn aexp(t: &T, cv: bool) -> Result<String, String> {
         }
     };
     Ok(match t {
+        T::Var(v) if cv && *v >= BVAR_MARK => format!("(.cvar {})", v - BVAR_MARK),
         T::Var(r) if *r < 32 => format!("(.reg {r})"),
         T::Var(v) if cv => format!("(.cvar {v})"),
         T::Var(_) => return Err("a cell may not use a cut variable".into()),

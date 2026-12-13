@@ -1,5 +1,5 @@
 /-
-Rational helpers for the floating-point error analysis (docs/typed/fp-equivalence.md): absolute
+Rational helpers for the floating-point error analysis (docs/specification/equivalence.md "AArch64"): absolute
 values and powers of two over `Rat` (Lean core; no Mathlib).
 -/
 namespace NoCompiler.FP

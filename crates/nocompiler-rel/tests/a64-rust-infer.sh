@@ -111,6 +111,8 @@ run stack-read-path 0 "$cut_free" \
     "$tmp/cases.s:stack_read" "$tmp/cases.s:stack_read" --target aarch64 --infer rust
 run fp-path 0 "$cut_free" \
     "$neon/fp_O2.s:axpy3" "$neon/fp_a53.s:axpy3" --target aarch64 --infer rust --outs ''
+run permute-path 0 "$cut_free" \
+    "$neon/permute.s:perm_zip" "$neon/permute.s:perm_ext" --target aarch64 --infer rust
 
 failure='.status == "unknown" and .verdict == "reject" and .inference == "rust"
     and .candidates == 0 and .infer_seconds == null and (.inference_failure.message | length > 0)'
@@ -133,5 +135,7 @@ run wrong-typed 1 "$reject" \
     "$a64/const1.s:cst" "$a64/const2.s:cst" --target aarch64 --infer rust --outs ''
 run wrong-fp 1 "$reject" \
     "$neon/fp_swap.s:axpy3" "$neon/fp_O2.s:axpy3" --target aarch64 --infer rust --outs ''
+run wrong-permute 1 "$reject" \
+    "$neon/permute.s:perm_zip" "$neon/permute.s:perm_wrong" --target aarch64 --infer rust
 run rv64-default 0 "$proved and .candidates > 0" \
     examples/equivalence/sum.s:sum examples/equivalence/sum_endptr.s:sum_endptr --target riscv64

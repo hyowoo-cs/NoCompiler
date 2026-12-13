@@ -51,6 +51,35 @@ horner:
 .Lfunc_end2:
 	.size	horner, .Lfunc_end2-horner
 
+	.globl	axpyf
+	.p2align	2
+	.type	axpyf,@function
+axpyf:
+	add	x9, x1, x2, lsl #2
+	lsl	x8, x2, #3
+	ldr	s2, [x9, #4]
+	ldr	s1, [x1, x8]
+	fmul	s0, s2, s0
+	fadd	s0, s0, s1
+	str	s0, [x0]
+	ret
+.Lfunc_end3:
+	.size	axpyf, .Lfunc_end3-axpyf
+
+	.globl	sum4f
+	.p2align	2
+	.type	sum4f,@function
+sum4f:
+	ldp	s0, s1, [x1]
+	fadd	s0, s0, s1
+	ldp	s1, s2, [x1, #8]
+	fadd	s0, s0, s1
+	fadd	s0, s0, s2
+	str	s0, [x0]
+	ret
+.Lfunc_end4:
+	.size	sum4f, .Lfunc_end4-sum4f
+
 	.ident	"clang version 15.0.7 (AWS 15.0.7-3.amzn2023.0.4)"
 	.section	".note.GNU-stack","",@progbits
 	.addrsig

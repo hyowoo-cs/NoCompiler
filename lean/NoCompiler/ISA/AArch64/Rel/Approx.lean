@@ -148,7 +148,8 @@ def approxFinal (dec : Path → Tm → Option Bool) (X : Cert) (S : ASpec) : Seg
       ((X.outs ++ preservedRegs).all (fun r => eqUnder dec 4 P (get L r) (get R r)) &&
         (memEqX (eqUnder dec 4 P) X.zone S L.mem R.mem &&
           S.outs.all fun A => approxOk S.rng S.dbl S.eps
-            (nf (.ld (ldOfWidth S.w) L.mem A)) (nf (.ld (ldOfWidth S.w) R.mem A))))
+            (low32 S.dbl (nf (.ld (ldOfWidth S.w) L.mem A)))
+            (low32 S.dbl (nf (.ld (ldOfWidth S.w) R.mem A)))))
 
 /-- The inputs in the checker's canonical form (the terms the symbolic states hold). -/
 def ASpec.normed (S : ASpec) : ASpec := { S with rng := S.rng.map fun p => (norm p.1, p.2) }
@@ -242,7 +243,10 @@ theorem checkWithA_sound {dec : Path → Tm → Option Bool} (hdec : DecSound de
         exact hx
       · intro A hA'
         obtain ⟨vL, vR, h1, h2, h3⟩ := approxOk_sound hr hu (hout A hA')
-        rw [ld_out_W, hA A hA'] at h1 h2
+        change valW S.dbl ((low32 S.dbl _).W env) = _ at h1
+        change valW S.dbl ((low32 S.dbl _).W env) = _ at h2
+        rw [low32_val, ld_out_W, hA A hA'] at h1
+        rw [low32_val, ld_out_W, hA A hA'] at h2
         have m1 := left.2.2.2.2.1
         have m2 := right.2.2.2.2.1
         change NoCompiler.ISA.AArch64.mem u = _ at m1

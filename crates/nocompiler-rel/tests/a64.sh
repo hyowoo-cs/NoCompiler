@@ -155,6 +155,13 @@ run reject fp_reassoc_fast.s:sum4 fp_reassoc_O2.s:sum4 --outs "" --approx 1e-10 
 run accept fp_reassoc_fast.s:dot4 fp_reassoc_O2.s:dot4 --outs "" --approx 1e-8 --fp-out x0 "${D4[@]}"
 run accept fp_reassoc_fast.s:horner fp_reassoc_O2.s:horner --outs "" --approx 1e-14 --fp-out x0 "${H4[@]}"
 run reject fp_reassoc_fast.s:horner fp_reassoc_O2.s:horner --outs "" --approx 1e-16 --fp-out x0 "${H4[@]}"
+# binary32 (--fp32): unit roundoff 2^-24
+run accept fp_reassoc_fast.s:axpyf fp_reassoc_O2.s:axpyf --outs "" --approx 1 --fp-out x0 --fp32 \
+    --fp-in s0:1024 --fp-in "[x1+4*x2+4]:1024" --fp-in "[x1+8*x2]:1024"
+run accept fp_reassoc_fast.s:sum4f fp_reassoc_O2.s:sum4f --outs "" --approx 1e-2 --fp-out x0 --fp32 \
+    --fp-in "[x1]:1e3" --fp-in "[x1+4]:1e3" --fp-in "[x1+8]:1e3" --fp-in "[x1+12]:1e3"
+run reject fp_reassoc_fast.s:sum4f fp_reassoc_O2.s:sum4f --outs "" --approx 1e-4 --fp-out x0 --fp32 \
+    --fp-in "[x1]:1e3" --fp-in "[x1+4]:1e3" --fp-in "[x1+8]:1e3" --fp-in "[x1+12]:1e3"
 cd "$ROOT/examples/equivalence/a64" || exit 2
 
 echo "a64: $ok ok, $bad failed"

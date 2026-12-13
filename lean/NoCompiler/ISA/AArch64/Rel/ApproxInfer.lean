@@ -487,9 +487,30 @@ theorem monos_sound (ρ : Env) (dbl : Bool) : ∀ t : Tm, polyV ρ dbl (monos db
     · exact polyV_leaf ρ dbl _
   all_goals exact polyV_leaf ρ dbl _
 
+/-- Insertion of `t` before the first leaf not below it (structural, so the kernel evaluates it). -/
+def ins (t : Tm) : List Tm → List Tm
+  | [] => [t]
+  | u :: l => if Tm.cmp t u != .gt then t :: u :: l else u :: ins t l
+
+def isort : List Tm → List Tm
+  | [] => []
+  | t :: l => ins t (isort l)
+
+theorem ins_perm (t : Tm) : ∀ l : List Tm, (ins t l).Perm (t :: l)
+  | [] => List.Perm.refl _
+  | u :: l => by
+    unfold ins
+    split
+    · exact List.Perm.refl _
+    · exact ((ins_perm t l).cons u).trans (List.Perm.swap t u l)
+
+theorem isort_perm : ∀ l : List Tm, (isort l).Perm l
+  | [] => List.Perm.refl _
+  | t :: l => (ins_perm t (isort l)).trans ((isort_perm l).cons t)
+
 /-- The canonical form: each monomial's leaves sorted (any order serves soundness). -/
 def canon (p : List Mono) : List Mono :=
-  p.map fun m => (m.1, m.2.mergeSort fun a b => Tm.cmp a b != .gt)
+  p.map fun m => (m.1, isort m.2)
 
 theorem prodL_perm (ρ : Env) (dbl : Bool) {l1 l2 : List Tm} (h : l1.Perm l2) :
     prodL ρ dbl l1 = prodL ρ dbl l2 :=
@@ -505,7 +526,7 @@ theorem polyV_canon (ρ : Env) (dbl : Bool) (p : List Mono) : polyV ρ dbl (cano
   | cons m p ih =>
     simp only [canon, polyV, List.map_cons, List.foldr_cons] at ih ⊢
     rw [ih]; simp only [monoV]
-    rw [prodL_perm ρ dbl (List.mergeSort_perm _ _)]
+    rw [prodL_perm ρ dbl (isort_perm _)]
 
 /-- Same exact value: the canonical monomial lists are permutations of each other. -/
 def sameExact (dbl : Bool) (a b : Tm) : Bool := (canon (monos dbl a)).isPerm (canon (monos dbl b))
@@ -517,6 +538,47 @@ theorem sameExact_sound {ρ : Env} {dbl : Bool} {a b : Tm} (h : sameExact dbl a 
   exact polyV_perm ρ dbl (List.isPerm_iff.1 h)
 
 /-! ## The approximate check of one output -/
+
+/-- A binary32 value read back from memory (`and v 0xffffffff`, Norm.lean's `extract`): its low
+    32 bits are `v`'s. -/
+def stripMask : Tm → Tm
+  | .rop .and a b =>
+    if b = .lit 0xffffffff#64 then a else if a = .lit 0xffffffff#64 then b else .rop .and a b
+  | t => t
+
+def low32 (dbl : Bool) (t : Tm) : Tm := if dbl then t else stripMask t
+
+theorem low32_val (ρ : Env) (dbl : Bool) (t : Tm) : valW dbl ((low32 dbl t).W ρ) = valW dbl (t.W ρ) := by
+  have hm : ∀ a : Word, BitVec.setWidth 32 (a &&& 0xffffffff#64) = BitVec.setWidth 32 a := by
+    intro a
+    rw [BitVec.setWidth_and]
+    have : BitVec.setWidth 32 (0xffffffff#64) = BitVec.allOnes 32 := by decide
+    rw [this, BitVec.and_allOnes]
+  have hm' : ∀ a : Word, BitVec.setWidth 32 (0xffffffff#64 &&& a) = BitVec.setWidth 32 a := by
+    intro a; rw [BitVec.and_comm]; exact hm a
+  have v1 : ∀ a : Word, view false (a &&& 0xffffffff#64) = view false a := hm
+  have v2 : ∀ a : Word, view false (0xffffffff#64 &&& a) = view false a := hm'
+  cases dbl
+  · show valW false ((stripMask t).W ρ) = _
+    cases t
+    case rop op a b =>
+      cases op
+      case and =>
+        simp only [stripMask]
+        by_cases h1 : b = .lit 0xffffffff#64
+        · subst h1
+          simp only [↓reduceIte]
+          show _ = valW false (evalR .and (a.W ρ) 0xffffffff#64)
+          simp only [valW, evalR]; rw [v1]
+        · by_cases h2 : a = .lit 0xffffffff#64
+          · subst h2
+            simp only [h1, ↓reduceIte]
+            show _ = valW false (evalR .and 0xffffffff#64 (b.W ρ))
+            simp only [valW, evalR]; rw [v2]
+          · simp only [h1, h2, ↓reduceIte]
+      all_goals rfl
+    all_goals rfl
+  · rfl
 
 /-- Both sides finite, same exact value, the two inferred errors within `ε`. -/
 def approxOk (rng : List (Tm × Rat)) (dbl : Bool) (ε : Rat) (a b : Tm) : Bool :=

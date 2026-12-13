@@ -73,7 +73,8 @@ fn addr(text: &str) -> Result<String, String> {
     Ok(crate::certificate::lean(&t))
 }
 
-/// An input term: `dJ`/`sJ` (`var (vS J 0)`, the lane the scalar operations read), or `[ADDR]`.
+/// An input term: `dJ`/`sJ` (`var (vS J 0)`, the lane the scalar operations read), or `[ADDR]`
+/// (a load of 8 bytes, 4 with `--fp32`).
 fn input(text: &str, fp32: bool) -> Result<String, String> {
     let t = text.trim();
     if let Some(a) = t.strip_prefix('[').and_then(|r| r.strip_suffix(']')) {
@@ -89,15 +90,8 @@ fn input(text: &str, fp32: bool) -> Result<String, String> {
         .ok_or(format!(
             "--fp-in {text}: d0..d31 (s0..s31 with --fp32) or [ADDR] expected"
         ))?;
-    if fp32 {
-        // the low 32 bits of the entry lane, as the scalar operations read them
-        Ok(format!(
-            "(Tm.rop .and (Tm.var {}) (.lit 0xffffffff))",
-            64 + 17 * lane + 1
-        ))
-    } else {
-        Ok(format!("(Tm.var {})", 64 + 17 * lane + 1))
-    }
+    // the whole lane: the scalar operations read 64 bits and a binary32 one takes the low 32
+    Ok(format!("(Tm.var {})", 64 + 17 * lane + 1))
 }
 
 /// The `ASpec` term.

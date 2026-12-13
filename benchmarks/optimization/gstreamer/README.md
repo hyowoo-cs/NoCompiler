@@ -1,6 +1,6 @@
 # GStreamer (gst-plugins-base video) on AArch64 — NoCompiler
 
-Agent I, branch `bench/gstreamer`. Same method as `../apriltag`: find the C kernels that actually run, rewrite one,
+The same method as `../apriltag`: find the C kernels that actually run, rewrite one,
 prove the rewrite equivalent to the compiler's code *in the shipped .so* (`equiv prove ORIG.so PATCHED.so
 --function F --in-place`), estimate with llvm-mca, test under qemu.
 

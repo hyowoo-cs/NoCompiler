@@ -52,7 +52,7 @@ whole file in compiled code (`lean_byte_array_data`): 8.0 ms per read of an 8 Mi
 
 ## Source changes
 
-1. **Fixed** (branch `lean/image-read-no-copy`): ELF byte reads in place (`ELF.byteAt`,
+1. **Fixed** (on main, PR #264): ELF byte reads in place (`ELF.byteAt`,
    `ByteArray.get!`), theorem statements unchanged. liboctomap binding proof 49.5 s → 13.0 s, a small
    `.so` binding 2.90 s → 2.52 s.
 2. **Recommended, not done:** `UInt64` (a machine word in compiled code) instead of `BitVec 64` in the

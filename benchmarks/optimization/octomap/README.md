@@ -221,14 +221,14 @@ Each item names the kernel it stopped, and a reproducer or command.
 - **Jumps out of the function.** A cold path that leaves the function (the `OCTOMAP_WARNING` block) is
   rejected, so `orig/` replaces it with a marker return.
 - **`fccmp`.** Not decoded by the Rust side and not in the relational layer; candidates use `fcmp`/`b.ne`.
-- **Out-of-place placement for `ET_DYN`.** Now on this branch (`equiv prove ORIG.so:F CAND.s --patched
+- **Out-of-place placement for `ET_DYN`.** Now in the tool (`equiv prove ORIG.so:F CAND.s --patched
   OUT.so`, docs/deployment.md): unused text or a new segment from the `PT_NOTE` header, with
   `RelCheck.placed_equiv` and `RelCheck.outside_zone`. It does not help here: `liboctomap.so.2.0.1` as
   built has no `PT_NOTE` (no build-id) and no run of zero or `nop` words longer than 12 bytes, so
   neither placement applies to it without relinking; and no kernel that needs it (computeRayKeys,
   isNodeCollapsible v5) has a function theorem. A jump beyond ±128 MiB (a veneer) is not supported.
 
-Fixed on this branch while doing this:
+Fixed while doing this:
 
 - `--in-place` for `ET_DYN` (`Image.sameOutside`);
 - `Image.parse` of a shared library without an entry point;

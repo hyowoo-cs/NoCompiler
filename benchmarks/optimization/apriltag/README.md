@@ -93,7 +93,7 @@ Not done, with the reason:
   `repro/alias_hoist.s` with `repro/alias_hoist.rel`: **proved** (native mode, 3 s). The theorem's
   precondition is that separation. Typed signatures cannot give it (stores are rejected when a capability has
   fields).
-- **B2 Rust proposer and structs of pointers — fixed on this branch.** The Rust sampler seeded flat buffers, so
+- **B2 Rust proposer and structs of pointers — fixed.** The Rust sampler seeded flat buffers, so
   `task->im->buf` read unseeded memory and every sample was dropped (`insufficient_usable_samples`), and it
   rejected all vector instructions. Now (with G's vector sampling) a second pass seeds argument buffers with
   small counts and pointers into an arena whose pages are seeded on first read. `do_minmax_task` and the alias
@@ -112,7 +112,7 @@ Not done, with the reason:
   `cmp`/`csel` steps each, and every step mentions the running value twice, so a whole loop body is a term tree of
   about 2^15 nodes per chain. Reproducer: `repro/gen_minchain.py N` (min of N+1 bytes in order vs in reverse) with
   `nocompiler equiv check … --target aarch64 --outs x0`. The cost was the checker's decider, not the term size: a
-  Fourier–Motzkin search per `ite` condition (N=2 0.8 s, N=3 8.4 s, N=4 212 s in Lean). Fixed on this branch:
+  Fourier–Motzkin search per `ite` condition (N=2 0.8 s, N=3 8.4 s, N=4 212 s in Lean). Fixed:
   - the `nosearch` certificate directive (the path decider does no search; undecided conditions become goals,
     proved by `goal_unfold; bv_decide`); `goal_unfold` now handles term-level `ite`, normalises address sums and
     states that narrow loads are zero-extended; no `explain` search under `nosearch`. N=4 is proved in 34 s.
@@ -124,7 +124,7 @@ Not done, with the reason:
   - `uminv`/`umaxv` are sequential reductions with the same doubling (a 1.6 MB goal that ran out of 12G), so the
     proved candidate is `candidates/do_minmax_task_tree.s`: a balanced `ext` + `umin`/`umax` reduction
     (9.02 cycles/tile on cortex-a78ae vs 6.02 with `uminv`, llvm-mca estimates). `ext` was not in the
-    Lean vector model; added on this branch with its soundness proof (`SoundVecExt.lean`). A `ushr v.2d`
+    Lean vector model; added with its soundness proof (`SoundVecExt.lean`). A `ushr v.2d`
     reduction does not work: it reads a byte-layout register as one 64-bit lane, and each level
     multiplies the lane terms by 8 (a 3.4 MB goal).
 - **B8 diagnosing a given certificate in Rust.** `REL_CERT_EXPLAIN=1` (with `REL_SEARCH_ONLY=1` to stop before

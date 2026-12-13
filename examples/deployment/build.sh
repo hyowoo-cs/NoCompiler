@@ -4,7 +4,7 @@
 # (ET_DYN + PT_INTERP + PT_DYNAMIC: the relocation assumption stays a hypothesis), from the typed
 # examples in examples/equivalence. Symbols are kept (FILE.elf:FUNCTION); the *-stripped.elf copy needs
 # FILE.elf:START:END. The rv64-inplace_* files (inplace_*.s) are in-place replacements for
-# `verify --in-place`: add3 in a 16-byte slot, followed by unchanged code and data; _rodata, _code
+# `equiv prove --in-place`: add3 in a 16-byte slot, followed by unchanged code and data; _rodata, _code
 # and _entry change the data, the other code, or the entry outside the slot; a64-inplace_* (a64_inplace_*.s) are the AArch64 ET_EXEC versions. Hashes in
 # SHA256SUMS.
 set -euo pipefail

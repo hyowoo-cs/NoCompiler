@@ -527,20 +527,11 @@ pub fn general(
     };
     res.insert("typed".into(), json!(typed(l, r)));
     // `--pre`: a Lean term, or the certificate notation (`x0 <=u x0 + 8*x1`)
-    let mut given_pre = Vec::new();
-    for p in &o.pre {
-        if p.trim_start().starts_with('(') {
-            given_pre.push(p.clone());
-        } else {
-            let t = crate::certificate::parse_expr(
-                p,
-                &std::collections::BTreeMap::new(),
-                nocompiler_typed::target::Target::Aarch64,
-            )
-            .map_err(|e| format!("--pre {p}: {e}"))?;
-            given_pre.push(crate::certificate::lean(&t));
-        }
-    }
+    let mut given_pre = o
+        .pre
+        .iter()
+        .map(|p| crate::certificate::pre_term(p, crate::certificate::Target::Aarch64))
+        .collect::<Result<Vec<_>, _>>()?;
     // the Lean proposer: the buffers' entry facts from sample runs (no wrap, no overlap with the
     // stack zone or a written buffer), as the Rust proposers put in their certificates
     if !rust && o.cert.is_none() {

@@ -226,20 +226,11 @@ pub fn general(
             .collect::<Vec<_>>()
             .join(", ")
     );
-    let mut given_pre = Vec::new();
-    for p in &o.pre {
-        if p.trim_start().starts_with('(') {
-            given_pre.push(p.clone());
-        } else {
-            let t = crate::certificate::parse_expr(
-                p,
-                &std::collections::BTreeMap::new(),
-                crate::certificate::Target::Thumb,
-            )
-            .map_err(|e| format!("--pre {p}: {e}"))?;
-            given_pre.push(crate::certificate::lean(&t));
-        }
-    }
+    let given_pre = o
+        .pre
+        .iter()
+        .map(|p| crate::certificate::pre_term(p, crate::certificate::Target::Thumb))
+        .collect::<Result<Vec<_>, _>>()?;
     let pre = format!("([{}] : List Tm)", given_pre.join(", "));
     let outs64: Vec<u64> = outs.iter().map(|&x| u64::from(x)).collect();
     let prepare = format!(

@@ -1,121 +1,67 @@
 ---
 name: nocompiler
-description: Write, check, and prove NoCompiler Typed Assembly for RV64 and AArch64, and prove optimized RV64 functions equivalent to their originals. Use for function contracts, memory capabilities, loop invariants, annotations generated from Rust, C and C++ source (`nocompiler compile`), Lean 4 verification of linked ELF code, and checking that a rewrite (by a compiler, superoptimizer, LLM, or by hand) computes the same as the original machine code.
+description: NoCompiler proves properties of linked machine code in Lean 4 for RV64, AArch64 and Thumb-2 (ARMv7E-M). Use it to check or prove memory safety of typed assembly (also generated from C, C++ or Rust); to prove that an optimized candidate is equivalent to, or refines, the original at function, region, whole-program or deployment scope; to optimize a hot function in a real binary and deliver a proof with the patch; to write or check hand proofs in Lean about ELF code; and to inspect binaries with its analysis toolkit.
 ---
 
 # NoCompiler
 
-NoCompiler checks RV64 and AArch64 machine code with one command, `nocompiler`.
-The commands, flags, annotation grammar and messages are the same for both; the
-target comes from `--target riscv64|aarch64`, the ELF header of `--image`, or the
-file's instructions (AArch64 profile and register names: docs/reference/syntax.md,
-"Targets"). For AArch64, `nocompiler safe check|prove` are available; `equiv check`,
-`--certs` and `--object` are RISC-V only for now.
+NoCompiler is a Lean 4 library for verifying machine code, with one command-line front end,
+`nocompiler`. It reasons about the instruction words of linked ELF files, never about source code.
+Fast Rust checkers give diagnostics in seconds. Lean checkers proved sound turn certificates into
+theorems. Everything that searches (Rust checkers, inference, SMT solvers, you) is untrusted and
+only proposes.
 
-- `nocompiler safe`: memory safety of typed assembly under explicit contracts;
-- `nocompiler equiv`: equivalence (or refinement) of an original and a candidate:
-  two functions (`equiv prove ORIG.s:fn OPT.s:fn`), a linked program with some
-  functions replaced (`equiv prove ORIG.elf CAND.s --function fn`), or two whole
-  programs (`--scope program|deployment`). The report's `scope` says which.
+## Choose the workflow
 
-Each has a fast Rust checker for diagnostics and a Lean 4 proof for the verdict.
-Proofs are about the linked ELF, which must match the intended deployment
-artifact. `prove` writes and checks Lean modules, so run them inside
-a NoCompiler checkout (they use its `lean/` directory).
+| Task | Commands | Read |
+| --- | --- | --- |
+| Memory safety of assembly, or of compiled C/C++/Rust | `safe check`, `safe prove`, `compile` | [references/safe.md](references/safe.md) |
+| Equivalence or refinement of an original and a candidate | `equiv check`, `equiv prove`, `equiv cert` | [references/equiv.md](references/equiv.md) |
+| Optimize a function in a real binary, with a proof | `equiv check`/`prove`, tests, Lean | [references/optimize.md](references/optimize.md) |
+| A goal the checkers reject or cannot decide; hand proofs | Lean, `proof export`/`check`/`inspect` | [references/lean.md](references/lean.md) |
+| Inspect, disassemble, decompile or diff a binary | `analyze …` | [references/toolkit.md](references/toolkit.md) |
 
-```sh
-cargo build --locked --release -p nocompiler-cli   # target/release/nocompiler
-(cd lean && lake build NoCompiler)                 # once, for the Lean proofs
-```
+Read the reference for the chosen task before acting. Check flags with
+`nocompiler COMMAND --help`; the help is authoritative when it differs from a document.
 
-## Check an assembly function
+## Set up
+
+Work inside a NoCompiler checkout: `prove` writes and builds Lean modules in its `lean/` project.
 
 ```sh
-nocompiler safe check examples/typed/sum.s
+cargo build --locked --release -p nocompiler-cli     # target/release/nocompiler; never a debug build
+(cd lean && lake build NoCompiler)                   # once, before the first prove
 ```
 
-Read the [annotation grammar](../../docs/reference/syntax.md) before writing or
-changing contracts. Describe the function's entry registers, accessible regions
-and permissions, and stack use. Add invariants at loop entries and a decreases
-measure when the proof requires termination. Check call-site obligations
-against the callee's contract. For a failed check, inspect the first outstanding
-obligation before revising an annotation. Preserve the API's valid inputs
-when choosing entry conditions.
+The ISA comes from `--target riscv64|aarch64|thumb`, else from the ELF header, else from the
+assembly. Each Lean job runs under `--mem` (default 4G) and `--timeout`; raise them one job at a
+time and do not run several heavy Lean jobs at once.
 
-## Prove the linked code
+## Rules of evidence
 
-```sh
-nocompiler safe check annotated.s --image program.elf \
-  --export-lean Proof.lean --prove --certs --ledger ledger.json
-```
+- `check` gives *checker-accepted* at best. It trusts the Rust implementation and is never a proof.
+  Say "checker-accepted", not "verified".
+- Call a property proved only when `prove` exits 0 with `"status": "proved"`, or when
+  `nocompiler proof check FILE --theorem NAME` reports `proved`. Read the axioms it reports: native
+  mode (the default) adds the compiler axioms of `native_decide`/`bv_decide`; `--kernel-only`
+  allows the three standard axioms only ([docs/trust.md](../../docs/trust.md#2-proof-modes)).
+- A sampled divergence or `unknown` is not a counterexample until you reproduce it on an input
+  that satisfies the precondition. A rejection is not a disproof.
+- Report every result with: the scope reached (`function`, `region`, `program`, `deployment`), the
+  property (`equivalence` or `refinement`), the proof class (`partial`, `total`, `total-left`), the
+  precondition you supplied (`--pre`, `--sext`, `--range`, `--region`, signatures), and every entry of
+  `assumptions`, naming the `checked-by-tool` ones (they trust the Rust tool).
+- A `partial` theorem says nothing about runs that do not finish. Only `total` gives termination.
+- Never replace the original by a hand-written specification in an original-vs-candidate comparison.
+  Hand proofs of residual goals, and functional specifications proved about the original, are fine.
+- State what lies outside the theorem: the deployed file must be the exact ELF proven (compare
+  SHA-256), the ISA models are tested rather than proved against the hardware, and the
+  original-program, environment and deployment hypotheses are assumed
+  ([docs/trust.md](../../docs/trust.md#5-assumptions-a-theorem-keeps)).
 
-Use `nocompiler safe check A.s B.s ...` to check across assembly files. Read the
-[proof export and linking guide](../../docs/implementation/typed.md) for whole-program
-proofs and [the Lean checker guide](../../docs/implementation/typed.md) for the
-machine model and theorems. Report Rust checker acceptance (`checked`), Lean
-proof (`proved`), and Lean proof with external callee contracts
-(`proved_assuming`) explicitly. All three are conditional on the function's
-entry contract.
+## Documents
 
-## Prove a rewrite equivalent
-
-```sh
-nocompiler equiv check ORIG.s:fn OPT.s:fn --outs a0           # the Rust checker's verdict
-nocompiler equiv prove ORIG.s:fn OPT.s:fn --outs a0           # the Lean theorem, as JSON
-```
-
-`--outs` names the result registers (`--outs ''` for none: memory only). The
-verdict is `accept` with a `proof` status (`total`: both functions terminate and
-agree on every input satisfying the precondition) or a rejection with the
-reasons. When both sides have typed signatures the theorem also covers memory
-safety of the candidate under the original's contract. The theorem is conditional on the
-precondition: the signatures' entry conditions, or the facts you state with
-`--sext a0,a1` (int32 arguments), `--range REG:LO:HI`, `--region REG:OFF:LEN`
-(disjoint buffers) and `--pre`. State only what the callers guarantee.
-
-How it proves, by the shape of the code:
-
-- straight-line code: a shared expression graph checked in Lean; for rewrites
-  that need algebra (carry splits, reassociated multiplications), add rewrite
-  lemmas with `--lemmas FILE.lem` (proved by SMT or given a Lean proof);
-- loop-free code with branches: `--strategy bitvector` (symbolic execution and `bv_decide`);
-- loops: a relational certificate (cut points and invariants), inferred
-  automatically or given with `--cert FILE` in the text notation of
-  `crates/nocompiler-rel/src/relcert.rs`; on a rejection, edit the certificate
-  and the reasons it prints.
-
-While iterating, use the fast checker before running Lean:
-`nocompiler equiv check L.s:fn R.s:fn --outs a0` runs the checkers without
-building a theorem (no proof; "not shown equal" is not a counterexample). Lean
-jobs run one at a time under a memory cap (`--mem`, default 8G) and a time
-limit (`--timeout`). Read
-[the relational checker guide](../../docs/specification/equivalence.md) for the
-certificate format, lemmas, preconditions and examples (`examples/equivalence/`).
-
-## Generate annotations for Rust, C and C++
-
-Use `nocompiler compile` for the supported source-to-RV64 pipeline:
-`nocompiler compile foo.c --function foo -o out/` for C (`.cpp`, `.cc`, `.cxx` for
-C++), `nocompiler compile --bin my_app --function my_app::foo -o out/` for a Cargo
-project. It builds the code, generates annotations from compiler and machine-code
-information and type-checks them against the final linked ELF; add `--prove` for the
-Lean kernel proof. The output directory’s `current/` holds `linked.elf`, the `annotated.s` the
-checker read (`nocompiler safe check out/current/annotated.s --image out/current/linked.elf` checks
-it again) and `report.json`. Follow the
-[Rust integration guide](../../examples/typed/rust/README.md) for the pinned
-toolchain, function selectors, and proof artifacts. Treat MIR and LLVM facts as
-annotation candidates. Check public entry conditions and any external
-assumptions before using a generated proof. Source-level Rust soundness,
-including aliasing and provenance, requires separate reasoning. Use the
-[Rust-100 benchmark](../../benchmarks/memory-safety/rust-crates/README.md) to measure coverage and
-timing on the recorded cohort.
-
-## Optional development toolkit
-
-Use the disassembler, decompiler, and binary-inspection commands of
-`nocompiler` (`info`, `funcs`, `disasm`, `decompile`, `diff`) when debugging
-code generation or inspecting a binary. Use the
-[toolkit manual](../../docs/toolkit/README.md) for commands and the
-[projects section](../../docs/toolkit/README.md#6-projects) for shared
-investigation records. Pseudocode and recovered control flow are development
-aids. Use the checkers and proofs as verification evidence.
+Command reference: [docs/reference/cli.md](../../docs/reference/cli.md). Annotation grammar:
+[docs/reference/syntax.md](../../docs/reference/syntax.md). Statements:
+[docs/specification/](../../docs/specification/equivalence.md). Examples:
+[examples/README.md](../../examples/README.md).

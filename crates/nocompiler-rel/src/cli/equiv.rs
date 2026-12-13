@@ -30,6 +30,7 @@ pub enum EquivCommand {
     ///
     /// `equiv check ORIG.s[:F] CAND.s[:F]` (or linked `FILE.elf:F`). Program scope has no check
     /// of its own: use `equiv prove` (or `proof export` for the modules).
+    #[command(after_help = nocompiler_proof::axioms::KERNEL_ONLY_HELP)]
     Check(Box<EquivArgs>),
     /// Prove equivalence (or refinement) in Lean; exits 0 only when the theorem is established.
     ///
@@ -37,6 +38,7 @@ pub enum EquivCommand {
     /// programs. `equiv prove ORIG.elf CAND.s --function F[,G]`: the program with F, G replaced.
     /// The report's `scope` (function, region, program, deployment) and `property` say what
     /// was proved.
+    #[command(after_help = nocompiler_proof::axioms::KERNEL_ONLY_HELP)]
     Prove(Box<EquivArgs>),
     /// Certificates: infer, explore, replay, explain, convert, refute.
     Cert {

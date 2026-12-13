@@ -74,7 +74,8 @@ pub(crate) mod exit {
                   compiler; the extra axioms are reported); `--kernel-only`, anywhere on the \
                   command line, is the high-assurance mode: kernel checking, the standard axioms \
                   only (docs/trust.md). \
-                  `compile` builds C, C++ or Rust source for RV64 and type-checks it.\n\n\
+                  `compile` builds C, C++ or Rust source for RV64, AArch64 or Thumb-2 and \
+                  type-checks it.\n\n\
                   Use `analyze` to load a binary, recover functions, \
                   disassemble, decompile and diff, and report what was found and why. \
                   Nothing the toolkit computes is an input to a proof.\n\n\
@@ -107,7 +108,7 @@ pub enum Command {
         #[command(subcommand)]
         command: commands::typed::TypedCommand,
     },
-    /// Build and type-check C, C++ or Rust for RV64.
+    /// Build and type-check C, C++ or Rust for RV64, AArch64 or Thumb-2.
     #[command(disable_help_flag = true)]
     Compile {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true, num_args = 0..)]

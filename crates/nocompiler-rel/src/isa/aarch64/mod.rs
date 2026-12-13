@@ -632,6 +632,11 @@ pub fn general(
     let prepare = format!(
         "fun (X : Cert) => {{ X with outs := (X.outs ++ {outs_lean}).eraseDups, pre := X.pre ++ {pre}, cuts := X.cuts.map fun (C : Cut) => {{ C with facts := {cut_facts} ++ C.facts }} }}"
     );
+    // the ported search's certificate has the given facts already: no copies (each disjunction
+    // doubles the checker's case splits)
+    let prepare_once = format!(
+        "fun (X : Cert) => {{ X with outs := (X.outs ++ {outs_lean}).eraseDups, pre := (X.pre ++ {pre}).eraseDups, cuts := X.cuts.map fun (C : Cut) => {{ C with facts := ({cut_facts} ++ C.facts).eraseDups }} }}"
+    );
     let make = if let Some(cf) = &o.cert {
         let text = std::fs::read_to_string(cf)
             .map_err(|e| format!("{cf}: {e}"))?
@@ -682,7 +687,7 @@ pub fn general(
         res.insert("inference".into(), json!("rust"));
         res.insert("candidates".into(), json!(1));
         format!(
-            "let X0 : Cert := {cert}\n  let X0 := ({prepare}) X0\n  \
+            "let X0 : Cert := {cert}\n  let X0 := ({prepare_once}) X0\n  \
              let ok0 := ISA.AArch64.Rel.check codeL DL eL codeR DR eR X0\n  \
              let X := if ok0 && {k} then ISA.AArch64.Rel.withTable codeL DL eL codeR DR eR X0 else X0\n  \
              let ok := ok0",

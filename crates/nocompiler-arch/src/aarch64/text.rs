@@ -152,6 +152,18 @@ fn operand(out: &mut String, op: &Operand, style: Style) {
             };
             let _ = write!(out, "v{n}.{letter}[{index}]");
         }
+        // binutils writes a list of two or more ascending registers as a range
+        // (`{v1.16b-v2.16b}`); one that wraps past v31 keeps the commas.
+        Operand::VectorList(first, count, lanes)
+            if style.objdump && *count > 1 && first + count - 1 < 32 =>
+        {
+            let _ = write!(
+                out,
+                "{{v{first}.{l}-v{}.{l}}}",
+                first + count - 1,
+                l = lanes.as_str()
+            );
+        }
         Operand::VectorList(first, count, lanes) => {
             out.push('{');
             for i in 0..*count {

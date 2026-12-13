@@ -142,24 +142,38 @@ def approxLoop (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (S : ASp
 
 /-! ## Refutation tables for the kernel, from the approximate checker's own queries -/
 
+/-- Records the lists the kernel's own search refutes (`refutes`, as in native mode), so the
+    exploration takes the branches native mode takes and every recorded list has a certificate
+    (an SMT oracle refutes more, and its extra branches would need entries the search cannot
+    give). -/
+@[noinline] unsafe def recordSearch (r : IO.Ref (List (List (Tm × Bool)))) (L : List (Tm × Bool)) :
+    Bool := unsafeBaseIO do
+  let b := refutes L
+  if b then r.modify (L :: ·)
+  pure b
+
 unsafe def refutationsAImpl (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word)
-    (X : Cert) (S : ASpec) : List (List (Tm × Bool)) := unsafeBaseIO do
+    (X : Cert) (S : ASpec) : Bool × List (List (Tm × Bool)) := unsafeBaseIO do
   let r ← IO.mkRef ([] : List (List (Tm × Bool)))
-  let ok := checkWithA (decArithWith (recordRefutation r)) cL DL eL cR DR eR X S
-  -- branch on `ok` so that the check runs before the record is read
-  if ok then r.get else r.get
+  let ok := checkWithA (decArithWith (recordSearch r)) cL DL eL cR DR eR X S
+  -- branch on `ok` (with different results, so the branch is not folded away) so that the check
+  -- runs before the record is read
+  if ok then
+    let ls ← r.get
+    pure (true, ls)
+  else
+    let ls ← r.get
+    pure (false, ls)
 
 @[implemented_by refutationsAImpl]
 opaque refutationsA (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word)
-    (X : Cert) (S : ASpec) : List (List (Tm × Bool))
+    (X : Cert) (S : ASpec) : Bool × List (List (Tm × Bool))
 
-/-- `withTable` for `checkAV`: the refutations the exact checker and `checkWithA` ask for (an
-    approximate output is not an exact one, so the exact checker alone may stop before the
-    loop's queries). -/
+/-- `withTable` for `checkAV`: the refutations `checkWithA` asks for (an approximate output is
+    not an exact one, so the exact checker would stop before the loop's queries). -/
 def withTableA (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) (X : Cert)
     (S : ASpec) : Cert :=
-  let ls := subsumeRefs (((refutations cL DL eL cR DR eR X).2 ++
-    refutationsA cL DL eL cR DR eR X S).map shrinkRef)
+  let ls := subsumeRefs ((refutationsA cL DL eL cR DR eR X S).2.map shrinkRef)
   let tbl := ls.filterMap proveRef
   { X with table := orderByUse tbl (fun ref => checkWithA (decArithWith ref) cL DL eL cR DR eR X S),
            search := false }

@@ -194,15 +194,12 @@ run accept fp_loop_off.s:dotnf fp_loop_fast.s:dotnf --outs "" --approx 0.2 --fp3
 run reject fp_loop_off.s:dotnf fp_loop_fast.s:dotnf --outs "" --approx 0.1 --fp32 "${DOT[@]}"
 run accept fp_loop_off.s:sumn fp_loop_fast.s:sumn --outs "" --approx 1e-6 --fp-out x0 --fp-trip x2:1000 --fp-array x1:1
 # vectorized reductions (fp_vloop.c: a .2d accumulator, two elements per iteration, faddp at the end)
-# against the scalar loop; n even and <= 1000 assumed. Native only (kernel mode: the parity
-# refutations are not in the kernel's table yet)
+# against the scalar loop; n even and <= 1000 assumed
 VDOT=(--fp-out x0 --fp-trip x3:1000 --fp-array x1:1 --fp-array x2:1 --fp-lanes 1:2)
-if [ ${#MODE[@]} -eq 0 ]; then
-    run accept fp_loop_off.s:dotn fp_vloop.s:dotv --outs "" --approx 1e-9 "${VDOT[@]}"
-    run reject fp_loop_off.s:dotn fp_vloop.s:dotv --outs "" --approx 1e-10 "${VDOT[@]}"
-    run accept fp_loop_off.s:sumn fp_vloop.s:sumv --outs "" --approx 1e-6 --fp-out x0 --fp-trip x2:1000 \
-        --fp-array x1:1 --fp-lanes 1:2
-fi
+run accept fp_loop_off.s:dotn fp_vloop.s:dotv --outs "" --approx 1e-9 "${VDOT[@]}"
+run reject fp_loop_off.s:dotn fp_vloop.s:dotv --outs "" --approx 1e-10 "${VDOT[@]}"
+run accept fp_loop_off.s:sumn fp_vloop.s:sumv --outs "" --approx 1e-6 --fp-out x0 --fp-trip x2:1000 \
+    --fp-array x1:1 --fp-lanes 1:2
 cd "$ROOT/examples/equivalence/a64" || exit 2
 
 echo "a64: $ok ok, $bad failed"

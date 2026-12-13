@@ -1,4 +1,5 @@
 import NoCompiler.Rel.Reorder.BlockSound
+import NoCompiler.Rel.Checker.Gen.Sound
 
 /-!
 # Reorder blocks inside the general checker
@@ -264,6 +265,65 @@ theorem checkWithBlocks_sound {checks : SegmentChecks} {Observation : M.S → M.
   exact seg_sound_blocks hI hdec hck hlk extendSound s t l r (M.mem t) observe (nL + nR) true true []
     initialL initialR (factsPath X.pre) ρ s t nL nR rfl rfl segment
     (fun _ => leftPc) (fun _ => rightPc) ctx left right pre stepsL stepsR (.refl s) (.refl t)
+
+end
+
+/-! ## From the standard entries
+
+`checkWithB`: `Gen.checkWith` (the default segment checks, the certificate's lemmas) with reorder
+blocks at some of its cuts. `checkWithB_sound`: the same conclusion as `Gen.checkWith_sound`, given
+each block's links. -/
+
+section
+variable {Img DomT : Type} (I : Isa Img DomT) (dec : Path → Tm → Option Bool)
+
+/-- The general checker from the standard entries, with reorder blocks. -/
+def checkWithB (keep : List Reg) (cL : Img) (DL : DomT) (eL : Word) (cR : Img) (DR : DomT)
+    (eR : Word) (X : Cert) (blocks : List Block) : Bool :=
+  checkWithBlocks I (decLem X.lemmas dec) (defaultChecks I (decLem X.lemmas dec) keep X)
+    (fun _ _ path => path) cL DL cR DR X (entrySide eL) (X.rightEntry eR) blocks
+
+end
+
+section
+variable {Img DomT : Type} {M : Mach Img DomT} {I : Isa Img DomT} {dec : Path → Tm → Option Bool}
+  {keep : List Reg} {cL cR : Img} {DL DR : DomT} {eL eR : Word} {X : Cert} {blocks : List Block}
+
+/-- **Soundness** of the checker with reorder blocks, as `Gen.checkWith_sound`. -/
+theorem checkWithB_sound (hI : Sym M I) (hdec : DecSound dec)
+    (hck : checkWithB I dec keep cL DL eL cR DR eR X blocks = true)
+    (hlk : ∀ B ∈ blocks, B.R.LinksOk I) (s sL sR : M.S)
+    (hpc : M.pc s = eL) (hlive : M.live s) (hretL : ¬ M.inDom DL (M.retPc (M.reg s I.ra)))
+    (hretR : ¬ M.inDom DR (M.retPc (M.reg s I.ra))) (hretOk : M.retOk (M.reg s I.ra))
+    (hpre : Pre X s) (hrL : Core.Run (M.step cL) (M.inD DL) s sL)
+    (hrR : Core.Run (M.step cR) (M.inD DR) (M.setPc s eR) sR)
+    (hxinit : M.xinit s) (heR : M.pcValid eR) :
+    Final keep I X.outs X.zone s sL sR := by
+  have era : (entryEnv s).w I.ra = M.reg s I.ra := by simp [entryEnv, regN, hI.ra_lt]
+  have hctx : Ctx I (entryEnv s) s DL DR X.entryMemR (M.mem (M.setPc s eR)) :=
+    ⟨by rw [era]; exact hretL, by rw [era]; exact hretR, by rw [era]; exact hretOk,
+      fun i hi => by simp [entryEnv, regN, hi], rfl, fun _ => ⟨rfl, (M.setPc_mem s eR).symm⟩⟩
+  have hR : Rep M I.ra (entryEnv s) (X.rightEntry eR) (M.setPc s eR) := by
+    have e : entryEnv (M := M) (M.setPc s eR) = entryEnv s := by
+      have : regN (M := M) (M.setPc s eR) = regN s := by funext r; simp [regN, M.setPc_reg, M.setPc_xw]
+      simp only [entryEnv, this, M.setPc_mem]
+    have := entrySide_rep I.ra (M.setPc s eR) eR (M.setPc_pc s eR heR) ((M.setPc_live s eR).2 hlive)
+      ((M.setPc_xinit s eR).2 hxinit)
+    rw [e] at this
+    exact ⟨this.1, this.2.1, this.2.2.1, this.2.2.2.1,
+      M.setPc_mem s eR, this.2.2.2.2.2⟩
+  have hd := decLem_sound (ls := X.lemmas) hdec
+  obtain ⟨pc, liveL, liveR, regs, mem, xiL, xiR⟩ :=
+    checkWithBlocks_sound
+      (Observation := fun l r => FinalFrom keep I X.outs X.zone s l r (M.mem (M.setPc s eR)))
+      hI hd hck hlk (fun _ _ _ _ h => h) hctx (entrySide_rep I.ra s eL hpc hlive hxinit) hR rfl rfl
+      (factsPath_holds hpre)
+      (fun _ _ _ _ _ _ path checked ctx left right pcL _ => by
+        obtain ⟨cutOk, rest⟩ := Bool.and_eq_true_iff.mp checked
+        obtain ⟨regs, memory⟩ := Bool.and_eq_true_iff.mp rest
+        exact final_obs hI hd path cutOk regs memory ctx left right pcL)
+      hrL hrR
+  exact ⟨pc, liveL, liveR, regs, fun x hx => mem x hx (congrFun (M.setPc_mem s eR).symm x), xiL, xiR⟩
 
 end
 

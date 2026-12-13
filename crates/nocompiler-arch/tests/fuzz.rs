@@ -48,3 +48,17 @@ fn every_aarch64_top_level_group_is_reached() {
         "only {reached} of 16 top-level groups decode anything"
     );
 }
+
+#[test]
+fn aarch64_simd_structure_loads_and_stores_decode() {
+    // ld1 {v0.16b}, [x0], #16; ld1 {v1.16b}, [x1]; st1 {v2.16b}, [x1], #16; ld1r {v3.16b}, [x2]
+    for (w, m) in [
+        (0x4cdf_7000u32, "ld1"),
+        (0x4c40_7021, "ld1"),
+        (0x4c9f_7022, "st1"),
+        (0x4d40_c043, "ld1r"),
+    ] {
+        let i = aarch64::decode_word(w, Addr(0x1000)).unwrap_or_else(|| panic!("{w:#x}"));
+        assert_eq!(i.mnemonic, m, "{w:#x}");
+    }
+}

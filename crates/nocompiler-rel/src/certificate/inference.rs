@@ -1334,6 +1334,9 @@ fn select_loops(rs: &[Run], ls: &[Vec<u64>], n: usize, right: bool) -> Option<Ve
 fn ratios(rs: &[Run], pl: u64, pr: u64) -> Vec<(usize, usize)> {
     let vl = visits(rs, pl, false);
     let vr = visits(rs, pr, true);
+    if std::env::var("REL_DEBUG").is_ok() {
+        eprintln!("visits {pl:x} {vl:?} / {pr:x} {vr:?}");
+    }
     let mut out = Vec::new();
     for k in 1..=MAX_RATIO {
         for (kl, kr) in [(k, 1), (1, k)] {

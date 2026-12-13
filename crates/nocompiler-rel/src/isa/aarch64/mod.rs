@@ -225,6 +225,15 @@ fn prove_cert(
              theorem partial_equiv : ISA.AArch64.Rel.PartialEquiv codeL DL eL codeR DR eR {pre_t}\n    \
              (ISA.AArch64.Rel.obsOf cert) := {snd_v} rel_ok tab_ok{hok}\n"
         );
+    } else if head.contains("\ndef blocks : ") {
+        // reorder blocks (untyped, native): `checkB`, its links empty
+        thms += &format!(
+            "@[irreducible] def cert : Cert := {cert}\n\n\
+             theorem rel_ok : ISA.AArch64.Rel.checkB codeL DL eL codeR DR eR cert blocks = true := by nocompiler_kernel\n\
+             theorem links_ok : blocks.all (·.R.links.isEmpty) = true := by nocompiler_kernel\n\
+             theorem partial_equiv : ISA.AArch64.Rel.PartialEquiv codeL DL eL codeR DR eR {pre_t}\n    \
+             (ISA.AArch64.Rel.obsOf cert) := ISA.AArch64.Rel.checkB_sound_nolinks rel_ok links_ok\n"
+        );
     } else {
         thms += &format!(
             "@[irreducible] def cert : Cert := {cert}\n\n\
@@ -599,6 +608,9 @@ pub fn general(
     let prepare = format!(
         "fun (X : Cert) => {{ X with outs := (X.outs ++ {outs_lean}).eraseDups, pre := X.pre ++ {pre}, cuts := X.cuts.map fun (C : Cut) => {{ C with facts := {cut_facts} ++ C.facts }} }}"
     );
+    // the `reorder … block` blocks of a given certificate (Lean `Reorder.Block` terms): the
+    // checker with blocks (`checkB`) in both stages
+    let mut blocks: Vec<String> = Vec::new();
     // the ported search's certificate has the given facts already: no copies (each disjunction
     // doubles the checker's case splits)
     let prepare_once = format!(
@@ -612,15 +624,34 @@ pub fn general(
         let gv = if text.starts_with('{') {
             text
         } else {
-            match crate::certificate::parse_certificate_lean(
-                nocompiler_typed::target::Target::Aarch64,
+            match crate::certificate::parse_certificate(
                 &text,
+                nocompiler_typed::target::Target::Aarch64,
                 Some(outs64.clone()),
                 Some(zone),
                 Some(&l.labels),
                 Some(&r.labels),
             ) {
-                Ok(c) => c,
+                Ok(c) => {
+                    if c.raw.reorders.iter().any(|ro| !ro.block) {
+                        res.insert("verdict".into(), json!("cert-error"));
+                        res.insert(
+                            "error".into(),
+                            json!("AArch64: a reorder block needs `block` (the general checker's cut step)"),
+                        );
+                        return Ok(2);
+                    }
+                    if !c.reorders.is_empty() && (o.kernel || typed(l, r)) {
+                        res.insert("verdict".into(), json!("cert-error"));
+                        res.insert(
+                            "error".into(),
+                            json!("AArch64: reorder blocks need an untyped pair in native mode"),
+                        );
+                        return Ok(2);
+                    }
+                    blocks = c.reorders;
+                    c.cert
+                }
                 Err(e) => {
                     res.insert("verdict".into(), json!("cert-error"));
                     res.insert("error".into(), json!(e));
@@ -628,9 +659,28 @@ pub fn general(
                 }
             }
         };
+        if std::env::var_os("REL_CERT_EXPLAIN").is_some() {
+            let pre_p = lean_pre_t.clone().unwrap_or_default();
+            let e = crate::search::explain_given(search::A64::new, l, r, &gv, &blocks, &pre_p);
+            eprintln!("rust explain: {e}");
+            if std::env::var_os("REL_SEARCH_ONLY").is_some() {
+                std::process::exit(0);
+            }
+            res.insert("rust_explain".into(), e);
+        }
+        // `REL_STAGE1_NOCHECK=1` (native mode): stage 1 only prepares and prints the given
+        // certificate; stage 2's `native_decide` (compiled) is the check. Stage 1 runs the checker in
+        // the interpreter, which a large certificate (reorder blocks, `decBytes`) makes slow.
+        let chk = if stage1_nocheck(o) {
+            "true"
+        } else if blocks.is_empty() {
+            "ISA.AArch64.Rel.check codeL DL eL codeR DR eR X0"
+        } else {
+            "ISA.AArch64.Rel.checkB codeL DL eL codeR DR eR X0 blocks"
+        };
         format!(
             "let X0 : Cert := {gv}\n  let X0 := ({prepare}) X0\n  \
-             let ok0 := ISA.AArch64.Rel.check codeL DL eL codeR DR eR X0\n  \
+             let ok0 := {chk}\n  \
              let X := if ok0 && {k} then ISA.AArch64.Rel.withTable codeL DL eL codeR DR eR X0 else X0\n  \
              let ok := ok0",
             k = o.kernel
@@ -736,7 +786,13 @@ pub fn general(
     let goal_mode = !typed(l, r) && !o.kernel;
     let mut goals = load_goals_a64(o, goal_mode, tmp)?;
     let mk_head = |goals: &[GoalItem]| -> Result<String, String> {
-        let base = header(l, r);
+        let mut base = header(l, r);
+        if !blocks.is_empty() {
+            base = format!(
+                "import NoCompiler.ISA.AArch64.Rel.Blocks\n{base}def blocks : List NoCompiler.Rel.Reorder.Block := [{}]\n",
+                blocks.join(",\n  ")
+            );
+        }
         if goals.is_empty() {
             Ok(base + "def hand : HandRefs := []\n")
         } else {
@@ -769,8 +825,12 @@ pub fn general(
   {weaker}
   IO.println s!\"REL cert {{X.toLean}}\"
   IO.println \"REL end\"
+  -- the reasons, with the full decider; under `nosearch` with the check's own (no search, the
+  -- goals assumed)
   if !ok then
-    for l in ISA.AArch64.Rel.explain codeL DL eL codeR DR eR X do IO.println s!\"REL why {{l}}\"
+    let ex := if X.search then ISA.AArch64.Rel.explain codeL DL eL codeR DR eR X
+      else ISA.AArch64.Rel.explainWith (decH hand (refutesT X.table X.search)) codeL DL eL codeR DR eR X
+    for l in ex do IO.println s!\"REL why {{l}}\"
 end RelCheck
 ",
             head,
@@ -785,7 +845,11 @@ end RelCheck
                 "IO.println s!\"REL paths {ISA.AArch64.Rel.pathCountU X codeL DL eL codeR DR eR}\"\n  \
              IO.println s!\"REL uni {ISA.AArch64.Rel.uniCount X}\""
             } else {
-                "IO.println s!\"REL paths {ISA.AArch64.Rel.pathCount X codeL DL eL codeR DR eR}\""
+                if stage1_nocheck(o) {
+                    "pure ()"
+                } else {
+                    "IO.println s!\"REL paths {ISA.AArch64.Rel.pathCount X codeL DL eL codeR DR eR}\""
+                }
             },
             weaker = if typed(l, r) {
                 "IO.println s!\"REL weaker {ISA.AArch64.Rel.sigWeaker sigL sigR}\""
@@ -851,10 +915,10 @@ end RelCheck
         }
         break (lr, ok);
     };
+    res.insert("goal_rounds".into(), json!(round));
     if let Some(inf) = crate::equivalence::rel_line(&lr.out, "inference") {
         res.insert("inference".into(), json!(inf.trim()));
     }
-    res.insert("goal_rounds".into(), json!(round));
     let cert = crate::equivalence::rel_cert(&lr.out).ok_or("no certificate printed")?;
     res.insert(
         "verdict".into(),
@@ -993,4 +1057,9 @@ fn load_goals_a64(o: &Opts, goal_mode: bool, tmp: &Path) -> Result<Vec<GoalItem>
         return Err("--lemmas on AArch64: goals need an untyped pair in native mode".into());
     }
     load_goals(o, tmp)
+}
+
+/// `REL_STAGE1_NOCHECK=1` with a given certificate in native mode: stage 1 does not check it.
+fn stage1_nocheck(o: &Opts) -> bool {
+    o.cert.is_some() && !o.kernel && std::env::var_os("REL_STAGE1_NOCHECK").is_some()
 }

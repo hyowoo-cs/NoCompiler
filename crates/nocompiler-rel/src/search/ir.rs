@@ -86,6 +86,9 @@ struct St<'a> {
     s: Side,
     temps: HashMap<u64, V>,
     low: HashMap<usize, P>,
+    /// the byte terms of the values read from byte slots (by term pointer): stored byte by
+    /// byte, as Lean's vector stores
+    gathers: std::cell::RefCell<HashMap<usize, Vec<P>>>,
 }
 
 impl St<'_> {
@@ -107,6 +110,33 @@ impl St<'_> {
                 }
                 let (slot, base, w) = (self.lay.slot_of)(v.offset)?;
                 let d = v.offset - base;
+                if w == 1 && v.size > 1 {
+                    // byte slots (vector registers): the bytes put together, little-endian
+                    let mut acc: Option<P> = None;
+                    let mut bytes = Vec::new();
+                    for k in 0..v.size as u64 {
+                        let (sk, bk, wk) = (self.lay.slot_of)(v.offset + k)?;
+                        if wk != 1 || bk != v.offset + k {
+                            return None;
+                        }
+                        let t = self.s.regs[sk].clone();
+                        if t.is_b() {
+                            return None;
+                        }
+                        bytes.push(mask(&t, 1));
+                        let byte = nf(&sh(ShOp::Slli, &mask(&t, 1), 8 * k));
+                        acc = Some(match acc {
+                            None => byte,
+                            Some(a) => nf(&rop(ROp::Or, &a, &byte)),
+                        });
+                    }
+                    if let Some(a) = &acc {
+                        self.gathers
+                            .borrow_mut()
+                            .insert(Rc::as_ptr(a) as usize, bytes);
+                    }
+                    return acc.map(V::W);
+                }
                 if d + v.size as u64 > w as u64 {
                     return None;
                 }
@@ -144,6 +174,26 @@ impl St<'_> {
                 let (slot, base, w) = (self.lay.slot_of)(v.offset)?;
                 let d = v.offset - base;
                 let t = word(&x);
+                if w == 1 && v.size > 1 {
+                    // byte slots: each byte of the value
+                    for k in 0..v.size as u64 {
+                        let (sk, bk, wk) = (self.lay.slot_of)(v.offset + k)?;
+                        if wk != 1 || bk != v.offset + k {
+                            return None;
+                        }
+                        // a loaded value: its bytes' one-byte loads (Lean's vector
+                        // loads read byte by byte)
+                        let byte = match &*t {
+                            Tm::Ld(LdOp::Ld | LdOp::Lwu | LdOp::Lhu, m, a) if k < ld_width(&t) => {
+                                ld(LdOp::Lbu, m, &nf(&rop(ROp::Add, a, &lit(k))))
+                            }
+                            _ if k == 0 => mask(&t, 1),
+                            _ => mask(&nf(&sh(ShOp::Srli, &t, 8 * k)), 1),
+                        };
+                        self.s.set(sk, byte);
+                    }
+                    return Some(());
+                }
                 if d == 0 && v.size >= w {
                     self.s.set(slot, t);
                 } else if d == 0 && v.size == 4 && w == 8 {
@@ -242,7 +292,16 @@ fn eval(ir: &IrOp, st: &mut St, ld_: &dyn Fn(LdOp, &P, &P) -> P) -> Option<Optio
             if !matches!(n, 1 | 2 | 4 | 8) {
                 return None;
             }
-            st.s.mem = super::st(n as u64, &st.s.mem, &a, &x);
+            let bytes = st.gathers.borrow().get(&(Rc::as_ptr(&x) as usize)).cloned();
+            match bytes {
+                Some(bs) if bs.len() == n as usize => {
+                    for (k, b) in bs.iter().enumerate() {
+                        let ak = nf(&rop(ROp::Add, &a, &lit(k as u64)));
+                        st.s.mem = super::st(1, &st.s.mem, &ak, b);
+                    }
+                }
+                _ => st.s.mem = super::st(n as u64, &st.s.mem, &a, &x),
+            }
             return Some(None);
         }
         Op::IntAdd => bin(ROp::Add, st)?,
@@ -505,6 +564,7 @@ pub(crate) fn step(
         s: s.clone(),
         temps: HashMap::new(),
         low: HashMap::new(),
+        gathers: Default::default(),
     };
     let jump = |st: &St, t: &P| -> Option<Option<u64>> {
         let t = norm(t);
@@ -594,4 +654,14 @@ pub(crate) fn step(
     }
     st.s.pc = Some(next);
     Res::Next(st.s)
+}
+
+/// The bytes a zero-extending load reads.
+fn ld_width(t: &P) -> u64 {
+    match &**t {
+        Tm::Ld(LdOp::Ld, ..) => 8,
+        Tm::Ld(LdOp::Lwu, ..) => 4,
+        Tm::Ld(LdOp::Lhu, ..) => 2,
+        _ => 1,
+    }
 }

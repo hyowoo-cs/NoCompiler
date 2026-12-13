@@ -769,6 +769,9 @@ def itePrep (dec : Path → Tm → Option Bool) (P : Path) (c : Tm) : Option (Pa
     | none => some (P1, c1)
   | none => iteColl dec P c
 
+/-- Past this many `ite` occurrences in a query, `decArithWith` skips the `ite` preparation. -/
+def iteLimit : Nat := 128
+
 /-- Arithmetic decision: the `ite`s the path decides fixed and those it collapses replaced
     first, then with the case split on shift amounts. -/
 def decArithCore (ref : List (Tm × Bool) → Bool) (P : Path) (c : Tm) : Option Bool :=
@@ -779,6 +782,9 @@ def decArithCore (ref : List (Tm × Bool) → Bool) (P : Path) (c : Tm) : Option
   -- with `ite`s, the simplified goal first (the unsimplified one is weaker and, when the extended
   -- query fails on it, costly)
   if ((c :: P.map (·.1)).flatMap itesOf).isEmpty then plain P c else
+  -- many `ite`s (a cmp/csel min or max chain, a tree that doubles per step): the preparation
+  -- decides each one against the whole path, so its cost grows with the tree; skip it
+  if ((c :: P.map (·.1)).flatMap itesOf).length > iteLimit then plain P c else
   match itePrep (decArith1 ref) P c with
   | some (P', c') => plain P' c'
   | none => plain P c
@@ -2284,11 +2290,13 @@ theorem decArithCore_sound {ref : List (Tm × Bool) → Bool} (href : RefSound r
   split at h
   · exact hplain ρ P c b h hP
   · split at h
-    · rename_i P' c' hs
-      obtain ⟨hP', hc⟩ := itePrep_sound (decArith1_sound href) hs hP
-      rw [← hc]
-      exact hplain ρ P' c' b h hP'
     · exact hplain ρ P c b h hP
+    · split at h
+      · rename_i P' c' hs
+        obtain ⟨hP', hc⟩ := itePrep_sound (decArith1_sound href) hs hP
+        rw [← hc]
+        exact hplain ρ P' c' b h hP'
+      · exact hplain ρ P c b h hP
 
 theorem eqOf_sound {ρ : Env} {q : Tm × Bool} {e : Tm × Word} (hq : q.1.B ρ = q.2)
     (h : eqOf q = some e) : e.1.eval ρ = (Tm.lit e.2).eval ρ := by

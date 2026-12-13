@@ -392,90 +392,162 @@ theorem spec_seg_at_with (hI : Sym M I) (hdec : DecSound dec) {c : Img} {D : Dom
   have hN64 : N < 2 ^ 64 := hN ▸ (S.N.eval (M.reg u) (M.mem u) ρ.w).isLt
   have succNat : ∀ a : Word, a.toNat = k → (a + 1).toNat = k + 1 := fun a ha => by
     rw [BitVec.toNat_add, ha]; simp; omega
-  have plusOne : dec e.2.1 (eqT (.rop .add (S.sT dec S.rank) (.lit 1)) (S.sT dec S.N)) = some true →
-      k + 1 = N := fun h => by
-    have := dB _ h
+  have dBP : ∀ P : Path, P.Holds ρx → ∀ t, dec P t = some true → t.B ρx = true :=
+    fun P hP t h => hdec ρx P t true h hP
+  have plusOne : ∀ P : Path, P.Holds ρx →
+      dec P (eqT (.rop .add (S.sT dec S.rank) (.lit 1)) (S.sT dec S.N)) = some true →
+      k + 1 = N := fun P hP h => by
+    have := dBP P hP _ h
     rw [eqT_B, beq_iff_eq] at this
     change evalR .add ((S.sT dec S.rank).W ρx) 1 = _ at this
     rw [evS _ hrk hrkB, evS _ hNk hNB] at this
     simp only [evalR] at this
     rw [← hN, ← this, succNat _ hk]
+  -- an end that is the next visit, checked under a path `P` that holds
+  have nextInv : ∀ P : Path, P.Holds ρx → e.1.pc = some S.h → S.nextOk I dec e P = true →
+      (∀ B ∈ S.bufs, B.Holds S.C.mem (ρx.cutUsing (pin S.C [] e.1 e.1) (S.C.memories e.1 e.1))) →
+      k + 1 < N ∧ S.Inv M I w0 N (k + 1) u2 := by
+    intro P hP hp hnext hBs
+    unfold Spec.nextOk at hnext
+    simp only [Bool.and_eq_true, beq_iff_eq] at hnext
+    obtain ⟨⟨⟨hcut, hr1⟩, hlt1⟩, hNe⟩ := hnext
+    let ρ' := ρx.cutUsing (pin S.C [] e.1 e.1) (S.C.memories e.1 e.1)
+    have hw' : ρ'.w = fun v => (S.cvE e.1 v).W ρx := funext fun v => cutUsing_w ρx e.1 _ v
+    have hrank : (S.rank.eval (M.reg u2) (M.mem u2) ρ'.w).toNat = k + 1 := by
+      have := dBP P hP _ hr1
+      rw [eqT_B, beq_iff_eq, evE _ hrk] at this
+      change _ = evalR .add ((S.sT dec S.rank).W ρx) 1 at this
+      rw [evS _ hrk hrkB] at this; simp only [evalR] at this
+      rw [hw', this, succNat _ hk]
+    have hlt : k + 1 < N := by
+      have := dBP P hP _ hlt1
+      rw [show Tm.br .bltu (S.eT e.1 S.rank) (S.sT dec S.N) =
+        NLemma.ltT (S.eT e.1 S.rank) (S.sT dec S.N) from rfl, NLemma.ltT_B, evE _ hrk,
+        evS _ hNk hNB, ← hw', hrank, hN] at this
+      simpa using this
+    have hNn : (S.N.eval (M.reg u2) (M.mem u2) ρ'.w).toNat = N := by
+      have := dBP P hP _ hNe
+      rw [eqT_B, beq_iff_eq, evE _ hNk, evS _ hNk hNB] at this
+      rw [hw', this, hN]
+    have hvars : ∀ i, i < 32 → i ∉ S.C.vars := fun i hi hm => by
+      simp only [Cut.wf, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hwf
+      have := hwf.1.1.1.1.1.1.1 i hm; omega
+    have hpL : e.1.pc = S.C.pcLo := by rw [hp, hpcLo]
+    have hpR : e.1.pc = some S.C.pcR := by rw [hp, hpcR]; rfl
+    have hch := checkCut_sound hI hdec hcut hr2 hr2 hpL hpR hP
+    have ew : ∀ i, i < 32 → ρ'.w i = ρ.w i := fun i hi => by
+      simp only [ρ', Env.cutUsing, pin_none (hvars i hi)]
+      exact hag.w i (h32 i hi)
+    have era := ew I.ra hI.ra_lt
+    refine ⟨hlt, ρ', ?_, ?_, ?_, ?_, hrank, hNn, hBs⟩
+    · rw [era, ← hrax]; exact hch
+    · rw [era]; exact hret
+    · show ρx.u = _; exact hux
+    · intro i hi; rw [ew i hi]; exact hw i hi
+  -- an end that is the exit, checked under a path `P` that holds
+  have lastExit : ∀ P : Path, P.Holds ρx → e.1.pc = some S.exit →
+      dec P (eqT (.rop .add (S.sT dec S.rank) (.lit 1)) (S.sT dec S.N)) = some true →
+      (∀ C, S.exitC = some C → C.wf = true ∧ checkCut I dec C [] e.1 e.1 P = true ∧
+        C.pcLo = some S.exit ∧ C.pcR = S.exit ∧
+        ∀ B ∈ S.exitBufs, B.Holds C.mem (ρx.cutUsing (pin C [] e.1 e.1) (C.memories e.1 e.1))) →
+      k + 1 = N ∧ S.Exit M I w0 u2 := by
+    intro P hP hp hl hC
+    refine ⟨plusOne P hP hl, ?_, hr2.2.1, fun C hCe => ?_⟩
+    · have := hr2.1; rw [hp] at this; exact this
+    obtain ⟨hwfC, hcutC, hpLo, hpRC, hbufs⟩ := hC C hCe
+    have hvarsC : ∀ i, i < 32 → i ∉ C.vars := fun i hi hm => by
+      simp only [Cut.wf, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hwfC
+      have := hwfC.1.1.1.1.1.1.1 i hm; omega
+    have hch := checkCut_sound hI hdec hcutC hr2 hr2 (by rw [hp, hpLo]) (by rw [hp, hpRC]) hP
+    have ew : ∀ i, i < 32 → (ρx.cutUsing (pin C [] e.1 e.1) (C.memories e.1 e.1)).w i =
+        ρx.w i := fun i hi => by
+      simp only [Env.cutUsing, pin_none (hvarsC i hi)]
+    refine ⟨ρx.cutUsing (pin C [] e.1 e.1) (C.memories e.1 e.1), ?_, hux,
+      fun i hi => (ew i hi).trans (hwx i hi), hbufs⟩
+    rw [ew _ hI.ra_lt]; exact hch
   split at hcase
   · rename_i p hp
     split at hcase
     · rename_i hph
       simp only [beq_iff_eq] at hph
       subst hph
-      simp only [Bool.and_eq_true, beq_iff_eq] at hcase
-      obtain ⟨⟨⟨⟨hcut, hr1⟩, hlt1⟩, hNe⟩, hbE⟩ := hcase
-      -- rank' = k + 1 < N, N' = N
-      let ρ' := ρx.cutUsing (pin S.C [] e.1 e.1) (S.C.memories e.1 e.1)
-      have hw' : ρ'.w = fun v => (S.cvE e.1 v).W ρx := funext fun v => cutUsing_w ρx e.1 _ v
-      have hrank : (S.rank.eval (M.reg u2) (M.mem u2) ρ'.w).toNat = k + 1 := by
-        have := dB _ hr1
-        rw [eqT_B, beq_iff_eq, evE _ hrk] at this
-        change _ = evalR .add ((S.sT dec S.rank).W ρx) 1 at this
-        rw [evS _ hrk hrkB] at this; simp only [evalR] at this
-        rw [hw', this, succNat _ hk]
-      have hlt : k + 1 < N := by
-        have := dB _ hlt1
-        rw [show Tm.br .bltu (S.eT e.1 S.rank) (S.sT dec S.N) =
-          NLemma.ltT (S.eT e.1 S.rank) (S.sT dec S.N) from rfl, NLemma.ltT_B, evE _ hrk,
-          evS _ hNk hNB, ← hw', hrank, hN] at this
-        simpa using this
-      have hNn : (S.N.eval (M.reg u2) (M.mem u2) ρ'.w).toNat = N := by
-        have := dB _ hNe
-        rw [eqT_B, beq_iff_eq, evE _ hNk, evS _ hNk hNB] at this
-        rw [hw', this, hN]
-      refine ⟨fun _ => ?_, fun h => absurd h (by omega)⟩
-      have hvars : ∀ i, i < 32 → i ∉ S.C.vars := fun i hi hm => by
-        simp only [Cut.wf, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hwf
-        have := hwf.1.1.1.1.1.1.1 i hm; omega
-      have hpL : e.1.pc = S.C.pcLo := by rw [hp, hpcLo]
-      have hpR : e.1.pc = some S.C.pcR := by rw [hp, hpcR]; rfl
-      have hch := checkCut_sound hI hdec hcut hr2 hr2 hpL hpR hpo
-      have ew : ∀ i, i < 32 → ρ'.w i = ρ.w i := fun i hi => by
-        simp only [ρ', Env.cutUsing, pin_none (hvars i hi)]
-        exact hag.w i (h32 i hi)
-      have era := ew I.ra hI.ra_lt
-      refine ⟨ρ', ?_, ?_, ?_, ?_, hrank, hNn, fun B hBm => ?_⟩
-      rotate_left 4
-      · obtain ⟨⟨h0, hnv⟩, hb, hNb, -, -, -⟩ := hbs' B hBm
-        refine bufSound e he B hBm (List.all_eq_true.1 hbE B hBm) hmemR
-          (Nat.le_trans (by unfold fb; omega) h0) hnv hb hNb ρx hpo (hBx B hBm) fun r hr => ?_
-        exact hF _ _ _ (mem_mapRecs hr)
-      · rw [era, ← hrax]; exact hch
-      · rw [era]; exact hret
-      · show ρx.u = _; exact hux
-      · intro i hi; rw [ew i hi]; exact hw i hi
+      split at hcase
+      · -- the exit is the head: the next visit when `rank + 1 ≠ N`, the exit when `= N`
+        rename_i hxh
+        simp only [beq_iff_eq] at hxh
+        simp only [Bool.and_eq_true] at hcase
+        obtain ⟨⟨⟨hbE, hxbE⟩, hnext⟩, hlast⟩ := hcase
+        have hbN : S.bufs = [] := List.isEmpty_iff.1 hbE
+        have hxbN : S.exitBufs = [] := List.isEmpty_iff.1 hxbE
+        by_cases hkl : k + 1 = N
+        · have hP2 : Path.Holds ρx ((S.lastT dec, true) :: e.2.1) := by
+            intro q hq
+            rcases List.mem_cons.1 hq with rfl | hq
+            · show (S.lastT dec).B ρx = true
+              unfold Spec.lastT
+              rw [eqT_B, beq_iff_eq]
+              change evalR .add ((S.sT dec S.rank).W ρx) 1 = _
+              rw [evS _ hrk hrkB, evS _ hNk hNB]
+              simp only [evalR]
+              apply BitVec.eq_of_toNat_eq
+              rw [succNat _ hk, hN, hkl]
+            · exact hpo q hq
+          unfold Spec.lastOk at hlast
+          simp only [Bool.and_eq_true, beq_iff_eq] at hlast
+          obtain ⟨hl, hxc⟩ := hlast
+          obtain ⟨-, hx⟩ := lastExit _ hP2 (by rw [hp, hxh]) hl (fun C hC => by
+            simp only [hC, Bool.and_eq_true, beq_iff_eq] at hxc
+            obtain ⟨⟨⟨⟨hwfC, hcutC⟩, hpLo⟩, hpRC⟩, -⟩ := hxc
+            exact ⟨hwfC, hcutC, hpLo, hpRC, by simp [hxbN]⟩)
+          exact ⟨fun h => absurd hkl (by omega), fun _ => hx⟩
+        · have hP1 : Path.Holds ρx ((S.lastT dec, false) ::
+              (Tm.br .bltu (S.sT dec S.rank) (S.sT dec S.N), true) :: e.2.1) := by
+            intro q hq
+            rcases List.mem_cons.1 hq with rfl | hq
+            · show (S.lastT dec).B ρx = false
+              unfold Spec.lastT
+              rw [eqT_B]
+              change (evalR .add ((S.sT dec S.rank).W ρx) 1 == _) = false
+              rw [evS _ hrk hrkB, evS _ hNk hNB]
+              simp only [evalR, beq_eq_false_iff_ne, ne_eq]
+              intro h; apply hkl; rw [← hN, ← h, succNat _ hk]
+            rcases List.mem_cons.1 hq with rfl | hq
+            · show (Tm.br .bltu (S.sT dec S.rank) (S.sT dec S.N)).B ρx = true
+              rw [show Tm.br .bltu (S.sT dec S.rank) (S.sT dec S.N) =
+                NLemma.ltT (S.sT dec S.rank) (S.sT dec S.N) from rfl, NLemma.ltT_B,
+                evS _ hrk hrkB, evS _ hNk hNB, hk, hN]
+              simpa using hkN
+            · exact hpo q hq
+          obtain ⟨-, hi⟩ := nextInv _ hP1 hp hnext (by simp [hbN])
+          exact ⟨fun _ => hi, fun h => absurd h hkl⟩
+      · simp only [Bool.and_eq_true, beq_iff_eq] at hcase
+        obtain ⟨⟨⟨⟨hcut, hr1⟩, hlt1⟩, hNe⟩, hbE⟩ := hcase
+        obtain ⟨hlt, hi⟩ := nextInv _ hpo hp
+          (by simp only [Spec.nextOk, hcut, hr1, hlt1, hNe, Bool.and_self, beq_self_eq_true])
+          (fun B hBm => by
+            obtain ⟨⟨h0, hnv⟩, hb, hNb, -, -, -⟩ := hbs' B hBm
+            refine bufSound e he B hBm (List.all_eq_true.1 hbE B hBm) hmemR
+              (Nat.le_trans (by unfold fb; omega) h0) hnv hb hNb ρx hpo (hBx B hBm) fun r hr => ?_
+            exact hF _ _ _ (mem_mapRecs hr))
+        exact ⟨fun _ => hi, fun h => absurd h (by omega)⟩
     · split at hcase
       · rename_i hpe
         simp only [beq_iff_eq] at hpe
         subst hpe
         simp only [Bool.and_eq_true, beq_iff_eq] at hcase
         obtain ⟨hcase, hxc⟩ := hcase
-        have hkN' := plusOne hcase
-        refine ⟨fun h => absurd hkN' (by omega), fun _ => ⟨?_, hr2.2.1, ?_⟩⟩
-        · have := hr2.1; rw [hp] at this; exact this
-        · intro C hC
+        have hkN' := plusOne _ hpo hcase
+        obtain ⟨-, hx⟩ := lastExit _ hpo hp hcase (fun C hC => by
           simp only [hC, Bool.and_eq_true, beq_iff_eq] at hxc
           obtain ⟨⟨⟨⟨⟨hwfC, hcutC⟩, hpLo⟩, hpRC⟩, hmrC⟩, hbufsC⟩ := hxc
-          have hvarsC : ∀ i, i < 32 → i ∉ C.vars := fun i hi hm => by
-            simp only [Cut.wf, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hwfC
-            have := hwfC.1.1.1.1.1.1.1 i hm; omega
-          have hch := checkCut_sound hI hdec hcutC hr2 hr2 (by rw [hp, hpLo]) (by rw [hp, hpRC]) hpo
-          have ew : ∀ i, i < 32 → (ρx.cutUsing (pin C [] e.1 e.1) (C.memories e.1 e.1)).w i =
-              ρx.w i := fun i hi => by
-            simp only [Env.cutUsing, pin_none (hvarsC i hi)]
-          refine ⟨ρx.cutUsing (pin C [] e.1 e.1) (C.memories e.1 e.1), ?_, hux,
-            fun i hi => (ew i hi).trans (hwx i hi), fun B hBm => ?_⟩
-          · rw [ew _ hI.ra_lt]; exact hch
-          · have hB1 := List.all_eq_true.1 hbufsC B hBm
-            simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at hB1
-            obtain ⟨⟨⟨⟨hcv, hnv⟩, hb⟩, hN⟩, hpre⟩ := hB1
-            exact BufInv.preOk_sound hdec hpre hmrC hcv
-              (fun hm => by simp at hnv; exact hnv hm) hb hN hpo
-              fun r hr => hF _ _ _ (mem_mapRecs hr)
+          refine ⟨hwfC, hcutC, hpLo, hpRC, fun B hBm => ?_⟩
+          have hB1 := List.all_eq_true.1 hbufsC B hBm
+          simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at hB1
+          obtain ⟨⟨⟨⟨hcv, hnv⟩, hb⟩, hN⟩, hpre⟩ := hB1
+          exact BufInv.preOk_sound hdec hpre hmrC hcv
+            (fun hm => by simp at hnv; exact hnv hm) hb hN hpo
+            fun r hr => hF _ _ _ (mem_mapRecs hr))
+        exact ⟨fun h => absurd hkN' (by omega), fun _ => hx⟩
       · cases hcase
   · cases hcase
 

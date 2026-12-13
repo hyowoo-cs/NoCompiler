@@ -234,6 +234,10 @@ Per side:
 
 - Every path of one iteration ends either at the head, with the rank one higher and below the count, or at
   the exit after the last one.
+- The exit may be the head itself: a nest over the loop's first iterations only, which stops at its head
+  at rank count. An end back at the head is then checked twice, as the next visit under rank + 1 ≠ count
+  and as the exit under rank + 1 = count (`Spec.endOkWith`; no `buf` invariants;
+  `lean/Tests/Rel/Reorder/HeadExit.lean`).
 - It stores only to its cells or the stack zone (`Spec.check`).
 - The cells lie in `[out, out + len)`, and count · cells = len.
 - Two iterations of different rank have disjoint cells (`visitOk`).
@@ -243,7 +247,16 @@ Across the sides (`pairCheck`):
 - For each pair of explored iterations and each pair of cells, the path proves the cells different or the
   byte written equal.
 - Both sides' terms are in one valuation.
-- Right-side loads outside out ∪ zone are redirected to the left start memory.
+- Right-side loads outside out ∪ zone are redirected to the left start memory, and so are one-byte loads at
+  the compared cell itself (outside the zone): each side writes a cell only in its own visit, so both start
+  memories still hold the cell's first byte (read-modify-write cells, e.g. `out[i] = f(out[i], in[i])`).
+- Before that, the right byte's load addresses are rewritten to the cell, a load address of the left byte or
+  of the left path, where the path proves them equal (`canon`): both sides then load one byte through one
+  term.
+- On AArch64 (`checkB`) the decision adds `decBytes` (`Rel/Symbolic/Bytes.lean`): a condition over at most
+  two one-byte loads is decided by every value of the bytes on the path's closed literals (after rewriting
+  the path's load addresses to the condition's). This decides the byte arithmetic of vector lanes
+  (`umax`, masks, wrapping `+1`/`−1`) against the scalar code's branches.
 
 The theorem: `ReorderCert.sound` (`reorder_full`). Two nests started at their first head visits on the same
 memory reach their exits with memory equal outside the zone.

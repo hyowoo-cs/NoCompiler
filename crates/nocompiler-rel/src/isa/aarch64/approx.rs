@@ -1,4 +1,4 @@
-//! Error-bounded equivalence of AArch64 floating-point code (`--approx`; docs/typed/fp-equivalence.md):
+//! Error-bounded equivalence of AArch64 floating-point code (`--approx`; docs/specification/equivalence.md "AArch64"):
 //! the declared floating-point outputs (`--fp-out ADDR`: a float stored at an address over the
 //! entry registers) need only be finite and within the bound of each other, under the input ranges
 //! (`--fp-in TERM:BOUND`: `dJ`/`sJ`, the low lane of vector register `J`, or `[ADDR]`, the float in

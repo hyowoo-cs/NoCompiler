@@ -2,7 +2,7 @@ import NoCompiler.FP.Ops
 import NoCompiler.ISA.AArch64.Rel.SoundStep
 
 /-!
-Error-bounded equivalence (docs/typed/fp-equivalence.md): the floating-point part of the check, on
+Error-bounded equivalence (docs/specification/equivalence.md "AArch64"): the floating-point part of the check, on
 the relational checker's terms. A floating-point operation is a term `uf k a b c` whose meaning is
 upstream's operation (`fpU`, SoundStep.lean).
 

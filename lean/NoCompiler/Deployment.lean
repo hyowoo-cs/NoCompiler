@@ -108,6 +108,7 @@ import NoCompiler.Deployment.Replacement.InPlace.RV64.RegionMono
 import NoCompiler.Deployment.Replacement.InPlace.RV64.RegionWindow
 import NoCompiler.Deployment.Replacement.InPlace.RV64.Safe
 import NoCompiler.Deployment.Replacement.OutOfPlace.Basic
+import NoCompiler.Deployment.Replacement.OutOfPlace.Image
 import NoCompiler.Deployment.Replacement.OutOfPlace.Zone
 
 /-!

@@ -3,6 +3,8 @@ import NoCompiler.Deployment.ELF.FilePath
 import NoCompiler.Deployment.Binding.Linux
 import NoCompiler.Deployment.Replacement.InPlace.Basic
 import NoCompiler.Deployment.Replacement.InPlace.Image
+import NoCompiler.Deployment.Replacement.OutOfPlace.Image
+import NoCompiler.ISA.AArch64.Rel.Placed
 open NoCompiler.Deployment.Binding NoCompiler.Deployment.ELF NoCompiler.Deployment.ELF.Image
 
 /-!

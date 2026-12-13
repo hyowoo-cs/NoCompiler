@@ -99,7 +99,7 @@ fn jump_leaf(s: &Side, c: P, e: &P) -> Option<(P, Side)> {
     let w = norm(e).as_lit()?;
     let mut s2 = s.clone();
     s2.pc = Some(w);
-    Some((c, s2))
+    Some((norm(&c), s2))
 }
 
 /// `jumpCases`: a target split by value, one case per constant the target compares one term

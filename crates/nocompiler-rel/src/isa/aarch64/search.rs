@@ -150,6 +150,13 @@ impl Isa for A64 {
             return Res::Dead;
         };
         if i.ops.is_empty() {
+            // `nop` (the linker's relaxation of `adrp` included): the next instruction, as the
+            // Lean lowering's `setPc nextPc`
+            if i.insn.as_ref().is_some_and(|x| x.mnemonic == "nop") {
+                let mut n = s.clone();
+                n.pc = Some(pc + 4);
+                return Res::Next(n);
+            }
             return Res::Stuck;
         }
         match step(

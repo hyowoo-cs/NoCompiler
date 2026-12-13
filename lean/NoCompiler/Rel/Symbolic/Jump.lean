@@ -97,11 +97,11 @@ theorem optAll_mem {α : Type} : ∀ {xs : List (Option α)} {ys : List α}, opt
     literal. -/
 def jumpLeaf (σ : Side) (c e : Tm) : Option (Tm × Side) :=
   match norm e with
-  | .lit w => some (c, { σ with pc := some w })
+  | .lit w => some (norm c, { σ with pc := some w })
   | _ => none
 
 theorem jumpLeaf_eq (ρ : Env) {σ : Side} {c e : Tm} {r : Tm × Side} (h : jumpLeaf σ c e = some r) :
-    r = (c, { σ with pc := some (e.W ρ) }) := by
+    r = (norm c, { σ with pc := some (e.W ρ) }) := by
   unfold jumpLeaf at h
   split at h
   · rename_i w hw
@@ -197,7 +197,7 @@ theorem jumpCases_sound (ρ : Env) {t : Tm} {σ : Side} {bs : List (Tm × Side)}
         refine ⟨r, hrin, ?_⟩
         have hr' := jumpLeaf_eq ρ hr
         subst hr'
-        refine ⟨by rw [B_eqLit, hke]; exact beq_self_eq_true k, ?_⟩
+        refine ⟨by rw [norm_B, B_eqLit, hke]; exact beq_self_eq_true k, ?_⟩
         show { σ with pc := some ((replaceTm u (.lit k) t).W ρ) } = _
         rw [Tm.W, replaceTm_eval ρ (by rw [huW, hke]; rfl)]; rfl
       · have hk' : ∀ k ∈ (((eqLits t).filter (·.1 == u)).map (·.2)).eraseDups, u.W ρ ≠ k :=
@@ -206,7 +206,7 @@ theorem jumpCases_sound (ρ : Env) {t : Tm} {σ : Side} {bs : List (Tm × Side)}
         refine ⟨r, hrin, ?_⟩
         have hr' := jumpLeaf_eq ρ hr
         subst hr'
-        refine ⟨(noneOf_B ρ u _).mpr hk', ?_⟩
+        refine ⟨by rw [norm_B]; exact (noneOf_B ρ u _).mpr hk', ?_⟩
         show { σ with pc := some ((dropEqs u _ t).W ρ) } = _
         rw [Tm.W, dropEqs_eval ρ hk']; rfl
 

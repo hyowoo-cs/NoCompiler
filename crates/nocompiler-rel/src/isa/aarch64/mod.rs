@@ -12,6 +12,7 @@
 //!
 //! Nothing here is trusted: the verdict is a Lean theorem whose axioms are checked.
 
+pub mod approx;
 pub mod inference;
 
 use crate::certificate::CertRegisters;
@@ -492,6 +493,10 @@ pub fn general(
         frame_bytes(l).max(frame_bytes(r))
     };
     res.insert("zone".into(), json!(zone));
+    // error-bounded equivalence of floating-point code: an explicit opt-in
+    if let Some(a) = &o.approx {
+        return approx::run(o, a, l, r, outs, zone, tmp, res);
+    }
     // straight-line untyped pairs (calls into the image followed): the shared-graph checker
     // first; it fails fast on a branch it cannot follow
     let rust = o.infer == "rust" && o.cert.is_none();

@@ -150,12 +150,22 @@ def approxFinal (dec : Path → Tm → Option Bool) (X : Cert) (S : ASpec) : Seg
           S.outs.all fun A => approxOk S.rng S.dbl S.eps
             (nf (.ld (ldOfWidth S.w) L.mem A)) (nf (.ld (ldOfWidth S.w) R.mem A))))
 
+/-- The inputs in the checker's canonical form (the terms the symbolic states hold). -/
+def ASpec.normed (S : ASpec) : ASpec := { S with rng := S.rng.map fun p => (norm p.1, p.2) }
+
+theorem ASpec.normed_ok {ρ : Env} {S : ASpec} (h : RangesOk ρ S.dbl S.rng) : RangesOk ρ S.dbl S.normed.rng := by
+  intro p hp
+  simp only [ASpec.normed, List.mem_map] at hp
+  obtain ⟨q, hq, rfl⟩ := hp
+  obtain ⟨v, hv, hb⟩ := h q hq
+  exact ⟨v, by rw [norm_W]; exact hv, hb⟩
+
 /-- The checker: straight-line segments (no cuts), one entry memory, outputs over the entry
     registers. -/
 def checkWithA (dec : Path → Tm → Option Bool) (cL : Code) (DL : Dom) (eL : Word) (cR : Code)
     (DR : Dom) (eR : Word) (X : Cert) (S : ASpec) : Bool :=
   X.cuts.isEmpty && X.entryMemR == 0 && S.outs.all regOnly &&
-    checkWithChecks isa (decLem X.lemmas dec) (approxFinal (decLem X.lemmas dec) X S) (fun _ _ p => p)
+    checkWithChecks isa (decLem X.lemmas dec) (approxFinal (decLem X.lemmas dec) X S.normed) (fun _ _ p => p)
       cL DL cR DR X (entrySide eL) (X.rightEntry eR)
 
 def checkA (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) (X : Cert)
@@ -198,10 +208,10 @@ theorem checkWithA_sound {dec : Path → Tm → Option Bool} (hdec : DecSound de
     rw [e] at this
     exact ⟨this.1, this.2.1, this.2.2.1, this.2.2.2.1, mach.setPc_mem s eR, this.2.2.2.2.2⟩
   have hL := entrySide_rep (M := mach) isa.ra s eL hpc hent.live trivial
-  exact checkWith_sound_with (M := mach) (Inv := fun env => env.u = fpU ∧ RangesOk env S.dbl S.rng)
+  exact checkWith_sound_with (M := mach) (Inv := fun env => env.u = fpU ∧ RangesOk env S.dbl S.normed.rng)
     (Observation := ObsEq (obsOf X) S s) sym_sound hdec' hck
     (fun _ _ _ _ _ h => h) (fun C _ _ _ _ _ _ _ hC => by rw [hcuts] at hC; cases hC)
-    hctx hL hR rfl rfl (factsPath_holds hpre) ⟨rfl, hrng⟩
+    hctx hL hR rfl rfl (factsPath_holds hpre) ⟨rfl, ASpec.normed_ok hrng⟩
     (fun env a b path u v inv hpath checked ctx left right hpcab _ => by
       obtain ⟨hu, hr⟩ := inv
       simp only [approxFinal, Bool.and_eq_true, List.all_eq_true] at checked

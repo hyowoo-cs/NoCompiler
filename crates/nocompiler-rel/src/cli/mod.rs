@@ -637,7 +637,7 @@ pub(crate) fn prove_result(
     let field = |key| report.get(key).and_then(Value::as_str);
     match (code, field("verdict"), field("proof")) {
         (3, Some("sides"), _) => ("sides", 0),
-        (0, _, Some("partial" | "total" | "total-left")) => {
+        (0, _, Some("partial" | "total" | "total-left" | "approx-partial")) => {
             if require_kernel && field("mode") != Some("kernel") {
                 ("proof-mode-mismatch", 1)
             } else {

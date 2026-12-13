@@ -1,0 +1,295 @@
+//! Error-bounded equivalence of AArch64 floating-point code (`--approx`; docs/typed/fp-equivalence.md):
+//! the declared floating-point outputs (`--fp-out ADDR`: a float stored at an address over the
+//! entry registers) need only be finite and within the bound of each other, under the input ranges
+//! (`--fp-in TERM:BOUND`: `dJ`/`sJ`, the low lane of vector register `J`, or `[ADDR]`, the float in
+//! entry memory at `ADDR`; each a finite float with magnitude at most `BOUND`). Everything else is
+//! compared exactly. The theorem is `ISA.AArch64.Rel.Approx.ApproxEquiv`, by `checkA_sound`.
+//!
+//! First version: straight-line code (no cuts), binary64 unless `--fp32`.
+
+use serde_json::{Map, Value, json};
+use std::path::Path;
+
+use crate::equivalence::{Opts, Side};
+use nocompiler_proof::axioms::Evidence;
+
+/// The options of an approximate check.
+#[derive(Clone, Debug, Default)]
+pub struct ApproxArgs {
+    /// The absolute error bound.
+    pub eps: String,
+    pub outs: Vec<String>,
+    pub ins: Vec<String>,
+    pub fp32: bool,
+}
+
+const APPROX_EQUIV: &str = "RelCheck.approx_equiv";
+
+/// A non-negative rational as a Lean `Rat` term: `N`, `N/M`, a decimal (`0.25`, `1e-9`), or a power
+/// of two (`2^-30`, `2**-30`).
+pub fn rat(text: &str) -> Result<String, String> {
+    let t = text.trim();
+    let bad = || format!("{text}: a non-negative number expected (N, N/M, 1.5e-9, 2^-30)");
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    if let Some(e) = t.strip_prefix("2^").or_else(|| t.strip_prefix("2**")) {
+        let k: i64 = e.parse().map_err(|_| bad())?;
+        return Ok(format!("((2 : Rat) ^ ({k} : Int))"));
+    }
+    if let Some((n, d)) = t.split_once('/') {
+        if digits(n) && digits(d) && d.bytes().any(|b| b != b'0') {
+            return Ok(format!("(({n} : Rat) / {d})"));
+        }
+        return Err(bad());
+    }
+    let (mant, exp) = match t.split_once(['e', 'E']) {
+        Some((m, e)) => (m, e.parse::<i64>().map_err(|_| bad())?),
+        None => (t, 0),
+    };
+    let (ip, fp) = mant.split_once('.').unwrap_or((mant, ""));
+    if !(digits(ip) || ip.is_empty())
+        || !(digits(fp) || fp.is_empty())
+        || (ip.is_empty() && fp.is_empty())
+    {
+        return Err(bad());
+    }
+    let num = format!("{ip}{fp}");
+    let num = num.trim_start_matches('0');
+    let num = if num.is_empty() { "0" } else { num };
+    let e = exp - fp.len() as i64;
+    Ok(if e >= 0 {
+        format!("(({num} : Rat) * 10 ^ {e})")
+    } else {
+        format!("(({num} : Rat) / 10 ^ {})", -e)
+    })
+}
+
+fn addr(text: &str) -> Result<String, String> {
+    let t = crate::certificate::parse_expr(
+        text,
+        &std::collections::BTreeMap::new(),
+        nocompiler_typed::target::Target::Aarch64,
+    )
+    .map_err(|e| format!("{text}: {e}"))?;
+    Ok(crate::certificate::lean(&t))
+}
+
+/// An input term: `dJ`/`sJ` (`var (vS J 0)`, the lane the scalar operations read), or `[ADDR]`.
+fn input(text: &str, fp32: bool) -> Result<String, String> {
+    let t = text.trim();
+    if let Some(a) = t.strip_prefix('[').and_then(|r| r.strip_suffix(']')) {
+        let op = if fp32 { ".lwu" } else { ".ld" };
+        return Ok(format!("(Tm.ld {op} (.mvar 0) {})", addr(a)?));
+    }
+    let lane = t
+        .strip_prefix('d')
+        .filter(|_| !fp32)
+        .or_else(|| t.strip_prefix('s').filter(|_| fp32))
+        .and_then(|j| j.parse::<u32>().ok())
+        .filter(|&j| j < 32)
+        .ok_or(format!(
+            "--fp-in {text}: d0..d31 (s0..s31 with --fp32) or [ADDR] expected"
+        ))?;
+    if fp32 {
+        // the low 32 bits of the entry lane, as the scalar operations read them
+        Ok(format!(
+            "(Tm.rop .and (Tm.var {}) (.lit 0xffffffff))",
+            64 + 17 * lane + 1
+        ))
+    } else {
+        Ok(format!("(Tm.var {})", 64 + 17 * lane + 1))
+    }
+}
+
+/// The `ASpec` term.
+pub fn spec(a: &ApproxArgs) -> Result<String, String> {
+    if a.outs.is_empty() {
+        return Err("--approx: give the outputs with --fp-out ADDR".into());
+    }
+    let rng = a
+        .ins
+        .iter()
+        .map(|x| {
+            let (t, b) = x
+                .rsplit_once(':')
+                .ok_or(format!("--fp-in {x}: TERM:BOUND expected"))?;
+            Ok(format!("({}, {})", input(t, a.fp32)?, rat(b)?))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    let outs = a
+        .outs
+        .iter()
+        .map(|x| addr(x))
+        .collect::<Result<Vec<_>, String>>()?;
+    Ok(format!(
+        "{{ dbl := {}, rng := [{}], outs := [{}], eps := {} }}",
+        !a.fp32,
+        rng.join(", "),
+        outs.join(", "),
+        rat(&a.eps)?
+    ))
+}
+
+/// The approximate check: stage 1 runs `checkA` (compiled), stage 2 proves `ApproxEquiv`.
+#[allow(clippy::too_many_arguments)]
+pub fn run(
+    o: &Opts,
+    a: &ApproxArgs,
+    l: &Side,
+    r: &Side,
+    outs: &[u8],
+    zone: u64,
+    tmp: &Path,
+    res: &mut Map<String, Value>,
+) -> Result<u8, String> {
+    if super::typed(l, r) {
+        return Err("--approx: untyped pairs only for now".into());
+    }
+    res.insert("approx".into(), json!(true));
+    res.insert("zone".into(), json!(zone));
+    let spec = match spec(a) {
+        Ok(s) => s,
+        Err(e) => {
+            res.insert("verdict".into(), json!("cert-error"));
+            res.insert("error".into(), json!(e));
+            return Ok(2);
+        }
+    };
+    let mut pre = Vec::new();
+    for p in &o.pre {
+        pre.push(if p.trim_start().starts_with('(') {
+            p.clone()
+        } else {
+            addr(p).map_err(|e| format!("--pre {e}"))?
+        });
+    }
+    let outs_l = outs
+        .iter()
+        .map(|x| x.to_string())
+        .collect::<Vec<_>>()
+        .join(", ");
+    let cert = format!(
+        "{{ outs := [{outs_l}], zone := {zone}, pre := [{}] }}",
+        pre.join(", ")
+    );
+    let (chk, snd, table) = if o.kernel {
+        (
+            "ISA.AArch64.Rel.Approx.checkAV",
+            "ISA.AArch64.Rel.Approx.checkAV_sound rel_ok tab_ok",
+            true,
+        )
+    } else {
+        (
+            "ISA.AArch64.Rel.Approx.checkA",
+            "ISA.AArch64.Rel.Approx.checkA_sound rel_ok",
+            false,
+        )
+    };
+    let header = format!(
+        "import NoCompiler.ISA.AArch64.Rel.Approx\n{}def spec : ISA.AArch64.Rel.Approx.ASpec := {spec}\n",
+        super::header(l, r)
+    );
+    let stage1 = format!(
+        "{header}def cert0 : Cert := {cert}
+#eval show IO Unit from do
+  let X := if {table} then ISA.AArch64.Rel.withTable codeL DL eL codeR DR eR cert0 else cert0
+  IO.println s!\"REL verdict {{ISA.AArch64.Rel.Approx.checkA codeL DL eL codeR DR eR X spec}}\"
+  IO.println s!\"REL cert {{X.toLean}}\"
+  IO.println \"REL end\"
+end RelCheck
+"
+    );
+    let f1 = tmp.join("Approx1.lean");
+    std::fs::write(&f1, &stage1).map_err(|e| e.to_string())?;
+    let lr = crate::equivalence::run_lean(&f1, true, None);
+    res.insert("infer_seconds".into(), json!(lr.secs));
+    let Some(verdict) = crate::equivalence::rel_line(&lr.out, "verdict") else {
+        res.insert("verdict".into(), json!("lean-error"));
+        res.insert(
+            "error".into(),
+            json!(crate::equivalence::lean_diagnostic(&lr.out)),
+        );
+        return Ok(2);
+    };
+    let ok = verdict.trim() == "true";
+    res.insert(
+        "verdict".into(),
+        json!(if ok { "accept" } else { "reject" }),
+    );
+    if !ok || !o.proves() {
+        return Ok(if ok { 0 } else { 1 });
+    }
+    let cert = crate::equivalence::rel_cert(&lr.out).ok_or("no certificate printed")?;
+    let mut thms = if o.kernel {
+        String::new()
+    } else {
+        "set_option nocompiler.native true\n".to_string()
+    };
+    if o.kernel {
+        let (main, ents) = crate::equivalence::split_table(&cert)?;
+        for (k, e) in ents.iter().enumerate() {
+            thms += &format!("def ref_{k} : List (Tm × Bool) × List Logic.Cert := {e}\n");
+        }
+        thms += &format!(
+            "\ndef cert : Cert := {main}\n\ntheorem tab_ok : TableOk cert.table := by nocompiler_table\n"
+        );
+    } else {
+        thms += &format!("@[irreducible] def cert : Cert := {cert}\n\n");
+    }
+    thms += &format!(
+        "theorem rel_ok : {chk} codeL DL eL codeR DR eR cert spec = true := by nocompiler_kernel\n\
+         /-- Any two finished runs from the same entry state whose declared inputs are finite floats\n    \
+         within their bounds end alike, except that each declared output need only be a finite float\n    \
+         within `spec.eps` of the other side's. -/\n\
+         theorem approx_equiv : ISA.AArch64.Rel.Approx.ApproxEquiv codeL DL eL codeR DR eR\n    \
+         (ISA.AArch64.Rel.Pre cert) (ISA.AArch64.Rel.obsOf cert) spec := {snd}\n"
+    );
+    let module = format!("{header}{thms}\nend RelCheck\n");
+    let f2 = tmp.join("Stage2.lean");
+    let evidence = Evidence {
+        theorem: APPROX_EQUIV,
+        policy: crate::equivalence::relational_policy(o.kernel),
+    };
+    std::fs::write(&f2, evidence.module(&module)).map_err(|e| e.to_string())?;
+    let lr = crate::equivalence::run_lean(&f2, !o.kernel, None);
+    res.insert("kernel_seconds".into(), json!(lr.secs));
+    let errs = crate::equivalence::errors(&lr.out);
+    let axs = evidence.report(&lr).filter(|a| !a.is_empty());
+    res.insert(
+        "mode".into(),
+        json!(if o.kernel { "kernel" } else { "native" }),
+    );
+    let mut ax_list = axs.clone().unwrap_or_default();
+    ax_list.sort();
+    ax_list.dedup();
+    res.insert("axioms".into(), json!(ax_list));
+    let good = evidence.accepts(&lr, axs.as_deref()) && errs.is_empty();
+    res.insert(
+        "proof".into(),
+        json!(if good { "approx-partial" } else { "failed" }),
+    );
+    res.insert("module".into(), json!(f2.to_string_lossy()));
+    if let Some(e) = errs.first() {
+        res.insert("error".into(), json!(e));
+    }
+    Ok(if good {
+        0
+    } else {
+        crate::equivalence::record_proof_failure(res, &lr, axs.as_deref())
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rat;
+
+    #[test]
+    fn rationals() {
+        assert_eq!(rat("1e-9").unwrap(), "((1 : Rat) / 10 ^ 9)");
+        assert_eq!(rat("0.25").unwrap(), "((25 : Rat) / 10 ^ 2)");
+        assert_eq!(rat("1024").unwrap(), "((1024 : Rat) * 10 ^ 0)");
+        assert_eq!(rat("3/4").unwrap(), "((3 : Rat) / 4)");
+        assert_eq!(rat("2^-30").unwrap(), "((2 : Rat) ^ (-30 : Int))");
+        assert!(rat("-1").is_err());
+        assert!(rat("x").is_err());
+    }
+}

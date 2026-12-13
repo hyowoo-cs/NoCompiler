@@ -191,6 +191,19 @@ pub struct FunctionOptions {
     /// Select the architecture of the assembly pair.
     #[arg(long, value_parser = proof_target)]
     target: Option<Target>,
+    /// AArch64: error-bounded equivalence; the declared floating-point outputs (--fp-out) may
+    /// differ by at most EPS (N, N/M, 1e-9, 2^-30), everything else stays exact.
+    #[arg(long, value_name = "EPS")]
+    approx: Option<String>,
+    /// With --approx: the address of a floating-point output, over the entry registers (repeatable).
+    #[arg(long, value_name = "ADDR")]
+    fp_out: Vec<String>,
+    /// With --approx: an input and the bound of its magnitude, `dJ:B` or `[ADDR]:B` (repeatable).
+    #[arg(long, value_name = "TERM:BOUND")]
+    fp_in: Vec<String>,
+    /// With --approx: binary32 values instead of binary64.
+    #[arg(long)]
+    fp32: bool,
 }
 
 /// Developer overrides (hidden): the per-stage budgets, the path checker's mode, and the
@@ -266,6 +279,7 @@ impl FunctionOptions {
             ("--no-sty", self.no_sty),
             ("--no-cap", self.no_cap),
             ("--target", self.target.is_some()),
+            ("--approx", self.approx.is_some()),
         ]
         .into_iter()
         .find_map(|(n, on)| on.then_some(n))
@@ -412,6 +426,12 @@ impl EquivArgs {
             sides: d.sides,
             target: f.target.map(|t| t.as_str().to_owned()),
             replacement: false,
+            approx: f.approx.map(|eps| crate::isa::aarch64::approx::ApproxArgs {
+                eps,
+                outs: f.fp_out,
+                ins: f.fp_in,
+                fp32: f.fp32,
+            }),
         };
         let (mut report, code) = prove_functions(&o, f.target);
         let (status, code) = cli::prove_result(&report, code, o.proves(), o.kernel);

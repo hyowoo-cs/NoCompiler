@@ -47,7 +47,7 @@ run() {
     v=$(printf '%s' "$j" | jq -r '.verdict // "none"' 2> /dev/null)
     p=$(printf '%s' "$j" | jq -r '.proof // "-"' 2> /dev/null)
     local got=$v
-    if [ "$v" = accept ] && [ "$p" != partial ] && [ "$p" != total ] && [ "$p" != total-left ]; then got="accept-unproved"; fi
+    if [ "$v" = accept ] && [ "$p" != partial ] && [ "$p" != total ] && [ "$p" != total-left ] && [ "$p" != approx-partial ]; then got="accept-unproved"; fi
     if [ "$got" = "$expect" ]; then
         ok=$((ok + 1))
         echo "ok   $name: $got ($p, $((SECONDS - t0)) s)"
@@ -136,6 +136,14 @@ run accept fp_O0.s:dbl fp_O2.s:dbl --outs "" --pre "x0 + 8 <=u sp - 32 || sp <=u
 run reject fp_contract.s:axpy3 fp_O2.s:axpy3 --outs ""
 run reject fp_swap.s:axpy3 fp_O2.s:axpy3 --outs ""
 run reject fp_O2.s:sel fp_O2.s:axpy3 --outs ""
+# error-bounded (`--approx`): FMA contraction within 1e-9 of mul+add for inputs of magnitude at
+# most 1024 (worst case about 3.5e-10); a tighter bound, missing input ranges and another function
+# are rejected
+FPIN=(--fp-in d0:1024 --fp-in "[x1+8*x2+8]:1024" --fp-in "[x1+16*x2]:1024")
+run accept fp_contract.s:axpy3 fp_O2.s:axpy3 --outs "" --approx 1e-9 --fp-out x0 "${FPIN[@]}"
+run reject fp_contract.s:axpy3 fp_O2.s:axpy3 --outs "" --approx 1e-12 --fp-out x0 "${FPIN[@]}"
+run reject fp_contract.s:axpy3 fp_O2.s:axpy3 --outs "" --approx 1e-9 --fp-out x0 --fp-in d0:1024
+run reject fp_O2.s:sel fp_O2.s:axpy3 --outs "" --approx 1e-9 --fp-out x0 "${FPIN[@]}"
 cd "$ROOT/examples/equivalence/a64" || exit 2
 
 echo "a64: $ok ok, $bad failed"

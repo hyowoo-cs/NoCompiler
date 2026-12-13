@@ -121,6 +121,7 @@ A candidate built as a relocatable object (`conv/scripts/build-obj.sh`: no C ext
 | AArch64 ELF pair with a certificate module | `RelCheck.deployed_l4` | `verified-l4` |
 | Thumb-2 firmware pair | `RelCheck.deployed_l4` | `verified-l4` |
 | two RV64 ELF files, `--in-place` | `RelCheck.deployed_equiv` | `verified-l2` |
+| two AArch64/RV64 ELF files, several functions, `--in-place` | `RelCheck.deployed_equiv` per function, `RelCheck.in_place` over the union | `verified-l2` |
 | two assembly functions | region theorem only | `verified-replacement` |
 
 ```
@@ -128,6 +129,7 @@ nocompiler equiv prove ORIG.elf CAND.s[:FN] --function FUNC [--name NAME] [--kee
 nocompiler equiv prove ORIG.elf CAND.s[:FN] --function 0xSTART:0xEND
 nocompiler equiv prove ORIG.elf C1.s,C2.s --function F1,F2 [--region-proof F1=Module.theorem]
 nocompiler equiv prove ORIG.elf CAND.elf --function FUNC [--in-place]
+nocompiler equiv prove ORIG.so PATCHED.so --function F,G --in-place [--cert F=F.rel,G=G.rel] [--strategy F=path]
 nocompiler equiv prove ORIG.elf CAND.elf --certificate MODULE
 nocompiler proof export … --modules   # the same modules, not built: no theorem
 ```

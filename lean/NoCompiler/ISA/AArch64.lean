@@ -76,6 +76,7 @@ import NoCompiler.ISA.AArch64.Rel.SoundVecInt
 import NoCompiler.ISA.AArch64.Rel.SoundVecMove
 import NoCompiler.ISA.AArch64.Rel.SoundVecOps
 import NoCompiler.ISA.AArch64.Rel.SoundVecShift
+import NoCompiler.ISA.AArch64.Rel.Placed
 import NoCompiler.ISA.AArch64.Rel.Spec
 import NoCompiler.ISA.AArch64.Rel.VecDefs
 import NoCompiler.ISA.AArch64.Rel.VecExec

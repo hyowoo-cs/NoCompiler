@@ -182,9 +182,11 @@ pub struct FunctionOptions {
     /// After a rejection with an open goal, assume it and check again, up to N times (default 0).
     #[arg(long)]
     goal_rounds: Option<u32>,
-    /// Which checker runs (default auto).
-    #[arg(long, value_enum)]
-    strategy: Option<Strategy>,
+    /// Which checker runs (default auto). With several functions in place (`ORIG PATCHED
+    /// --function F,G --in-place`), `F=STRATEGY[,G=…]` per function; `--cert` and `--lemmas`
+    /// take `F=FILE[,G=…]` there too.
+    #[arg(long, value_name = "STRATEGY", value_parser = crate::deployment::inplace_multi::strategy_arg)]
+    strategy: Option<String>,
     /// Omit the typed checker's unary facts at cuts (RV64 STy, AArch64 point types).
     #[arg(long)]
     no_sty: bool,
@@ -299,9 +301,15 @@ impl EquivArgs {
         if !program {
             return Ok(Route::Functions);
         }
+        // two linked ELF files (`ORIG.elf:F PATCHED.elf:F`): the level-1 proof of the two functions
+        // takes `--lemmas` and `--strategy` as for two functions
+        // (also a candidate placed in a shared library, `--patched`)
+        let elf_pair = crate::deployment::image::is_elf_pair(&self.orig, &self.cand)
+            || self.replacement.patched.is_some();
         let only = self
             .functions
             .first_given()
+            .filter(|f| !(elf_pair && matches!(*f, "--lemmas" | "--strategy")))
             .or_else(|| self.dev.first_function_only());
         if let Some(flag) = only {
             return Err(format!(
@@ -336,6 +344,8 @@ impl EquivArgs {
                     property: self.property,
                     infer: self.infer.map(Inference::as_str).map(Into::into),
                     cert: self.cert,
+                    lemmas: self.functions.lemmas,
+                    strategy: self.functions.strategy,
                     opts: self.replacement,
                 }
                 .run()
@@ -405,7 +415,11 @@ impl EquivArgs {
             goal_rounds: f.goal_rounds.unwrap_or(0),
             kernel: d.kernel || nocompiler_proof::axioms::kernel_only(),
             require_typed: d.require_typed,
-            strategy: f.strategy.unwrap_or(Strategy::Auto),
+            strategy: match crate::deployment::inplace_multi::plain_strategy(f.strategy.as_deref())
+            {
+                Ok(s) => s.unwrap_or(Strategy::Auto),
+                Err(e) => return usage(e),
+            },
             cert: self.cert,
             mode,
             infer: self.infer.map_or("", Inference::as_str).into(),

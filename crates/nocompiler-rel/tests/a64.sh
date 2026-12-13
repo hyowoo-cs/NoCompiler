@@ -216,6 +216,10 @@ run accept fp_loop_off.s:dotn fp_vloop.s:dotv --outs "" --approx 1e-9 "${VDOT[@]
 run reject fp_loop_off.s:dotn fp_vloop.s:dotv --outs "" --approx 1e-10 "${VDOT[@]}"
 run accept fp_loop_off.s:sumn fp_vloop.s:sumv --outs "" --approx 1e-6 --fp-out x0 --fp-trip x2:1000 \
     --fp-array x1:1 --fp-lanes 1:2
+# binary32 lanes at the cut: a .4s and a .2s accumulator (two lanes per 64-bit half)
+run accept fp_loop_off.s:dotnf fp_vloop.s:dotvf --outs "" --fp32 --approx 0.2 "${DOT[@]}" --fp-lanes 1:4
+run reject fp_loop_off.s:dotnf fp_vloop.s:dotvf --outs "" --fp32 --approx 0.05 "${DOT[@]}" --fp-lanes 1:4
+run accept fp_loop_off.s:dotnf fp_vloop.s:dotv2f --outs "" --fp32 --approx 0.2 "${DOT[@]}" --fp-lanes 1:2
 cd "$ROOT/examples/equivalence/a64" || exit 2
 
 echo "a64: $ok ok, $bad failed"

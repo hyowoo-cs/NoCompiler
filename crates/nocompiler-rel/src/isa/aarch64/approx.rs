@@ -42,15 +42,14 @@ fn lanes(a: &ApproxArgs) -> Result<(u32, u32), String> {
         x.trim()
             .parse::<u32>()
             .ok()
-            .filter(|&k| k == 1 || k == 2)
-            .ok_or(format!("--fp-lanes {t}: 1 or 2 lanes per side"))
+            .filter(|&k| k == 1 || k == 2 || (k == 4 && a.fp32))
+            .ok_or(format!(
+                "--fp-lanes {t}: 1 or 2 lanes per side (4 with --fp32: a .4s register)"
+            ))
     };
     let (l, r) = (p(l)?, p(r)?);
     if l != 1 && r != 1 {
         return Err(format!("--fp-lanes {t}: one side has one lane"));
-    }
-    if (l != 1 || r != 1) && a.fp32 {
-        return Err("--fp-lanes: 64-bit lanes only (not with --fp32)".into());
     }
     Ok((l, r))
 }
@@ -281,8 +280,8 @@ pub fn run(
             addr(p).map_err(|e| format!("--pre {e}"))?
         });
     }
-    // two elements per iteration: the trip count at most N (as in the loop's `ALoop.Pre`, for
-    // the vector side's signed exit test) and even
+    // several elements per iteration: the trip count at most N (as in the loop's `ALoop.Pre`,
+    // for the vector side's signed exit test) and a multiple of the lanes
     let (ll, lr) = lanes(a).unwrap_or((1, 1));
     if ll != lr {
         if let Some(t) = &a.trip {
@@ -291,7 +290,8 @@ pub fn run(
                 let n: u64 = n.trim().parse().map_err(|_| format!("--fp-trip {t}"))?;
                 pre.push(format!("(Tm.bnot (Tm.br .bltu (Tm.lit {n}) (Tm.var {r})))"));
                 pre.push(format!(
-                    "(Tm.br .beq (Tm.rop .and (Tm.var {r}) (Tm.lit 1)) (Tm.lit 0))"
+                    "(Tm.br .beq (Tm.rop .and (Tm.var {r}) (Tm.lit {})) (Tm.lit 0))",
+                    ll.max(lr) - 1
                 ));
             }
         }

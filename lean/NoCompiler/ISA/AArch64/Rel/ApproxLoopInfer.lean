@@ -18,8 +18,9 @@ open NoCompiler.Rel NoCompiler.Rel.Gen NoCompiler.FP
 structure LoopReq where
   /-- The vector register holding the accumulator. -/
   acc : Nat := 0
-  /-- The accumulator's 64-bit lanes on each side (`1`: the low lane; `2`: a `.2d` register,
-      one element per lane per iteration, the other side's loop run twice per iteration). -/
+  /-- The accumulator's lanes on each side (`1`: the low lane; `2`: a `.2d` (binary32: `.2s`)
+      register, `4`: a `.4s` one, one element per lane per iteration, the other side's loop run
+      as many times per iteration). -/
   lanesL : Nat := 1
   lanesR : Nat := 1
 
@@ -58,8 +59,8 @@ def stepPins (X : Cert) (C : Cut) (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) 
     difference's. -/
 def growth (S : AFull) (L : ALoop) (C : Cut) (θ : Nat → Option Tm) : Option (Rat × Rat × Rat) := do
   let R := loopRng S L C
-  let lA ← lanesOf θ L.as
-  let lB ← lanesOf θ L.bs
+  let lA ← lanesOf S.dbl θ L.as
+  let lB ← lanesOf S.dbl θ L.bs
   let (_, gA, eA) ← lanesB R S.dbl lA
   let (_, gB, eB) ← lanesB R S.dbl lB
   let u : Rat := L.u
@@ -101,8 +102,13 @@ def approxLoop (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (S : ASp
     pure (pl, pr)
   let fresh := fun (used : List Nat) (k : Nat) =>
     (List.range k).foldl (fun (acc : List Nat) _ => acc ++ [freshVar (used ++ acc)]) []
-  let as := fresh C.vars R.lanesL
-  let bs := fresh (C.vars ++ as) R.lanesR
+  -- a variable per 64-bit half of the accumulator; binary32 lanes two per half (`accT`)
+  let halves := fun (n : Nat) => if S.dbl || n = 1 then n else (n + 1) / 2
+  let items := fun (vs : List Nat) (n : Nat) =>
+    if S.dbl || n = 1 then vs.map (fun v => ((v, 0) : Nat × Nat))
+    else (List.range n).filterMap fun i => vs[i / 2]?.map (·, i % 2 + 1)
+  let as := fresh C.vars (halves R.lanesL)
+  let bs := fresh (C.vars ++ as) (halves R.lanesR)
   let u := max R.lanesL R.lanesR
   if sp.mul % u != 0 then throw s!"the trip count is not specified a multiple of {u}"
   let slot := 64 + 17 * R.acc + 1
@@ -114,7 +120,8 @@ def approxLoop (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (S : ASp
   let C' : Cut := { C with
     vars := C.vars ++ as ++ bs, xregsL := xl, xregsR := xr, facts := C.facts ++ [live] ++ par }
   let X' : Cert := { X with cuts := [C'] }
-  let H0 : AHint := { ptrs := ptrs, c := c, as := as, bs := bs, u := u, m := 0, d := 0 }
+  let H0 : AHint := { ptrs := ptrs, c := c, as := items as R.lanesL, bs := items bs R.lanesR, u := u,
+                      m := 0, d := 0 }
   let L0 := sp.withHint H0
   let F := S.toF
   let ps := stepPins X' C' cL DL cR DR

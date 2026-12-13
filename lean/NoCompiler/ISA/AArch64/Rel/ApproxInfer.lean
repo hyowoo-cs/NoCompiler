@@ -170,6 +170,7 @@ def infer (rng : List (Tm × Rat)) (dbl : Bool) : Tm → Option (Rat × Rat)
         | _, _, _ => none
       else leafB rng (.uf k a b c)
     | none => leafB rng (.uf k a b c)
+  | .lit w => match valW dbl w with | some v => some (v.abs, 0) | none => none
   | t => leafB rng t
 
 /-! ## Soundness of the inference -/
@@ -388,6 +389,18 @@ theorem infer_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Rat)} (hr : Range
         · cases h
       · exact leafB_sound hr h (by simp [exT, hop, *])
     · exact leafB_sound hr h (by simp [exT, *])
+  case lit w =>
+    intro bnd h
+    simp only [infer] at h
+    split at h
+    · rename_i v hv
+      cases h
+      have hv' : valW dbl ((Tm.lit w).W ρ) = some v := hv
+      have hx : exT ρ dbl (.lit w) = v := by simp only [exT, leafV, hv', Option.getD_some]
+      refine ⟨v, hv', ?_, ?_, Rat.le_refl⟩
+      · rw [hx]; exact Rat.le_refl
+      · rw [hx, Rat.sub_self]; show (0 : Rat).abs ≤ 0; decide
+    · cases h
   all_goals
     intro bnd h
     exact leafB_sound hr (by simpa [infer] using h) (by simp [exT])
@@ -648,5 +661,131 @@ theorem approxOk_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Rat)} {ε : Ra
     have := of_decide_eq_true hi
     grind
   · cases hi
+
+/-! ## A leaf carried through a loop
+
+An accumulator `a` (the value a loop's cut holds) enters an iteration's result linearly: the
+result's exact value is `a` plus the rest of its monomials (`restOf`). Two sides whose rests
+agree differ, exactly, by their accumulators' difference. -/
+
+/-- `t`'s canonical monomials with the leaf `a` (coefficient 1) taken out. -/
+def restOf (dbl : Bool) (a t : Tm) : Option (List Mono) :=
+  let p := canon (monos dbl t)
+  if p.contains (1, [a]) then some (p.erase (1, [a])) else none
+
+theorem restOf_sound {ρ : Env} {dbl : Bool} {a t : Tm} {r : List Mono} (h : restOf dbl a t = some r) :
+    exT ρ dbl t = leafV ρ dbl a + polyV ρ dbl r := by
+  unfold restOf at h
+  simp only at h
+  split at h
+  · cases h
+    rename_i hc
+    have hp := List.perm_cons_erase (List.contains_iff_mem.1 hc)
+    rw [← monos_sound, ← polyV_canon, polyV_perm ρ dbl hp]
+    simp [polyV, monoV, prodL]
+  · cases h
+
+/-- A bound on a product of leaves, from their declared ranges. -/
+def prodB (rng : List (Tm × Rat)) : List Tm → Option Rat
+  | [] => some 1
+  | t :: l =>
+    match leafB rng t, prodB rng l with
+    | some b, some p => some (b.1 * p)
+    | _, _ => none
+
+/-- A bound on a sum of monomials. -/
+def polyB (rng : List (Tm × Rat)) : List Mono → Option Rat
+  | [] => some 0
+  | m :: p =>
+    match prodB rng m.2, polyB rng p with
+    | some x, some y => some ((m.1 : Rat).abs * x + y)
+    | _, _ => none
+
+theorem leafB_abs {ρ : Env} {dbl : Bool} {rng : List (Tm × Rat)} {t : Tm} {b : Rat × Rat}
+    (hr : RangesOk ρ dbl rng) (h : leafB rng t = some b) : (leafV ρ dbl t).abs ≤ b.1 ∧ 0 ≤ b.1 := by
+  unfold leafB at h
+  split at h
+  · rename_i p hp
+    split at h
+    · rename_i h0
+      cases h
+      have hm := List.mem_of_find?_eq_some hp
+      have he := List.find?_some hp
+      simp only [beq_iff_eq] at he
+      obtain ⟨v, hv, hb⟩ := hr p hm
+      rw [he] at hv
+      exact ⟨by rw [leafV, hv]; exact hb, h0⟩
+    · cases h
+  · cases h
+
+theorem prodB_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Rat)} (hr : RangesOk ρ dbl rng) :
+    ∀ (l : List Tm) {x : Rat}, prodB rng l = some x → (prodL ρ dbl l).abs ≤ x ∧ 0 ≤ x
+  | [], x, h => by
+    cases h; exact ⟨show (1 : Rat).abs ≤ 1 by decide, by decide⟩
+  | t :: l, x, h => by
+    unfold prodB at h
+    split at h
+    · rename_i b p hb hp
+      cases h
+      obtain ⟨h1, h2⟩ := leafB_abs hr hb
+      obtain ⟨h3, h4⟩ := prodB_sound hr l hp
+      refine ⟨?_, Rat.mul_nonneg h2 h4⟩
+      show (leafV ρ dbl t * prodL ρ dbl l).abs ≤ _
+      rw [abs_mul']
+      exact mul_le_mul' h1 h3 (abs_nonneg' _) (abs_nonneg' _)
+    · cases h
+
+theorem polyB_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Rat)} (hr : RangesOk ρ dbl rng) :
+    ∀ (p : List Mono) {y : Rat}, polyB rng p = some y → (polyV ρ dbl p).abs ≤ y
+  | [], y, h => by cases h; show (0 : Rat).abs ≤ 0; decide
+  | m :: p, y, h => by
+    unfold polyB at h
+    split at h
+    · rename_i x z hx hz
+      cases h
+      obtain ⟨h1, _⟩ := prodB_sound hr m.2 hx
+      have h3 := polyB_sound hr p hz
+      show (monoV ρ dbl m + polyV ρ dbl p).abs ≤ _
+      have := abs_add_le (monoV ρ dbl m) (polyV ρ dbl p)
+      have hm : (monoV ρ dbl m).abs ≤ (m.1 : Rat).abs * x := by
+        unfold monoV; rw [abs_mul']; exact mul_le_mul_l h1 (abs_nonneg' _)
+      grind
+    · cases h
+
+/-- One iteration's growth: the result is the accumulator moved by at most the rest's bound
+    plus the inferred rounding error. -/
+theorem grow_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Rat)} (hr : RangesOk ρ dbl rng)
+    (hu : ρ.u = fpU) {a t : Tm} {r : List Mono} {bt : Rat × Rat} {x : Rat}
+    (hR : restOf dbl a t = some r) (hi : infer rng dbl t = some bt) (hb : polyB rng r = some x) :
+    ∃ v, valW dbl (t.W ρ) = some v ∧ (v - leafV ρ dbl a).abs ≤ x + bt.2 := by
+  obtain ⟨v, hv, -, he, -⟩ := infer_sound hr hu t hi
+  refine ⟨v, hv, ?_⟩
+  rw [restOf_sound hR] at he
+  have h1 := polyB_sound hr r hb
+  have := abs_add_le (v - (leafV ρ dbl a + polyV ρ dbl r)) (polyV ρ dbl r)
+  rw [show v - (leafV ρ dbl a + polyV ρ dbl r) + polyV ρ dbl r = v - leafV ρ dbl a by grind] at this
+  grind
+
+/-- Two sides with the same rest: their results differ by their accumulators' difference, up
+    to the two inferred errors. -/
+theorem pair_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Rat)} (hr : RangesOk ρ dbl rng)
+    (hu : ρ.u = fpU) {a b tL tR : Tm} {rL rR : List Mono} {bL bR : Rat × Rat}
+    (hL : restOf dbl a tL = some rL) (hR : restOf dbl b tR = some rR) (hp : rL.isPerm rR = true)
+    (iL : infer rng dbl tL = some bL) (iR : infer rng dbl tR = some bR) :
+    ∃ vL vR, valW dbl (tL.W ρ) = some vL ∧ valW dbl (tR.W ρ) = some vR ∧
+      (vL - vR).abs ≤ (leafV ρ dbl a - leafV ρ dbl b).abs + (bL.2 + bR.2) := by
+  obtain ⟨vL, hvL, -, heL, -⟩ := infer_sound hr hu tL iL
+  obtain ⟨vR, hvR, -, heR, -⟩ := infer_sound hr hu tR iR
+  refine ⟨vL, vR, hvL, hvR, ?_⟩
+  rw [restOf_sound hL] at heL
+  rw [restOf_sound hR, ← polyV_perm ρ dbl (List.isPerm_iff.1 hp)] at heR
+  have e : vL - vR = (vL - (leafV ρ dbl a + polyV ρ dbl rL)) + (leafV ρ dbl a - leafV ρ dbl b) +
+      -(vR - (leafV ρ dbl b + polyV ρ dbl rL)) := by grind
+  rw [e]
+  have t1 := abs_add_le ((vL - (leafV ρ dbl a + polyV ρ dbl rL)) + (leafV ρ dbl a - leafV ρ dbl b))
+    (-(vR - (leafV ρ dbl b + polyV ρ dbl rL)))
+  have t2 := abs_add_le (vL - (leafV ρ dbl a + polyV ρ dbl rL)) (leafV ρ dbl a - leafV ρ dbl b)
+  rw [abs_neg'] at t1
+  grind
 
 end NoCompiler.ISA.AArch64.Rel.Approx

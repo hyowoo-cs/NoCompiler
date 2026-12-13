@@ -19,3 +19,6 @@ clang "${F[@]}" -ffp-contract=off -O2 -S fp_reassoc.c -o fp_reassoc_O2.s
 clang "${F[@]}" -O2 -ffast-math -S fp_reassoc.c -o fp_reassoc_fast.s
 # fp_simd.c (`--approx`): scalar reductions against NEON lane / pairwise order
 clang "${F[@]}" -ffp-contract=off -O2 -fno-slp-vectorize -fno-vectorize -S fp_simd.c -o fp_simd.s
+# fp_loop.c (`--approx --fp-trip`): one reduction loop, fmul+fadd against fmadd
+clang "${F[@]}" -ffp-contract=off -O2 -S fp_loop.c -o fp_loop_off.s
+clang "${F[@]}" -ffp-contract=fast -O2 -S fp_loop.c -o fp_loop_fast.s

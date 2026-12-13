@@ -5,7 +5,8 @@
 //! entry memory at `ADDR`; each a finite float with magnitude at most `BOUND`). Everything else is
 //! compared exactly. The theorem is `ISA.AArch64.Rel.Approx.ApproxEquiv`, by `checkA_sound`.
 //!
-//! First version: straight-line code (no cuts), binary64 unless `--fp32`.
+//! Straight-line code, or one reduction loop (`--fp-trip xR:N`, `--fp-array xR:B`): the trip count
+//! is assumed at most N and the bound grows with it (`ALoop`). Binary64 unless `--fp32`.
 
 use serde_json::{Map, Value, json};
 use std::path::Path;
@@ -21,6 +22,12 @@ pub struct ApproxArgs {
     pub outs: Vec<String>,
     pub ins: Vec<String>,
     pub fp32: bool,
+    /// A reduction loop: trip-count register and its bound (`xR:N`).
+    pub trip: Option<String>,
+    /// The arrays it reads: base register and element bound (`xR:B`).
+    pub arrays: Vec<String>,
+    /// The accumulator's vector register.
+    pub acc: Option<u32>,
 }
 
 const APPROX_EQUIV: &str = "RelCheck.approx_equiv";
@@ -92,6 +99,51 @@ fn input(text: &str, fp32: bool) -> Result<String, String> {
         ))?;
     // the whole lane: the scalar operations read 64 bits and a binary32 one takes the low 32
     Ok(format!("(Tm.var {})", 64 + 17 * lane + 1))
+}
+
+/// A general register `xR` (R < 31) as `var R`.
+fn xreg(text: &str) -> Result<u32, String> {
+    text.trim()
+        .strip_prefix('x')
+        .and_then(|r| r.parse::<u32>().ok())
+        .filter(|&r| r < 31)
+        .ok_or(format!("{text}: x0..x30 expected"))
+}
+
+/// The `LoopReq` term, if a loop is declared.
+pub fn loop_req(a: &ApproxArgs) -> Result<Option<String>, String> {
+    let Some(t) = &a.trip else {
+        if !a.arrays.is_empty() || a.acc.is_some() {
+            return Err("--fp-array/--fp-acc need --fp-trip".into());
+        }
+        return Ok(None);
+    };
+    let (r, n) = t
+        .rsplit_once(':')
+        .ok_or(format!("--fp-trip {t}: xR:N expected"))?;
+    let n: u64 = n
+        .trim()
+        .parse()
+        .map_err(|_| format!("--fp-trip {t}: N a natural number"))?;
+    let arrs = a
+        .arrays
+        .iter()
+        .map(|x| {
+            let (b, bound) = x
+                .rsplit_once(':')
+                .ok_or(format!("--fp-array {x}: xR:BOUND expected"))?;
+            Ok(format!("(Tm.var {}, {})", xreg(b)?, rat(bound)?))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    let acc = a.acc.unwrap_or(0);
+    if acc >= 32 {
+        return Err("--fp-acc: 0..31 expected".into());
+    }
+    Ok(Some(format!(
+        "{{ N := {n}, n := Tm.var {}, arrs := [{}], acc := {acc} }}",
+        xreg(r)?,
+        arrs.join(", ")
+    )))
 }
 
 /// The `ASpec` term.
@@ -178,20 +230,56 @@ pub fn run(
             false,
         )
     };
+    let req = match loop_req(a) {
+        Ok(r) => r,
+        Err(e) => {
+            res.insert("verdict".into(), json!("cert-error"));
+            res.insert("error".into(), json!(e));
+            return Ok(2);
+        }
+    };
     let header = format!(
-        "import NoCompiler.ISA.AArch64.Rel.Approx\n{}def spec : ISA.AArch64.Rel.Approx.ASpec := {spec}\n",
+        "import NoCompiler.ISA.AArch64.Rel.ApproxLoopInfer\n{}",
         super::header(l, r)
     );
-    let stage1 = format!(
-        "{header}def cert0 : Cert := {cert}
+    let with_table = |x: &str| {
+        format!("if {table} then ISA.AArch64.Rel.withTable codeL DL eL codeR DR eR {x} else {x}")
+    };
+    let body = match &req {
+        // the exact inference's cut at the loop head, then the loop's hints (ApproxLoopInfer.lean)
+        Some(req) => format!(
+            "def req : ISA.AArch64.Rel.Approx.LoopReq := {req}
 #eval show IO Unit from do
-  let X := if {table} then ISA.AArch64.Rel.withTable codeL DL eL codeR DR eR cert0 else cert0
+  let X0 := ISA.AArch64.Rel.Approx.headCert codeL DL eL codeR DR eR
+    {{ outs := [{outs_l}], zone := {zone}, pre := [{pre}] }}
+  match ISA.AArch64.Rel.Approx.approxLoop codeL DL codeR DR X0 spec req with
+  | .ok (X1, S) =>
+    let X := {wt}
+    IO.println s!\"REL verdict {{ISA.AArch64.Rel.Approx.checkA codeL DL eL codeR DR eR X S}}\"
+    IO.println s!\"REL spec {{ISA.AArch64.Rel.Approx.ASpec.toLean S}}\"
+    IO.println s!\"REL cert {{X.toLean}}\"
+  | .error e =>
+    IO.println \"REL verdict false\"
+    IO.println s!\"REL why {{e}}\"
+    IO.println s!\"REL cert {{X0.toLean}}\"
+  IO.println \"REL end\"
+",
+            pre = pre.join(", "),
+            wt = with_table("X1"),
+        ),
+        None => format!(
+            "def cert0 : Cert := {cert}
+#eval show IO Unit from do
+  let X := {wt}
   IO.println s!\"REL verdict {{ISA.AArch64.Rel.Approx.checkA codeL DL eL codeR DR eR X spec}}\"
   IO.println s!\"REL cert {{X.toLean}}\"
   IO.println \"REL end\"
-end RelCheck
-"
-    );
+",
+            wt = with_table("cert0"),
+        ),
+    };
+    let stage1 =
+        format!("{header}def spec : ISA.AArch64.Rel.Approx.ASpec := {spec}\n{body}end RelCheck\n");
     let f1 = tmp.join("Approx1.lean");
     std::fs::write(&f1, &stage1).map_err(|e| e.to_string())?;
     let lr = crate::equivalence::run_lean(&f1, true, None);
@@ -205,6 +293,9 @@ end RelCheck
         return Ok(2);
     };
     let ok = verdict.trim() == "true";
+    if let Some(w) = crate::equivalence::rel_line(&lr.out, "why") {
+        res.insert("why".into(), json!(w.trim()));
+    }
     res.insert(
         "verdict".into(),
         json!(if ok { "accept" } else { "reject" }),
@@ -237,7 +328,13 @@ end RelCheck
          theorem approx_equiv : ISA.AArch64.Rel.Approx.ApproxEquiv codeL DL eL codeR DR eR\n    \
          (ISA.AArch64.Rel.Pre cert) (ISA.AArch64.Rel.obsOf cert) spec := {snd}\n"
     );
-    let module = format!("{header}{thms}\nend RelCheck\n");
+    let spec2 = match crate::equivalence::rel_line(&lr.out, "spec") {
+        Some(t) if req.is_some() => t.trim().to_string(),
+        _ => spec.clone(),
+    };
+    let module = format!(
+        "{header}def spec : ISA.AArch64.Rel.Approx.ASpec := {spec2}\n{thms}\nend RelCheck\n"
+    );
     let f2 = tmp.join("Stage2.lean");
     let evidence = Evidence {
         theorem: APPROX_EQUIV,

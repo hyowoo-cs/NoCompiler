@@ -204,6 +204,17 @@ pub struct FunctionOptions {
     /// With --approx: binary32 values instead of binary64.
     #[arg(long)]
     fp32: bool,
+    /// With --approx: a reduction loop; its trip-count register and the bound assumed on it,
+    /// `xR:N` (the error bound grows with N).
+    #[arg(long, value_name = "xR:N")]
+    fp_trip: Option<String>,
+    /// With --fp-trip: an array the loop reads, its base register and the bound of each of its
+    /// trip-count elements, `xR:B` (repeatable).
+    #[arg(long, value_name = "xR:BOUND")]
+    fp_array: Vec<String>,
+    /// With --fp-trip: the vector register holding the accumulator (default 0, `d0`/`s0`).
+    #[arg(long, value_name = "J")]
+    fp_acc: Option<u32>,
 }
 
 /// Developer overrides (hidden): the per-stage budgets, the path checker's mode, and the
@@ -431,6 +442,9 @@ impl EquivArgs {
                 outs: f.fp_out,
                 ins: f.fp_in,
                 fp32: f.fp32,
+                trip: f.fp_trip,
+                arrays: f.fp_array,
+                acc: f.fp_acc,
             }),
         };
         let (mut report, code) = prove_functions(&o, f.target);

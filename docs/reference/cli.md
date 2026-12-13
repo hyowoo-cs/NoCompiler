@@ -162,6 +162,9 @@ nocompiler equiv check examples/equivalence/sum.s examples/equivalence/sum_wrong
 | `--fp-out ADDR` | with `--approx`: the address of a floating-point output, over the entry registers (repeatable) |
 | `--fp-in TERM:B` | with `--approx`: an input (`d0`, `[x1+8]`) and the bound of its magnitude (repeatable) |
 | `--fp32` | with `--approx`: binary32 values (`s0`) instead of binary64 |
+| `--fp-trip xR:N` | with `--approx`: one reduction loop; its trip-count register, assumed at most `N` (the bound grows with `N`) |
+| `--fp-array xR:B` | with `--fp-trip`: an array the loop reads (base register), each element a finite float of magnitude at most `B` (repeatable) |
+| `--fp-acc J` | with `--fp-trip`: the vector register holding the accumulator (default 0) |
 | `--sext REGS`, `--range r:lo:hi` | sign-extended 32-bit arguments; signed entry ranges |
 | `--target riscv64\|aarch64\|thumb` | force the target (otherwise from the ELF or the source) |
 | `--keep DIR`, `--mem`, `--timeout` | keep generated files; limits (each checker stage gets a share of `--timeout`) |

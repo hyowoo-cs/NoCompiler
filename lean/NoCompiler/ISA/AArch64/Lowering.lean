@@ -44,6 +44,10 @@ def memoryBody : Arm64.Instr → Option (List Op)
   | .ldp w signed rt1 rt2 addr => some (loadPair w signed rt1 rt2 addr)
   | .stp w rt1 rt2 addr => some (storePair w rt1 rt2 addr)
   | .simdLd1r q size rn post rm vt => some (replicateLoad q size rn post rm vt)
+  | .simdLdSt1Single isLoad q post rm opcode sBit size rn vt =>
+    if isLoad && Arm64.validSimdLdSt1Single opcode sBit size then
+      some (laneLoad q opcode sBit size rn post rm vt)
+    else none
   | .ldrSimd sz v addr => some (vectorBlock false sz [v] addr)
   | .strSimd sz v addr => some (vectorBlock true sz [v] addr)
   | .ldpSimd sz v1 v2 addr => some (vectorBlock false sz [v1, v2] addr)
@@ -69,6 +73,10 @@ private def memoryEffects (i : Arm64.Instr) (s : Arm64.State) : Bool × List (Ev
     (pairOk s true size addr, [.wr ea size.bytes, .wr (ea + BitVec.ofNat 64 size.bytes) size.bytes])
   | .simdLd1r _ size rn _ _ _ =>
     let sz := Arm64.MemWidth.ofBits size
+    let ea := s.readReg64 rn
+    (Arm64.checkRegSPAligned s rn && s.mem.canRead ea sz.bytes, [.rd ea sz.bytes])
+  | .simdLdSt1Single _ _ _ _ opcode _ size rn _ =>
+    let sz := laneSize opcode size
     let ea := s.readReg64 rn
     (Arm64.checkRegSPAligned s rn && s.mem.canRead ea sz.bytes, [.rd ea sz.bytes])
   | .ldrSimd sz v addr =>
@@ -198,10 +206,32 @@ private theorem ld1r_status (s : Arm64.State) (q size rn post rm vt) :
     simp [hp, Arm64.State.setStatus]
   cases post <;> rfl
 
+private theorem lane_status (s : Arm64.State) (q post rm opcode sBit size rn vt)
+    (hv : Arm64.validSimdLdSt1Single opcode sBit size = true) :
+    (NoCompiler.ISA.AArch64.exec (.simdLdSt1Single true q post rm opcode sBit size rn vt) s).status = .Running ↔
+      s.status = .Running ∧
+        (memoryEffects (.simdLdSt1Single true q post rm opcode sBit size rn vt) s).1 = true := by
+  simp only [memoryEffects, NoCompiler.ISA.AArch64.exec, Arm64.execInstWithSvc, Bool.and_eq_true, hv,
+    Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  by_cases hsp : Arm64.checkRegSPAligned s rn = true <;> simp [hsp, Arm64.State.setStatus]
+  by_cases h1 : BitVec.extractLsb' 1 2 opcode = 0#2 <;>
+  by_cases h2 : BitVec.extractLsb' 1 2 opcode = 1#2 <;>
+  by_cases h3 : BitVec.extractLsb' 0 1 size = 0#1 <;>
+  simp (config := { decide := true }) only [laneSize, h1, h2, h3, beq_iff_eq, ↓reduceIte] <;>
+  · split <;> simp_all
+    all_goals (cases post <;> rfl)
+
 private theorem memory_status {i : Arm64.Instr} {ops : List Op}
     (hi : memoryBody i = some ops) (s : Arm64.State) :
     (NoCompiler.ISA.AArch64.exec i s).status = .Running ↔ s.status = .Running ∧ (memoryEffects i s).1 = true := by
   cases i <;> simp only [memoryBody] at hi <;> try contradiction
+  case simdLdSt1Single isLoad q post rm opcode sBit size rn vt =>
+    by_cases hc : (isLoad && Arm64.validSimdLdSt1Single opcode sBit size) = true
+    · simp only [hc, ↓reduceIte] at hi
+      simp only [Bool.and_eq_true] at hc
+      obtain ⟨rfl, hv⟩ := hc
+      exact lane_status s q post rm opcode sBit size rn vt hv
+    · simp [hc] at hi
   case ldrSimd => exact vectorInstr_status s false false _ _ 0 _
   case strSimd => exact vectorInstr_status s true false _ _ 0 _
   case ldpSimd => exact vectorInstr_status s false true _ _ _ _
@@ -222,6 +252,8 @@ private def faultingMemoryEvents (i : Arm64.Instr) (s : Arm64.State) : List (Ev 
     if Arm64.checkAddrSPAligned s addr then [.wr (NoCompiler.ISA.AArch64.ea s addr) size.bytes] else []
   | .simdLd1r _ size rn _ _ _ =>
     if Arm64.checkRegSPAligned s rn then [.rd (s.readReg64 rn) (Arm64.MemWidth.ofBits size).bytes] else []
+  | .simdLdSt1Single _ _ _ _ opcode _ size rn _ =>
+    if Arm64.checkRegSPAligned s rn then [.rd (s.readReg64 rn) (laneSize opcode size).bytes] else []
   | _ => []
 
 private theorem memory_run {i : Arm64.Instr} {ops : List Op} (hi : memoryBody i = some ops)
@@ -229,6 +261,14 @@ private theorem memory_run {i : Arm64.Instr} {ops : List Op} (hi : memoryBody i 
     MOp.run sem ops (view s) = if (memoryEffects i s).1 then
       (.ok (view (NoCompiler.ISA.AArch64.exec i s)), (memoryEffects i s).2) else (.fault, faultingMemoryEvents i s) := by
   cases i <;> simp only [memoryBody, Option.some.injEq] at hi <;> try contradiction
+  case simdLdSt1Single isLoad q post rm opcode sBit size rn vt =>
+    by_cases hc : (isLoad && Arm64.validSimdLdSt1Single opcode sBit size) = true
+    · simp only [hc, ↓reduceIte] at hi
+      simp only [Bool.and_eq_true] at hc
+      obtain ⟨rfl, hv⟩ := hc
+      cases hi
+      exact run_laneLoad s q opcode sBit size rn post rm vt hv
+    · simp [hc] at hi
   all_goals subst ops
   case ldrSimd => exact run_vectorInstr s false false _ _ 0 _
   case strSimd => exact run_vectorInstr s true false _ _ 0 _
@@ -245,6 +285,14 @@ private theorem memory_perm {i : Arm64.Instr} {ops : List Op} (hi : memoryBody i
     (s : Arm64.State) (P : Perm) :
     InstrOk P i s ↔ ∀ e ∈ (memoryEffects i s).2, e.allowedBy P := by
   cases i <;> simp only [memoryBody] at hi <;> try contradiction
+  case simdLdSt1Single isLoad q post rm opcode sBit size rn vt =>
+    by_cases hc : (isLoad && Arm64.validSimdLdSt1Single opcode sBit size) = true
+    · simp only [hc, ↓reduceIte] at hi
+      simp only [Bool.and_eq_true] at hc
+      obtain ⟨rfl, -⟩ := hc
+      simp only [memoryEffects, List.mem_singleton, laneSize_bytes]
+      exact ⟨fun hp _ he => he ▸ hp, fun hp => hp _ rfl⟩
+    · simp [hc] at hi
   case ldrSimd => exact vectorInstr_perm s P false false _ _ 0 _
   case strSimd => exact vectorInstr_perm s P true false _ _ 0 _
   case ldpSimd => exact vectorInstr_perm s P false true _ _ _ _

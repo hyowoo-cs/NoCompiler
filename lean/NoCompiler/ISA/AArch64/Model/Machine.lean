@@ -78,6 +78,14 @@ inductive Access
   | rd (a : Word) (n : Nat)
   | wr (a : Word) (n : Nat)
 
+/-- The bytes of a single-lane `ld1`/`st1`, as upstream's element size. -/
+def laneBytes (opcode : BitVec 3) (size : BitVec 2) : Nat :=
+  let opcHi := opcode.extractLsb' 1 2
+  if opcHi == 0#2 then 1
+  else if opcHi == 1#2 then 2
+  else if size.extractLsb' 0 1 == 0#1 then 4
+  else 8
+
 /-- The access of an instruction at state `s`. -/
 def access : Arm64.Instr → Arm64.State → Access
   | .ldr _ sz _ _ addr, s => .rd (ea s addr) sz.bytes
@@ -96,6 +104,8 @@ def access : Arm64.Instr → Arm64.State → Access
     if isLoad then .rd (s.readReg64 rn) (nregs * (Arm64.SimdMemSize.ofQ q).bytes)
     else .wr (s.readReg64 rn) (nregs * (Arm64.SimdMemSize.ofQ q).bytes)
   | .simdLd1r _ size rn _ _ _, s => .rd (s.readReg64 rn) (Arm64.MemWidth.ofBits size).bytes
+  -- `ld1` of one lane: upstream checks `[Xn, Xn + element bytes)` (`st1` of one lane is outside)
+  | .simdLdSt1Single true _ _ _ opcode _ size rn _, s => .rd (s.readReg64 rn) (laneBytes opcode size)
   | .adr .., _ | .addSubImm .., _ | .logicalImm .., _ | .moveWide .., _ | .bitfield .., _
   | .extr .., _ | .b _, _ | .bl _, _ | .bCond .., _ | .cbz .., _ | .tbz .., _ | .br _, _
   | .blr _, _ | .ret _, _ | .nop, _ | .logicalShift .., _ | .addSubShift .., _

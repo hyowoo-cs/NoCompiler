@@ -153,6 +153,7 @@ def checkVectorMemory (pc : Word) : Arm64.Instr → Bool
   | .ldpSimd sz v1 v2 _ => checkGroup false sz [v1, v2]
   | .stpSimd sz v1 v2 _ => checkGroup true sz [v1, v2]
   | .simdLd1r q size rn post rm vt => checkReplicate pc q size rn post rm vt
+  | .simdLdSt1Single true q post rm opcode sBit size rn vt => checkLaneLoad pc q opcode sBit size rn post rm vt
   | .simdLdSt1Multi load q _ n _ _ _ v =>
     checkGroup (!load) (Arm64.SimdMemSize.ofQ q) (adjacentRegs n v)
   | _ => true

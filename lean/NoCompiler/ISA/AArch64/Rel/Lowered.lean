@@ -220,6 +220,16 @@ private def replicate (q : FlowSide) (wide : Bool) (sz : Arm64.MemWidth) (vt : B
   (flowReg q src).map fun t =>
     { q with side := wrV q.side vt.toNat e (lowQ wide e fun _ => mskT e t) }
 
+/-- `ld1` of one lane: lane `idx` the loaded element, the others kept. -/
+private def insertLane (q : FlowSide) (sz : Arm64.MemWidth) (idx : Nat) (vt : BitVec 5)
+    (src : NoCompiler.ISA.AArch64.Lowering.Slot) : Option FlowSide :=
+  let e := sz.bytes * 8
+  if idx < 128 / e then
+    (flowReg q src).map fun t =>
+      let f : Nat → Tm := fun i => if i = idx then mskT e t else rdL q.side vt.toNat e i
+      { q with side := wrV q.side vt.toNat e f }
+  else none
+
 private def clearsTemp : Lowering.Opaque → Bool
   | .running | .pairPerm .. | .checkSpan .. => true
   | _ => false
@@ -242,6 +252,8 @@ private def flowStep (ld : LdOp → Tm → Tm → Tm) (q : FlowSide) : Lowering.
     if ds = [] ∧ srcs = (if wide then [.scratch, .pairSecond] else [.scratch]) then packHalves q wide vt else none
   | .opaque (.replicate wide sz vt) ds srcs =>
     if ds = [] then srcs.head?.bind (replicate q wide sz vt) else none
+  | .opaque (.insertLane sz idx vt) ds srcs =>
+    if ds = [] then srcs.head?.bind (insertLane q sz idx vt) else none
   | .opaque op ds _ =>
     if clearsTemp op && decide (ds = [.scratch]) then some (putTemp q .scratch none) else none
   | .guard _ => some q
@@ -786,6 +798,48 @@ private theorem replicate_sound {ρ : Env} {q q' : FlowSide} {m : MState 64 NoCo
     (show (m.reg src).toNat < 2 ^ 128 from
       Nat.lt_of_lt_of_le (m.reg src).isLt (Nat.pow_le_pow_right (by decide) (by decide)))]
 
+theorem laneN_setSimdLane {e : Nat} (he : okE e = true) (v elem : BitVec 128) {k i : Nat}
+    (hk : k < 128 / e) (hi : i < 128 / e) :
+    laneN (Arm64.setSimdLane v e k elem) e i =
+      if i = k then BitVec.ofNat 64 (elem.toNat % 2 ^ e) else laneN v e i := by
+  have hlt : e < 128 := by have := okE_le he; omega
+  have hmask : (elem <<< (k * e)) &&& (lmask e <<< (k * e)) = (elem &&& lmask e) <<< (k * e) := by
+    rw [BitVec.shiftLeft_and_distrib]
+  have hfit : ∀ j, e ≤ j → (elem &&& lmask e).getLsbD j = false := by
+    intro j hj; rw [BitVec.getLsbD_and, lmask_getLsbD hlt]; simp; omega
+  unfold Arm64.setSimdLane
+  simp only []
+  rw [show ((1#128 <<< e) - 1#128) = lmask e from rfl, hmask, laneN_ins _ _ he hk hi hfit]
+  split
+  · apply BitVec.eq_of_toNat_eq
+    simp only [laneN, Nat.mul_zero, Nat.pow_zero, Nat.div_one, BitVec.toNat_ofNat, BitVec.toNat_and,
+      lmask_toNat hlt, Nat.and_two_pow_sub_one_eq_mod, Nat.mod_mod]
+  · rfl
+
+private theorem insertLane_sound {ρ : Env} {q q' : FlowSide} {m : MState 64 NoCompiler.ISA.AArch64.Lowering.Slot Arm64.State}
+    (h : FlowRep ρ q m) (sz : Arm64.MemWidth) (idx : Nat) (vt : BitVec 5)
+    (src : NoCompiler.ISA.AArch64.Lowering.Slot) (checked : insertLane q sz idx vt src = some q') :
+    FlowRep ρ q' { m with aux := m.aux.writeVReg128 vt (Arm64.setSimdLane (m.aux.readVReg128 vt)
+      (sz.bytes * 8) idx ((m.reg src).zeroExtend 128)) } := by
+  simp only [insertLane] at checked
+  split at checked
+  · rename_i hk
+    simp only [Option.map_eq_some_iff] at checked
+    obtain ⟨term, ht, rfl⟩ := checked
+    have eok : okE (sz.bytes * 8) = true := by cases sz <;> decide
+    have elem := flowReg_sound h ht
+    simp only [BitVec.setWidth_eq] at elem
+    refine ⟨rep_wrV' h.1 vt eok ?_, h.2⟩
+    intro i hi
+    rw [laneN_setSimdLane eok _ _ hk hi]
+    split
+    · rw [mskT_W ρ (okE_le eok), elem]
+      simp only [BitVec.toNat_setWidth]
+      rw [Nat.mod_eq_of_lt (show (m.reg src).toNat < 2 ^ 128 from
+        Nat.lt_of_lt_of_le (m.reg src).isLt (Nat.pow_le_pow_right (by decide) (by decide)))]
+    · rw [rdL_W h.1.vrep vt.isLt eok hi, vreg_toNat]; rfl
+  · contradiction
+
 private theorem flow_sound (ρ : Env) (ld : LdOp → Tm → Tm → Tm)
     (hld : ∀ op m a, (ld op m a).eval ρ = (Tm.ld op m a).eval ρ) (hu : ρ.u = fpU) :
     NoCompiler.Rel.Symbolic.MicroOp.Symbolic.Sound (flow ld) Lowering.sem (fun t => t.B ρ) (FlowRep ρ) where
@@ -891,6 +945,19 @@ private theorem flow_sound (ρ : Env) (ld : LdOp → Tm → Tm → Tm)
           | nil => contradiction
           | cons src rest =>
             have repr := replicate_sound h wide sz vt src hflow
+            simp only [MOp.step, Lowering.sem, MState.setRegs, List.map_cons, List.headD_cons,
+              Prod.mk.injEq, Out.ok.injEq] at hstep
+            rcases hstep with ⟨rfl, _⟩
+            exact repr
+        · simp [empty] at hflow
+      case insertLane sz idx vt =>
+        change (if ds = [] then srcs.head?.bind (insertLane q sz idx vt) else none) = some q' at hflow
+        by_cases empty : ds = []
+        · subst ds
+          cases srcs with
+          | nil => contradiction
+          | cons src rest =>
+            have repr := insertLane_sound h sz idx vt src hflow
             simp only [MOp.step, Lowering.sem, MState.setRegs, List.map_cons, List.headD_cons,
               Prod.mk.injEq, Out.ok.injEq] at hstep
             rcases hstep with ⟨rfl, _⟩

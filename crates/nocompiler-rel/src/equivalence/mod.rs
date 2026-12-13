@@ -43,11 +43,6 @@ pub(crate) use nocompiler_typed::toolchain::{
     cflags_for, clang, env_or, lean_dir, link, run, set_setting, target_of, typed_command,
 };
 
-/// Without `--infer`, how many of the Rust proposer's certificates are checked before the Lean
-/// proposer takes over: a failing candidate costs a Houdini run in Lean, and the Lean proposer is
-/// often the one that succeeds when the first ones fail.
-pub(crate) const RUST_TRIES_BEFORE_LEAN: usize = 2;
-
 /// This program, for one of its own `equiv` subcommands (`path`, e.g. `["cert", "infer"]`):
 /// `nocompiler-rel PATH…` when run as that binary, `nocompiler equiv PATH…` when run as the
 /// unified `nocompiler`.

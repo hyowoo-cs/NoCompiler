@@ -284,12 +284,8 @@ pub fn general(
             k = o.kernel
         )
     } else if o.infer != "lean" {
-        // the Rust proposer (samples of the lifted code) by default; the Lean check decides, and
-        // when no Rust certificate checks the Lean proposer runs (`--infer rust`: no fallback)
-        let lean_infer = format!(
-            "ISA.Armv7EM.Rel.infer prof codeL DL eL codeR DR eR {outs_lean} {zone} {pre} {}",
-            o.kernel
-        );
+        // the Rust proposer (samples of the lifted code) by default; the Lean check decides (the
+        // Lean proposer only with `--infer lean`)
         let start = std::time::Instant::now();
         let proposed = crate::isa::armv7em::inference::propose(l, r, outs, zone);
         res.insert(
@@ -302,18 +298,14 @@ pub fn general(
                     "inference_failure".into(),
                     json!({"code": reason.code, "message": reason.message}),
                 );
-                if o.infer == "rust" {
-                    res.insert("inference".into(), json!("rust"));
-                    res.insert("candidates".into(), json!(0));
-                    res.insert("verdict".into(), json!("reject"));
-                    res.insert(
-                        "why".into(),
-                        json!([format!("no Rust certificate proposed: {}", reason.message)]),
-                    );
-                    return Ok(1);
-                }
-                res.insert("inference".into(), json!("lean"));
-                format!("let (X, ok) := {lean_infer}")
+                res.insert("inference".into(), json!("rust"));
+                res.insert("candidates".into(), json!(0));
+                res.insert("verdict".into(), json!("reject"));
+                res.insert(
+                    "why".into(),
+                    json!([format!("no Rust certificate proposed: {}", reason.message)]),
+                );
+                return Ok(1);
             }
             Ok(candidates) => {
                 res.insert("inference".into(), json!("rust"));
@@ -332,11 +324,6 @@ pub fn general(
                     .collect::<Result<Vec<_>, _>>()?;
                 res.insert("candidates".into(), json!(candidates.len()));
                 // (every candidate: their checks take seconds, the Lean search can take far longer)
-                let fallback = if o.infer == "rust" {
-                    "(XR, false)".to_string()
-                } else {
-                    lean_infer.clone()
-                };
                 format!(
                     "let candidates : List Cert := [{}]
   let prepare : Cert → Cert := {prepare}
@@ -345,12 +332,11 @@ pub fn general(
     let Y := ISA.Armv7EM.Rel.houdini prof (prepare cand) codeL DL eL codeR DR eR 8
     (Y, ISA.Armv7EM.Rel.check prof codeL DL eL codeR DR eR Y))
     (prepare {{ outs := [], zone := {zone} }}, false)
-  IO.println s!\"REL inference {{if okR then \"rust\" else \"{}\"}}\"
+  IO.println s!\"REL inference rust\"
   let (X, ok) := if okR then
       ((if {} then ISA.Armv7EM.Rel.withTable prof codeL DL eL codeR DR eR XR else XR), true)
-    else {fallback}",
+    else (XR, false)",
                     candidates.join(", "),
-                    if o.infer == "rust" { "rust" } else { "lean" },
                     o.kernel,
                 )
             }

@@ -791,8 +791,7 @@ pub(crate) fn general(
     }
 
     // stage 1
-    // the Lean proposer (`--infer lean`, and the fallback of the default when the Rust proposer
-    // finds no certificate that checks)
+    // the Lean proposer (`--infer lean` only: a rejection by the Rust proposers stays fast)
     let lean_make = || {
         let blocks = if o.paths { "false" } else { "true" };
         let table = if o.kernel { "true" } else { "false" };
@@ -800,8 +799,6 @@ pub(crate) fn general(
             "let (X, ok0, blk) := inferBlocks codeL DL eL codeR DR eR {outs_lean} {zone} {pre} {uni} {blocks} {table}\n  IO.println s!\"REL blocks {{blk}}\"\n  -- again with the goals proved by hand, logged (the goal export)\n  let ok := ok0 || chk X\n  let X := if ok && !ok0 && {table} then withTableH hand codeL DL eL codeR DR eR X else X"
         )
     };
-    // the default (no `--infer`) falls back to the Lean proposer; `--infer rust` does not
-    let fallback = o.infer.is_empty() && ez == 0;
     let make = if let Some(gv) = &given {
         // the signatures' entry facts are added; the table of refutations is built here
         with_a(gv)
@@ -885,13 +882,8 @@ pub(crate) fn general(
             })
             .collect();
         res.insert("candidates".into(), json!(cands.len()));
-        if cands.is_empty() && fallback {
-            res.insert("inference".into(), json!("lean"));
-            if !differs.is_empty() {
-                res.insert("rust_differs".into(), json!(differs));
-            }
-            lean_make()
-        } else if cands.is_empty() {
+        if cands.is_empty() {
+            res.insert("inference".into(), json!("rust"));
             // nothing to check: the sample runs disagree, or no alignment of the loops was found
             res.insert("verdict".into(), json!("reject"));
             let why = if differs.is_empty() {
@@ -906,10 +898,6 @@ pub(crate) fn general(
             return Ok(1);
         } else {
             res.insert("inference".into(), json!("rust"));
-            let mut cands = cands;
-            if fallback {
-                cands.truncate(crate::equivalence::RUST_TRIES_BEFORE_LEAN);
-            }
             // the entry facts given (`--pre`, `--sext`, `--range`) and the signatures' bounds join
             // each candidate's precondition and its cuts' facts, as in the Lean proposer
             // each candidate with the signatures' entry facts, the facts that are not inductive
@@ -923,15 +911,7 @@ pub(crate) fn general(
                 } else {
                     "  let X := X"
                 }
-            ) + &if fallback {
-                // no Rust certificate checks: the Lean proposer in the same job
-                format!(
-                    "\n  let rustOk := ok\n  let (X, ok) ← if ok then pure (X, ok) else do\n    {}\n    pure (X, ok)\n  IO.println s!\"REL inference {{if rustOk then \"rust\" else \"lean\"}}\"",
-                    lean_make().replace("\n  ", "\n    ")
-                )
-            } else {
-                String::new()
-            }
+            )
         }
     } else {
         if ez != 0 {

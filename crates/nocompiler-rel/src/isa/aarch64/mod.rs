@@ -495,7 +495,8 @@ pub fn general(
     res.insert("zone".into(), json!(zone));
     // straight-line untyped pairs (calls into the image followed): the shared-graph checker
     // first; it fails fast on a branch it cannot follow
-    // the Rust proposer by default (`--infer rust` alone: no Lean fallback; `--infer lean`: Lean only)
+    // the Rust proposers by default (the ported search, then the sampling candidates); the Lean
+    // proposer only with `--infer lean`
     let rust = o.infer != "lean" && o.cert.is_none();
     if matches!(o.strategy, Strategy::Auto | Strategy::Dag) && o.cert.is_none() && !typed(l, r) {
         if let Some(code) = dag(o, l, r, outs, zone, tmp, res)? {
@@ -586,8 +587,7 @@ pub fn general(
     }
     let pre = format!("(([{}] : List Tm) ++ {auto})", given_pre.join(", "));
     let pre_lean = format!("(([{}] : List Tm) ++ {auto})", lean_pre.join(", "));
-    // the Lean proposer (`--infer lean`, and the fallback of the default when no Rust
-    // certificate checks): a typed pair gets the types' unary facts at the cuts when `infer`
+    // the Lean proposer (`--infer lean`): a typed pair gets the types' unary facts at the cuts when `infer`
     // finds no certificate
     let lean_infer = format!(
         "{} codeL DL eL codeR DR eR {outs_lean} {zone} {pre_lean} {}",
@@ -669,18 +669,14 @@ pub fn general(
                     "inference_failure".into(),
                     json!({"code": reason.code, "message": reason.message}),
                 );
-                if o.infer == "rust" {
-                    res.insert("inference".into(), json!("rust"));
-                    res.insert("candidates".into(), json!(0));
-                    res.insert("verdict".into(), json!("reject"));
-                    res.insert(
-                        "why".into(),
-                        json!([format!("no Rust certificate proposed: {}", reason.message)]),
-                    );
-                    return Ok(1);
-                }
-                res.insert("inference".into(), json!("lean"));
-                format!("let (X, ok) := {lean_infer}")
+                res.insert("inference".into(), json!("rust"));
+                res.insert("candidates".into(), json!(0));
+                res.insert("verdict".into(), json!("reject"));
+                res.insert(
+                    "why".into(),
+                    json!([format!("no Rust certificate proposed: {}", reason.message)]),
+                );
+                return Ok(1);
             }
             Ok(candidates) => {
                 res.insert("inference".into(), json!("rust"));
@@ -698,15 +694,6 @@ pub fn general(
                     })
                     .collect::<Result<Vec<_>, _>>()?;
                 res.insert("candidates".into(), json!(candidates.len()));
-                let mut candidates = candidates;
-                if o.infer != "rust" {
-                    candidates.truncate(crate::equivalence::RUST_TRIES_BEFORE_LEAN);
-                }
-                let fallback = if o.infer == "rust" {
-                    "(XR, false)".to_string()
-                } else {
-                    lean_infer.clone()
-                };
                 format!(
                     "let candidates : List Cert := [{}]
   let prepare : Cert → Cert := {prepare}
@@ -715,12 +702,11 @@ pub fn general(
     let Y := ISA.AArch64.Rel.houdini (prepare cand) codeL DL eL codeR DR eR 8
     (Y, ISA.AArch64.Rel.check codeL DL eL codeR DR eR Y))
     (prepare {{ outs := [], zone := {zone} }}, false)
-  IO.println s!\"REL inference {{if okR then \"rust\" else \"{}\"}}\"
+  IO.println s!\"REL inference rust\"
   let (X, ok) := if okR then
       ((if {} then ISA.AArch64.Rel.withTable codeL DL eL codeR DR eR XR else XR), true)
-    else {fallback}",
+    else (XR, false)",
                     candidates.join(", "),
-                    if o.infer == "rust" { "rust" } else { "lean" },
                     o.kernel,
                 )
             }

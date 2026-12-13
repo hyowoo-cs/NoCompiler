@@ -893,6 +893,10 @@ pub(crate) fn general(
             return Ok(1);
         } else {
             res.insert("inference".into(), json!("rust"));
+            let mut cands = cands;
+            if fallback {
+                cands.truncate(crate::equivalence::RUST_TRIES_BEFORE_LEAN);
+            }
             // the entry facts given (`--pre`, `--sext`, `--range`) and the signatures' bounds join
             // each candidate's precondition and its cuts' facts, as in the Lean proposer
             if o.proves() && !o.kernel {

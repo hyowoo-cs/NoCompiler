@@ -331,6 +331,10 @@ pub fn general(
                     })
                     .collect::<Result<Vec<_>, _>>()?;
                 res.insert("candidates".into(), json!(candidates.len()));
+                let mut candidates = candidates;
+                if o.infer != "rust" {
+                    candidates.truncate(crate::equivalence::RUST_TRIES_BEFORE_LEAN);
+                }
                 let fallback = if o.infer == "rust" {
                     "(XR, false)".to_string()
                 } else {

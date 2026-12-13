@@ -1481,10 +1481,12 @@ def ruleAt (k : Nat) (S : Ty) (i : Arm64.Instr) : Bool :=
   | .system false imm => decide (imm = 0#16) && f.svcOk sysEnv k S
   | _ => f.succsOk k S i
 
-/-- The successors of an instruction of the extension layer (`A64/Ext`): dot product writes one
-    vector register (marked, as for upstream's SIMD; `Ext.exec_fields`) and nothing else. -/
+/-- The successors of an instruction of the extension layer (`A64/Ext`): dot product and multiply
+    by element write one vector register (marked, as for upstream's SIMD; `Ext.exec_fields`) and
+    nothing else. -/
 def extSuccs (k : Nat) (S : Ty) : NoCompiler.ISA.AArch64.Ext.Instr → List (Nat × Ty)
   | .dot d => [(k + 1, S.markV d.rd)]
+  | .mulElem d => [(k + 1, S.markV d.rd)]
 
 /-- Check an extension instruction at point `k`. -/
 def extRule (k : Nat) (S : Ty) (e : NoCompiler.ISA.AArch64.Ext.Instr) : Bool :=

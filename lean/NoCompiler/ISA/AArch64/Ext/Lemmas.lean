@@ -30,11 +30,14 @@ theorem Ext.exec_fields (i : NoCompiler.ISA.AArch64.Ext.Instr) (s : Arm64.State)
     (NoCompiler.ISA.AArch64.Ext.exec i s).mem = s.mem ∧ (NoCompiler.ISA.AArch64.Ext.exec i s).regs = s.regs ∧ (NoCompiler.ISA.AArch64.Ext.exec i s).sp = s.sp ∧
     (NoCompiler.ISA.AArch64.Ext.exec i s).pstate = s.pstate ∧ (NoCompiler.ISA.AArch64.Ext.exec i s).status = s.status ∧
     (NoCompiler.ISA.AArch64.Ext.exec i s).pc = s.pc + 4#64 := by
-  cases i
-  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+  cases i <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- Dot product is in the profile: it touches no memory. -/
 theorem extOk_dot (P : Perm) (i : NoCompiler.ISA.AArch64.Ext.Dot.Instr) (s : Arm64.State) : ExtOk P (.dot i) s := trivial
+
+/-- Multiply by element is in the profile: it touches no memory. -/
+theorem extOk_mulElem (P : Perm) (i : NoCompiler.ISA.AArch64.Ext.MulElem.Instr) (s : Arm64.State) :
+    ExtOk P (.mulElem i) s := trivial
 
 /-- `svc` has no access condition: it steps only by `Step.svc`. -/
 theorem access_svc (s : Arm64.State) : access (.system false 0#16) s = .none := rfl

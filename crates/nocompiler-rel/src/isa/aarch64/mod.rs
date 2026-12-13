@@ -13,12 +13,14 @@
 //! Nothing here is trusted: the verdict is a Lean theorem whose axioms are checked.
 
 pub mod inference;
+pub(crate) mod search;
 
 use crate::certificate::CertRegisters;
 use nocompiler_proof::axioms::Evidence;
 use serde_json::{Map, Value, json};
 use std::path::Path;
 
+use crate::checker::general::{GoalItem, auto_goal, goals_head, load_goals, write_goal_files};
 use crate::equivalence::{Opts, Side, Strategy};
 
 /// `EM_AARCH64`.
@@ -136,7 +138,7 @@ fn code_def(name: &str, s: &Side) -> String {
 
 fn header(l: &Side, r: &Side) -> String {
     let mut h = String::from(
-        "import NoCompiler.ISA.AArch64.Rel.Infer\nimport NoCompiler.ISA.AArch64.Rel.SigPre\nimport NoCompiler.ISA.AArch64.Rel.DagRun\nimport NoCompiler.ISA.AArch64.Typed.Checker.Soundness\nimport NoCompiler.Tactic\n",
+        "import NoCompiler.ISA.AArch64.Rel.Infer\nimport NoCompiler.ISA.AArch64.Rel.Hand\nimport NoCompiler.ISA.AArch64.Rel.SigPre\nimport NoCompiler.ISA.AArch64.Rel.DagRun\nimport NoCompiler.ISA.AArch64.Typed.Checker.Soundness\nimport NoCompiler.Tactic\n",
     );
     h += "set_option maxRecDepth 200000\nset_option maxHeartbeats 0\n";
     if typed(l, r) {
@@ -164,9 +166,18 @@ fn prove_cert(
     cert: &str,
     weaker: bool,
     uni: bool,
+    head: &str,
+    hand: bool,
     tmp: &Path,
     res: &mut Map<String, Value>,
 ) -> Result<u8, String> {
+    // with goals proved by hand (`--lemmas`, untyped, native): `checkH`, whose soundness takes
+    // `hand_ok : HandOk hand`
+    let (harg, hok) = if hand {
+        (" hand", " hand_ok")
+    } else {
+        ("", "")
+    };
     // the library tactics check each part in the kernel, or by `native_decide` in native mode
     let mut thms = if o.kernel {
         String::new()
@@ -182,6 +193,14 @@ fn prove_cert(
             "(ISA.AArch64.Rel.PreU codeL DL codeR DR eR cert)",
             "ISA.AArch64.Rel.checkU_sound",
             "ISA.AArch64.Rel.checkUV_sound",
+        )
+    } else if hand {
+        (
+            "ISA.AArch64.Rel.checkH",
+            "ISA.AArch64.Rel.checkVH",
+            "(ISA.AArch64.Rel.Pre cert)",
+            "ISA.AArch64.Rel.checkH_sound",
+            "ISA.AArch64.Rel.checkVH_sound",
         )
     } else {
         (
@@ -200,16 +219,16 @@ fn prove_cert(
         thms += &format!("\ndef cert : Cert := {main}\n\n");
         thms += &format!(
             "theorem tab_ok : TableOk cert.table := by nocompiler_table\n\
-             theorem rel_ok : {chk_v} codeL DL eL codeR DR eR cert = true := by nocompiler_kernel\n\
+             theorem rel_ok : {chk_v} codeL DL eL codeR DR eR cert{harg} = true := by nocompiler_kernel\n\
              theorem partial_equiv : ISA.AArch64.Rel.PartialEquiv codeL DL eL codeR DR eR {pre_t}\n    \
-             (ISA.AArch64.Rel.obsOf cert) := {snd_v} rel_ok tab_ok\n"
+             (ISA.AArch64.Rel.obsOf cert) := {snd_v} rel_ok tab_ok{hok}\n"
         );
     } else {
         thms += &format!(
             "@[irreducible] def cert : Cert := {cert}\n\n\
-             theorem rel_ok : {chk} codeL DL eL codeR DR eR cert = true := by nocompiler_kernel\n\
+             theorem rel_ok : {chk} codeL DL eL codeR DR eR cert{harg} = true := by nocompiler_kernel\n\
              theorem partial_equiv : ISA.AArch64.Rel.PartialEquiv codeL DL eL codeR DR eR {pre_t}\n    \
-             (ISA.AArch64.Rel.obsOf cert) := {snd} rel_ok\n"
+             (ISA.AArch64.Rel.obsOf cert) := {snd} rel_ok{hok}\n"
         );
     }
     if typed(l, r) {
@@ -287,11 +306,16 @@ theorem total_equiv_left (T : Typed.TokEnv) (s : Arm64.State) (a : Logic.Val × 
     } else {
         crate::equivalence::TOTAL_EQUIV
     };
-    let module = format!("{}{thms}\nend RelCheck\n", header(l, r));
+    let module = format!("{head}{thms}\nend RelCheck\n");
     let f2 = tmp.join("Stage2.lean");
     let evidence = Evidence {
         theorem,
-        policy: crate::equivalence::relational_policy(o.kernel),
+        // a native proof's hand-proved goals may use bv_decide
+        policy: if hand && !o.kernel {
+            nocompiler_proof::axioms::AxiomPolicy::Native(&["native_decide", "bv_decide"])
+        } else {
+            crate::equivalence::relational_policy(o.kernel)
+        },
     };
     std::fs::write(&f2, evidence.module(&module)).map_err(|e| e.to_string())?;
     let lr = crate::equivalence::run_lean(&f2, !o.kernel, None);
@@ -494,7 +518,9 @@ pub fn general(
     res.insert("zone".into(), json!(zone));
     // straight-line untyped pairs (calls into the image followed): the shared-graph checker
     // first; it fails fast on a branch it cannot follow
-    let rust = o.infer == "rust" && o.cert.is_none();
+    // the Rust proposers by default (the ported search, then the sampling candidates); the Lean
+    // proposer only with `--infer lean`
+    let rust = o.infer != "lean" && o.cert.is_none();
     if matches!(o.strategy, Strategy::Auto | Strategy::Dag) && o.cert.is_none() && !typed(l, r) {
         if let Some(code) = dag(o, l, r, outs, zone, tmp, res)? {
             return Ok(code);
@@ -527,14 +553,34 @@ pub fn general(
     };
     res.insert("typed".into(), json!(typed(l, r)));
     // `--pre`: a Lean term, or the certificate notation (`x0 <=u x0 + 8*x1`)
-    let mut given_pre = o
+    let given_pre = o
         .pre
         .iter()
         .map(|p| crate::certificate::pre_term(p, crate::certificate::Target::Aarch64))
         .collect::<Result<Vec<_>, _>>()?;
     // the Lean proposer: the buffers' entry facts from sample runs (no wrap, no overlap with the
     // stack zone or a written buffer), as the Rust proposers put in their certificates
-    if !rust && o.cert.is_none() {
+    let mut lean_pre = given_pre.clone();
+    // the same facts as search terms (None: a fact given as Lean source)
+    let mut lean_pre_t: Option<Vec<crate::symbolic::term::P>> = Some(Vec::new());
+    for p in &o.pre {
+        let t = if p.trim_start().starts_with('(') {
+            None
+        } else {
+            crate::certificate::parse_expr(
+                p,
+                &std::collections::BTreeMap::new(),
+                nocompiler_typed::target::Target::Aarch64,
+            )
+            .ok()
+            .and_then(|t| crate::search::of_t(&t))
+        };
+        match (t, lean_pre_t.as_mut()) {
+            (Some(t), Some(v)) => v.push(t),
+            _ => lean_pre_t = None,
+        }
+    }
+    if o.cert.is_none() {
         for f in crate::isa::aarch64::inference::buffer_pre(l, r, outs, zone) {
             let t = crate::certificate::parse_expr(
                 &f,
@@ -542,10 +588,30 @@ pub fn general(
                 nocompiler_typed::target::Target::Aarch64,
             )
             .map_err(|e| format!("buffer fact {f}: {e}"))?;
-            given_pre.push(crate::certificate::lean(&t));
+            if o.infer != "rust" {
+                lean_pre.push(crate::certificate::lean(&t));
+            }
+            if let Some(v) = lean_pre_t.as_mut() {
+                match crate::search::of_t(&t) {
+                    Some(t) => v.push(t),
+                    None => lean_pre_t = None,
+                }
+            }
         }
     }
     let pre = format!("(([{}] : List Tm) ++ {auto})", given_pre.join(", "));
+    let pre_lean = format!("(([{}] : List Tm) ++ {auto})", lean_pre.join(", "));
+    // the Lean proposer (`--infer lean`): a typed pair gets the types' unary facts at the cuts when `infer`
+    // finds no certificate
+    let lean_infer = format!(
+        "{} codeL DL eL codeR DR eR {outs_lean} {zone} {pre_lean} {}",
+        if typed(l, r) && !o.no_sty {
+            "ISA.AArch64.Rel.inferT fnL fnR"
+        } else {
+            "ISA.AArch64.Rel.infer"
+        },
+        o.kernel
+    );
     // the facts every cut gets: the signatures' (typed), else the given entry facts (entry values
     // are fixed, so the checker re-establishes them at each cut from the entry's)
     let cut_facts = if typed(l, r) || given_pre.is_empty() {
@@ -556,6 +622,11 @@ pub fn general(
     let outs64: Vec<u64> = outs.iter().map(|&x| x as u64).collect();
     let prepare = format!(
         "fun (X : Cert) => {{ X with outs := (X.outs ++ {outs_lean}).eraseDups, pre := X.pre ++ {pre}, cuts := X.cuts.map fun (C : Cut) => {{ C with facts := {cut_facts} ++ C.facts }} }}"
+    );
+    // the ported search's certificate has the given facts already: no copies (each disjunction
+    // doubles the checker's case splits)
+    let prepare_once = format!(
+        "fun (X : Cert) => {{ X with outs := (X.outs ++ {outs_lean}).eraseDups, pre := (X.pre ++ {pre}).eraseDups, cuts := X.cuts.map fun (C : Cut) => {{ C with facts := ({cut_facts} ++ C.facts).eraseDups }} }}"
     );
     let make = if let Some(cf) = &o.cert {
         let text = std::fs::read_to_string(cf)
@@ -588,68 +659,89 @@ pub fn general(
              let ok := ok0",
             k = o.kernel
         )
-    } else if rust {
+    } else if let Some(cert) = if rust && !typed(l, r) {
+        crate::search::ported_search(
+            search::A64::new,
+            o.kernel,
+            l,
+            r,
+            outs,
+            zone,
+            &lean_pre_t,
+            res,
+        )
+    } else {
+        crate::checker::general::search_only("skipped (typed or Lean proposer)");
+        None
+    } {
+        // the ported Lean search found a certificate its own check accepts: Lean checks it once
         res.insert("inference".into(), json!("rust"));
+        res.insert("candidates".into(), json!(1));
+        format!(
+            "let X0 : Cert := {cert}\n  let X0 := ({prepare_once}) X0\n  \
+             let ok0 := ISA.AArch64.Rel.check codeL DL eL codeR DR eR X0\n  \
+             let X := if ok0 && {k} then ISA.AArch64.Rel.withTable codeL DL eL codeR DR eR X0 else X0\n  \
+             let ok := ok0",
+            k = o.kernel
+        )
+    } else if rust {
         let start = std::time::Instant::now();
         let proposed = crate::isa::aarch64::inference::propose(l, r, outs, zone);
         res.insert(
             "propose_seconds".into(),
             json!(start.elapsed().as_secs_f64()),
         );
-        let candidates = match proposed {
-            Ok(candidates) => candidates,
+        match proposed {
             Err(reason) => {
+                res.insert(
+                    "inference_failure".into(),
+                    json!({"code": reason.code, "message": reason.message}),
+                );
+                res.insert("inference".into(), json!("rust"));
                 res.insert("candidates".into(), json!(0));
                 res.insert("verdict".into(), json!("reject"));
                 res.insert(
                     "why".into(),
                     json!([format!("no Rust certificate proposed: {}", reason.message)]),
                 );
-                res.insert(
-                    "inference_failure".into(),
-                    json!({"code": reason.code, "message": reason.message}),
-                );
                 return Ok(1);
             }
-        };
-        let candidates = candidates
-            .iter()
-            .map(|text| {
-                crate::certificate::parse_certificate_lean(
-                    nocompiler_typed::target::Target::Aarch64,
-                    text,
-                    Some(outs64.clone()),
-                    Some(zone),
-                    Some(&l.labels),
-                    Some(&r.labels),
-                )
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        res.insert("candidates".into(), json!(candidates.len()));
-        format!(
-            "let candidates : List Cert := [{}]
+            Ok(candidates) => {
+                res.insert("inference".into(), json!("rust"));
+                let candidates = candidates
+                    .iter()
+                    .map(|text| {
+                        crate::certificate::parse_certificate_lean(
+                            nocompiler_typed::target::Target::Aarch64,
+                            text,
+                            Some(outs64.clone()),
+                            Some(zone),
+                            Some(&l.labels),
+                            Some(&r.labels),
+                        )
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                res.insert("candidates".into(), json!(candidates.len()));
+                format!(
+                    "let candidates : List Cert := [{}]
   let prepare : Cert → Cert := {prepare}
-  let (X0, ok) := candidates.foldl (fun acc cand =>
+  let (XR, okR) := candidates.foldl (fun acc cand =>
     if acc.2 then acc else
     let Y := ISA.AArch64.Rel.houdini (prepare cand) codeL DL eL codeR DR eR 8
     (Y, ISA.AArch64.Rel.check codeL DL eL codeR DR eR Y))
     (prepare {{ outs := [], zone := {zone} }}, false)
-  let X := if ok && {} then ISA.AArch64.Rel.withTable codeL DL eL codeR DR eR X0 else X0",
-            candidates.join(", "),
-            o.kernel,
-        )
+  IO.println s!\"REL inference rust\"
+  let (X, ok) := if okR then
+      ((if {} then ISA.AArch64.Rel.withTable codeL DL eL codeR DR eR XR else XR), true)
+    else (XR, false)",
+                    candidates.join(", "),
+                    o.kernel,
+                )
+            }
+        }
     } else {
         res.insert("inference".into(), json!("lean"));
-        // a typed pair: the types' unary facts at the cuts when `infer` finds no certificate
-        let f = if typed(l, r) && !o.no_sty {
-            "ISA.AArch64.Rel.inferT fnL fnR"
-        } else {
-            "ISA.AArch64.Rel.infer"
-        };
-        format!(
-            "let (X, ok) := {f} codeL DL eL codeR DR eR {outs_lean} {zone} {pre} {}",
-            o.kernel
-        )
+        format!("let (X, ok) := {lean_infer}")
     };
     // native mode keeps the sampled certificate (`minimize` runs only for the kernel's table); a
     // typed pair's theorem needs the signatures to imply its entry facts (`pre_ok`, `sigPreOk2`),
@@ -663,12 +755,37 @@ pub fn general(
     } else {
         "pure ()"
     };
-    let stage1 = format!(
-        "{}
+    // goals proved by hand (`--lemmas` `(goal …)` items) and the goal a rejection leaves open
+    // (docs/implementation/relational-checker.md §9): untyped pairs in native mode
+    let goal_mode = !typed(l, r) && !o.kernel;
+    let mut goals = load_goals_a64(o, goal_mode, tmp)?;
+    let mk_head = |goals: &[GoalItem]| -> Result<String, String> {
+        let base = header(l, r);
+        if goals.is_empty() {
+            Ok(base + "def hand : HandRefs := []\n")
+        } else {
+            goals_head(&base, goals)
+        }
+    };
+    let goal_check = if goal_mode {
+        "let log ← NoCompiler.ISA.RV64.Rel.GoalLog.new
+  let ok := ok || NoCompiler.Rel.Gen.checkWith ISA.AArch64.Rel.isa (NoCompiler.ISA.RV64.Rel.logDec log (decH hand (refutesT X.table X.search))) ISA.AArch64.Rel.keep codeL DL eL codeR DR eR X
+  if !ok then
+    if let some e ← log.last.get then IO.println s!\"REL goal {NoCompiler.ISA.RV64.Rel.litsLean e}\""
+    } else {
+        "pure ()"
+    };
+    let mut head = mk_head(&goals)?;
+    let mut in_head = goals.len();
+    let mut round = 0u32;
+    let (lr, ok) = loop {
+        let stage1 = format!(
+            "import NoCompiler.ISA.RV64.Rel.Certificate.Infer\n{}
 #eval show IO Unit from do
   let start ← IO.monoNanosNow
   {make}
   {fit}
+  {goal_check}
   let elapsed := (← IO.monoNanosNow) - start
   IO.println s!\"REL search_ns {{elapsed}}\"
   IO.println s!\"REL verdict {{ok && {}}}\"
@@ -680,42 +797,90 @@ pub fn general(
     for l in ISA.AArch64.Rel.explain codeL DL eL codeR DR eR X do IO.println s!\"REL why {{l}}\"
 end RelCheck
 ",
-        header(l, r),
-        if o.kernel && typed(l, r) {
-            "(if ISA.AArch64.Rel.uniCount X > 0 then ISA.AArch64.Rel.checkUV codeL DL eL codeR DR eR X else ISA.AArch64.Rel.checkV codeL DL eL codeR DR eR X)"
-        } else if o.kernel {
-            "ISA.AArch64.Rel.checkV codeL DL eL codeR DR eR X"
-        } else {
-            "true"
-        },
-        paths = if typed(l, r) {
-            "IO.println s!\"REL paths {ISA.AArch64.Rel.pathCountU X codeL DL eL codeR DR eR}\"\n  \
+            head,
+            if o.kernel && typed(l, r) {
+                "(if ISA.AArch64.Rel.uniCount X > 0 then ISA.AArch64.Rel.checkUV codeL DL eL codeR DR eR X else ISA.AArch64.Rel.checkV codeL DL eL codeR DR eR X)"
+            } else if o.kernel {
+                "ISA.AArch64.Rel.checkV codeL DL eL codeR DR eR X"
+            } else {
+                "true"
+            },
+            paths = if typed(l, r) {
+                "IO.println s!\"REL paths {ISA.AArch64.Rel.pathCountU X codeL DL eL codeR DR eR}\"\n  \
              IO.println s!\"REL uni {ISA.AArch64.Rel.uniCount X}\""
-        } else {
-            "IO.println s!\"REL paths {ISA.AArch64.Rel.pathCount X codeL DL eL codeR DR eR}\""
-        },
-        weaker = if typed(l, r) {
-            "IO.println s!\"REL weaker {ISA.AArch64.Rel.sigWeaker sigL sigR}\""
-        } else {
-            "pure ()"
-        },
-    );
-    let f1 = tmp.join("Stage1.lean");
-    std::fs::write(&f1, &stage1).map_err(|e| e.to_string())?;
-    let lr = crate::equivalence::run_lean(&f1, true, None);
-    res.insert("infer_seconds".into(), json!(lr.secs));
-    if let Some(ns) =
-        crate::equivalence::rel_line(&lr.out, "search_ns").and_then(|s| s.parse::<u64>().ok())
-    {
-        res.insert("lean_search_seconds".into(), json!(ns as f64 / 1e9));
-    }
-    let Some(verdict) = crate::equivalence::rel_line(&lr.out, "verdict") else {
-        let err = crate::equivalence::lean_diagnostic(&lr.out);
-        res.insert("verdict".into(), json!("lean-error"));
-        res.insert("error".into(), json!(err));
-        return Ok(2);
+            } else {
+                "IO.println s!\"REL paths {ISA.AArch64.Rel.pathCount X codeL DL eL codeR DR eR}\""
+            },
+            weaker = if typed(l, r) {
+                "IO.println s!\"REL weaker {ISA.AArch64.Rel.sigWeaker sigL sigR}\""
+            } else {
+                "pure ()"
+            },
+        );
+        let f1 = tmp.join("Stage1.lean");
+        std::fs::write(&f1, &stage1).map_err(|e| e.to_string())?;
+        let lr = crate::equivalence::run_lean(&f1, true, None);
+        res.insert("infer_seconds".into(), json!(lr.secs));
+        if let Some(ns) =
+            crate::equivalence::rel_line(&lr.out, "search_ns").and_then(|s| s.parse::<u64>().ok())
+        {
+            res.insert("lean_search_seconds".into(), json!(ns as f64 / 1e9));
+        }
+        let Some(verdict) = crate::equivalence::rel_line(&lr.out, "verdict") else {
+            let err = crate::equivalence::lean_diagnostic(&lr.out);
+            res.insert("verdict".into(), json!("lean-error"));
+            res.insert("error".into(), json!(err));
+            return Ok(2);
+        };
+        let ok = verdict.trim() == "true";
+        // a named proof that does not state its goal (or does not check) is an error
+        if in_head > 0 {
+            let errs = crate::equivalence::errors(&lr.out);
+            if !errs.is_empty() {
+                res.insert("verdict".into(), json!("lean-error"));
+                res.insert(
+                "error".into(),
+                json!(format!(
+                    "the goals' proofs (hg_NAME_ok : HandGoal hg_NAME := PROOF) do not check: {}",
+                    errs.join("; ").chars().take(2000).collect::<String>()
+                )),
+            );
+                return Ok(2);
+            }
+        }
+        // the goal the rejection left open, tried with the tactics; checked again with it while
+        // `--goal-rounds` allows, or (a few times) when a tactic proved it
+        if !ok {
+            if let Some(lits) = crate::equivalence::rel_line(&lr.out, "goal") {
+                let lits = lits.to_string();
+                if !goals.iter().any(|x| x.lits == lits) {
+                    let name = format!("goal_{}", goals.len() + 1);
+                    let proof = auto_goal(&name, &lits, o.kernel, tmp)?;
+                    let auto = proof.proved();
+                    goals.push(GoalItem {
+                        name,
+                        lits,
+                        proof,
+                        found: Some(format!(
+                            "the goal the rejection left open (round {})",
+                            round + 1
+                        )),
+                    });
+                    if round < o.goal_rounds || auto && round < o.goal_rounds + 8 {
+                        round += 1;
+                        in_head = goals.len();
+                        head = mk_head(&goals)?;
+                        continue;
+                    }
+                }
+            }
+        }
+        break (lr, ok);
     };
-    let ok = verdict.trim() == "true";
+    if let Some(inf) = crate::equivalence::rel_line(&lr.out, "inference") {
+        res.insert("inference".into(), json!(inf.trim()));
+    }
+    res.insert("goal_rounds".into(), json!(round));
     let cert = crate::equivalence::rel_cert(&lr.out).ok_or("no certificate printed")?;
     res.insert(
         "verdict".into(),
@@ -763,6 +928,56 @@ end RelCheck
             res.insert("cert_text_error".into(), json!(e));
         }
     }
+    // the goals: how each is proved, the goal file and the slots of the open ones
+    if !goals.is_empty() {
+        let how: Map<String, Value> = goals
+            .iter()
+            .map(|x| (x.name.clone(), json!(x.proof.how())))
+            .collect();
+        res.insert("lemma_proofs".into(), Value::Object(how));
+    }
+    if goals.iter().any(|x| x.found.is_some() || !x.proof.proved()) {
+        let (lem, slots) = write_goal_files(o.lemmas.as_deref(), &goals, tmp)?;
+        res.insert("goals_file".into(), json!(lem.to_string_lossy()));
+        res.insert("lemma_slots".into(), json!(slots.to_string_lossy()));
+        res.insert(
+            "open_goals".into(),
+            json!(
+                goals
+                    .iter()
+                    .filter(|x| x.found.is_some())
+                    .map(|x| format!(
+                        "{}: {} ({}; {})",
+                        x.name,
+                        crate::certificate::explain_text(
+                            nocompiler_typed::target::Target::Aarch64,
+                            &x.lits
+                        ),
+                        x.found.as_deref().unwrap_or_default(),
+                        x.proof.how()
+                    ))
+                    .collect::<Vec<_>>()
+            ),
+        );
+        let assumed: Vec<&str> = goals[..in_head]
+            .iter()
+            .filter(|x| !x.proof.proved())
+            .map(|x| x.name.as_str())
+            .collect();
+        if ok && !assumed.is_empty() {
+            res.insert("verdict".into(), json!("accept (checker)"));
+            res.insert(
+                "note".into(),
+                json!(format!(
+                    "the path checker accepts; goals without a Lean proof: {}; fill the slots in {} and name the proofs in {} (proof lean FILE THEOREM) for a theorem",
+                    assumed.join(", "),
+                    slots.to_string_lossy(),
+                    lem.to_string_lossy()
+                )),
+            );
+            return Ok(0);
+        }
+    }
     if !ok || !o.proves() {
         if ok {
             res.insert("cert".into(), json!(cert_lean.to_string_lossy()));
@@ -774,5 +989,34 @@ end RelCheck
     if typed(l, r) {
         res.insert("pre_weaker".into(), json!(weaker));
     }
-    prove_cert(o, l, r, &cert, weaker, uni > 0, tmp, res)
+    prove_cert(
+        o,
+        l,
+        r,
+        &cert,
+        weaker,
+        uni > 0,
+        &head,
+        in_head > 0,
+        tmp,
+        res,
+    )
+}
+
+/// The `(goal …)` items of `--lemmas` for an AArch64 pair: goals only (rewrite lemmas are the
+/// RV64 shared graph's), for untyped pairs in native mode.
+fn load_goals_a64(o: &Opts, goal_mode: bool, tmp: &Path) -> Result<Vec<GoalItem>, String> {
+    let Some(f) = &o.lemmas else {
+        return Ok(vec![]);
+    };
+    let src = std::fs::read_to_string(f).map_err(|e| format!("{f}: {e}"))?;
+    if src.lines().any(|x| x.trim_start().starts_with("(lemma")) {
+        return Err(format!(
+            "{f}: AArch64 takes goals ((goal …) items) only; rewrite lemmas ((lemma …)) are RV64's"
+        ));
+    }
+    if !goal_mode {
+        return Err("--lemmas on AArch64: goals need an untyped pair in native mode".into());
+    }
+    load_goals(o, tmp)
 }

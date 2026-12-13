@@ -174,10 +174,11 @@ impl L4Args {
         format!("{}.{}", self.root(), self.name)
     }
 
-    /// The proposer (`--infer`; `lean` when built in code with `Default`).
+    /// The proposer (`--infer`; `rust`, the target default, when empty: Rust first, Lean as
+    /// the fallback).
     fn infer(&self) -> &str {
         if self.infer.is_empty() {
-            "lean"
+            "rust"
         } else {
             &self.infer
         }
@@ -450,14 +451,19 @@ impl L4Args {
                     if use_dead { &abi_outs } else { isa.all_outs() },
                     "--zone",
                     &self.stack_zone.to_string(),
-                    "--infer",
-                    self.infer(),
                     "--kernel",
                     "--strategy",
                     "path",
                     "--keep",
                 ])
                 .arg(&pdir)
+                // an empty `--infer` keeps the target default (Rust, then Lean when no Rust
+                // certificate checks)
+                .args(if self.infer.is_empty() {
+                    vec![]
+                } else {
+                    vec!["--infer", self.infer.as_str()]
+                })
                 .env("NOCOMPILER_LEAN_DIR", &lean_dir)
                 .env("LD_LLD", &wrapper);
             if let Some(cert) = &self.cert {

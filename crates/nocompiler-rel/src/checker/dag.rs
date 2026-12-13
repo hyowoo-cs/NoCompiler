@@ -218,16 +218,20 @@ pub(crate) fn auto_prove(
 ) -> Result<Result<(String, String), Vec<String>>, String> {
     let secs: u64 = env_or("REL_LEMMA_SECS", "300").parse().unwrap_or(300);
     let mut why = Vec::new();
+    // `NoCompiler.ISA.RV64` exists only when an RV64 module is imported (a goal's statement,
+    // `HandGoal` over fully qualified terms, imports none)
+    let opens = if imports.iter().any(|i| i.contains(".RV64")) {
+        "open NoCompiler NoCompiler.ISA.RV64"
+    } else {
+        "open NoCompiler"
+    };
     for (tname, tac) in tactics {
         let evidence = Evidence { theorem, policy };
         let thm = format!("theorem {theorem} : {prop} := by\n  {tac}\n");
         let f = tmp.join(format!("{stem}_{tname}.lean"));
         write(
             &f,
-            &evidence.module(&format!(
-                "{}\nopen NoCompiler NoCompiler.ISA.RV64\n\n{thm}",
-                imports.join("\n")
-            )),
+            &evidence.module(&format!("{}\n{opens}\n\n{thm}", imports.join("\n"))),
         )?;
         let lr = run_lean(&f, false, Some(secs));
         let errs: Vec<&str> = lr

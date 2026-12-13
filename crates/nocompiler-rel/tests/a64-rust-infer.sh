@@ -35,8 +35,10 @@ proved='.status == "proved" and .mode == "kernel"'
 rust_loop="$proved and .inference == \"rust\" and .nodes > 0 and .candidates > 0"
 run pair-rust 0 "$rust_loop" \
     "$a64/pair_sum.s:sumL" "$a64/pair_sum.s:sumR" --target aarch64 --infer rust
-run pair-default 0 "$proved and .inference == \"lean\"" \
+run pair-default 0 "$proved and .inference == \"rust\"" \
     "$a64/pair_sum.s:sumL" "$a64/pair_sum.s:sumR" --target aarch64
+run pair-lean 0 "$proved and .inference == \"lean\"" \
+    "$a64/pair_sum.s:sumL" "$a64/pair_sum.s:sumR" --target aarch64 --infer lean
 run spill-rust 0 "$rust_loop and .zone == 16" \
     "$a64/pair_spill.s:spill" "$a64/pair_spill.s:reg" --target aarch64 --infer rust --pre '16 <=u sp'
 rg -q '^  slot L sp - 16 8 =' "$tmp/spill-rust/cert.txt"
@@ -61,11 +63,11 @@ spin:
     b spin
 .size spin, .-spin
 
-.globl fp_loop
-fp_loop:
-    fadd d0, d0, d0
-    b fp_loop
-.size fp_loop, .-fp_loop
+.globl crc_loop
+crc_loop:
+    crc32cx w0, w0, x1
+    b crc_loop
+.size crc_loop, .-crc_loop
 
 .globl unseeded_loop
 unseeded_loop:
@@ -97,7 +99,8 @@ ASM
 
 leaf="$tmp/cases.s:leaf"
 spin="$tmp/cases.s:spin"
-fp_loop="$tmp/cases.s:fp_loop"
+# (an instruction without an integer lift: the sampler runs complete vector lifts)
+crc_loop="$tmp/cases.s:crc_loop"
 unseeded_loop="$tmp/cases.s:unseeded_loop"
 for infer in rust lean; do
     run "dag-$infer" 0 "$proved and .checker == \"dag\" and .inference == null" \
@@ -111,14 +114,20 @@ run stack-read-path 0 "$cut_free" \
     "$tmp/cases.s:stack_read" "$tmp/cases.s:stack_read" --target aarch64 --infer rust
 run fp-path 0 "$cut_free" \
     "$neon/fp_O2.s:axpy3" "$neon/fp_a53.s:axpy3" --target aarch64 --infer rust --outs ''
+run permute-path 0 "$cut_free" \
+    "$neon/permute.s:perm_zip" "$neon/permute.s:perm_ext" --target aarch64 --infer rust
+run ld1-lane-path 0 "$cut_free" \
+    "$neon/ld1lane.s:lane_ld1" "$neon/ld1lane.s:lane_ins" --target aarch64 --infer rust
 
 failure='.status == "unknown" and .verdict == "reject" and .inference == "rust"
     and .candidates == 0 and .infer_seconds == null and (.inference_failure.message | length > 0)'
 run different-loops 1 "$failure and .inference_failure.code == \"different_loop_structures\"" \
     "$leaf" "$spin" --target aarch64 --infer rust
 run unsupported-sampling 1 "$failure and .inference_failure.code == \"unsupported_sampling\"" \
-    "$fp_loop" "$fp_loop" --target aarch64 --infer rust
-run sampling-fuel 1 "$failure and .inference_failure.code == \"sampling_fuel_exhausted\"" \
+    "$crc_loop" "$crc_loop" --target aarch64 --infer rust
+# the ported search proves the never-returning loop partially equivalent to itself before the
+# sampling proposer runs out of fuel
+run sampling-fuel 0 "$proved and .search.found" \
     "$spin" "$spin" --target aarch64 --infer rust
 run insufficient-samples 1 "$failure and .inference_failure.code == \"insufficient_usable_samples\"" \
     "$unseeded_loop" "$unseeded_loop" --target aarch64 --infer rust
@@ -133,5 +142,15 @@ run wrong-typed 1 "$reject" \
     "$a64/const1.s:cst" "$a64/const2.s:cst" --target aarch64 --infer rust --outs ''
 run wrong-fp 1 "$reject" \
     "$neon/fp_swap.s:axpy3" "$neon/fp_O2.s:axpy3" --target aarch64 --infer rust --outs ''
+# The default (no --infer): the Rust proposers only (the ported search, then the sampling
+# candidates); no Lean search under check.
+run default-none 1 '.inference == "rust" and .infer_seconds == null and .inference_failure.code == "insufficient_usable_samples"' \
+    "$unseeded_loop" "$unseeded_loop" --target aarch64
+run default-check 1 '.verdict == "reject" and .candidates == 1 and .inference == "rust"' \
+    "$neon/fp_swap.s:axpy3" "$neon/fp_O2.s:axpy3" --target aarch64 --outs ''
+run wrong-permute 1 "$reject" \
+    "$neon/permute.s:perm_zip" "$neon/permute.s:perm_wrong" --target aarch64 --infer rust
+run wrong-ld1-lane 1 "$reject" \
+    "$neon/ld1lane.s:lane_ld1" "$neon/ld1lane.s:lane_wrong" --target aarch64 --infer rust
 run rv64-default 0 "$proved and .candidates > 0" \
     examples/equivalence/sum.s:sum examples/equivalence/sum_endptr.s:sum_endptr --target riscv64

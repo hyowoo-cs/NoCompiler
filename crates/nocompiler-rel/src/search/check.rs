@@ -1,0 +1,767 @@
+//! The generic checker's exploration and checks (Lean `Rel/Checker/Gen/Check.lean`,
+//! `Rel/Certificate.lean`), with Rust's decisions ([`Dec`]): what the search runs on its
+//! candidates. Lean's own check of the chosen certificate is the authority.
+
+use super::*;
+use crate::symbolic::arithmetic::norm::{nf, nf_not};
+
+/// A cut point pair with its invariant (the fields of Lean's `Cut` the search fills).
+#[derive(Clone, Debug)]
+pub(crate) struct Cut {
+    pub pc_l: u64,
+    pub pc_r: u64,
+    pub k_l: usize,
+    pub k_r: usize,
+    pub vars: Vec<u64>,
+    pub mem: u64,
+    pub regs_l: Vec<(usize, P)>,
+    pub regs_r: Vec<(usize, P)>,
+    pub facts: Vec<P>,
+    pub slots_l: Vec<(P, u64, P)>,
+    pub slots_r: Vec<(P, u64, P)>,
+    pub base_r: bool,
+}
+
+impl Cut {
+    pub fn new(pc_l: u64, pc_r: u64, k_l: usize, k_r: usize, mem: u64) -> Cut {
+        Cut {
+            pc_l,
+            pc_r,
+            k_l,
+            k_r,
+            vars: vec![],
+            mem,
+            regs_l: vec![],
+            regs_r: vec![],
+            facts: vec![],
+            slots_l: vec![],
+            slots_r: vec![],
+            base_r: false,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Cert {
+    pub outs: Vec<usize>,
+    pub zone: u64,
+    pub pre: Vec<P>,
+    pub cuts: Vec<Cut>,
+    pub fuel: usize,
+}
+
+impl Cert {
+    pub fn new(outs: Vec<usize>, zone: u64, pre: Vec<P>) -> Cert {
+        Cert {
+            outs,
+            zone,
+            pre,
+            cuts: vec![],
+            fuel: 4096,
+        }
+    }
+
+    /// `Cert.toLean` (no table: Lean builds it for the kernel).
+    pub fn to_lean(&self) -> String {
+        let reg = |q: &(usize, P)| format!("({}, {})", q.0, tm_lean(&q.1));
+        let slot = |q: &(P, u64, P)| format!("({}, {}, {})", tm_lean(&q.0), q.1, tm_lean(&q.2));
+        let cut = |c: &Cut| {
+            format!(
+                "{{ pcL := {}, pcR := {}, kL := {}, kR := {}, vars := {:?}, mem := {}, regsL := {}, regsR := {}, facts := {}, slotsL := {}, slotsR := {}, baseR := {} }}",
+                hex_w(c.pc_l),
+                hex_w(c.pc_r),
+                c.k_l,
+                c.k_r,
+                c.vars,
+                c.mem,
+                list_lean(&c.regs_l, reg),
+                list_lean(&c.regs_r, reg),
+                list_lean(&c.facts, tm_lean),
+                list_lean(&c.slots_l, slot),
+                list_lean(&c.slots_r, slot),
+                c.base_r
+            )
+        };
+        format!(
+            "{{ outs := {:?}, zone := {}, pre := {}, cuts := {} }}",
+            self.outs,
+            self.zone,
+            list_lean(&self.pre, tm_lean),
+            list_lean(&self.cuts, cut)
+        )
+    }
+}
+
+fn hex_w(w: u64) -> String {
+    format!("0x{w:x}#64")
+}
+
+/// `cutMem`.
+pub(crate) fn cut_mem(slots: &[(P, u64, P)], mv: u64) -> P {
+    slots
+        .iter()
+        .rev()
+        .fold(mvar(mv), |m, s| st(s.1, &m, &s.0, &s.2))
+}
+
+/// `cutSide`.
+pub(crate) fn cut_side(
+    n: usize,
+    side: bool,
+    pc: Option<u64>,
+    regs: &[(usize, P)],
+    slots: &[(P, u64, P)],
+    mv: u64,
+) -> Side {
+    Side {
+        pc,
+        regs: (0..n)
+            .map(|r| match regs.iter().find(|q| q.0 == r) {
+                Some(q) => q.1.clone(),
+                None => hv(side, r as u64),
+            })
+            .collect(),
+        tags: vec![None; n],
+        mem: cut_mem(slots, mv),
+    }
+}
+
+/// `substUsing θ μ`.
+pub(crate) fn subst(th: &dyn Fn(u64) -> Option<P>, mu: &dyn Fn(u64) -> Option<P>, t: &P) -> P {
+    let s = |x: &P| subst(th, mu, x);
+    match &**t {
+        Tm::Var(i) => th(*i).unwrap_or_else(|| t.clone()),
+        Tm::Mvar(j) => mu(*j).unwrap_or_else(|| t.clone()),
+        Tm::Hv(..) | Tm::Lit(_) | Tm::Blit(_) => t.clone(),
+        Tm::Rop(o, a, b) => rop(*o, &s(a), &s(b)),
+        Tm::Rwop(o, a, b) => rwop(*o, &s(a), &s(b)),
+        Tm::Uop(o, a) => mk(Tm::Uop(*o, s(a))),
+        Tm::Sh(o, a, n) => sh(*o, &s(a), *n),
+        Tm::Shw(o, a, n) => mk(Tm::Shw(*o, s(a), *n)),
+        Tm::Ld(o, m, a) => ld(*o, &s(m), &s(a)),
+        Tm::B2w(c) => b2w(&s(c)),
+        Tm::Br(o, a, b) => br(*o, &s(a), &s(b)),
+        Tm::Bnot(c) => bnot(&s(c)),
+        Tm::Ite(c, a, b) => ite(&s(c), &s(a), &s(b)),
+        Tm::St(w, m, a, v) => st(*w, &s(m), &s(a), &s(v)),
+        Tm::Uf(k, a, b, c) => mk(Tm::Uf(*k, s(a), s(b), s(c))),
+    }
+}
+
+fn or_t(x: &P, y: &P) -> P {
+    ite(x, &blit(true), y)
+}
+
+fn and_t(xs: &[P]) -> P {
+    match xs {
+        [] => blit(true),
+        [x] => x.clone(),
+        [x, rest @ ..] => bnot(&or_t(&bnot(x), &bnot(&and_t(rest)))),
+    }
+}
+
+/// `disjLits`.
+fn disj_lits(a: &P, b: &P, ow: u64, w: u64) -> [Vec<P>; 2] {
+    let add = |x: &P, k: u64| rop(ROp::Add, x, &lit(k));
+    let (aw, bw) = (add(a, ow), add(b, w));
+    let (al, bl) = (add(a, ow.wrapping_sub(1)), add(b, w.wrapping_sub(1)));
+    let lt = |x: &P, y: &P| br(BrOp::Bltu, x, y);
+    [
+        vec![bnot(&lt(&bw, b)), bnot(&lt(a, &bw)), bnot(&lt(&al, a))],
+        vec![bnot(&lt(&aw, a)), bnot(&lt(b, &aw)), bnot(&lt(&bl, b))],
+    ]
+}
+
+/// `disjP` (one query for the whole condition: the solver splits the cases).
+fn disj_p(dec: &Dec, p: &[(P, bool)], a: &P, ow: u64, b: &P, w: u64) -> bool {
+    let cs = disj_lits(a, b, ow, w);
+    // literal by literal first (small queries), then the disjunction
+    cs.iter()
+        .any(|conj| conj.iter().all(|l| dec.dec(p, l) == Some(true)))
+        || {
+            let t = cs
+                .iter()
+                .rev()
+                .fold(blit(false), |acc, c| or_t(&and_t(c), &acc));
+            dec.dec(p, &t) == Some(true)
+        }
+}
+
+/// `resolveP`.
+pub(crate) fn resolve_p(dec: &Dec, p: &[(P, bool)], op: LdOp, m: &P, a: &P) -> P {
+    if let Tm::St(w, m2, b, _) = &**m {
+        match lin(a).sub(&lin(b)).constant() {
+            Some(k) => {
+                if *w <= k && (k as u128) + (op.width() as u128) <= 1u128 << 64 {
+                    resolve_p(dec, p, op, m2, a)
+                } else {
+                    nf(&ld(op, m, a))
+                }
+            }
+            None => {
+                if disj_p(dec, p, a, op.width(), b, *w) {
+                    resolve_p(dec, p, op, m2, a)
+                } else if dec.dec(p, &br(BrOp::Beq, a, b)) == Some(true) {
+                    nf(&ld(op, m, b))
+                } else {
+                    nf(&ld(op, m, a))
+                }
+            }
+        }
+    } else {
+        nf(&ld(op, m, a))
+    }
+}
+
+/// `andP`.
+fn and_p(dec: &Dec, p: &[(P, bool)], a: &P, b: &P) -> P {
+    let keeps = |x: &P, c: u64| {
+        x.is_w() && dec.dec(p, &br(BrOp::Beq, &rop(ROp::And, x, &lit(!c)), &lit(0))) == Some(true)
+    };
+    match (&**a, &**b) {
+        (_, Tm::Lit(c)) => {
+            if keeps(a, *c) {
+                a.clone()
+            } else {
+                rop(ROp::And, a, b)
+            }
+        }
+        (Tm::Lit(c), _) => {
+            if keeps(b, *c) {
+                b.clone()
+            } else {
+                rop(ROp::And, a, b)
+            }
+        }
+        _ => rop(ROp::And, a, b),
+    }
+}
+
+/// `simpP`.
+pub(crate) fn simp_p(dec: &Dec, p: &[(P, bool)], t: &P) -> P {
+    let s = |x: &P| simp_p(dec, p, x);
+    match &**t {
+        Tm::Ite(c, a, b) => {
+            let c2 = s(c);
+            match dec.dec(p, &c2) {
+                Some(true) => s(a),
+                Some(false) => s(b),
+                None => ite(&c2, &s(a), &s(b)),
+            }
+        }
+        Tm::Rop(ROp::And, a, b) => and_p(dec, p, &s(a), &s(b)),
+        Tm::Rop(o, a, b) => rop(*o, &s(a), &s(b)),
+        Tm::Rwop(o, a, b) => rwop(*o, &s(a), &s(b)),
+        Tm::Uop(o, a) => mk(Tm::Uop(*o, s(a))),
+        Tm::Sh(o, a, n) => sh(*o, &s(a), *n),
+        Tm::Shw(o, a, n) => mk(Tm::Shw(*o, s(a), *n)),
+        Tm::Ld(o, m, a) => resolve_p(dec, p, *o, &s(m), &s(a)),
+        Tm::B2w(c) => {
+            let c2 = s(c);
+            match dec.dec(p, &c2) {
+                Some(b) => lit(bool64(b)),
+                None => b2w(&c2),
+            }
+        }
+        Tm::Br(o, a, b) => br(*o, &s(a), &s(b)),
+        Tm::Bnot(c) => bnot(&s(c)),
+        Tm::St(w, m, a, v) => st(*w, &s(m), &s(a), &s(v)),
+        _ => t.clone(),
+    }
+}
+
+/// `iteCond`.
+fn ite_cond(t: &P) -> Option<P> {
+    match &**t {
+        Tm::Ite(c, _, _) => Some(c.clone()),
+        Tm::Rop(_, a, b) | Tm::Rwop(_, a, b) | Tm::Br(_, a, b) | Tm::Ld(_, a, b) => {
+            ite_cond(a).or_else(|| ite_cond(b))
+        }
+        Tm::Uop(_, a) | Tm::Sh(_, a, _) | Tm::Shw(_, a, _) | Tm::B2w(a) | Tm::Bnot(a) => {
+            ite_cond(a)
+        }
+        Tm::St(_, m, a, v) => ite_cond(m).or_else(|| ite_cond(a)).or_else(|| ite_cond(v)),
+        _ => None,
+    }
+}
+
+/// `eqUnder`.
+pub(crate) fn eq_under(dec: &Dec, n: usize, p: &[(P, bool)], a: &P, b: &P) -> bool {
+    if n == 0 {
+        return false;
+    }
+    if Rc::ptr_eq(&norm(a), &norm(b)) {
+        return true;
+    }
+    let a2 = norm(&simp_p(dec, p, a));
+    let b2 = norm(&simp_p(dec, p, b));
+    if Rc::ptr_eq(&a2, &b2) || dec.dec(p, &br(BrOp::Beq, &a2, &b2)) == Some(true) {
+        return true;
+    }
+    match ite_cond(&a2).or_else(|| ite_cond(&b2)) {
+        Some(c) => {
+            let (l, pol) = lit_of(&norm(&c));
+            let mut p1 = vec![(l.clone(), pol)];
+            p1.extend_from_slice(p);
+            let mut p2 = vec![(l, !pol)];
+            p2.extend_from_slice(p);
+            eq_under(dec, n - 1, &p1, a, b) && eq_under(dec, n - 1, &p2, a, b)
+        }
+        None => false,
+    }
+}
+
+/// `byteAt`.
+fn byte_at(m: &P, a: &P, i: u64) -> P {
+    nf(&ld(LdOp::Lbu, m, &nf(&rop(ROp::Add, a, &lit(i)))))
+}
+
+/// Gen's `memEq`.
+pub(crate) fn mem_eq(
+    isa: &dyn Isa,
+    eq: &dyn Fn(&P, &P) -> bool,
+    z: Option<u64>,
+    ml: &P,
+    mr: &P,
+) -> bool {
+    if Rc::ptr_eq(ml, mr) {
+        return true;
+    }
+    if !Rc::ptr_eq(&mem_base(ml), &mem_base(mr)) {
+        return false;
+    }
+    let mut all = stores(ml);
+    all.extend(stores(mr));
+    all.iter().all(|(a, w)| {
+        z.is_some_and(|z| in_zone(isa.sp(), z, a, *w))
+            || ((*w == 2 || *w == 4 || *w == 8)
+                && eq(
+                    &nf(&ld(ld_of_width(*w), ml, a)),
+                    &nf(&ld(ld_of_width(*w), mr, a)),
+                ))
+            || (0..*w).all(|i| eq(&byte_at(ml, a, i), &byte_at(mr, a, i)))
+    })
+}
+
+/// Where the cuts of one side stop a segment.
+pub(crate) struct Cfg<'a> {
+    pub isa: &'a dyn Isa,
+    pub cuts: Vec<(u64, usize)>,
+}
+
+/// The most path ends one exploration may return.
+const PATH_CAP: usize = 4096;
+
+/// `explore`: every path from `σ` to a return or a cut point (`None`: a path leaves the domain,
+/// needs an unsupported instruction or runs out of fuel).
+fn trace(f: impl FnOnce() -> String) {
+    if std::env::var_os("REL_SEARCH_TRACE").is_some() {
+        eprintln!("{}", f());
+    }
+}
+
+pub(crate) fn explore(
+    k: &Cfg,
+    dec: &Dec,
+    fuel: usize,
+    cnt: Vec<(u64, usize)>,
+    s: Side,
+    p: Path,
+) -> Option<Vec<(Side, Path)>> {
+    let mut fuel = fuel;
+    let mut cnt = cnt;
+    let mut s = s;
+    loop {
+        if fuel == 0 {
+            trace(|| "explore: out of fuel".into());
+            return None;
+        }
+        fuel -= 1;
+        let Some(pc) = s.pc else {
+            return Some(vec![(s, p)]);
+        };
+        if !k.isa.in_dom(pc) {
+            trace(|| format!("explore: {pc:#x} outside the code"));
+            return None;
+        }
+        let ldf = |op: LdOp, m: &P, a: &P| resolve_p(dec, &p, op, m, a);
+        // `arrive`: stop at a return or the visit of a cut point that ends the segment
+        let arrive = |cnt: &Vec<(u64, usize)>, s: &Side| -> Option<Vec<(u64, usize)>> {
+            let q = s.pc?;
+            match k.cuts.iter().find(|c| c.0 == q) {
+                Some(&(_, n)) => {
+                    let m = cnt.iter().find(|c| c.0 == q).map(|c| c.1).unwrap_or(0) + 1;
+                    if n <= m {
+                        None
+                    } else {
+                        let mut c2 = vec![(q, m)];
+                        c2.extend(cnt.iter().cloned());
+                        Some(c2)
+                    }
+                }
+                None => Some(cnt.clone()),
+            }
+        };
+        match k.isa.sym(pc, &s, &ldf) {
+            Res::Stuck => {
+                trace(|| format!("explore: stuck at {pc:#x}"));
+                return None;
+            }
+            Res::Dead => return Some(vec![]),
+            Res::Next(s2) => match arrive(&cnt, &s2) {
+                None => return Some(vec![(s2, p)]),
+                Some(c2) => {
+                    cnt = c2;
+                    s = s2;
+                }
+            },
+            Res::Fork(c, t, f) => match dec.dec(&p, &c) {
+                Some(true) => match arrive(&cnt, &t) {
+                    None => return Some(vec![(t, p)]),
+                    Some(c2) => {
+                        cnt = c2;
+                        s = t;
+                    }
+                },
+                Some(false) => match arrive(&cnt, &f) {
+                    None => return Some(vec![(f, p)]),
+                    Some(c2) => {
+                        cnt = c2;
+                        s = f;
+                    }
+                },
+                None => {
+                    let (l, pol) = lit_of(&c);
+                    let go = |side: Side, b: bool| -> Option<Vec<(Side, Path)>> {
+                        let mut p2 = vec![(l.clone(), b)];
+                        p2.extend(p.iter().cloned());
+                        match arrive(&cnt, &side) {
+                            None => Some(vec![(side, p2)]),
+                            Some(c2) => explore(k, dec, fuel, c2, side, p2),
+                        }
+                    };
+                    let a = go(t, pol)?;
+                    let b = go(f, !pol)?;
+                    if a.len() + b.len() > PATH_CAP {
+                        trace(|| "explore: too many paths".into());
+                        return None;
+                    }
+                    let mut out = a;
+                    out.extend(b);
+                    return Some(out);
+                }
+            },
+        }
+    }
+}
+
+/// The search's steps per path (the certificate keeps Lean's fuel): a loop left without a cut
+/// is unrolled until the fuel runs out, and with symbolic bounds that costs seconds per try.
+const SEARCH_FUEL: usize = 1024;
+
+/// `sideRun`.
+pub(crate) fn side_run(
+    k: &Cfg,
+    dec: &Dec,
+    fuel: usize,
+    step: bool,
+    s: &Side,
+    p: &Path,
+) -> Option<Vec<(Side, Path)>> {
+    if step {
+        explore(k, dec, fuel, vec![], s.clone(), p.clone())
+    } else {
+        Some(vec![(s.clone(), p.clone())])
+    }
+}
+
+pub(crate) fn cfg_l<'a>(isa: &'a dyn Isa, x: &Cert) -> Cfg<'a> {
+    Cfg {
+        isa,
+        cuts: x.cuts.iter().map(|c| (c.pc_l, c.k_l)).collect(),
+    }
+}
+
+pub(crate) fn cfg_r<'a>(isa: &'a dyn Isa, x: &Cert) -> Cfg<'a> {
+    Cfg {
+        isa,
+        cuts: x.cuts.iter().map(|c| (c.pc_r, c.k_r)).collect(),
+    }
+}
+
+/// The two sides of one program (code and entry).
+pub(crate) struct Pair<'a> {
+    pub l: &'a dyn Isa,
+    pub r: &'a dyn Isa,
+    pub el: u64,
+    pub er: u64,
+}
+
+impl Pair<'_> {
+    /// `segEnds`: the pairs of path ends of one segment.
+    #[allow(clippy::too_many_arguments)]
+    pub fn seg_ends(
+        &self,
+        dec: &Dec,
+        x: &Cert,
+        sl: &Side,
+        sr: &Side,
+        p: &Path,
+        st_l: bool,
+        st_r: bool,
+    ) -> Option<Vec<(Side, Side, Path)>> {
+        let outs_l = side_run(&cfg_l(self.l, x), dec, x.fuel.min(SEARCH_FUEL), st_l, sl, p)?;
+        let mut out = Vec::new();
+        let kr = cfg_r(self.r, x);
+        for (ol, pl) in outs_l {
+            for (or, pr) in side_run(&kr, dec, x.fuel.min(SEARCH_FUEL), st_r, sr, &pl)? {
+                out.push((ol.clone(), or, pr));
+            }
+        }
+        Some(out)
+    }
+
+    /// The starts of the segments: the entry, then each cut.
+    pub fn starts(&self, x: &Cert) -> Vec<(Side, Side, Path, usize)> {
+        let (nl, nr) = (self.l.nslots(), self.r.nslots());
+        let mut v = vec![(
+            entry_side(nl, self.el),
+            entry_side(nr, self.er),
+            facts_path(&x.pre),
+            usize::MAX,
+        )];
+        for (i, c) in x.cuts.iter().enumerate() {
+            v.push((
+                cut_side(nl, false, Some(c.pc_l), &c.regs_l, &c.slots_l, c.mem),
+                cut_side(nr, true, Some(c.pc_r), &c.regs_r, &c.slots_r, c.mem),
+                facts_path(&c.facts),
+                i,
+            ));
+        }
+        v
+    }
+}
+
+/// `cutIdx`.
+pub(crate) fn cut_idx(x: &Cert, sl: &Side, sr: &Side) -> Option<usize> {
+    match (sl.pc, sr.pc) {
+        (Some(a), Some(b)) => x.cuts.iter().position(|c| c.pc_l == a && c.pc_r == b),
+        _ => None,
+    }
+}
+
+/// `Cut.base`.
+fn cut_base(c: &Cut, sl: &Side, sr: &Side) -> P {
+    if c.base_r {
+        sr.mem.clone()
+    } else {
+        sl.mem.clone()
+    }
+}
+
+/// `pinnedIn`.
+fn pinned_in(vs: &[u64], th: &HashMap<u64, P>, t: &P) -> bool {
+    let f = |x: &P| pinned_in(vs, th, x);
+    match &**t {
+        Tm::Var(i) => !vs.contains(i) || th.contains_key(i),
+        Tm::Rop(_, a, b) | Tm::Rwop(_, a, b) | Tm::Br(_, a, b) | Tm::Ld(_, a, b) => f(a) && f(b),
+        Tm::Uop(_, a) | Tm::Sh(_, a, _) | Tm::Shw(_, a, _) | Tm::B2w(a) | Tm::Bnot(a) => f(a),
+        Tm::Uf(_, a, b, c) | Tm::Ite(a, b, c) | Tm::St(_, a, b, c) => f(a) && f(b) && f(c),
+        _ => true,
+    }
+}
+
+/// `LinW.divBy`.
+fn div_by(k: u64, x: &LinW) -> Option<LinW> {
+    let d = |c: u64| -> Option<u64> {
+        if k.wrapping_mul(k) == 1 {
+            Some(k.wrapping_mul(c))
+        } else if k != 0 && k.wrapping_mul(c / k) == c {
+            Some(c / k)
+        } else {
+            None
+        }
+    };
+    let c = d(x.c)?;
+    let ts =
+        x.ts.iter()
+            .map(|(a, t)| d(*a).map(|b| (b, t.clone())))
+            .collect::<Option<Vec<_>>>()?;
+    Some(LinW { c, ts })
+}
+
+/// `pin`: the values of the cut's variables at the end of a segment.
+pub(crate) fn pin(c: &Cut, sl: &Side, sr: &Side) -> HashMap<u64, P> {
+    let mut th: HashMap<u64, P> = HashMap::new();
+    for &v in &c.vars {
+        let vt = var(v);
+        let t = if let Some(q) = c.regs_l.iter().find(|q| Rc::ptr_eq(&q.1, &vt)) {
+            Some(sl.get(q.0))
+        } else if let Some(q) = c.regs_r.iter().find(|q| Rc::ptr_eq(&q.1, &vt)) {
+            Some(sr.get(q.0))
+        } else if let Some(s) = c.slots_l.iter().find(|s| Rc::ptr_eq(&s.2, &vt)) {
+            Some(nf(&ld(ld_of_width(s.1), &sl.mem, &s.0)))
+        } else {
+            c.slots_r
+                .iter()
+                .find(|s| Rc::ptr_eq(&s.2, &vt))
+                .map(|s| nf(&ld(ld_of_width(s.1), &sr.mem, &s.0)))
+        };
+        if let Some(t) = t {
+            th.insert(v, t);
+        }
+    }
+    let mu = |j: u64| memories(c, sl, sr, j);
+    for _ in 0..c.vars.len() {
+        let prev = th.clone();
+        for &v in &c.vars {
+            if prev.contains_key(&v) {
+                continue;
+            }
+            // `pinLin`
+            let vt = var(v);
+            let found = c.regs_l.iter().find_map(|q| {
+                let l = lin(&q.1);
+                let (k, _) = l.ts.iter().find(|a| Rc::ptr_eq(&a.1, &vt))?;
+                let rest = LinW {
+                    c: l.c,
+                    ts: l
+                        .ts
+                        .iter()
+                        .filter(|a| !Rc::ptr_eq(&a.1, &vt))
+                        .cloned()
+                        .collect(),
+                };
+                let rt = rest.to_tm();
+                if !pinned_in(&c.vars, &prev, &rt) {
+                    return None;
+                }
+                let thf = |i: u64| prev.get(&i).cloned();
+                let d = lin(&sl.get(q.0)).sub(&lin(&subst(&thf, &mu, &rt)));
+                div_by(*k, &d).map(|x| x.to_tm())
+            });
+            if let Some(t) = found {
+                th.insert(v, t);
+            }
+        }
+    }
+    th
+}
+
+/// `Cut.memories`.
+pub(crate) fn memories(c: &Cut, sl: &Side, sr: &Side, j: u64) -> Option<P> {
+    (j == c.mem).then(|| cut_base(c, sl, sr))
+}
+
+/// `isWT`.
+fn is_wt(t: &P) -> bool {
+    match &**t {
+        Tm::Ite(_, a, b) => is_wt(a) && is_wt(b),
+        _ => t.is_w(),
+    }
+}
+
+/// `checkCut`.
+pub(crate) fn check_cut(
+    isa_l: &dyn Isa,
+    isa_r: &dyn Isa,
+    dec: &Dec,
+    c: &Cut,
+    sl: &Side,
+    sr: &Side,
+    p: &Path,
+) -> bool {
+    let th = pin(c, sl, sr);
+    let thf = |i: u64| th.get(&i).cloned();
+    let mu = |j: u64| memories(c, sl, sr, j);
+    let su = |t: &P| subst(&thf, &mu, t);
+    let eq = |a: &P, b: &P| eq_under(dec, 4, p, a, b);
+    c.vars.iter().all(|v| th.get(v).is_some_and(is_wt))
+        && matches!(&*cut_base(c, sl, sr), Tm::Mvar(_) | Tm::St(..))
+        && c.regs_l.iter().all(|q| eq(&su(&q.1), &sl.get(q.0)))
+        && c.regs_r.iter().all(|q| eq(&su(&q.1), &sr.get(q.0)))
+        && mem_eq(isa_l, &eq, None, &su(&cut_mem(&c.slots_l, c.mem)), &sl.mem)
+        && mem_eq(isa_r, &eq, None, &su(&cut_mem(&c.slots_r, c.mem)), &sr.mem)
+        && c.facts
+            .iter()
+            .all(|f| dec.dec(p, &norm(&simp_p(dec, p, &su(f)))) == Some(true))
+}
+
+impl Pair<'_> {
+    /// `checkPair` with the default checks (results, kept registers, memory outside the zone).
+    pub fn check_pair(&self, dec: &Dec, x: &Cert, sl: &Side, sr: &Side, p: &Path) -> bool {
+        match (sl.pc, sr.pc) {
+            (None, None) => {
+                let eq = |a: &P, b: &P| eq_under(dec, 4, p, a, b);
+                x.outs
+                    .iter()
+                    .chain(self.l.keep().iter())
+                    .all(|&r| eq(&sl.get(r), &sr.get(r)))
+                    && mem_eq(self.l, &eq, Some(x.zone), &sl.mem, &sr.mem)
+            }
+            (Some(a), Some(b)) => match x.cuts.iter().find(|c| c.pc_l == a && c.pc_r == b) {
+                Some(c) => check_cut(self.l, self.r, dec, c, sl, sr, p),
+                None => false,
+            },
+            _ => false,
+        }
+    }
+
+    /// One segment: every left path, then every right path under its conditions.
+    pub fn check_seg(&self, dec: &Dec, x: &Cert, sl: &Side, sr: &Side, p: &Path) -> bool {
+        match self.seg_ends(dec, x, sl, sr, p, true, true) {
+            None => false,
+            Some(es) => es.iter().all(|(a, b, q)| self.check_pair(dec, x, a, b, q)),
+        }
+    }
+
+    /// The check (Lean `checkWith`): every cut well formed, the entry segment, every cut's.
+    pub fn check(&self, dec: &Dec, x: &Cert) -> bool {
+        x.cuts.iter().all(wf)
+            && self
+                .starts(x)
+                .iter()
+                .all(|(sl, sr, p, _)| self.check_seg(dec, x, sl, sr, p))
+    }
+
+    /// The first failing pair of path ends, in words (for reports).
+    pub fn explain(&self, dec: &Dec, x: &Cert) -> Option<String> {
+        for (sl, sr, p, i) in self.starts(x) {
+            let nm = if i == usize::MAX {
+                "entry".to_string()
+            } else {
+                format!("cut {}", i)
+            };
+            match self.seg_ends(dec, x, &sl, &sr, &p, true, true) {
+                None => return Some(format!("{nm}: exploration failed")),
+                Some(es) => {
+                    for (a, b, q) in es {
+                        if !self.check_pair(dec, x, &a, &b, &q) {
+                            return Some(format!(
+                                "{nm}: left end {:?}, right end {:?}",
+                                a.pc.map(|v| format!("{v:#x}")),
+                                b.pc.map(|v| format!("{v:#x}"))
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        None
+    }
+}
+
+/// `Cut.wf`.
+fn wf(c: &Cut) -> bool {
+    c.vars.iter().all(|&v| v >= 32)
+        && c.regs_l.iter().all(|q| no_hv(&q.1))
+        && c.regs_r.iter().all(|q| no_hv(&q.1))
+        && c.facts.iter().all(no_hv)
+        && no_hv(&cut_mem(&c.slots_l, c.mem))
+        && no_hv(&cut_mem(&c.slots_r, c.mem))
+}
+
+#[allow(dead_code)]
+fn _unused(c: &P) -> P {
+    nf_not(c)
+}

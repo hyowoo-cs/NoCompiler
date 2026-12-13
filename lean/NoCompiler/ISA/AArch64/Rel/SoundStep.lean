@@ -20,7 +20,8 @@ def flagOf (ps : PState) : Nat → Bool
 def regN (s : Arm64.State) (r : Nat) : Word := if h : r < 32 then NoCompiler.ISA.AArch64.reg s ⟨r, h⟩ else 0
 
 /-- The uninterpreted functions' meaning (`fpK`, Exec.lean): upstream's floating-point
-    operations, single precision on the operands' low 32 bits, the result zero-extended. -/
+    operations, single precision on the operands' low 32 bits, the result zero-extended; tag 9 is
+    the saturating and narrowing vector lanes (`vlaneU`, VecExec.lean). -/
 def fpU (k : Nat) (a b c : Word) : Word :=
   let dbl : Bool := (k / 16) % 2 == 1
   let f := k / 32
@@ -51,6 +52,7 @@ def fpU (k : Nat) (a b c : Word) : Word :=
     | true, false => (evalIntToFp32_64 u a).zeroExtend 64
     | false, true => evalIntToFp64_32 u (s a)
     | true, true => evalIntToFp64_64 u a
+  | 9 => vlaneU f a b
   | _ => 0
 
 /-- AArch64, as the generic checker's soundness proof sees it. -/

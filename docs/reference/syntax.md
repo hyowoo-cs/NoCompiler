@@ -179,6 +179,7 @@ factor   ::= NUM ['^' NUM] | NAME | '@' SYMBOL | '(' expr ')' | '-' factor
 | `cbz`/`cbnz`, `tbz`/`tbnz`, `b`, `b.<cond>` after `subs`/`cmp`/`adds`/`cmn` | branch facts (`mi`/`pl`/`vs`/`vc` give none) |
 | SIMD/FP data processing | general-register results unknown; vector registers untyped; `fcmp`/`fccmp` forget the flags |
 | `sdot`/`udot` (assemble with `-march=armv8.2-a+dotprod`) | as SIMD |
+| `mul`/`mla`/`mls`, `smull`/`umull`/`smlal`/`umlal`/`smlsl`/`umlsl`(`2`) by element (`v.h[i]`, `v.s[i]`) | as SIMD |
 
 **Memory:**
 

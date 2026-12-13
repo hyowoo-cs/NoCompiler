@@ -1,4 +1,5 @@
 import NoCompiler.ISA.AArch64.Ext.Dot
+import NoCompiler.ISA.AArch64.Ext.MulElem
 import NoCompiler.ISA.AArch64.Ext.Instr
 import NoCompiler.ISA.AArch64.Model.Adequacy
 import NoCompiler.ISA.AArch64.Model.Env
@@ -69,6 +70,7 @@ import NoCompiler.ISA.AArch64.Rel.SoundVec3
 import NoCompiler.ISA.AArch64.Rel.SoundVecAcross
 import NoCompiler.ISA.AArch64.Rel.SoundVecDiff
 import NoCompiler.ISA.AArch64.Rel.SoundVecDot
+import NoCompiler.ISA.AArch64.Rel.SoundVecMulElem
 import NoCompiler.ISA.AArch64.Rel.SoundVecIns
 import NoCompiler.ISA.AArch64.Rel.SoundVecInt
 import NoCompiler.ISA.AArch64.Rel.SoundVecMove

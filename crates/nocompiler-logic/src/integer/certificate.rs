@@ -249,6 +249,11 @@ fn refute_branch(b: &[Lin]) -> Option<Vec<Step>> {
     refute(b, 40, 400).or_else(|| refute(b, 200, 4000))
 }
 
+/// Lean `Search.prove … |>.isSome` on a query's branches: every branch refuted (at most 256).
+pub fn refutes_branches(bs: &[Vec<Lin>]) -> bool {
+    bs.len() <= 256 && bs.iter().all(|b| refute_branch(b).is_some())
+}
+
 fn lean_cert(steps: &[Step]) -> String {
     let s: Vec<String> = steps
         .iter()

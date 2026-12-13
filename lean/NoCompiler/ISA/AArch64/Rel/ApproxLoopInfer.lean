@@ -90,7 +90,10 @@ def headCert (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Wor
     (kL kR : Nat := 1) : Cert :=
   match (loopCands cL DL).head?.bind List.head?, (loopCands cR DR).head?.bind List.head? with
   | some hL, some hR =>
-    let X := { base with cuts := [{ pcL := hL, pcR := hR, kL := kL, kR := kR, mem := 1 }] }
+    -- a side run twice per segment reaches the head from the entry after none of its iterations
+    let C : Cut := { pcL := hL, pcR := hR, kL := kL, kR := kR, mem := 1,
+                     k0L := if kL > 1 then 1 else 0, k0R := if kR > 1 then 1 else 0 }
+    let X := { base with cuts := [C] }
     if endsAlign X cL DL eL cR DR eR then propose cL DL eL cR DR eR X else base
   | _, _ => base
 
@@ -136,5 +139,29 @@ def approxLoop (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (S : ASp
   let m' := m * (1 + 1 / 1024)
   let g ← some' (growths S { L0 with m := m' } C' ps) "no growth bound"
   pure (X', { S with loop := some { L0 with m := m', d := g.2 } })
+
+/-! ## Refutation tables for the kernel, from the approximate checker's own queries -/
+
+unsafe def refutationsAImpl (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word)
+    (X : Cert) (S : ASpec) : List (List (Tm × Bool)) := unsafeBaseIO do
+  let r ← IO.mkRef ([] : List (List (Tm × Bool)))
+  let ok := checkWithA (decArithWith (recordRefutation r)) cL DL eL cR DR eR X S
+  -- branch on `ok` so that the check runs before the record is read
+  if ok then r.get else r.get
+
+@[implemented_by refutationsAImpl]
+opaque refutationsA (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word)
+    (X : Cert) (S : ASpec) : List (List (Tm × Bool))
+
+/-- `withTable` for `checkAV`: the refutations the exact checker and `checkWithA` ask for (an
+    approximate output is not an exact one, so the exact checker alone may stop before the
+    loop's queries). -/
+def withTableA (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) (X : Cert)
+    (S : ASpec) : Cert :=
+  let ls := subsumeRefs (((refutations cL DL eL cR DR eR X).2 ++
+    refutationsA cL DL eL cR DR eR X S).map shrinkRef)
+  let tbl := ls.filterMap proveRef
+  { X with table := orderByUse tbl (fun ref => checkWithA (decArithWith ref) cL DL eL cR DR eR X S),
+           search := false }
 
 end NoCompiler.ISA.AArch64.Rel.Approx

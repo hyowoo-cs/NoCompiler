@@ -165,6 +165,7 @@ nocompiler equiv check examples/equivalence/sum.s examples/equivalence/sum_wrong
 | `--fp-trip xR:N` | with `--approx`: one reduction loop; its trip-count register, assumed at most `N` (the bound grows with `N`) |
 | `--fp-array xR:B` | with `--fp-trip`: an array the loop reads (base register), each element a finite float of magnitude at most `B` (repeatable) |
 | `--fp-acc J` | with `--fp-trip`: the vector register holding the accumulator (default 0) |
+| `--fp-lanes L:R` | with `--fp-trip`: the accumulator's 64-bit lanes on each side (`1:2`: the right side sums two elements per iteration in a `.2d` register; the trip count is assumed even) |
 | `--sext REGS`, `--range r:lo:hi` | sign-extended 32-bit arguments; signed entry ranges |
 | `--target riscv64\|aarch64\|thumb` | force the target (otherwise from the ELF or the source) |
 | `--keep DIR`, `--mem`, `--timeout` | keep generated files; limits (each checker stage gets a share of `--timeout`) |

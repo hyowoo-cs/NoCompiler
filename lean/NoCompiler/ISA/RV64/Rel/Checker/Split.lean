@@ -68,22 +68,22 @@ def noPath : Side × Path := (entrySide 0, [])
 /-- A segment's right half for one left path end: every right path under its conditions, each
     pair checked (`checkSegWith`'s inner function). -/
 def segRight (checks : SegmentChecks) (extend : Side → Side → Path → Path) (X : Cert)
-    (cR : Img) (DR : DomT) (stR : Bool) (cr : List (Nat × Tm)) (σR : Side) (oL : Side × Path) :
-    Bool :=
-  match sideRun I (cfgR I dec X cR DR) X.fuel stR σR oL.2 with
+    (cR : Img) (DR : DomT) (stR : Bool) (cr : List (Nat × Tm)) (σR : Side) (oL : Side × Path)
+    (entry : Bool := false) : Bool :=
+  match sideRun I (cfgR I dec X cR DR entry) X.fuel stR σR oL.2 with
   | none => false
   | some outsR => outsR.all fun oR => checkPairUsing I dec checks X cr oL.1 oR.1 (extend oL.1 oR.1 oR.2)
 
 /-- A segment from its left paths, by position. -/
 theorem checkSegWith_of_parts {checks : SegmentChecks} {extend : Side → Side → Path → Path}
     {X : Cert} {cL : Img} {DL : DomT} {cR : Img} {DR : DomT} {stL stR : Bool}
-    {cr : List (Nat × Tm)} {σL σR : Side} {P : Path} (n : Nat)
-    (hs : sideRun I (cfgL I dec X cL DL) X.fuel stL σL P =
-      some ((sideRun I (cfgL I dec X cL DL) X.fuel stL σL P).getD []))
-    (hn : ((sideRun I (cfgL I dec X cL DL) X.fuel stL σL P).getD []).length = n)
+    {cr : List (Nat × Tm)} {σL σR : Side} {P : Path} {e : Bool} (n : Nat)
+    (hs : sideRun I (cfgL I dec X cL DL e) X.fuel stL σL P =
+      some ((sideRun I (cfgL I dec X cL DL e) X.fuel stL σL P).getD []))
+    (hn : ((sideRun I (cfgL I dec X cL DL e) X.fuel stL σL P).getD []).length = n)
     (h : ∀ i < n, segRight I dec checks extend X cR DR stR cr σR
-      (((sideRun I (cfgL I dec X cL DL) X.fuel stL σL P).getD []).getD i noPath) = true) :
-    checkSegWith I dec checks extend X cL DL cR DR stL stR cr σL σR P = true := by
+      (((sideRun I (cfgL I dec X cL DL e) X.fuel stL σL P).getD []).getD i noPath) e = true) :
+    checkSegWith I dec checks extend X cL DL cR DR stL stR cr σL σR P e = true := by
   unfold checkSegWith
   rw [hs]
   exact all_of_getD _ _ noPath n hn h
@@ -91,14 +91,14 @@ theorem checkSegWith_of_parts {checks : SegmentChecks} {extend : Side → Side �
 /-- One left path end from the right paths, by position. -/
 theorem segRight_of_parts {checks : SegmentChecks} {extend : Side → Side → Path → Path}
     {X : Cert} {cR : Img} {DR : DomT} {stR : Bool} {cr : List (Nat × Tm)} {σR : Side}
-    {oL : Side × Path} (n : Nat)
-    (hs : sideRun I (cfgR I dec X cR DR) X.fuel stR σR oL.2 =
-      some ((sideRun I (cfgR I dec X cR DR) X.fuel stR σR oL.2).getD []))
-    (hn : ((sideRun I (cfgR I dec X cR DR) X.fuel stR σR oL.2).getD []).length = n)
+    {oL : Side × Path} {e : Bool} (n : Nat)
+    (hs : sideRun I (cfgR I dec X cR DR e) X.fuel stR σR oL.2 =
+      some ((sideRun I (cfgR I dec X cR DR e) X.fuel stR σR oL.2).getD []))
+    (hn : ((sideRun I (cfgR I dec X cR DR e) X.fuel stR σR oL.2).getD []).length = n)
     (h : ∀ i < n, (fun oR : Side × Path =>
       checkPairUsing I dec checks X cr oL.1 oR.1 (extend oL.1 oR.1 oR.2))
-        (((sideRun I (cfgR I dec X cR DR) X.fuel stR σR oL.2).getD []).getD i noPath) = true) :
-    segRight I dec checks extend X cR DR stR cr σR oL = true := by
+        (((sideRun I (cfgR I dec X cR DR e) X.fuel stR σR oL.2).getD []).getD i noPath) = true) :
+    segRight I dec checks extend X cR DR stR cr σR oL e = true := by
   unfold segRight
   rw [hs]
   exact all_of_getD _ _ noPath n hn h
@@ -129,7 +129,7 @@ theorem checkWith_of_parts {dec : Path → Tm → Option Bool} {cL : Code} {DL :
     (hw : X.cuts.all (fun C => C.wf && C.keepsEntryMemories X) = true)
     (he : Gen.checkSegWith NoCompiler.ISA.RV64.Rel.Lowered.isa (decLem X.lemmas dec) (Gen.defaultChecks NoCompiler.ISA.RV64.Rel.Lowered.isa (decLem X.lemmas dec) [] X)
       (fun _ _ path => path) X cL DL cR DR true true [] (entrySide eL) (X.rightEntryZ eR)
-      (factsPath X.pre) = true)
+      (factsPath X.pre) true = true)
     (hc : X.cuts.all (fun C => Gen.checkSegWith NoCompiler.ISA.RV64.Rel.Lowered.isa (decLem X.lemmas dec)
       (Gen.defaultChecks NoCompiler.ISA.RV64.Rel.Lowered.isa (decLem X.lemmas dec) [] X) (fun _ _ path => path) X cL DL cR DR C.stepL
       C.stepR C.carry (cutSide false C.pcLo C.regsL C.slotsL C.mem C.xregsL)

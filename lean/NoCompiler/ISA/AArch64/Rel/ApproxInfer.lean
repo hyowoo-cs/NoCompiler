@@ -434,6 +434,7 @@ def monos (dbl : Bool) : Tm → List Mono
         | .fma o1 o0 => pmul (psgn (o1 != o0) (monos dbl a)) (monos dbl b) ++ psgn o1 (monos dbl c)
       else [(1, [.uf k a b c])]
     | none => [(1, [.uf k a b c])]
+  | .lit w => if w = 0 then [] else [(1, [.lit w])]
   | t => [(1, [t])]
 
 theorem prodL_append (ρ : Env) (dbl : Bool) (l1 l2 : List Tm) :
@@ -497,6 +498,13 @@ theorem monos_sound (ρ : Env) (dbl : Bool) : ∀ t : Tm, polyV ρ dbl (monos db
           rw [polyV_append, polyV_pmul, polyV_psgn, polyV_psgn, iha, ihb, ihc]
           cases o1 <;> cases o0 <;> simp [exOp]
       · exact polyV_leaf ρ dbl _
+    · exact polyV_leaf ρ dbl _
+  case lit w =>
+    unfold monos exT
+    split
+    · rename_i h; subst h
+      show (0 : Rat) = (valW dbl (0 : Word)).getD 0
+      cases dbl <;> rfl
     · exact polyV_leaf ρ dbl _
   all_goals exact polyV_leaf ρ dbl _
 

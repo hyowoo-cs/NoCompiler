@@ -26,6 +26,10 @@ structure Cut where
   /-- The visit of each point that ends a segment (2 for a loop unrolled twice on one side). -/
   kL : Nat := 1
   kR : Nat := 1
+  /-- The visit that ends a segment from the entry (`0`: `kL` / `kR`): a loop run twice per
+      segment on one side, whose cut is reached after its first iteration from the entry. -/
+  k0L : Nat := 0
+  k0R : Nat := 0
   /-- Word variables bound at the cut (≥ 32). -/
   vars : List Nat := []
   /-- The memory both sides have at the cut. -/

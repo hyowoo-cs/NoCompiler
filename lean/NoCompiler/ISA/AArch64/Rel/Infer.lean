@@ -85,10 +85,10 @@ def loopCands (c : Code) (D : Dom) : List (List Word) :=
 
 /-- The pairs of path ends of one segment (as the checker explores them). -/
 def segEnds (X : Cert) (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (σL σR : Side) (P : Path)
-    (stL stR : Bool := true) : Option (List (Side × Side × Path)) := do
-  let outsL ← NoCompiler.Rel.Gen.sideRun isa (NoCompiler.Rel.Gen.cfgL isa decInfer X cL DL) X.fuel stL σL P
+    (stL stR : Bool := true) (entry : Bool := false) : Option (List (Side × Side × Path)) := do
+  let outsL ← NoCompiler.Rel.Gen.sideRun isa (NoCompiler.Rel.Gen.cfgL isa decInfer X cL DL entry) X.fuel stL σL P
   let ps ← outsL.mapM fun oL => do
-    let outsR ← NoCompiler.Rel.Gen.sideRun isa (NoCompiler.Rel.Gen.cfgR isa decInfer X cR DR) X.fuel stR σR oL.2
+    let outsR ← NoCompiler.Rel.Gen.sideRun isa (NoCompiler.Rel.Gen.cfgR isa decInfer X cR DR entry) X.fuel stR σR oL.2
     pure (outsR.map fun oR => (oL.1, oR.1, oR.2))
   pure ps.flatten
 
@@ -99,7 +99,7 @@ def endsAlign (X : Cert) (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Do
     | none, none => true
     | some _, some _ => (cutIdx X e.1 e.2.1).isSome
     | _, _ => false
-  match segEnds X cL DL cR DR (entrySide eL) (X.rightEntry eR) (factsPath X.pre) with
+  match segEnds X cL DL cR DR (entrySide eL) (X.rightEntry eR) (factsPath X.pre) (entry := true) with
   | none => false
   | some es => es.all ok && es.all fun e =>
       match e.1.pc with
@@ -109,7 +109,8 @@ def endsAlign (X : Cert) (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Do
 def samples (X : Cert) (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word)
     (rounds cap : Nat) : List Sample := Id.run do
   let toS := fun (e : Side × Side × Path) => (cutIdx X e.1 e.2.1).map fun i => Sample.mk i e.1 e.2.1 e.2.2
-  let first := ((segEnds X cL DL cR DR (entrySide eL) (X.rightEntry eR) (factsPath X.pre)).getD []).filterMap toS
+  let first := ((segEnds X cL DL cR DR (entrySide eL) (X.rightEntry eR) (factsPath X.pre)
+    (entry := true)).getD []).filterMap toS
   let mut all := first
   let mut front := first
   for _ in [0:rounds] do
@@ -234,11 +235,12 @@ def candFacts (vars : List Nat) (pre : List Tm) (inv : List Tm) : List Tm :=
 /-- Every arrival at a cut, with the cut's valuation of the variables. -/
 def arrivals (X : Cert) (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) :
     List (Nat × Side × Side × Path × List (Nat × Tm)) :=
-  let starts := (entrySide eL, X.rightEntry eR, factsPath X.pre, true, true, ([] : List (Nat × Tm))) ::
+  let starts := (entrySide eL, X.rightEntry eR, factsPath X.pre, true, true, ([] : List (Nat × Tm)), true) ::
     X.cuts.map fun C => (cutSide false C.pcLo C.regsL C.slotsL C.mem C.xregsL,
-      cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory C.xregsR, factsPath C.facts, C.stepL, C.stepR, C.carry)
-  starts.flatMap fun (σL, σR, P, sl, sr, cr) =>
-    ((segEnds X cL DL cR DR σL σR P sl sr).getD []).filterMap fun (a, b, Q) =>
+      cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory C.xregsR, factsPath C.facts, C.stepL, C.stepR, C.carry,
+      false)
+  starts.flatMap fun (σL, σR, P, sl, sr, cr, en) =>
+    ((segEnds X cL DL cR DR σL σR P sl sr en).getD []).filterMap fun (a, b, Q) =>
       (cutIdx X a b).map fun i => (i, a, b, Q, cr)
 
 def pathCount (X : Cert) (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) :
@@ -375,11 +377,12 @@ def explain (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word
       factsPath C.facts, C.stepL, C.stepR, C.carry)
   let dec := decArith
   for (nm, σL, σR, P, sl, sr, cr) in starts do
-    match NoCompiler.Rel.Gen.sideRun isa (NoCompiler.Rel.Gen.cfgL isa dec X cL DL) X.fuel sl σL P with
+    let en := nm == "entry"
+    match NoCompiler.Rel.Gen.sideRun isa (NoCompiler.Rel.Gen.cfgL isa dec X cL DL en) X.fuel sl σL P with
     | none => out := out ++ [s!"{nm}: left exploration failed (unsupported instruction, unknown flags, jump out of the function, or fuel)"]
     | some outsL =>
       for oL in outsL do
-        match NoCompiler.Rel.Gen.sideRun isa (NoCompiler.Rel.Gen.cfgR isa dec X cR DR) X.fuel sr σR oL.2 with
+        match NoCompiler.Rel.Gen.sideRun isa (NoCompiler.Rel.Gen.cfgR isa dec X cR DR en) X.fuel sr σR oL.2 with
         | none => out := out ++ [s!"{nm}: right exploration failed after left end {showPc oL.1.pc}"]
         | some outsR =>
           for oR in outsR do

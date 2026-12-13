@@ -234,12 +234,15 @@ pub fn run(
             addr(p).map_err(|e| format!("--pre {e}"))?
         });
     }
-    // two elements per iteration: the trip count assumed even (also in the loop's `ALoop.Pre`)
+    // two elements per iteration: the trip count at most N (as in the loop's `ALoop.Pre`, for
+    // the vector side's signed exit test) and even
     let (ll, lr) = lanes(a).unwrap_or((1, 1));
     if ll != lr {
         if let Some(t) = &a.trip {
-            if let Some((reg, _)) = t.rsplit_once(':') {
+            if let Some((reg, n)) = t.rsplit_once(':') {
                 let r = xreg(reg).map_err(|e| format!("--fp-trip {e}"))?;
+                let n: u64 = n.trim().parse().map_err(|_| format!("--fp-trip {t}"))?;
+                pre.push(format!("(Tm.bnot (Tm.br .bltu (Tm.lit {n}) (Tm.var {r})))"));
                 pre.push(format!(
                     "(Tm.br .beq (Tm.rop .and (Tm.var {r}) (Tm.lit 1)) (Tm.lit 0))"
                 ));
@@ -281,8 +284,11 @@ pub fn run(
         "import NoCompiler.ISA.AArch64.Rel.ApproxLoopInfer\n{}",
         super::header(l, r)
     );
-    let with_table = |x: &str| {
-        format!("if {table} then ISA.AArch64.Rel.withTable codeL DL eL codeR DR eR {x} else {x}")
+    // the refutations the approximate checker itself asks for (`withTableA`)
+    let with_table = |x: &str, sp: &str| {
+        format!(
+            "if {table} then ISA.AArch64.Rel.Approx.withTableA codeL DL eL codeR DR eR {x} {sp} else {x}"
+        )
     };
     let body = match &req {
         // the exact inference's cut at the loop head, then the loop's hints (ApproxLoopInfer.lean)
@@ -304,7 +310,7 @@ pub fn run(
   IO.println \"REL end\"
 ",
             pre = pre.join(", "),
-            wt = with_table("X1"),
+            wt = with_table("X1", "S"),
         ),
         None => format!(
             "def cert0 : Cert := {cert}
@@ -314,7 +320,7 @@ pub fn run(
   IO.println s!\"REL cert {{X.toLean}}\"
   IO.println \"REL end\"
 ",
-            wt = with_table("cert0"),
+            wt = with_table("cert0", "spec"),
         ),
     };
     let stage1 =

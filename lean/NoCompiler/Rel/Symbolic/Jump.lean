@@ -52,6 +52,8 @@ theorem replaceTm_eval (ρ : Env) {u v : Tm} (h : u.eval ρ = v.eval ρ) :
 
 /-- The comparisons `a == k` with a constant `k` in `t`, either order. -/
 def eqLits : Tm → List (Tm × Word)
+  -- the normal form of `a == k`: `a + c == 0`, `k = -c`
+  | .br .beq (.rop .add a (.lit c)) (.lit 0) => (a, 0 - c) :: eqLits a
   | .br .beq a (.lit k) => (a, k) :: eqLits a
   | .br .beq (.lit k) a => (a, k) :: eqLits a
   | .rop _ a b | .rwop _ a b | .br _ a b | .ld _ a b => eqLits a ++ eqLits b
@@ -61,8 +63,9 @@ def eqLits : Tm → List (Tm × Word)
 
 /-- Every comparison of `u` with a constant in `ks` replaced by `false`. -/
 def dropEqs (u : Tm) (ks : List Word) (t : Tm) : Tm :=
-  ks.foldl (fun t k => replaceTm (.br .beq (.lit k) u) (.blit false)
-    (replaceTm (.br .beq u (.lit k)) (.blit false) t)) t
+  ks.foldl (fun t k => replaceTm (.br .beq (.rop .add u (.lit (0 - k))) (.lit 0)) (.blit false)
+    (replaceTm (.br .beq (.lit k) u) (.blit false)
+      (replaceTm (.br .beq u (.lit k)) (.blit false) t))) t
 
 /-- `u` is none of `ks`. -/
 def noneOf (u : Tm) : List Word → Tm
@@ -150,6 +153,16 @@ theorem eval_eqLit_false' (ρ : Env) {u : Tm} {k : Word} (h : u.W ρ ≠ k) :
   show V.b (k == (Tm.eval ρ u).W) = V.b false
   rw [show (Tm.eval ρ u).W = u.W ρ from rfl, beq_false_of_ne (Ne.symm h)]
 
+theorem eval_eqLit_false_add (ρ : Env) {u : Tm} {k : Word} (h : u.W ρ ≠ k) :
+    (Tm.br .beq (.rop .add u (.lit (0 - k))) (.lit 0)).eval ρ = (Tm.blit false).eval ρ := by
+  have hne : (Tm.rop .add u (.lit (0 - k))).W ρ ≠ 0 := by
+    intro e
+    have e' : u.W ρ + (0 - k) = 0 := e
+    exact h (by bv_omega)
+  show V.b ((Tm.eval ρ (.rop .add u (.lit (0 - k)))).W == (0 : Word)) = V.b false
+  rw [show (Tm.eval ρ (.rop .add u (.lit (0 - k)))).W = (Tm.rop .add u (.lit (0 - k))).W ρ from rfl,
+    beq_false_of_ne hne]
+
 theorem dropEqs_eval (ρ : Env) {u : Tm} {ks : List Word} (h : ∀ k ∈ ks, u.W ρ ≠ k) (t : Tm) :
     (dropEqs u ks t).eval ρ = t.eval ρ := by
   unfold dropEqs
@@ -159,7 +172,8 @@ theorem dropEqs_eval (ρ : Env) {u : Tm} {ks : List Word} (h : ∀ k ∈ ks, u.W
     simp only [List.foldl_cons]
     rw [ih (fun k' hk' => h k' (List.mem_cons_of_mem _ hk'))]
     have hk := h k (List.mem_cons_self ..)
-    rw [replaceTm_eval ρ (eval_eqLit_false' ρ hk), replaceTm_eval ρ (eval_eqLit_false ρ hk)]
+    rw [replaceTm_eval ρ (eval_eqLit_false_add ρ hk), replaceTm_eval ρ (eval_eqLit_false' ρ hk),
+      replaceTm_eval ρ (eval_eqLit_false ρ hk)]
 
 /-- **The cases cover the jump.** Some case's condition holds, and its side is `σ` at the
     target's value. -/

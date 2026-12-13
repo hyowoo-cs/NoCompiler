@@ -31,6 +31,13 @@ pub(crate) fn replace_tm(u: &P, v: &P, t: &P) -> P {
 /// `eqLits`: the comparisons `a == k` with a constant `k`, either order.
 pub(crate) fn eq_lits(t: &P) -> Vec<(P, u64)> {
     match &**t {
+        // the normal form of `a == k`: `a + c == 0`, `k = -c`
+        Tm::Br(BrOp::Beq, s, z) if z.as_lit() == Some(0) && add_lit(s).is_some() => {
+            let (a, c) = add_lit(s).unwrap_or_else(|| unreachable!());
+            let mut out = vec![(a.clone(), 0u64.wrapping_sub(c))];
+            out.extend(eq_lits(&a));
+            out
+        }
         Tm::Br(BrOp::Beq, a, k) if k.as_lit().is_some() => {
             let mut out = vec![(a.clone(), k.as_lit().unwrap_or(0))];
             out.extend(eq_lits(a));
@@ -61,8 +68,18 @@ pub(crate) fn eq_lits(t: &P) -> Vec<(P, u64)> {
 fn drop_eqs(u: &P, ks: &[u64], t: &P) -> P {
     ks.iter().fold(t.clone(), |t, &k| {
         let t = replace_tm(&br(BrOp::Beq, u, &lit(k)), &blit(false), &t);
-        replace_tm(&br(BrOp::Beq, &lit(k), u), &blit(false), &t)
+        let t = replace_tm(&br(BrOp::Beq, &lit(k), u), &blit(false), &t);
+        let s = rop(ROp::Add, u, &lit(0u64.wrapping_sub(k)));
+        replace_tm(&br(BrOp::Beq, &s, &lit(0)), &blit(false), &t)
     })
+}
+
+/// `a + c` with a literal `c`: `(a, c)`.
+fn add_lit(t: &P) -> Option<(P, u64)> {
+    match &**t {
+        Tm::Rop(ROp::Add, a, c) => Some((a.clone(), c.as_lit()?)),
+        _ => None,
+    }
 }
 
 /// `noneOf`: `u` is none of `ks`.
@@ -209,6 +226,25 @@ mod tests {
         assert_eq!(pcs, vec![0x104, 0x10c, 0x108]);
         assert!(jump_cases(&mk(Tm::Var(1)), &side()).is_none());
         assert_eq!(jump_cases(&lit(0x40), &side()).unwrap()[0].1.pc, Some(0x40));
+    }
+
+    #[test]
+    fn cases_of_a_normalised_target() {
+        // ite(u == 0, 0x10, ite(u + (-1) == 0, 0x20, 0x30)), u = x0 & 0xffffffff
+        let u = rop(ROp::And, &mk(Tm::Var(0)), &lit(0xffff_ffff));
+        let c1 = br(
+            BrOp::Beq,
+            &rop(ROp::Add, &u, &lit(1u64.wrapping_neg())),
+            &lit(0),
+        );
+        let t = mk(Tm::Ite(
+            br(BrOp::Beq, &u, &lit(0)),
+            lit(0x10),
+            mk(Tm::Ite(c1, lit(0x20), lit(0x30))),
+        ));
+        let bs = jump_cases(&t, &side()).expect("split");
+        let pcs: Vec<_> = bs.iter().map(|(_, s)| s.pc).collect();
+        assert_eq!(pcs, vec![Some(0x10), Some(0x20), Some(0x30)]);
     }
 
     #[test]

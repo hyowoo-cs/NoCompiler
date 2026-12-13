@@ -43,6 +43,11 @@ done
 # zero bytes of unused text, a build-id note (PT_NOTE) for a new segment
 clang --target=aarch64-unknown-elf -march=armv8.2-a -c a64_placed_l.s -o "$scratch/a64_placed_l.o"
 ld.lld --build-id=sha1 -z max-page-size=4096 -shared "$scratch/a64_placed_l.o" -o a64-placed_l.so
+# a switch through a jump table (br xN) against a table-free candidate, and a wrong candidate
+for f in switch_l switch_r switch_wrong; do
+    clang --target=aarch64-unknown-elf -march=armv8.2-a -c "a64_$f.s" -o "$scratch/a64_$f.o"
+    ld.lld --build-id=none -z max-page-size=4096 -T layout.ld -e f "$scratch/a64_$f.o" -o "a64-$f.elf"
+done
 # the L4 example (lean/Tests/Rel/L4Main.lean): tests/regression/equivalence/replace_main_{l,r}.s at the L3 addresses
 for f in l r; do
     clang --target=riscv64-unknown-elf -march=rv64im_zba_zbb -mabi=lp64 -mno-relax \

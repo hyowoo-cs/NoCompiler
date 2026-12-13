@@ -16,6 +16,7 @@ pub mod approx;
 pub mod approx_shape;
 pub mod inference;
 pub(crate) mod search;
+pub(crate) mod tables;
 
 use crate::certificate::CertRegisters;
 use serde_json::{Map, Value, json};
@@ -551,7 +552,12 @@ pub fn general(
         }
     }
     if o.cert.is_none() {
-        for f in crate::isa::aarch64::inference::buffer_pre(l, r, outs, zone) {
+        // the jump tables' entries (`tables`), then the buffers sampled runs touch
+        let mut facts = crate::isa::aarch64::tables::table_pre(l);
+        facts.extend(crate::isa::aarch64::tables::table_pre(r));
+        facts.dedup();
+        facts.extend(crate::isa::aarch64::inference::buffer_pre(l, r, outs, zone));
+        for f in facts {
             let t = crate::certificate::parse_expr(
                 &f,
                 &std::collections::BTreeMap::new(),

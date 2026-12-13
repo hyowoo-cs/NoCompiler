@@ -10,6 +10,7 @@ authors.workspace = true
 
 [dependencies]
 nocompiler-format = { workspace = true }
+nocompiler-analysis = { workspace = true }
 nocompiler-logic = { workspace = true }
 clap = { workspace = true }
 nocompiler-proof = { workspace = true }

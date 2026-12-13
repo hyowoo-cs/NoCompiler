@@ -25,6 +25,9 @@ expect proved a64-pie "$dir/a64-pie-sum.elf:sum" "$dir/a64-pie-sum_idx.elf:sum"
 expect proved a64-pie-region "$dir/a64-pie-sum.elf:sum" "$dir/a64-pie-sum_idx-stripped.elf:0x1258:0x1288"
 expect not-established rv64-wrong "$dir/rv64-add3_l.elf:add3" "$dir/rv64-add3_wrong.elf:add3"
 expect not-established a64-pie-wrong "$dir/a64-pie-sum.elf:sum" "$dir/a64-pie-sum_wrong.elf:sum"
+# a switch through a jump table: the table facts come from the file (lbu/lb pre), br splits by value
+expect proved a64-switch "$dir/a64-switch_l.elf:f" "$dir/a64-switch_r.elf:f"
+expect not-established a64-switch-wrong "$dir/a64-switch_l.elf:f" "$dir/a64-switch_wrong.elf:f"
 for v in r rodata code entry; do
     want=not-established; [[ $v == r ]] && want=proved
     expect $want in-place-$v "$dir/rv64-inplace_l.elf:add3" "$dir/rv64-inplace_$v.elf:add3" --in-place

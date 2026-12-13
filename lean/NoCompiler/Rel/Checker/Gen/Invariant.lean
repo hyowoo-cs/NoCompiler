@@ -31,7 +31,7 @@ theorem rep_withInvariant {Inv : M.S → Prop}
 
 /-- Whether a symbolic result exposes a successor that can reach the next segment. -/
 def represented : Res → Prop
-  | .next _ | .fork .. => True
+  | .next _ | .fork .. | .cases _ => True
   | .dead | .stuck => False
 
 theorem sym_withInvariant {I : Isa Img DomT} (hI : Sym M I) {Inv : M.S → Prop}
@@ -68,6 +68,10 @@ theorem sym_withInvariant {I : Isa Img DomT} (hI : Sym M I) {Inv : M.S → Prop}
       exact h.imp (fun h => ⟨h.1, rep_withInvariant.mpr ⟨h.2, hinv'⟩⟩)
         (fun h => ⟨h.1, rep_withInvariant.mpr ⟨h.2, hinv'⟩⟩)
     · simp [hres, Covers] at h
+    · rw [hres] at h
+      have hinv' := keep (by simp [hres, represented])
+      obtain ⟨b, hb, hc, hrb⟩ := h
+      exact ⟨b, hb, hc, rep_withInvariant.mpr ⟨hrb, hinv'⟩⟩
     · simp [Covers]
 
 /-- A completed comparison preserves the invariant at both return states. -/

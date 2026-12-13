@@ -383,7 +383,11 @@ theorem resolveP_eval {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
         · exact nf_eval ..
   | .var _, _ | .hv .., _ | .lit _, _ | .rop .., _ | .rwop .., _ | .uop .., _ | .sh .., _
   | .shw .., _ | .ld .., _ | .b2w _, _ | .blit _, _ | .br .., _ | .bnot _, _ | .mvar _, _
-  | .ite .., _ | .uf .., _ => by unfold resolveP; exact nf_eval ..
+  | .ite .., _ | .uf .., _ => by
+    unfold resolveP
+    cases ht : tableLd dec P op _ _ with
+    | none => rw [Option.getD_none]; exact nf_eval ..
+    | some t => rw [Option.getD_some]; exact tableLd_eval hdec hP ht
 
 theorem and_keep (x c : Word) (h : x &&& ~~~c = 0) : x &&& c = x := by
   apply BitVec.eq_of_getLsbD_eq

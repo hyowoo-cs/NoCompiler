@@ -46,6 +46,9 @@ inductive Res where
   | fork (c : Tm) (t f : Side)
   /-- The machine has no step here. -/
   | dead
+  /-- An indirect jump split by value: the successor is the side of a condition that holds (the
+      conditions cover every value of the jump's target; a jump table, `br xN`). -/
+  | cases (bs : List (Tm × Side))
   /-- Not supported (indirect jumps, system calls). -/
   | stuck
 

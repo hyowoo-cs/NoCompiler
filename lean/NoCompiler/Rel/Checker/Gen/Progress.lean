@@ -35,6 +35,7 @@ def exploreP (K : Cfg Img DomT) : Nat → List (Word × Nat) → Side → Path �
         match I.sym K.c (K.ldf P) pc σ with
         | .stuck => none
         | .dead => none
+        | .cases _ => none
         | .next σ' => arrive K (exploreP K fuel) cnt σ' P
         | .fork cnd t f =>
           match K.dec P cnd with
@@ -134,6 +135,7 @@ theorem exploreP_reaches {I : Isa Img DomT} {need : Img → Word → Side → Li
       cases R with
       | stuck => cases h
       | dead => cases h
+      | cases _ => cases h
       | next σ' => exact prepend (arrive_reaches hk h hcov hP)
       | fork cnd t f =>
         simp only at h

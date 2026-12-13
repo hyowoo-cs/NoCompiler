@@ -43,6 +43,11 @@ done
 # zero bytes of unused text, a build-id note (PT_NOTE) for a new segment
 clang --target=aarch64-unknown-elf -march=armv8.2-a -c a64_placed_l.s -o "$scratch/a64_placed_l.o"
 ld.lld --build-id=sha1 -z max-page-size=4096 -shared "$scratch/a64_placed_l.o" -o a64-placed_l.so
+# a switch through a jump table (br xN) against a table-free candidate, and a wrong candidate
+for f in switch_l switch_r switch_wrong; do
+    clang --target=aarch64-unknown-elf -march=armv8.2-a -c "a64_$f.s" -o "$scratch/a64_$f.o"
+    ld.lld --build-id=none -z max-page-size=4096 -T layout.ld -e f "$scratch/a64_$f.o" -o "a64-$f.elf"
+done
 # a region out of place (`equiv prove ORIG.so:START:END CAND.s --patched OUT.so --new-segment`): the
 # candidate's exit is an address of the original's code (`b orig_0x12a0`, a64_region.rel `exit`)
 clang --target=aarch64-unknown-elf -march=armv8.2-a -c a64_region_l.s -o "$scratch/a64_region_l.o"

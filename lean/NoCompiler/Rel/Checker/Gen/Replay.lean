@@ -155,6 +155,7 @@ theorem replay_sound {I : Isa Img DomT} (hI : Sym M I) (K : Cfg Img DomT)
           cases res with
           | dead => exact cover.elim
           | stuck => cases tree <;> cases h
+          | cases _ => cases tree <;> cases h
           | next q =>
             cases tree <;> try cases h
             exact prepend (arrived _ _ _ _ _ h cover hP hrun')

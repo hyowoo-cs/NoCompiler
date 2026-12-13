@@ -18,6 +18,7 @@ def kind : Res → Nat
   | .fork .. => 2
   | .dead => 3
   | .stuck => 4
+  | .cases _ => 5
 def new (σ : Side) (p : Word) (i : Instr) : Res := NoCompiler.ISA.RV64.Rel.Lowered.stepL ldD p i σ
 
 def r (n : Nat) : Reg := BitVec.ofNat 5 n |>.toFin

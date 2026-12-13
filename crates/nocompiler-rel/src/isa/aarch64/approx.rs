@@ -34,6 +34,9 @@ pub struct ApproxArgs {
     pub aout: Option<String>,
     /// The bound of every array's elements, the arrays read from the loop (`fill`).
     pub elem: Option<String>,
+    /// `--fp-trip-multiple K`: the trip count is assumed a multiple of `K` (part of the
+    /// specification, reported in `assumptions`; default 1).
+    pub trip_mul: Option<u64>,
 }
 
 /// What the options leave out, from the loop's instructions (`approx_shape`, not trusted): the
@@ -227,6 +230,16 @@ fn xreg(text: &str) -> Result<u32, String> {
         .ok_or(format!("{text}: x0..x30 expected"))
 }
 
+/// The multiple the trip count is assumed to be (`--fp-trip-multiple`, a power of two; 1 if not
+/// given). Never taken from the hints: lanes that need it make the check reject.
+fn trip_mul(a: &ApproxArgs) -> Result<u64, String> {
+    match a.trip_mul {
+        None => Ok(1),
+        Some(k) if k.is_power_of_two() => Ok(k),
+        Some(k) => Err(format!("--fp-trip-multiple {k}: a power of two expected")),
+    }
+}
+
 /// The loop's specification (`ALoopSpec`), if a loop is declared: the trip count's register and
 /// bound, the arrays, and the multiple the trip count is assumed to be (the elements per
 /// iteration of the side with more lanes).
@@ -254,12 +267,12 @@ pub fn loop_spec(a: &ApproxArgs) -> Result<Option<String>, String> {
             Ok(format!("(Tm.var {}, {})", xreg(b)?, rat(bound)?))
         })
         .collect::<Result<Vec<_>, String>>()?;
-    let (ll, lr) = lanes(a)?;
+    lanes(a)?;
     Ok(Some(format!(
         "{{ N := {n}, n := Tm.var {}, arrs := [{}], mul := {} }}",
         xreg(r)?,
         arrs.join(", "),
-        ll.max(lr)
+        trip_mul(a)?
     )))
 }
 
@@ -353,6 +366,23 @@ pub fn run(
         }
     }
     let a = &filled;
+    // what the theorem assumes beyond the code (the specification; hints assume nothing)
+    let mut assumptions: Vec<String> = a.ins.iter().map(|x| format!("input {x}")).collect();
+    if let Some(t) = &a.trip {
+        if let Some((reg, n)) = t.rsplit_once(':') {
+            assumptions.push(format!("trip count {reg} <= {n}"));
+            if let Ok(k) = trip_mul(a) {
+                if k > 1 {
+                    assumptions.push(format!("trip count {reg} a multiple of {k}"));
+                }
+            }
+        }
+        assumptions.extend(a.arrays.iter().map(|x| format!("array {x}")));
+        if let Some(o) = &a.aout {
+            assumptions.push(format!("arrays read are {o} or disjoint from it"));
+        }
+    }
+    res.insert("assumptions".into(), json!(assumptions));
     let spec = match spec(a) {
         Ok(s) => s,
         Err(e) => {
@@ -370,18 +400,20 @@ pub fn run(
         });
     }
     // the trip count at most N (as in the loop's `ALoop.Pre`, for a signed exit test: the vector
-    // side's, a map loop's empty case) and, several elements per iteration, a multiple of the lanes
+    // side's, a map loop's empty case) and a multiple of `--fp-trip-multiple` (the specification's,
+    // never the lanes')
     let (ll, lr) = lanes(a).unwrap_or((1, 1));
-    if ll != lr || a.aout.is_some() {
+    let mul = trip_mul(a).unwrap_or(1);
+    if ll != lr || a.aout.is_some() || mul > 1 {
         if let Some(t) = &a.trip {
             if let Some((reg, n)) = t.rsplit_once(':') {
                 let r = xreg(reg).map_err(|e| format!("--fp-trip {e}"))?;
                 let n: u64 = n.trim().parse().map_err(|_| format!("--fp-trip {t}"))?;
                 pre.push(format!("(Tm.bnot (Tm.br .bltu (Tm.lit {n}) (Tm.var {r})))"));
-                if ll != lr {
+                if mul > 1 {
                     pre.push(format!(
                         "(Tm.br .beq (Tm.rop .and (Tm.var {r}) (Tm.lit {})) (Tm.lit 0))",
-                        ll.max(lr) - 1
+                        mul - 1
                     ));
                 }
             }

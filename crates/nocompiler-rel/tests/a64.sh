@@ -244,23 +244,26 @@ run accept fp_map_off.s:sqadd fp_map_fast.s:sqadd --outs "" --approx 1e-15 --fp-
 run accept fp_map_off.s:fma3f fp_map_fast.s:fma3f --outs "" --fp32 --approx 1e-6 "${MAP[@]}"
 # the loop's shape inferred (--fp-trip N --fp-elem B): trip register, arrays, accumulator, lanes
 INF=(--fp-trip 1000 --fp-elem 1)
-run accept fp_loop_off.s:dotn fp_vloop.s:dotv --outs "" --approx 1e-9 --fp-out x0 "${INF[@]}"
-run accept fp_loop_off.s:dotnf fp_vloop.s:dotvf --outs "" --fp32 --approx 0.2 --fp-out x0 "${INF[@]}"
+run accept fp_loop_off.s:dotn fp_vloop.s:dotv --outs "" --approx 1e-9 --fp-out x0 "${INF[@]}" --fp-trip-multiple 2
+run accept fp_loop_off.s:dotnf fp_vloop.s:dotvf --outs "" --fp32 --approx 0.2 --fp-out x0 "${INF[@]}" --fp-trip-multiple 4
 run accept fp_map_off.s:sqadd fp_map_fast.s:sqadd --outs "" --approx 1e-15 --fp-aout x0 "${INF[@]}"
 # a scalar input inside the loop (axpy's a, kept at the cut): within 1e-15, not 1e-17
 run accept fp_map_off.s:axpy fp_map_fast.s:axpy --outs "" --approx 1e-15 --fp-aout x0 --fp-in d0:1 "${INF[@]}"
 run reject fp_map_off.s:axpy fp_map_fast.s:axpy --outs "" --approx 1e-17 --fp-aout x0 --fp-in d0:1 "${INF[@]}"
 # vectorized reductions (fp_vloop.c: a .2d accumulator, two elements per iteration, faddp at the end)
 # against the scalar loop; n even and <= 1000 assumed
-VDOT=(--fp-out x0 --fp-trip x3:1000 --fp-array x1:1 --fp-array x2:1 --fp-lanes 1:2)
+VDOT=(--fp-out x0 --fp-trip x3:1000 --fp-array x1:1 --fp-array x2:1 --fp-lanes 1:2 --fp-trip-multiple 2)
 run accept fp_loop_off.s:dotn fp_vloop.s:dotv --outs "" --approx 1e-9 "${VDOT[@]}"
 run reject fp_loop_off.s:dotn fp_vloop.s:dotv --outs "" --approx 1e-10 "${VDOT[@]}"
 run accept fp_loop_off.s:sumn fp_vloop.s:sumv --outs "" --approx 1e-6 --fp-out x0 --fp-trip x2:1000 \
-    --fp-array x1:1 --fp-lanes 1:2
+    --fp-array x1:1 --fp-lanes 1:2 --fp-trip-multiple 2
 # binary32 lanes at the cut: a .4s and a .2s accumulator (two lanes per 64-bit half)
-run accept fp_loop_off.s:dotnf fp_vloop.s:dotvf --outs "" --fp32 --approx 0.2 "${DOT[@]}" --fp-lanes 1:4
-run reject fp_loop_off.s:dotnf fp_vloop.s:dotvf --outs "" --fp32 --approx 0.05 "${DOT[@]}" --fp-lanes 1:4
-run accept fp_loop_off.s:dotnf fp_vloop.s:dotv2f --outs "" --fp32 --approx 0.2 "${DOT[@]}" --fp-lanes 1:2
+run accept fp_loop_off.s:dotnf fp_vloop.s:dotvf --outs "" --fp32 --approx 0.2 "${DOT[@]}" --fp-lanes 1:4 --fp-trip-multiple 4
+run reject fp_loop_off.s:dotnf fp_vloop.s:dotvf --outs "" --fp32 --approx 0.05 "${DOT[@]}" --fp-lanes 1:4 --fp-trip-multiple 4
+run accept fp_loop_off.s:dotnf fp_vloop.s:dotv2f --outs "" --fp32 --approx 0.2 "${DOT[@]}" --fp-lanes 1:2 --fp-trip-multiple 2
+# lanes are a hint: without the trip count specified even, the pair is rejected (not assumed)
+run reject fp_loop_off.s:dotn fp_vloop.s:dotv --outs "" --approx 1e-9 --fp-out x0 --fp-trip x3:1000 \
+    --fp-array x1:1 --fp-array x2:1 --fp-lanes 1:2
 cd "$ROOT/examples/equivalence/a64" || exit 2
 
 echo "a64: $ok ok, $bad failed"

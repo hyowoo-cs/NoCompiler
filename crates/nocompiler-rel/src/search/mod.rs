@@ -360,6 +360,8 @@ pub(crate) struct Dec {
     pub hits: Cell<usize>,
     pub ref_us: Cell<u128>,
     pub decs: Cell<usize>,
+    pub pres_us: Cell<u128>,
+    pub pres_hits: Cell<usize>,
     /// `decArith1` answers by path and goal.
     pub(crate) memo1: RefCell<HashMap<DecKey, Option<bool>>>,
 }
@@ -380,18 +382,38 @@ impl Dec {
         let b = if std::env::var_os("REL_SEARCH_LEANDEC").is_some() {
             crate::symbolic::arithmetic::decide::refutes(lits)
         } else {
-            crate::smt::tm::refutes(lits)
+            // a quick SMT attempt, then Lean's Presburger refutation (interval facts with case
+            // splits, which the bit-vector solvers can find hard), then the SMT solvers in full
+            crate::smt::tm::refutes_quick(lits) || {
+                let t1 = std::time::Instant::now();
+                // (on the goal and the literals Lean deems relevant to it, as `decArith1`:
+                // a contradictory subset refutes the path)
+                let pres = std::env::var_os("REL_SEARCH_NOPRES").is_none()
+                    && lits.split_last().is_some_and(|(g, p)| {
+                        let mut q = vec![g.clone()];
+                        q.extend(crate::symbolic::arithmetic::decide::relevant(p, g));
+                        crate::symbolic::arithmetic::decide::refutes(&q)
+                    });
+                self.pres_us
+                    .set(self.pres_us.get() + t1.elapsed().as_micros());
+                if pres {
+                    self.pres_hits.set(self.pres_hits.get() + 1);
+                }
+                pres || crate::smt::tm::refutes_full(lits)
+            }
         };
         self.ref_us
             .set(self.ref_us.get() + t0.elapsed().as_micros());
         if self.queries.get() % 20 == 0 && std::env::var_os("REL_SEARCH_DEBUG").is_some() {
             thread_local!(static T0: std::time::Instant = std::time::Instant::now());
             eprintln!(
-                "dec: {} s, {} decisions, {} refutations ({} ms), {} hits",
+                "dec: {} s, {} decisions, {} refutations ({} ms; Presburger {} ms, {} refuted), {} hits",
                 T0.with(|t| t.elapsed().as_secs()),
                 self.decs.get(),
                 self.queries.get(),
                 self.ref_us.get() / 1000,
+                self.pres_us.get() / 1000,
+                self.pres_hits.get(),
                 self.hits.get()
             );
         }

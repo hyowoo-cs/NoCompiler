@@ -729,7 +729,22 @@ impl Pair<'_> {
                     here.iter().zip(&pins).all(|(a, th)| {
                         let thf = |v: u64| th.get(&v).cloned();
                         let mu = |j: u64| memories(c, &a.1, &a.2, j);
-                        dec.dec(&a.3, &norm(&subst(&thf, &mu, f))) == Some(true)
+                        let g = norm(&subst(&thf, &mu, f));
+                        let r = dec.dec(&a.3, &g);
+                        if r != Some(true) && std::env::var_os("REL_SEARCH_FACTS").is_some() {
+                            eprintln!(
+                                "  drop {} at {:?}~{:?}: {} -> {r:?}; path {}",
+                                tm_lean(f),
+                                a.1.pc.map(|v| format!("{v:#x}")),
+                                a.2.pc.map(|v| format!("{v:#x}")),
+                                tm_lean(&g),
+                                a.3.iter()
+                                    .map(|q| format!("{}={}", tm_lean(&q.0), q.1))
+                                    .collect::<Vec<_>>()
+                                    .join(" ")
+                            );
+                        }
+                        r == Some(true)
                     })
                 })
                 .cloned()
@@ -842,6 +857,14 @@ impl Pair<'_> {
             c.slots_r = inv.sr;
             c.base_r = inv.base_r;
             c.facts = facts;
+        }
+        if std::env::var_os("REL_SEARCH_FACTS").is_some() {
+            for c in &x.cuts {
+                eprintln!(
+                    "  candidates: {}",
+                    c.facts.iter().map(tm_lean).collect::<Vec<_>>().join(" ; ")
+                );
+            }
         }
         self.houdini(dec, &x, 8)
     }

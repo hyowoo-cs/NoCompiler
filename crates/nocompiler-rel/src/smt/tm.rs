@@ -344,9 +344,8 @@ thread_local! {
 
 /// The literals are contradictory: the incremental z3 session, and on `unknown` the portfolio
 /// race (z3 + Bitwuzla, `super::solve`).
-pub(crate) fn refutes(lits: &[(P, bool)]) -> bool {
-    // first the literals the last one (the goal) reaches through shared atoms: a contradictory
-    // subset refutes them all, and is often much easier
+/// A quick attempt: the goal's core, its slice and the whole path, 300 ms each.
+pub(crate) fn refutes_quick(lits: &[(P, bool)]) -> bool {
     let small = core(lits);
     if small.len() < lits.len() && ask(&script(&small), 300).as_deref() == Some("unsat") {
         return true;
@@ -358,6 +357,11 @@ pub(crate) fn refutes(lits: &[(P, bool)]) -> bool {
     {
         return true;
     }
+    ask(&script(lits), 300).as_deref() == Some("unsat")
+}
+
+/// The whole path with more time (2 s), then the solvers raced (4 s) on an unknown.
+pub(crate) fn refutes_full(lits: &[(P, bool)]) -> bool {
     let body = script(lits);
     let t0 = std::time::Instant::now();
     let ans = ask(&body, 2000);

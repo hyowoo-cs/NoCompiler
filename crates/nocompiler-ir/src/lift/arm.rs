@@ -561,6 +561,22 @@ pub fn lift_mode(i: &Insn, thumb: bool) -> Lifted {
             // word it loads, and `ldr pc, [sp], #4` is that for one register.
             // Each is the whole instruction and not just its flow.
             if p.base == "pop" {
+                if p.cond != 14 {
+                    // in an IT block (`popeq {.., pc}`): when the condition fails, the next
+                    // instruction; otherwise the whole pop
+                    let skip = condition(&mut b, p.cond ^ 1);
+                    b.emit(
+                        Op::CBranch,
+                        None,
+                        &[Varnode::constant(i.next().get(), 4), skip],
+                    );
+                    let always = Parts {
+                        base: p.base,
+                        flags: p.flags,
+                        cond: 14,
+                    };
+                    return stack_multiple(b, &always, ops);
+                }
                 return stack_multiple(b, &p, ops);
             }
             if p.base.starts_with("ldr") {

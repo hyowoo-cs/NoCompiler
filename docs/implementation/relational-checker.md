@@ -148,6 +148,22 @@ hot patch's fallback.
 
 References: `Cert.exits`, `checkWith_sound_with`.
 
+### 3.5a Jump tables (`br xN`)
+
+An indirect jump through a table of offsets (a compiled `switch`) is split by value. Reading a table that the
+path knows gives a conditional over the index, so the target's only unknowns are comparisons of one term
+with constants. The jump then has one case per constant and one case for none of them, each with a literal
+target (`Res.cases`). Exactly one case holds in any state, and its target is the jump's target, so every
+case is explored separately and is checked as a path end or a cut.
+
+On an AArch64 ELF side without `--cert`, the table's contents come from the file
+(`nocompiler_analysis::jumptable`) as facts about the entry memory (`pre`). With a certificate, the
+certificate states them. Each path condition is normalised before it is decided, and an undecided
+condition is decided again with the path's equalities substituted.
+
+References: `jumpCases_sound` (Rel/Symbolic/Jump.lean), `jumpRes_sound` (AArch64), `decArithWith`; examples
+`a64-switch_{l,r,wrong}` in examples/deployment/check.sh.
+
 ### 3.6 Partial and total equivalence
 
 The path checker proves partial equivalence: if both sides finish, they agree.

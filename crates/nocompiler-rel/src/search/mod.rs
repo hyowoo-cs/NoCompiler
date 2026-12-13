@@ -515,7 +515,17 @@ pub(crate) fn run(
     let dec = Dec::default();
     let mut stats = infer::Stats::default();
     let (x, ok) = infer::infer(&pair, &dec, outs, zone, pre, min, &mut stats);
-    let why = if ok { None } else { pair.explain(&dec, &x) };
+    let why = if ok {
+        None
+    } else if stats.tries > 0 && stats.solved == 0 {
+        // (exploring the loops without cuts would only run out of fuel)
+        Some(format!(
+            "no choice of cuts aligns the segment ends ({} tries)",
+            stats.tries
+        ))
+    } else {
+        pair.explain(&dec, &x)
+    };
     Outcome {
         cert: ok.then(|| x.to_lean()),
         stats,

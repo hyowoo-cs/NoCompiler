@@ -838,13 +838,38 @@ pub(crate) fn infer(
             .enumerate()
             .map(|(i, &(pl, pr))| Cut::new(pl, pr, kl, kr, i as u64 + 1))
             .collect();
-        if !pair.ends_align(dec, &x0) {
+        let dbg = std::env::var_os("REL_SEARCH_DEBUG").is_some();
+        let t0 = std::time::Instant::now();
+        let al = pair.ends_align(dec, &x0);
+        if dbg {
+            let cs: Vec<String> = choice
+                .iter()
+                .map(|(a, b)| format!("{a:#x}~{b:#x}"))
+                .collect();
+            eprintln!(
+                "try {}: {} {kl}:{kr} align {al} ({} ms)",
+                stats.tries,
+                cs.join(","),
+                t0.elapsed().as_millis()
+            );
+        }
+        if !al {
             continue;
         }
         stats.solved += 1;
+        let t1 = std::time::Instant::now();
         let x2 = pair.propose(dec, &x0, &[]);
+        let t2 = std::time::Instant::now();
         stats.checks += 1;
-        if pair.check(dec, &x2) {
+        let ok = pair.check(dec, &x2);
+        if dbg {
+            eprintln!(
+                "  propose {} ms, check {ok} {} ms",
+                (t2 - t1).as_millis(),
+                t2.elapsed().as_millis()
+            );
+        }
+        if ok {
             if min {
                 let x3 = pair.minimize(dec, &x2);
                 return (x3, true);

@@ -698,23 +698,16 @@ fn insert(module: &str, section: &str, thumb: bool) -> Option<String> {
 pub(crate) fn axioms(out: &str, theorem: &str) -> Option<Vec<String>> {
     let tag = format!("'RelCheck.{theorem}' depends on axioms:");
     let none = format!("'RelCheck.{theorem}' does not depend on any axioms");
-    let mut lines = out
-        .lines()
-        .filter(|l| l.contains(&tag) || l.contains(&none));
-    let line = lines.next()?;
-    if lines.next().is_some() {
+    let mut found = out.match_indices(&tag).chain(out.match_indices(&none));
+    let (at, hit) = found.next()?;
+    if found.next().is_some() {
         return None;
     }
-    if line.contains(&none) {
+    if hit == none {
         return Some(vec![]);
     }
-    let list = line
-        .split_once(&tag)?
-        .1
-        .split('[')
-        .nth(1)?
-        .split(']')
-        .next()?;
+    // the list may span several lines (Lean wraps a long one): up to its closing bracket
+    let list = out[at + tag.len()..].split_once('[')?.1.split_once(']')?.0;
     Some(
         list.split(',')
             .map(|a| a.trim().to_string())
@@ -1478,5 +1471,30 @@ mod tests {
     fn not_elf() {
         assert!(elf_path("Cargo.toml:f").is_none());
         assert!(num("0x10").unwrap() == 16 && num("12").unwrap() == 12 && num("x").is_err());
+    }
+}
+
+#[cfg(test)]
+mod axiom_report_tests {
+    use super::axioms;
+
+    #[test]
+    fn a_wrapped_list_is_read_whole() {
+        let out = "info: Deployed.lean:9:0: 'RelCheck.deployed_equiv' depends on axioms: [propext,\n  Classical.choice,\n  sorryAx,\n  Quot.sound]\n";
+        assert_eq!(
+            axioms(out, "deployed_equiv").unwrap(),
+            vec!["propext", "Classical.choice", "sorryAx", "Quot.sound"]
+        );
+        let one = "'RelCheck.in_place' depends on axioms: [propext, Quot.sound]";
+        assert_eq!(
+            axioms(one, "in_place").unwrap(),
+            vec!["propext", "Quot.sound"]
+        );
+        assert_eq!(
+            axioms("'RelCheck.x' does not depend on any axioms", "x").unwrap(),
+            Vec::<String>::new()
+        );
+        assert!(axioms("'RelCheck.x' depends on axioms: [propext", "x").is_none());
+        assert!(axioms(&format!("{one}\n{one}"), "in_place").is_none());
     }
 }

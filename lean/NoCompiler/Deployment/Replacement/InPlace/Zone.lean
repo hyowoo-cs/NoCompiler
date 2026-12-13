@@ -71,7 +71,7 @@ theorem _root_.NoCompiler.Deployment.ELF.Elf.sameOutsideZ_sound {L R : Elf} {Z :
         rcases k with k | k
         · exact absurd k (by decide)
         · simpa [← Array.getElem?_toList, List.getElem?_drop] using k
-      simp only [Elf.byte, hsx, hr, ← hpage]
+      simp only [Elf.byte, hsx, hr, ← hpage, byteAt_eq]
       simp only [Segment.fileBase] at hd
       rw [hd]
   · simp only [Elf.readable, hat x]

@@ -60,7 +60,7 @@ theorem Image.sameOutside_sound {L R : Image} {lo hi : Nat} (ok : L.sameOutside 
         · exact absurd k (by decide)
         · have hd : L.bytes.data[p.offset + (a - p.vaddr)]? = R.bytes.data[p.offset + (a - p.vaddr)]? := by
             simpa [← Array.getElem?_toList, List.getElem?_drop] using k
-          rw [hd]
+          rw [byteAt_eq, byteAt_eq, hd]
       · simp only [hf, ↓reduceIte]
   · simp only [Image.readable, hat a]
   · simp only [Image.writable, hat a]

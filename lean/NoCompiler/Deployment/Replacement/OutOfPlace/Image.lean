@@ -138,7 +138,7 @@ theorem Image.sameOutsideZ_sound {L R : Image} {Z : List (Nat × Nat)} {k : Opti
         · exact absurd k (by decide)
         · have hd : L.bytes.data[p.offset + (a - p.vaddr)]? = R.bytes.data[p.offset + (a - p.vaddr)]? := by
             simpa [← Array.getElem?_toList, List.getElem?_drop] using k
-          rw [hd]
+          rw [byteAt_eq, byteAt_eq, hd]
       · simp only [hf, ↓reduceIte]
   · simp only [Image.readable, hat]
   · simp only [Image.writable, hat]

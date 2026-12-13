@@ -219,7 +219,7 @@ The Rust check (`REL_CERT_EXPLAIN=1 REL_SEARCH_ONLY=1 … equiv prove … --cert
 ```
 nocompiler equiv prove ~/work/gstreamer/prefix/lib/libgstvideo-1.0.so.0.2810.0 \
   ~/work/gstreamer/patched/libgstvideo-1.0.so.0 --function video_converter_matrix8_table --in-place \
-  --target aarch64 --cert benchmarks/optimization/gstreamer/certs/matrix8_table.rel --strategy path --mem 8G
+  --target aarch64 --cert certs/matrix8_table.rel --strategy path --mem 8G
 ```
 
 It returned status `proved`, level L2, mode native, with Lean's search taking 4.1 s and the kernel check 5.8 s.

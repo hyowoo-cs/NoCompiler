@@ -238,6 +238,25 @@ fn link_at(
         .iter()
         .filter(|s| s.shndx == 0 && !s.name.is_empty())
     {
+        // `orig_0x<HEX>`: an address in the original's code (a region's exit back into the
+        // function it was cut from); an absolute `b 0x…` would assemble to a fixed offset
+        if let Some(h) = u.name.strip_prefix("orig_0x") {
+            let a = u64::from_str_radix(h, 16)
+                .map_err(|_| format!("{src}: {}: not a hexadecimal address", u.name))?;
+            if !orig
+                .sections
+                .iter()
+                .any(|s| s.flags & 4 != 0 && s.addr <= a && a < s.addr + s.size)
+            {
+                return Err(format!(
+                    "{src}: {}: {} is not in the original's code",
+                    u.name,
+                    hex(a)
+                ));
+            }
+            defsym.push(format!("--defsym={}={}", u.name, hex(a)));
+            continue;
+        }
         let Some(d) = orig
             .symbols
             .iter()

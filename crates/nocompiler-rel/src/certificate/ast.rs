@@ -65,6 +65,9 @@ pub(in crate::certificate) struct Cut {
     pub(in crate::certificate) keep_mem_l: bool,
     pub(in crate::certificate) keep_mem_r: bool,
     pub(in crate::certificate) regs: [Vec<(u64, T)>; 2],
+    /// AArch64 vector-register halves bound at the cut (`L v7.d0 = …`): Lean slots from 64 on
+    /// (`Cut.xregsL/xregsR`, `vS j h` = 64 + 17·j + 1 + h, a half in the 64-bit layout).
+    pub(in crate::certificate) xregs: [Vec<(u64, T)>; 2],
     pub(in crate::certificate) free: [Vec<u64>; 2],
     pub(in crate::certificate) slots: [Vec<(T, u64, T)>; 2],
     pub(in crate::certificate) facts: Vec<T>,

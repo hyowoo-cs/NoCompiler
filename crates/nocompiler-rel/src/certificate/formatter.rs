@@ -332,6 +332,20 @@ pub fn format_certificate(
                 }
             }
         }
+        // AArch64 vector-register halves (`vS j h` = 64 + 17·j + 1 + h)
+        for (side, key) in [("L", "xregsL"), ("R", "xregsR")] {
+            if let Some(v) = cut.get(key) {
+                for q in v.list() {
+                    let q = q.list();
+                    let slot = q[0].int()? as u64;
+                    let (j, h) = ((slot - 65) / 17, (slot - 65) % 17);
+                    out.push(format!(
+                        "  {side} v{j}.d{h} = {}",
+                        text_in(isa, &tm_of_lean(&q[1])?, &names, 0)
+                    ));
+                }
+            }
+        }
         for (side, key) in [("L", "slotsL"), ("R", "slotsR")] {
             if let Some(v) = cut.get(key) {
                 for q in v.list() {

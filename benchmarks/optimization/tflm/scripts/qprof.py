@@ -52,6 +52,7 @@ def main():
     ap.add_argument("--lib", action="append", default=[], help="shared library to attribute (path)")
     ap.add_argument("--env", action="append", default=[], help="NAME=VALUE for the guest")
     ap.add_argument("--top", type=int, default=30)
+    ap.add_argument("--blocks", action="append", default=[], help="also list the executed blocks of this function")
     ap.add_argument("cmd", nargs=argparse.REMAINDER)
     a = ap.parse_args()
     cmd = a.cmd[1:] if a.cmd and a.cmd[0] == "--" else a.cmd
@@ -118,6 +119,7 @@ def main():
         resolved.append(([base], syms, [x[0] for x in syms], os.path.basename(path)))
     table = collections.Counter()
     total = 0
+    blocks = []
     for pc, cnt in execs.items():
         ins = cnt * tb_len.get(pc, 0)
         total += ins
@@ -131,9 +133,13 @@ def main():
             if name != "?":
                 break
         table[name] += ins
+        if name.split(":", 1)[-1] in a.blocks:
+            blocks.append((ins, cnt, tb_len.get(pc, 0), name, pc - b))
     print(f"total instructions: {total}")
     for name, ins in table.most_common(a.top):
         print(f"{ins:>14} {100.0 * ins / total:6.2f}%  {name}")
+    for ins, cnt, n, name, off in sorted(blocks, reverse=True)[: a.top]:
+        print(f"  block {name} +{off:#x} (link address): {n} insns x {cnt} = {ins}")
     print(f"exit: {proc.returncode}")
 
 

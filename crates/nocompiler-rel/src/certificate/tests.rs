@@ -162,6 +162,34 @@ fn separate_cut_memory_round_trips() {
 }
 
 #[test]
+fn vector_halves_at_cuts_round_trip() {
+    let input = "cut L 0x1000 R 0x1000\n  vars a b\n  L v7.d0 = a\n  R v7.d0 = a\n  L v31.d1 = b\n  R v6.d1 = 0x18\n";
+    let encoded = parse_certificate_lean(Target::Aarch64, input, None, None, None, None).unwrap();
+    // v7 half 0 is slot 64 + 17·7 + 1, v31 half 1 is 64 + 17·31 + 2, v6 half 1 is 64 + 17·6 + 2
+    assert!(encoded.contains("xregsL := [(184, "), "{encoded}");
+    assert!(encoded.contains("(593, "), "{encoded}");
+    assert!(encoded.contains("xregsR := [(184, "), "{encoded}");
+    assert!(encoded.contains("(168, "), "{encoded}");
+    let decoded = format_certificate(&encoded, Target::Aarch64, None, None).unwrap();
+    assert!(decoded.contains("  L v7.d0 = v200\n"), "{decoded}");
+    assert!(decoded.contains("  R v6.d1 = 24\n"), "{decoded}");
+    assert_eq!(
+        parse_certificate_lean(Target::Aarch64, &decoded, None, None, None, None).unwrap(),
+        encoded
+    );
+    // only two halves, only 32 registers, only AArch64
+    for bad in ["  L v7.d2 = 0\n", "  L v32.d0 = 0\n"] {
+        let text = format!("cut L 0x1000 R 0x1000\n{bad}");
+        assert!(
+            parse_certificate_lean(Target::Aarch64, &text, None, None, None, None).is_err(),
+            "{bad}"
+        );
+    }
+    let text = "cut L 0x1000 R 0x1000\n  L v7.d0 = 0\n";
+    assert!(parse_certificate_lean(Target::Riscv64, text, None, None, None, None).is_err());
+}
+
+#[test]
 fn exit_addresses_round_trip() {
     let encoded = parse_certificate_lean(
         Target::Riscv64,

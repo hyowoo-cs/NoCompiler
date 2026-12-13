@@ -36,12 +36,27 @@
 \documentclass[sigconf,nonacm]{acmart}
 \usepackage{amsmath}
 \usepackage{booktabs}
+\usepackage{colortbl}
 \usepackage{enumitem}
 \usepackage{alltt}
 \usepackage{mathpartir}
 \setlist[itemize]{leftmargin=1.2em,labelsep=0.4em,itemsep=1pt,parsep=0pt,topsep=2pt}
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta,positioning,patterns,decorations.pathreplacing}
+\definecolor{ncAccent}{RGB}{86,156,214}
+\definecolor{ncAccentLight}{RGB}{220,240,252}
+\definecolor{ncAccentMid}{RGB}{166,215,243}
+\definecolor{ncSlate}{RGB}{38,79,120}
+\definecolor{ncProved}{RGB}{32,112,76}
+\definecolor{ncComment}{RGB}{110,123,157}
+\definecolor{ncFillSoft}{RGB}{242,248,253}
+\definecolor{ncCodeBg}{HTML}{F5F7FA}
+\definecolor{ncOpcode}{HTML}{005A9C}
+\definecolor{ncAnnotation}{HTML}{006B54}
+\definecolor{ncOperand}{HTML}{24292E}
+\definecolor{ncLiteral}{HTML}{795E26}
+\definecolor{ncLineNo}{HTML}{526273}
+\newsavebox{\ncListingBox}
 \settopmatter{printacmref=false,printfolios=true}
 \setcopyright{none}
 \newcommand{\sys}{\textnormal{NoCompiler}}
@@ -147,26 +162,32 @@ We illustrate the main ideas of \sys\ using a function that sums an array of 64-
 The difficulty is that the machine does not distinguish an address from an ordinary integer: the same register that initially holds the array address is incremented on every iteration. Our approach is to track its numerical value independently of the memory it is permitted to access. The example illustrates how this separation allows us to verify an unchanged sequence of instructions.
 
 \begin{figure}[!htbp]
+\begin{lrbox}{\ncListingBox}
+\begin{minipage}{\dimexpr\columnwidth-2\fboxsep\relax}
+\color{ncOperand}
 \begin{alltt}\small
-\textcolor{black!55}{\textit{#: fn sum [\(\rho\), n]}}
-\textcolor{black!55}{\textit{#:   in     a0: int(\(\rho\)), a1: int(n)}}
-\textcolor{black!55}{\textit{#:   borrow \(\rho\) \(\mapsto\) bytes[8n] ro}}
-\textcolor{black!55}{\textit{#:   where  8 \(\mid\) \(\rho\)}}
-\textcolor{black!55}{\textit{#:   out    a0: int}}
-0  sum:     li   a2, 0
-1           beqz a1, .LBB0_2
-   .LBB0_1:
-\textcolor{black!55}{\textit{   #: inv [m] a0: int(\(\rho\)+8n\(-\)8m), a1: int(m)}}
-\textcolor{black!55}{\textit{   #:   where 1\(\le\)m\(\le\)n  decreases m}}
-2           ld   a3, 0(a0)
-3           add  a2, a3, a2
-4           addi a1, a1, -1
-5           addi a0, a0, 8
-6           bnez a1, .LBB0_1
-7  .LBB0_2: mv   a0, a2
-8           ret
+\textcolor{ncAnnotation}{\textit{#: fn sum [\(\rho\), n]}}
+\textcolor{ncAnnotation}{\textit{#:   in     a0: int(\(\rho\)), a1: int(n)}}
+\textcolor{ncAnnotation}{\textit{#:   borrow \(\rho\) \(\mapsto\) bytes[8n] ro}}
+\textcolor{ncAnnotation}{\textit{#:   where  8 \(\mid\) \(\rho\)}}
+\textcolor{ncAnnotation}{\textit{#:   out    a0: int}}
+\textcolor{ncLineNo}{0}  \textcolor{ncLiteral}{sum:}     \textcolor{ncOpcode}{li}   a2, \textcolor{ncLiteral}{0}
+\textcolor{ncLineNo}{1}           \textcolor{ncOpcode}{beqz} a1, \textcolor{ncLiteral}{.LBB0_2}
+   \textcolor{ncLiteral}{.LBB0_1:}
+\textcolor{ncAnnotation}{\textit{   #: inv [m] a0: int(\(\rho\)+8n\(-\)8m), a1: int(m)}}
+\textcolor{ncAnnotation}{\textit{   #:   where 1\(\le\)m\(\le\)n  decreases m}}
+\textcolor{ncLineNo}{2}           \textcolor{ncOpcode}{ld}   a3, \textcolor{ncLiteral}{0}(a0)
+\textcolor{ncLineNo}{3}           \textcolor{ncOpcode}{add}  a2, a3, a2
+\textcolor{ncLineNo}{4}           \textcolor{ncOpcode}{addi} a1, a1, \textcolor{ncLiteral}{-1}
+\textcolor{ncLineNo}{5}           \textcolor{ncOpcode}{addi} a0, a0, \textcolor{ncLiteral}{8}
+\textcolor{ncLineNo}{6}           \textcolor{ncOpcode}{bnez} a1, \textcolor{ncLiteral}{.LBB0_1}
+\textcolor{ncLineNo}{7}  \textcolor{ncLiteral}{.LBB0_2:} \textcolor{ncOpcode}{mv}   a0, a2
+\textcolor{ncLineNo}{8}           \textcolor{ncOpcode}{ret}
 \end{alltt}
-\caption{The running example. The instructions (black) are Clang's output, unchanged. The annotations (grey, in \texttt{\#:} comments) are a signature and one loop invariant, and the assembler ignores them. The left column is the instruction index $k$, and the instruction at $k$ lies at address $e+4k$.}
+\end{minipage}
+\end{lrbox}
+\noindent\colorbox{ncCodeBg}{\usebox{\ncListingBox}}
+\caption{The running example. The instructions are Clang's output, unchanged. The annotations (green, in \texttt{\#:} comments) are a signature and one loop invariant, and the assembler ignores them. The left column is the instruction index $k$, and the instruction at $k$ lies at address $e+4k$.}
 \Description{An RV64 assembly listing of sum with its signature and loop invariant.}
 \label{fig:sum}
 \end{figure}
@@ -184,15 +205,15 @@ so they lie inside the capability (Fig.~\ref{fig:layout}), and $8\mid\rho$ makes
 \begin{figure}[!htbp]
 \centering
 \begin{tikzpicture}[font=\scriptsize,>=Latex,x=7mm,y=6mm]
-\foreach \i in {0,...,7} {\draw (\i,0) rectangle (\i+1,1);}
-\fill[pattern=north east lines] (0,0) rectangle (3,1);
-\fill[black!25] (3,0) rectangle (4,1); \draw[very thick] (3,0) rectangle (4,1);
+\foreach \i in {0,...,7} {\draw[ncSlate] (\i,0) rectangle (\i+1,1);}
+\fill[fill=ncAccentLight,pattern=north east lines,pattern color=ncAccent] (0,0) rectangle (3,1);
+\fill[ncAccentMid] (3,0) rectangle (4,1); \draw[ncSlate,very thick] (3,0) rectangle (4,1);
 \node[below] at (0,0) {$\rho$};
 \node[below] at (8,0) {$\rho+8n$};
-\draw[->] (2.2,-1.9) node[below]{\code{a0} $=\rho+8(n-m)$} -- (3,0);
-\node at (3.5,0.5) {\code{ld}};
-\draw[decorate,decoration={brace,amplitude=4pt}] (0,1.15) -- node[above=4pt]{capability $\rho\mapsto\mathsf{bytes}[8n]\,\mathsf{ro}$} (8,1.15);
-\draw[decorate,decoration={brace,amplitude=4pt,mirror}] (3,-0.7) -- node[below=4pt]{$m$ words left, $1\le m\le n$} (8,-0.7);
+\draw[ncSlate,->] (2.2,-1.9) node[below,text=black]{\code{a0} $=\rho+8(n-m)$} -- (3,0);
+\node[text=ncSlate] at (3.5,0.5) {\code{ld}};
+\draw[ncSlate,decorate,decoration={brace,amplitude=4pt}] (0,1.15) -- node[above=4pt,text=black]{capability $\rho\mapsto\mathsf{bytes}[8n]\,\mathsf{ro}$} (8,1.15);
+\draw[ncSlate,decorate,decoration={brace,amplitude=4pt,mirror}] (3,-0.7) -- node[below=4pt,text=black]{$m$ words left, $1\le m\le n$} (8,-0.7);
 \end{tikzpicture}
 \caption{Why the load of \code{sum} is safe. The signature grants read access to the $8n$ bytes at $\rho$ (brace). The loop invariant places \code{a0} at $\rho+8(n-m)$ with $m$ words left (hatched: words already read). Because $1\le m\le n$, the eight bytes of the next load (shaded) lie inside the capability, whatever the iteration.}
 \Description{A row of eight word cells from rho to rho+8n. The first three are hatched (already read), the fourth is shaded and marked ld, with an arrow from a0. A brace over all cells is labelled with the capability; a brace under the remaining cells is labelled m words left.}
@@ -802,15 +823,16 @@ The predicate $\mathrm{SlotOk}$ requires a declared slot of the frame at depth $
 \paragraph{Example.} If the invariant holds at the loop head in the running example, $I_2$ identifies the actual address in $a_0$ with $\rho+8n-8m$ modulo $B$. By $I_4$, the array capability is valid, so its interval does not wrap. By $I_1$ and entailment soundness, the access bounds proven from the type hold under the actual valuation. Finally, $I_7$ places the footprint inside the concrete permission. Together these facts establish that the next aligned load has a permitted successor, and its result can be tracked by a fresh logical variable.
 \begin{figure}[!htbp]
 \centering
-\begin{tikzpicture}[>=Latex,font=\small,node distance=10mm and 22mm]
-\node (t) {$\tau$};
-\node[right=of t] (t2) {$\tau'$};
-\node[below=of t] (s) {$s$};
-\node[below=of t2] (s2) {$s'$};
-\draw[->] (t)--node[above,font=\scriptsize]{typing rule}(t2);
-\draw[->] (s)--node[below,font=\scriptsize]{machine step}(s2);
-\draw[dashed] (t)--node[left,font=\scriptsize]{$\Inv$}(s);
-\draw[dashed] (t2)--node[right,font=\scriptsize]{$\Inv$}(s2);
+\begin{tikzpicture}[>=Latex,font=\small,node distance=10mm and 22mm,
+state/.style={draw=ncSlate,fill=ncAccentLight,rounded corners=2pt,inner sep=3pt}]
+\node[state] (t) {$\tau$};
+\node[state,right=of t] (t2) {$\tau'$};
+\node[state,below=of t] (s) {$s$};
+\node[state,below=of t2] (s2) {$s'$};
+\draw[ncSlate,->] (t)--node[above,font=\scriptsize]{typing rule}(t2);
+\draw[ncSlate,->] (s)--node[below,font=\scriptsize]{machine step}(s2);
+\draw[ncComment,dashed] (t)--node[left,font=\scriptsize,text=black]{$\Inv$}(s);
+\draw[ncComment,dashed] (t2)--node[right,font=\scriptsize,text=black]{$\Inv$}(s2);
 \end{tikzpicture}
 \caption{Local soundness. Each related machine state has a permitted step, and every successor satisfies the state type produced by the typing rule.}
 \Description{A square: state type tau maps to tau' by a typing rule, machine state s maps to s' by a machine step, and dashed lines labelled Inv relate tau to s and tau' to s'.}
@@ -1005,25 +1027,55 @@ We evaluate \sys\ on four research questions.
 \item[\textbf{RQ4}] Where does the type language reach its limits?
 \end{itemize}
 
-\paragraph{Subjects.} All results are for RV64 at the pinned commit. The main subject is 29 functions of musl 1.2.5~\cite{musl} and two allocator contracts, compiled with clang 15.0.7 for \code{rv64im\_zba\_zbb} at \code{-O2} without compressed instructions, linker relaxation, or jump tables. We wrote signatures and loop annotations without changing an instruction, and a script checks that each annotated file assembles to the bytes, relocations, and constant pools of the original object. The predicted verdict of each function was fixed before it was compiled. In addition, a shared corpus holds 140 expected verdicts, including accepted and rejected cases for every rule, and a set of Lean examples is checked by the kernel. Table~\ref{tab:musl} in Appendix~\ref{app:results} lists every function with its predicted verdict and both checkers' verdicts.
+\paragraph{Subjects.} All results are for RV64 at the pinned commit. The main subject is 29 functions of musl 1.2.5~\cite{musl} and two allocator contracts, compiled with clang 15.0.7 for \code{rv64im\_zba\_zbb} at \code{-O2} without compressed instructions, linker relaxation, or jump tables. We wrote signatures and loop annotations without changing an instruction, and a script checks that each annotated file assembles to the bytes, relocations, and constant pools of the original object. The predicted verdict of each function was fixed before it was compiled. In addition, a shared corpus holds 140 expected verdicts, including accepted and rejected cases for every rule, and a set of Lean examples is checked by the kernel. Table~\ref{tab:musl} lists every function with its predicted verdict and both checkers' verdicts.
 
 \begin{figure}[!htbp]
 \centering
 \begin{tikzpicture}[font=\scriptsize,x=1.55mm,y=5mm]
 \node[anchor=east] at (-0.5,1.4) {Rust checker};
-\fill[black!70] (0,1) rectangle (23,1.8); \node[white] at (11.5,1.4) {accepted 23};
-\fill[pattern=north east lines] (23,1) rectangle (29,1.8); \draw (0,1) rectangle (29,1.8); \node[anchor=west] at (29.3,1.4) {rejected 6};
+\fill[ncSlate] (0,1) rectangle (23,1.8); \node[white] at (11.5,1.4) {accepted 23};
+\fill[fill=ncAccentLight,pattern=north east lines,pattern color=ncAccent] (23,1) rectangle (29,1.8); \draw[ncSlate] (0,1) rectangle (29,1.8); \node[anchor=west] at (29.3,1.4) {rejected 6};
 \node[anchor=east] at (-0.5,0.4) {Lean checker};
-\fill[black!70] (0,0) rectangle (8,0.8); \node[white] at (4,0.4) {8};
-\fill[black!25] (8,0) rectangle (12,0.8); \node at (10,0.4) {4};
-\draw (12,0) rectangle (23,0.8); \node at (17.5,0.4) {rejected 11};
-\fill[pattern=north east lines] (23,0) rectangle (29,0.8); \draw (0,0) rectangle (29,0.8); \node[anchor=west] at (29.3,0.4) {no record 6};
-\node[anchor=north west,align=left] at (0,-0.2) {dark: accepted; grey: no verdict within the limits};
+\fill[ncSlate] (0,0) rectangle (8,0.8); \node[white] at (4,0.4) {8};
+\fill[ncAccentMid] (8,0) rectangle (12,0.8); \node at (10,0.4) {4};
+\draw[ncSlate] (12,0) rectangle (23,0.8); \node at (17.5,0.4) {rejected 11};
+\fill[fill=ncAccentLight,pattern=north east lines,pattern color=ncAccent] (23,0) rectangle (29,0.8); \draw[ncSlate] (0,0) rectangle (29,0.8); \node[anchor=west] at (29.3,0.4) {no record 6};
+\node[anchor=north west,align=left] at (0,-0.2) {dark blue: accepted; light blue: no verdict within the limits};
 \end{tikzpicture}
 \caption{Verdicts on the 29 musl functions (RQ1). The Rust checker accepts 23. The Lean checker re-checks the record of each of them and accepts 8. It never accepts a function the Rust checker rejects. Its 11 rejections are missing rules, not soundness disagreements.}
 \Description{Two horizontal stacked bars of length 29. Rust checker: 23 accepted, 6 rejected. Lean checker: 8 accepted, 4 without verdict, 11 rejected, 6 without record.}
 \label{fig:verdicts}
 \end{figure}
+
+\begin{table}[!htbp]
+\caption{Verification results for 29 musl 1.2.5 functions. P: prediction; R: Rust checker; L: Lean checker.}
+\label{tab:musl}
+\centering\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lccc@{\quad}lccc@{}}
+\toprule
+Function & P & R & L & Function & P & R & L\\
+\midrule
+\code{labs} & \cellcolor{green!12}A & \cellcolor{green!28}A & \cellcolor{ncProved}\textcolor{white}{\textbf{A}} & \code{memmove} & \cellcolor{red!22}R & \cellcolor{green!28}A & \cellcolor{yellow!22}?\\
+\code{memcmp} & \cellcolor{green!12}A & \cellcolor{green!28}A & \cellcolor{ncProved}\textcolor{white}{\textbf{A}} & \code{strlen} & \cellcolor{red!43}X & \cellcolor{red!43}X & \cellcolor{black!8}--\\
+\code{bcmp} & \cellcolor{green!12}A & \cellcolor{green!28}A & \cellcolor{red!22}R & \code{fwrite} & \cellcolor{red!9}U & \cellcolor{red!22}R & \cellcolor{black!8}--\\
+\code{memrchr} & \cellcolor{green!12}A & \cellcolor{green!28}A & \cellcolor{red!22}R & \code{malloc} & \cellcolor{red!9}U & \cellcolor{ncAccentLight}E & \cellcolor{black!8}--\\
+\code{memchr} & \cellcolor{green!12}A & \cellcolor{red!22}R & \cellcolor{black!8}-- & \code{free} & \cellcolor{red!9}U & \cellcolor{ncAccentLight}E & \cellcolor{black!8}--\\
+\code{strnlen} & \cellcolor{green!12}A & \cellcolor{green!28}A & \cellcolor{red!22}R & \code{wmemcpy} & \cellcolor{green!12}A & \cellcolor{green!28}A & \cellcolor{red!22}R\\
+\code{strncmp} & \cellcolor{green!12}A & \cellcolor{green!28}A & \cellcolor{red!22}R & \code{wmemset} & \cellcolor{green!12}A & \cellcolor{green!28}A & \cellcolor{red!22}R\\
+\code{swab} & \cellcolor{green!12}A & \cellcolor{green!28}A & \cellcolor{ncProved}\textcolor{white}{\textbf{A}} & \code{wmemcmp} & \cellcolor{green!12}A & \cellcolor{green!28}A & \cellcolor{ncProved}\textcolor{white}{\textbf{A}}\\
+\code{bzero} & \cellcolor{green!12}A & \cellcolor{green!28}A & \cellcolor{red!22}R & \code{wmemchr} & \cellcolor{green!12}A & \cellcolor{green!28}A & \cellcolor{ncProved}\textcolor{white}{\textbf{A}}\\
+\code{memset} & \cellcolor{red!22}R & \cellcolor{green!28}A & \cellcolor{red!22}R & \code{stpncpy} & \cellcolor{red!22}R & \cellcolor{green!28}A & \cellcolor{yellow!22}?\\
+\code{memcpy} & \cellcolor{red!22}R & \cellcolor{green!28}A & \cellcolor{yellow!22}? & \code{strncpy} & \cellcolor{green!12}A & \cellcolor{green!28}A & \cellcolor{red!22}R\\
+\code{memccpy} & \cellcolor{red!22}R & \cellcolor{green!28}A & \cellcolor{yellow!22}? & \code{\_Exit} & \cellcolor{green!12}A & \cellcolor{green!28}A & \cellcolor{ncProved}\textcolor{white}{\textbf{A}}\\
+\code{\_\_towrite} & \cellcolor{green!12}A & \cellcolor{green!28}A & \cellcolor{ncProved}\textcolor{white}{\textbf{A}} & \code{ffsl} & \cellcolor{green!12}A & \cellcolor{green!28}A & \cellcolor{red!22}R\\
+\code{\_\_fwritex} & \cellcolor{red!22}R & \cellcolor{red!22}R & \cellcolor{black!8}-- & \code{div} & \cellcolor{green!12}A & \cellcolor{green!28}A & \cellcolor{ncProved}\textcolor{white}{\textbf{A}}\\
+\code{bsearch} & \cellcolor{red!22}R & \cellcolor{red!22}R & \cellcolor{black!8}-- & \code{a64l} & \cellcolor{red!43}X & \cellcolor{red!43}X & \cellcolor{black!8}--\\
+\code{l64a} & \cellcolor{red!22}R & \cellcolor{green!28}A & \cellcolor{red!22}R & & & &\\
+\bottomrule
+\end{tabular}
+\par\smallskip{\raggedright\noindent\footnotesize A: acceptance (dark green in L indicates Lean acceptance); R: rejection despite a natural safe signature (in L, simply rejection); X: inexpressible contract or callee contract; U: required unsafe contract; E: external contract (requires atomics to compile); ?: no verdict within evaluation limits; --: no exported record because the Rust checker rejects.\par}
+\end{table}
 
 \paragraph{RQ1: coverage of compiler output.} The Rust checker accepts 23 of the 29 compiled functions (Fig.~\ref{fig:verdicts}). Linked as one program, 22 of them form a closed safe program, because \code{strnlen} calls the rejected \code{memchr}. The predictions were made against the initial rule table, and several predicted rejections became acceptances. The rules that changed them (bit masks with negative and single-bit constants, $0/1$ comparison results, \code{xor} followed by a mask as a congruence, read-only data, and loops as natural loops of a reducible graph rather than address intervals) are general facts about instructions and control flow, prompted by this code rather than by individual functions.
 
@@ -1136,39 +1188,6 @@ Here $\mathrm{EnumerateHeld}$ assigns the entry clause origins $0,1,\ldots$ toge
 
 \paragraph{Armv7E-M (experimental).} The model fetches 16- and 32-bit Thumb-2 encodings for the ARMv7-M and ARMv7E-M (DSP) profiles. Floating point, system instructions, exceptions, division by zero, and unaligned accesses have no step, so a checked function never reaches them. There is no system-call model. Its soundness theorems and hardware transfer have the same form as on AArch64. The Lean checker covers scalar memory, loops with measures, direct calls, \textsf{int} fields of borrowed capabilities, and guarded borrows in a function's own signature, but it rejects \textsf{take}, \textsf{give}, tokens, heap capabilities, and partial signatures, which the Rust checker accepts with a \emph{checked} rather than a \emph{proved} verdict.
 
-
-\section{Per-function results}\label{app:results}
-The table below reports the predicted and observed verdicts for all 29 compiled functions discussed in Section~\ref{sec:eval}.
-
-\begin{table}[!htbp]
-\caption{Verification results for 29 musl 1.2.5 functions. P: prediction; R: Rust checker; L: Lean checker.}
-\label{tab:musl}
-\centering\small
-\begin{tabular}{@{}lccc@{\quad}lccc@{}}
-\toprule
-Function & P & R & L & Function & P & R & L\\
-\midrule
-\code{labs} & A & A & A & \code{memmove} & R & A & ?\\
-\code{memcmp} & A & A & A & \code{strlen} & X & X & --\\
-\code{bcmp} & A & A & R & \code{fwrite} & U & R & --\\
-\code{memrchr} & A & A & R & \code{malloc} & U & E & --\\
-\code{memchr} & A & R & -- & \code{free} & U & E & --\\
-\code{strnlen} & A & A & R & \code{wmemcpy} & A & A & R\\
-\code{strncmp} & A & A & R & \code{wmemset} & A & A & R\\
-\code{swab} & A & A & A & \code{wmemcmp} & A & A & A\\
-\code{bzero} & A & A & R & \code{wmemchr} & A & A & A\\
-\code{memset} & R & A & R & \code{stpncpy} & R & A & ?\\
-\code{memcpy} & R & A & ? & \code{strncpy} & A & A & R\\
-\code{memccpy} & R & A & ? & \code{\_Exit} & A & A & A\\
-\code{\_\_towrite} & A & A & A & \code{ffsl} & A & A & R\\
-\code{\_\_fwritex} & R & R & -- & \code{div} & A & A & A\\
-\code{bsearch} & R & R & -- & \code{a64l} & X & X & --\\
-\code{l64a} & R & A & R & & & &\\
-\bottomrule
-\end{tabular}
-\end{table}
-Here A denotes acceptance; R, rejection despite a natural safe signature (in L, simply rejection); X, an inexpressible contract or callee contract; U, a required unsafe contract; E, an external contract (requires atomics to compile); ?: no verdict within evaluation limits; --: no exported record because the Rust checker rejects.
-\par
 
 \section{Details of the call rule}\label{app:calls}
 \paragraph{Fields after a call.} An old field $[b+k,b+k+8)$ on a held capability is retained only when $\tau$ entails disjointness from every \textsf{rw} loan lent from that capability. For a loan $[\theta b',\theta b'+\theta n')$, the entailment is $\theta b'+\theta n'\le b+k\lor b+k+8\le \theta b'$. For each surviving byte capability, an unconditional borrow postcondition under $\rho$ supplies fields if its base has a nonnegative constant offset $d$ from the held base and the held length minus the returned length minus $d$ also normalizes to a nonnegative constant. Each field is installed at its offset increased by $d$. Earlier borrow clauses take precedence at duplicate field offsets. The identity, origin, guard, mode, and heap mark of the held capability are unchanged. Given capabilities are added with their fields substituted under $\rho$.

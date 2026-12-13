@@ -1,0 +1,13 @@
+# NV12_BGRx_640_480_320_240 (FRAMES=10, qemu exec trace TB counts; libgstvideo functions + JIT/other)
+  12355201  46.6% libgstvideo-1.0.so.0.2810.0 video_scale_h_ntap_u8
+   6446772  24.3% (jit/other) 
+   1547220   5.8% libgstvideo-1.0.so.0.2810.0 video_chroma_up_h2_u8
+    235426   0.9% libgstvideo-1.0.so.0.2810.0 gst_line_cache_get_lines
+     81600   0.3% libgstvideo-1.0.so.0.2810.0 get_functions
+     46111   0.2% libgstvideo-1.0.so.0.2810.0 _backup_video_orc_convert_UYVY_GRAY8
+     43380   0.2% libgstvideo-1.0.so.0.2810.0 do_unpack_lines
+     43202   0.2% libgstvideo-1.0.so.0.2810.0 gst_video_scaler_horizontal
+     43200   0.2% libgstvideo-1.0.so.0.2810.0 do_hscale_lines
+     36464   0.1% libgstvideo-1.0.so.0.2810.0 make_s16_taps
+     31350   0.1% libgstvideo-1.0.so.0.2810.0 do_upsample_lines
+     28920   0.1% libgstvideo-1.0.so.0.2810.0 unpack_NV12

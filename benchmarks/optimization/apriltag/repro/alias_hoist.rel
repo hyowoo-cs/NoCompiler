@@ -1,0 +1,26 @@
+# inc (clang -O2, reloads t->in/t->out/t->n every iteration) vs inc_h (loads them once).
+# Precondition: the output bytes [t->out, t->out + t->n) miss the struct [t, t + 24).
+# The `pre` below is a tautology (ldrsw = sign extension of ldr w); the checker keeps the two
+# normal forms apart (README blocker B4), so it is stated and carried at the cut.
+outs
+zone 0
+sep x0, 24, ld(M0, x0 + 16), lw(M0, x0)
+pre lw(M0, x0) == addw(lwu(M0, x0), 0)
+
+cut L inc+16 R .LH2
+  vars k
+  L x0 = x0
+  L x8 = k
+  L free x9 x10
+  R x0 = x0
+  R x8 = k
+  R x9 = ld(M1, x0 + 8)
+  R x10 = ld(M1, x0 + 16)
+  R x11 = addw(lwu(M1, x0), 0)
+  R free x12
+  fact lw(M1, x0) == addw(lwu(M1, x0), 0)
+  fact ld(M0, x0 + 16) == ld(M1, x0 + 16)
+  fact lw(M0, x0) == lw(M1, x0)
+  fact k <u lw(M1, x0)
+  fact x0 + 24 <=u ld(M1, x0 + 16) || ld(M1, x0 + 16) + lw(M1, x0) <=u x0
+  fact ld(M1, x0 + 16) <=u ld(M1, x0 + 16) + lw(M1, x0)

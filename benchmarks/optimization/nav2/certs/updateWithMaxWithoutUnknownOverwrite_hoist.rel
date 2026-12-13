@@ -1,0 +1,57 @@
+# updateWithMaxWithoutUnknownOverwrite region [0xedbf0, 0xedc58) of libnav2_costmap_2d_core.so: original
+# vs the hoisted candidate (exit 0xedc58, the epilogue). Cuts at the row and the cell loop heads. The
+# candidate loads costmap_ (this + 272) once; at each cut it is the load from the cut's memory, which the
+# master stores leave unchanged by the precondition (the field is outside [master, master + 2^32)).
+zone 0
+exit 0xedc58
+sep x19 + 272, 8, x20, 0x100000000
+
+cut L 0xedc00 R 0xedc10
+  vars r2 r9 r21
+  L x2 = r2
+  R x2 = r2
+  L x9 = r9
+  R x9 = r9
+  L x21 = r21
+  R x21 = r21
+  L x0 = x0
+  R x0 = x0
+  L x19 = x19
+  R x19 = x19
+  L x20 = x20
+  R x20 = x20
+  L x22 = x22
+  R x22 = x22
+  L x23 = x23
+  R x23 = x23
+  L x24 = x24
+  R x24 = x24
+  R x6 = ld(M1, x19 + 272)
+  L free x1 x6 x7 x8
+  R free x1 x7 x8 x10
+
+cut L 0xedc18 R 0xedc1c
+  vars r1 r2 r9 r21
+  L x1 = r1
+  R x1 = r1
+  L x2 = r2
+  R x2 = r2
+  L x9 = r9
+  R x9 = r9
+  L x21 = r21
+  R x21 = r21
+  L x0 = x0
+  R x0 = x0
+  L x19 = x19
+  R x19 = x19
+  L x20 = x20
+  R x20 = x20
+  L x22 = x22
+  R x22 = x22
+  L x23 = x23
+  R x23 = x23
+  L x24 = x24
+  R x24 = x24
+  R x6 = ld(M2, x19 + 272)
+  L free x6 x7 x8
+  R free x7 x8 x10

@@ -1,0 +1,13 @@
+# RGB_I420_320_240 (FRAMES=10, qemu exec trace TB counts; libgstvideo functions + JIT/other)
+    772800  13.4% libgstvideo-1.0.so.0.2810.0 video_converter_matrix8_table
+    769326  13.4% (jit/other) 
+     93567   1.6% libgstvideo-1.0.so.0.2810.0 gst_line_cache_get_lines
+     62400   1.1% libgstvideo-1.0.so.0.2810.0 unpack_RGB
+     24000   0.4% libgstvideo-1.0.so.0.2810.0 do_convert_lines
+     21600   0.4% libgstvideo-1.0.so.0.2810.0 do_unpack_lines
+     14720   0.3% libgstvideo-1.0.so.0.2810.0 _backup_video_orc_convert_UYVY_GRAY8
+     14400   0.3% libgstvideo-1.0.so.0.2810.0 do_downsample_lines
+     12030   0.2% libgstvideo-1.0.so.0.2810.0 convert_generic_task
+     12000   0.2% libgstvideo-1.0.so.0.2810.0 pack_planar_420
+      4800   0.1% libgstvideo-1.0.so.0.2810.0 get_border_temp_line
+      4800   0.1% libgstvideo-1.0.so.0.2810.0 video_chroma_down_v2_u8

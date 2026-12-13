@@ -11,7 +11,7 @@ with `nocompiler equiv prove --help`. For a real binary, follow [optimize.md](op
 ```sh
 nocompiler equiv check examples/equivalence/sum.s examples/equivalence/sum_endptr.s   # checker-accepted
 nocompiler equiv prove examples/equivalence/sum.s examples/equivalence/sum_endptr.s   # Lean theorem
-nocompiler equiv check examples/equivalence/sum.s examples/equivalence/sum_wrong.s --infer rust
+nocompiler equiv check examples/equivalence/sum.s examples/equivalence/sum_wrong.s     # unknown
 ```
 
 - `equiv check` runs the checkers and reports `checker-accepted` (exit 0) or `unknown` (exit 1).
@@ -19,9 +19,9 @@ nocompiler equiv check examples/equivalence/sum.s examples/equivalence/sum_wrong
 - `equiv prove` takes the same arguments and builds the Lean theorem. Exit 0 means `proved`.
   Exit 1 is `unknown`, `not-established` or `proof-mode-mismatch`; 3 is bad input; 4 `unsupported`;
   5 `resource-limit`; 6 `tool-error`.
-- Iterate with `--infer rust`: a verdict in seconds. The Lean proposer (the default on AArch64
-  and Thumb-2) searches inside a Lean job, even under `check`. On a non-equivalent pair that job
-  can run for many minutes, up to `--timeout`.
+- Iterate with `check`: the Rust proposer (the default on every ISA) gives a verdict in seconds.
+  The Lean proposer (`--infer lean`) searches inside a Lean job, even under `check`. On a
+  non-equivalent pair that job can run for many minutes, up to `--timeout`.
 
 ## Inputs and scopes
 
@@ -48,10 +48,11 @@ invariants ([relational-checker.md](../../../docs/implementation/relational-chec
 
 ## Certificates and inference
 
-- `--infer rust` selects the Rust proposer (random runs, affine fits), the default for RV64
-  functions. `--infer lean` selects the Lean proposer (fixed cut ratios, Houdini pruning), the
-  default on AArch64, on Thumb-2 and for regions. The Lean check decides either proposal. When
-  one proposer fails on a loop, try the other.
+- The Rust proposer is the default on every ISA (RV64, AArch64, Thumb-2) and for regions; it
+  runs a port of the Lean proposer's search, then its own sampling candidates (random runs,
+  affine fits). There is no automatic fallback: `--infer lean` selects the Lean proposer (fixed
+  cut ratios, Houdini pruning) instead. The Lean check decides either proposal. When the Rust
+  proposer fails on a loop, try `--infer lean` or a certificate (`--cert`).
 - The report's `inference` names the proposer that produced the certificate, and `cert_text`
   points to it in the text notation. When the Rust proposer gives up, AArch64 and Thumb-2 reports
   carry `inference_failure.code` (`unsupported_cfg`, `different_loop_structures`,

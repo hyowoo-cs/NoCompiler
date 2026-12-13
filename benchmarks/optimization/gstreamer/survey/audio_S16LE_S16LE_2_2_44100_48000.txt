@@ -1,0 +1,11 @@
+# audio S16LE_S16LE_2_2_44100_48000 (FRAMES=20, 4800 frames per call; qemu exec trace TB counts)
+   2287480  47.3% libgstaudio-1.0.so.0.2810.0 resample_gint16_full_1_c
+    832640  17.2% libgstaudio-1.0.so.0.2810.0 get_taps_gint16_full
+    192220   4.0% libgstaudio-1.0.so.0.2810.0 deinterleave_gint16
+     40122   0.8% (jit/other) 
+      7152   0.1% libgstaudio-1.0.so.0.2810.0 convert_taps_gint16_c
+      4100   0.1% libgstaudio-1.0.so.0.2810.0 make_taps
+      2564   0.1% libgstaudio-1.0.so.0.2810.0 _backup_audio_orc_double_to_s32
+      1760   0.0% libgstaudio-1.0.so.0.2810.0 interpolate_gint16_cubic_c
+       400   0.0% libgstaudio-1.0.so.0.2810.0 gst_audio_resampler_resample
+       240   0.0% libgstaudio-1.0.so.0.2810.0 gst_audio_channel_mixer_new

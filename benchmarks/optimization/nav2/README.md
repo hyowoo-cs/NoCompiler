@@ -1,0 +1,192 @@
+# Nav2 (ROS 2 Jazzy) nav2_costmap_2d: costmap layer merges
+
+The deployed binary is the official arm64 package `ros-jazzy-nav2-costmap-2d` 1.3.14-1noble.20261106.010725
+from packages.ros.org (`.deb` sha256 `340bd9e37effbb6dc9d494ce1afa93a9f5b555274a99b5b7ef145ba379b12060`).
+It is extracted without install by `scripts/fetch.sh` (about 6 MB). Library hashes:
+- `libnav2_costmap_2d_core.so`: sha256 `169f0d5c9bd898550d3ae5ef9e918a78a8e4850445ac353a43d0dd9c565eff36`
+- `liblayers.so`: sha256 `e2ee74fc9af6f64022045eab7ee9bfa26651e09a1dc3035352db451650b72269`
+
+## Default path
+
+Each costmap update, `LayeredCostmap::updateMap` calls each plugin's `updateCosts` over the update window.
+The merges are in `CostmapLayer`, in `libnav2_costmap_2d_core.so`:
+- `ObstacleLayer` (and `VoxelLayer`) call `updateWithMax`, because `combination_method` defaults to 1
+  (Maximum; `obstacle_layer.cpp:87`). In `liblayers.so`, `ObstacleLayer::updateCosts` dispatches on it
+  (0x11e164–0x11e260).
+- `StaticLayer` calls `updateWithTrueOverwrite`, or `updateWithMax` with `use_maximum`.
+
+Function, address, size:
+
+| Function | Address | Size |
+| --- | --- | --- |
+| `updateWithMax` | 0xedab0 | 0xe0 |
+| `updateWithMaxWithoutUnknownOverwrite` | 0xedb90 | 0xe4 |
+| `updateWithTrueOverwrite` | 0xedc74 | 0x10c |
+| `updateWithOverwrite` | 0xedd80 | 0xcc |
+| `updateWithAddition` | 0xede50 | 0xfc |
+
+Each one calls `Costmap2D::getCharMap` and `getSizeInCellsX` through the PLT, then runs a scalar loop.
+That loop has two data-dependent branches per cell and reloads `costmap_` (`ldr x6, [x20, #272]`) on
+every cell, because the master store may alias it.
+
+## Harness
+
+- `scripts/extract.py LIB START SIZE NAME`: a re-assemblable `.s`; the PLT calls become calls to named
+  stubs.
+- `harness/merge_diff.c`: random grids (with 0, 253, 254 and 255 cells), random windows, an FNV hash of the
+  master grid per merge; it defines the PLT accessors on a fake master.
+- `harness/merge_ref.c`: the 1.3.14 source loops as C.
+
+The extracted `.s` and the C reference give identical hashes on 300 cases per merge.
+
+## Proved
+
+| Function | Region | Candidate | Proof | llvm-mca a78ae, cycles/cell (resource bound) |
+| --- | --- | --- | --- | --- |
+| `updateWithMax` | [0xedb10, 0xedb74) | [updateWithMax_hoist.s](candidates/updateWithMax_hoist.s) | L2, in place, precondition `sep` | 255 cell 2.01→1.67 (1.8→1.6); no store 3.01→2.67 (2.8→2.6); store 3.51→3.34 (3.4→3.2) |
+| `updateWithMaxWithoutUnknownOverwrite` | [0xedbf0, 0xedc58) | [..._hoist.s](candidates/updateWithMaxWithoutUnknownOverwrite_hoist.s) | L2, in place, precondition `sep` | 255 cell 2.01→1.67 (1.8→1.6); no store 2.68→2.51 (2.6→2.4); store 3.34→3.01 (3.2→3.0) |
+| `updateWithOverwrite` | [0xedde0, 0xede30) | [..._hoist.s](candidates/updateWithOverwrite_hoist.s) | L2, in place, precondition `sep` | 255 cell 1.68→1.51 (1.6→1.4); store 2.34→2.01 (2.2→2.0) |
+| `updateWithAddition` | [0xedeb0, 0xedf30) | [..._hoist.s](candidates/updateWithAddition_hoist.s) | L2, in place, precondition `sep` | old 255 3.51→3.34 (3.4→3.2); add 4.01→4.01 (3.8→3.6) |
+| `updateWithTrueOverwrite` | [0xedccc, 0xedd18) | [..._hoist.s](candidates/updateWithTrueOverwrite_hoist.s) | L2, in place, precondition `sep` | copy 2.01→2.01 (1.8→1.6) |
+
+One patched `libnav2_costmap_2d_core.so` per function (each proof is in place: the files are equal outside
+that region), sha256:
+- `updateWithMax` (100 bytes at 0xedb10): `5bb36d79996b2aeb5909d6b2ba6c402dddb93c82f306cab1286b295d8a7b2459`
+- `updateWithMaxWithoutUnknownOverwrite` (104 bytes at 0xedbf0): `d2672684c99f1c046a4c2a06e3797c35f8f1829497394596e51bde9c382ad0e7`
+- `updateWithOverwrite` (80 bytes at 0xedde0): `cfeb10c0899fd3d26feeb5669d347bd981e07791110f3aebd754643171c1123c`
+- `updateWithAddition` (128 bytes at 0xedeb0): `1710eff76576ac6fd09449f51674b3bfdc4e38ff3af0c385804452028632c8ba`
+- `updateWithTrueOverwrite` (76 bytes at 0xedccc): `57e5459b12c18008333424c067de67a94c5d4572d89137e2fddb2ac609179c5a`
+
+### One library with all five merges
+
+`libnav2_costmap_2d_core.so` with the five regions above replaced (the four of the per-function files and
+`updateWithTrueOverwrite`'s 76 bytes at 0xedccc), sha256
+`8fd95cd317f419006a05a0074a7462e48fc36bfece474c8d990711b8d1837891`:
+
+```
+nocompiler equiv prove ORIG.so COMBINED.so --in-place --strategy path --infer rust \
+  --function 0xedb10:0xedb74,0xedbf0:0xedc58,0xedccc:0xedd18,0xedde0:0xede30,0xedeb0:0xedf30 \
+  --cert 0xedb10:0xedb74=certs/updateWithMax_hoist.rel,0xedbf0:0xedc58=certs/updateWithMaxWithoutUnknownOverwrite_hoist.rel,0xedccc:0xedd18=certs/updateWithTrueOverwrite_hoist.rel,0xedde0:0xede30=certs/updateWithOverwrite_hoist.rel,0xedeb0:0xedf30=certs/updateWithAddition_hoist.rel
+```
+
+Result: `proved`, route `in-place-functions`, L2 (about 1 min). Theorems:
+- `RelCheck.deployed_equiv` per region, binding that region's bytes of the two files, with its certificate's
+  precondition:
+
+  | Region | Function | Precondition |
+  | --- | --- | --- |
+  | [0xedb10, 0xedb74) | `updateWithMax` | `sep x20 + 272, 8, x19, 0x100000000` |
+  | [0xedbf0, 0xedc58) | `updateWithMaxWithoutUnknownOverwrite` | `sep x19 + 272, 8, x20, 0x100000000` |
+  | [0xedccc, 0xedd18) | `updateWithTrueOverwrite` | `sep x19 + 272, 8, x20, 0x100000000` |
+  | [0xedde0, 0xede30) | `updateWithOverwrite` | `sep x19 + 272, 8, x20, 0x100000000` |
+  | [0xedeb0, 0xedf30) | `updateWithAddition` | `sep x20 + 272, 8, x19, 0x100000000` |
+
+- `RelCheck.in_place`: outside the union of the five regions, the two files' images (link-time addresses)
+  have the same bytes and permissions, ELF header and program headers.
+
+Hypotheses: the L2 relocation ones (`hL`, `hR`, `xL`, `xR`). Axioms: `propext`, `Classical.choice`,
+`Quot.sound` and `native_decide` auxiliaries. Test: the five merges extracted from the combined file
+(`scripts/extract.py`; `updateWithTrueOverwrite` by hand, as above) give the original's five hashes in
+`harness/merge_diff.c` on 1000 cases.
+
+### updateWithMax
+
+The region is the loop nest after the two PLT calls, up to the epilogue at 0xedb74. The proved region
+ends at 0xedb74 (a certificate `exit`) because the epilogue's `autiasp` (like `paciasp` at the entry)
+is a hint the model has no step for, so no Nav2 function can be proved whole.
+
+The candidate keeps the original's tests and branches and loads `costmap_` (`this + 272`) once before the
+loops instead of once per cell: one load fewer per cell and no load→load chain in front of the cell test.
+The hypothesis is `sep x20 + 272, 8, x19, 2^32`: the layer's `costmap_` field is outside the master grid's
+first 2^32 bytes (the cell index is a 32-bit `uxtw`). One `nop` at the region start pads the slot.
+
+```
+nocompiler equiv prove ORIG.so:0xedb10:0xedb74 PATCHED.so:0xedb10:0xedb74 --target aarch64 \
+  --cert certs/updateWithMax_hoist.rel --strategy path --in-place
+```
+
+Result: `proved`, L2, scope function, theorem `RelCheck.deployed_equiv`. The `sep` hypothesis is in the
+theorem's precondition (`Pre cert`); the other hypotheses are the L2 relocation ones (`hL`, `hR`, `xL`,
+`xR`: both files' bytes at their link-time addresses, executable). Axioms: `propext`, `Classical.choice`,
+`Quot.sound` and one `native_decide` auxiliary. Kernel check 1.9 s.
+
+This needed two checker fixes (separate commit): the Rust search port did not handle certificate exits
+or `nop`, and Lean's `Cert.toLean` dropped `exits` between Stage1 and Stage2.
+
+Tests: `harness/merge_diff.c` with the composed function (`scripts/compose.sh`) gives the original's hash
+on 1000 random cases (bd55c183). The mca numbers are per-path traces in `orig/mca_paths/` (`o_*` original,
+`h_*` candidate).
+
+Not provable yet:
+- [updateWithMax_csel.s](candidates/updateWithMax_csel.s), branchless with an unconditional store:
+  the checker does not fold a store of the loaded byte back into memory (Rust: "R memory").
+- [updateWithMax_ccmp.s](candidates/updateWithMax_ccmp.s), one branch (`cmp; ccmp; ccmp`): Rust
+  accepts ([certs/updateWithMax_ccmp.rel](certs/updateWithMax_ccmp.rel)); Lean leaves one path condition
+  open (the nested flag `ite`), and the hand proof of it runs out of memory in the kernel.
+
+### updateWithMax, NEON (not proved yet)
+
+[updateWithMax_neon.s](candidates/updateWithMax_neon.s): 16 cells per step, `new = umax(c + 1, old + 1) − 1`
+per byte (255 wraps to 0, so a 255 costmap cell keeps the master and a 255 master cell takes the costmap),
+where the row is wider than 16 cells, its indices do not wrap, both pointers are below 2^48 and the two rows
+are at least W + 8 bytes apart (one vector loop for costmap_ below master, one for above); else, and for
+the row's last 1–16 cells, the original's scalar loop. It replaces the region out of place (a new segment
+at 0x170000, the entry `b` at 0xedb10, the exit `b orig_0xedb74` to the original epilogue). mca (a78ae):
+3.35 cycles per 16 cells in the vector loop (0.21 per cell; the scalar paths take 1.7–3.3). Harness: the
+original's hash on 1000 cases.
+
+Certificate [certs/updateWithMax_neon.rel](certs/updateWithMax_neon.rel): cuts at the row, the two vector
+heads and the scalar cell head, and one reorder block per vector loop (the original's cells
+`S … S + 16·q − 1` against the vector loop's steps of 16 cells; the original's cell loop exits at its own
+head). The Rust explain accepts it (`REL_SEARCH_LEANDEC=1 REL_SEARCH_FULLDEC=1`, the port of Lean's
+decision, 130 s). The checker changes it needed (each a separate commit): reorder blocks in the AArch64
+checker (`checkB`), read-modify-write cells in `agreeR`, `bvar` block variables, `canon` on the left
+path's load addresses, and `decBytes` (byte arithmetic of vector lanes decided by enumerating two bytes).
+
+Blocker: the Lean run (`equiv prove ORIG.so:0xedb10:0xedb74 candidates/updateWithMax_neon.s --patched
+OUT.so --new-segment --cert certs/updateWithMax_neon.rel --strategy path --infer rust`) did not finish
+stage 1 in an hour (stopped). Stage 1 runs the checker compiled (`precompileModules`), as stage 2's
+`native_decide` will, so the cost is the check itself: `decBytes` proves each lane identity by all 65536
+byte pairs (16 lanes × the original's paths × 2 blocks), each case evaluating the closed literals with
+64-bit `BitVec` arithmetic, on top of Lean's linear decision; the Rust port does the same in 130 s.
+(`REL_STAGE1_NOCHECK=1` skips stage 1's check, but halves the time at best.) Ways forward:
+- the lane identities as goals over two `BitVec 8` variables (the relevant literals only), proved once each
+  by `bv_decide` and looked up by the checker (`checkBH`, hand goals);
+- one lemma for the byte identity `umax(c + 1, o + 1) − 1` against the scalar branches, used as a rewrite
+  before the comparison;
+- a cheaper enumeration (narrowed by the path's literals on each byte, or 256 values of one byte when the
+  other is fixed by them).
+
+### updateWithMaxWithoutUnknownOverwrite
+
+The same method as `updateWithMax`: the region after the PLT calls up to the epilogue (exit 0xedc58),
+`costmap_` hoisted under `sep x19 + 272, 8, x20, 2^32` (here x19 is `this`, x20 the master grid), the
+original's tests kept. The row loop's `b.lt cell; b next` becomes one `b.ge next`; three `nop`s pad the slot.
+Certificate [certs/updateWithMaxWithoutUnknownOverwrite_hoist.rel](certs/updateWithMaxWithoutUnknownOverwrite_hoist.rel);
+proved L2, in place (`RelCheck.deployed_equiv`, kernel 1.9 s). The harness gives the original's hash on 1000
+cases (65339d38). mca traces: `orig/mca_paths/wo_*` and `wh_*`.
+
+### updateWithOverwrite
+
+Exit 0xede30; `sep x19 + 272, 8, x20, 2^32`; one `nop` pads the slot (the original's loop-alignment `nop`
+is dropped). Certificate [certs/updateWithOverwrite_hoist.rel](certs/updateWithOverwrite_hoist.rel); proved
+L2, in place (kernel 1.9 s). Harness: the original's hash on 1000 cases (75bde76e). mca: `vo_*`, `vh_*`.
+
+### updateWithAddition
+
+Exit 0xedf30; here x19 is the master grid and x20 `this`: `sep x20 + 272, 8, x19, 2^32`. The original's
+layout is kept (the clamp `csel` path out of line); the loaded byte moves to w12 since x6 now holds the
+hoisted pointer; one `nop` pads the slot. Certificate [certs/updateWithAddition_hoist.rel](certs/updateWithAddition_hoist.rel);
+proved L2, in place (kernel 2.6 s). Harness: the original's hash on 1000 cases (1f767747). mca: `ao_*`,
+`ah_*` (the add path's estimate does not change; its resource bound does).
+
+### updateWithTrueOverwrite
+
+A plain copy of the window. Exit 0xedd18; `sep x19 + 272, 8, x20, 2^32`; two `nop`s pad the slot (the
+original's two loop-alignment `nop`s are dropped). Certificate
+[certs/updateWithTrueOverwrite_hoist.rel](certs/updateWithTrueOverwrite_hoist.rel); proved L2, in place
+(`RelCheck.deployed_equiv`, 10 s in all). `orig/updateWithTrueOverwrite.s` is extracted by hand
+(`extract.py` stops at the exception path's pc-relative data; the `costmap_ == nullptr` throw is a `brk`,
+which the harness never reaches). Harness: the original's hash on 1000 cases (2af60cfc; built with
+`zig cc -target aarch64-linux-musl`, run under `qemu-aarch64-static`). mca: `to_copy`, `th_copy` (the
+estimate does not change; the resource bound does).

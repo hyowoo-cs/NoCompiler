@@ -1,0 +1,11 @@
+# GRAY8_GRAY8_640_480_300_200 bilinear (SURVEY_METHOD=linear SURVEY_MAXTAPS=2 = videoconvertscale's default; FRAMES=10)
+    604000  13.0% libgstvideo-1.0.so.0.2810.0 _backup_video_orc_resample_h_2tap_1u8_lq
+    543358  11.7% (jit/other) 
+     18176   0.4% libgstvideo-1.0.so.0.2810.0 gst_video_scaler_2d
+      6046   0.1% libgstvideo-1.0.so.0.2810.0 gst_video_resampler_init
+      6009   0.1% libgstvideo-1.0.so.0.2810.0 video_orc_resample_v_2tap_u8_lq
+      6009   0.1% libgstvideo-1.0.so.0.2810.0 video_orc_resample_h_2tap_1u8_lq
+      4001   0.1% libgstvideo-1.0.so.0.2810.0 video_scale_v_2tap_u8
+      3014   0.1% libgstvideo-1.0.so.0.2810.0 make_s16_taps
+      2000   0.0% libgstvideo-1.0.so.0.2810.0 video_scale_h_2tap_1u8
+      1000   0.0% libgstvideo-1.0.so.0.2810.0 get_linear_tap

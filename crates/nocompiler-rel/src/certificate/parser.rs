@@ -502,6 +502,9 @@ pub fn parse_certificate(
     let mut c_zone = zone;
     let mut entry_mem_r = 0u64;
     let mut entry_zone = 0u64;
+    // `nosearch`: refutations not in the table fail at once (the undecided conditions become
+    // residual goals for hand proofs instead of a long search)
+    let mut nosearch = false;
     let mut pre: Vec<T> = Vec::new();
     let mut lemmas: Vec<(String, Vec<T>)> = Vec::new();
     let mut calls: Vec<u64> = Vec::new();
@@ -548,6 +551,10 @@ pub fn parse_certificate(
                 }
                 "entry-zone" => {
                     entry_zone = rest.parse().map_err(|e| format!("{e}"))?;
+                    return Ok(());
+                }
+                "nosearch" => {
+                    nosearch = true;
                     return Ok(());
                 }
                 "pre" => {
@@ -859,6 +866,17 @@ pub fn parse_certificate(
                         names.insert(v.to_string(), r);
                     }
                     "block" => ro.block = true,
+                    "bvar" => {
+                        let (Some(v), Some(r), None) = (w.get(1), w.get(2), w.get(3)) else {
+                            return Err("bvar NAME REG".into());
+                        };
+                        if isa.regidx(v).is_some() || names.contains_key(*v) {
+                            return Err(format!("{v} is already a name"));
+                        }
+                        let r = isa.regidx(r).ok_or(format!("unknown register {r}"))?;
+                        names.insert(v.to_string(), r);
+                        ro.bvars.push(r);
+                    }
                     "bind" => {
                         let (r, e) = rest.split_once('=').ok_or("bind REG = EXPR")?;
                         let i = *names
@@ -1298,6 +1316,11 @@ pub fn parse_certificate(
     } else {
         format!("{entry}entryZone := {entry_zone}, ")
     };
+    let entry = if nosearch {
+        format!("{entry}search := false, ")
+    } else {
+        entry
+    };
     let entry = if lemmas.is_empty() {
         entry
     } else {
@@ -1412,7 +1435,7 @@ pub fn parse_certificate(
             let need = |x: &Option<T>, what: &str| {
                 x.as_ref()
                     .ok_or(format!("reorder: no {what} {}", ["L", "R"][s]))
-                    .and_then(|t| aexp(t, true))
+                    .and_then(|t| aexp(&block_vars(t, &ro.bvars), true))
             };
             let slots = lst(ro.slots[s]
                 .iter()
@@ -1640,4 +1663,15 @@ pub fn parse_certificate(
             contract_pre,
         },
     })
+}
+
+/// The block variables `bvs` of a rank or count marked (`aexp` prints them as `.cvar`).
+fn block_vars(t: &T, bvs: &[u64]) -> T {
+    let g = |x: &T| Box::new(block_vars(x, bvs));
+    match t {
+        T::Var(r) if bvs.contains(r) => T::Var(BVAR_MARK + r),
+        T::Rop(o, x, y) => T::Rop(o.clone(), g(x), g(y)),
+        T::Rwop(o, x, y) => T::Rwop(o.clone(), g(x), g(y)),
+        _ => t.clone(),
+    }
 }

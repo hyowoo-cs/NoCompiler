@@ -1,0 +1,322 @@
+# GStreamer (gst-plugins-base video) on AArch64 — NoCompiler
+
+The same method as `../apriltag`: find the C kernels that actually run, rewrite one,
+prove the rewrite equivalent to the compiler's code *in the shipped .so* (`equiv prove ORIG.so PATCHED.so
+--function F --in-place`), estimate with llvm-mca, test under qemu.
+
+## Build (pinned, outside the repo)
+
+`scripts/build.sh` (WORK=`~/work/gstreamer`, ~460 MB with sources): zig cc `-target aarch64-linux-gnu.2.28`,
+meson cross file `scripts/cross-aarch64.ini.in`, `-Doptimization=2 -Ddebug=false` (meson's `debugoptimized`
+level, which GStreamer's own meson.build defaults to, without debug info).
+
+| Package | Tarball sha256 |
+| --- | --- |
+| glib 2.86.5 | `ce85a947bb8b3c0204dbeff79aec39bcb46371c6fafb64ba5b8726c71e038d5f` |
+| orc 0.4.44 | `4aeb97aea2b58224029dc2b23d7d064cfa990cb4fb8c4da440bcbe9c95bc5d2d` |
+| gstreamer 1.28.10 | `041320e1889a998af84084546dbc4028d977727c4b9e247e67b6716dc0e597f8` |
+| gst-plugins-base 1.28.10 | `b8794b37bf24ab961444a32e4584d80718ef46f6172b5894a1cff472703520ab` |
+
+gst-plugins-base: `-Dauto_features=disabled -Dorc=enabled -Dvideoconvertscale=enabled -Dvideotestsrc=enabled
+-Dapp=enabled` (the libraries are always built; plugins needing external libraries are off). ORC is on, as in
+every distribution build.
+
+## Survey: what runs by default on AArch64
+
+`harness/survey.c` runs `gst_video_converter_frame` on common pairs (640x480, and 1280x720→640x360 scaling) under
+`qemu-aarch64-static`, with `GST_DEBUG=video-converter:6,video-chroma:6,video-scaler:6` and `ORC_DEBUG=4`.
+
+- **ORC JIT works on AArch64**: every ORC program compiles for target `"neon"` (`orcprogram-neon64.c`,
+  "finished compiling (success)"). The JIT code is not in the .so, so it can't be bound to the bytes of a
+  file. The `_backup_*` C functions only run when the JIT fails, so their gain is 0.
+- **Fast paths (ORC)**: I420/YV12 → RGB/BGR/BGRx/RGBA…, AYUV → RGB family, YUV ↔ YUV packings.
+- **Generic path** (no fast path): NV12 → RGB/BGR/BGRx/RGBA, YUY2 → RGB. The steps are unpack (ORC), chroma
+  up-sampling, the matrix `video_converter_matrix8_AYUV_ARGB` (ORC: "use fast AYUV -> RGB matrix") and pack.
+- **RGB → YUV**: RGB/BGR/BGRx/RGBA → I420/NV12 has no fast path in this direction. The matrix step logs
+  **"use 8bit table"**, which is the plain C `video_converter_matrix8_table`. The RGB→YUV matrix never clips
+  (`is_no_clip_matrix`), so the table path is the default for every RGB→YUV conversion in the survey (6 of 6
+  pairs). Chroma down-sampling (h2/v2) and packing are ORC.
+- **Scaling**: the default resampler is cubic, 8 taps (`method 2`), and the h/v kernels it uses (`video_orc_resample_*`)
+  are ORC. Only the nearest-neighbour h kernels (`video_scale_h_near_u8/3u8/u16/u64`) are C, and they don't run
+  by default.
+- **Gamma** (`gamma_convert_u8_u16`, `u16_u8`) runs only with `gamma-mode=remap`. The default is none, so its
+  gain is 0.
+
+So the C integer leaf that runs by default is `video_converter_matrix8_table` (RGB→YUV, one call per line).
+
+## Proved functions (summary)
+
+Each row is proved separately: `equiv prove ORIG.so PATCHED.so --function F --in-place`, where PATCHED.so
+carries only that function's candidate (one library with all of them: "One library per GStreamer library" below). Each proof gives `RelCheck.deployed_equiv` + `RelCheck.in_place`
+at level L2, in native mode. All cycle numbers are llvm-mca estimates (llvm 23) of the loop body per
+iteration. "rb" is the resource bound (Block RThroughput), which doesn't depend on llvm-mca's post-index
+store model.
+
+| Function (library, address, bytes) | Default-path evidence | a78ae cyc/iter (rb) | neoverse-n1 rb | Precondition | Patched sha256 |
+| --- | --- | --- | --- | --- | --- |
+| `video_converter_matrix8_table` (video, 0x94f80, 112) | RGB→YUV matrix, "use 8bit table", 13–16% of TBs | 13.01 → 5.01 (5.8 → 5.0) | 8.3 → 7.3 | row ∩ `data`+232..256 = ∅ | `03a1a0c8…3f64a69` |
+| `video_chroma_up_h2_u8` (video, 0x8d1dc, 156) | NV12/YUY2 → RGB chroma upsample, 7% | 8.01 → 7.51 (7.8 → 7.0) | 11.7 → 10.3 | none | `0424300f…e667e938` |
+| `_backup_video_orc_resample_h_2tap_1u8_lq` (video, 0xe3260, 88) | planar h upscale; ORC: "no code generation rule for ldreslinb on target neon", so this C runs; 6% | 3.01 → 3.01 (3.0 → 2.8) | 5.0 → 4.7 | none | `b6d8e5c8…1b904059` |
+| `video_chroma_up_h2_u16` (video, 0x8d288, 156) | 10/12-bit → RGB chroma upsample (I420_10LE, P010, I422_10LE), about 3% | 8.01 → 7.51 (7.8 → 7.0) | 11.7 → 10.3 | none | `447dc2e8…e9e7ec13` |
+| `unpack_I420_10LE` (video, 0xa9d54, 308) | the I420_10LE unpack (C, no ORC), 13.7% of TBs on 10-bit input | 9.01 → 8.01 (8.6 → 7.8) | 14.3 → 13.0 | none | `c6cfce11…769a4b2a` |
+| `gst_audio_channel_mixer_mix_int16_interleaved_interleaved` (audio, 0x3f050, 324) | S16 channel mix (audioconvert 2→1, 1→2, dense matrices), 37–50% | 1 in-ch: 7.52 → 5.02 (7.4 → 5.0); 2 in-ch: 9.52 → 9.02 (9.2 → 8.8), per output sample | 11.7 → 7.7; 14.0 → 13.3 | none | `f0a2d46c…b758633a46` |
+
+
+**One library per GStreamer library.** `libgstvideo-1.0.so.0` with all five video candidates (`scripts/patch.py`
+with the five triples at once; each function's bytes are those of its single-function file above), sha256
+`c6e305b6dd5d0fb70dbf052a8e843036afd5408efe4771df22ce735dabfd5246`. `libgstaudio-1.0.so.0` has the one mixer
+candidate: it is the patched file above (`f0a2d46c…`). Proved in one run per library:
+
+```
+nocompiler equiv prove ORIG/libgstvideo-1.0.so.0.2810.0 COMBINED/libgstvideo-1.0.so.0 --in-place --strategy path --infer rust \
+  --function video_converter_matrix8_table,video_chroma_up_h2_u8,_backup_video_orc_resample_h_2tap_1u8_lq,video_chroma_up_h2_u16,unpack_I420_10LE \
+  --cert video_converter_matrix8_table=certs/matrix8_table.rel,video_chroma_up_h2_u8=certs/chroma_up_h2_u8.rel,_backup_video_orc_resample_h_2tap_1u8_lq=certs/resample_h_2tap_1u8_lq.rel,video_chroma_up_h2_u16=certs/chroma_up_h2_u16.rel,unpack_I420_10LE=certs/unpack_I420_10LE.rel
+nocompiler equiv prove ORIG/libgstaudio-1.0.so.0.2810.0 COMBINED/libgstaudio-1.0.so.0 --in-place --strategy path --infer rust \
+  --function gst_audio_channel_mixer_mix_int16_interleaved_interleaved --cert certs/channel_mixer_mix_int16_ii.rel
+```
+
+Both `proved`. The video run (route `in-place-functions`) gives `RelCheck.deployed_equiv` per function, each in its
+own module and binding that function's bytes of the two files, and one `RelCheck.in_place` over the zone
+[0x8d1dc, 0x8d278) ∪ [0x8d288, 0x8d324) ∪ [0x94f80, 0x94ff0) ∪ [0xa9d54, 0xa9e88) ∪ [0xe3260, 0xe32b8): outside it the
+two files' images have the same bytes, permissions, ELF header and program headers. Preconditions: matrix8_table's
+`sep x0 + 232, 24, x1, lwu(M0, x0 + 192) * 4` (the row misses the table pointers); none for the other four. The
+audio run gives `RelCheck.deployed_equiv` and `RelCheck.in_place` for the mixer. Axioms: `propext`,
+`Classical.choice`, `Quot.sound` and `native_decide` auxiliaries (parse, binding, checker; `in_place` one), and for
+the mixer one `bv_decide` auxiliary (its hand goal). Hypotheses: the L2 relocation ones (`hL`, `hR`, `xL`, `xR`).
+
+Tests on the combined files (`scripts/run_tests.sh` with a LIBDIR holding both): `libs/video` 67/67, and the survey
+(22 conversions), `harness/mixtest.c` (277 cases), `harness/asurvey.c` and `harness/unpacktest.c` outputs identical to
+the original libraries'.
+
+The original library for the video rows is `libgstvideo-1.0.so.0.2810.0`, sha256
+`a9a7c4d975742efb2997af52eb558f5bb8557c0f79ef47b968138fd39cfc45ca`. Full patched sha256s:
+- matrix8_table: `03a1a0c876ea70fb80340e2e5668043a62354ff7bb68b1e9d3e7367913f64a69`
+- chroma_up_h2_u8: `0424300f0bc65e8a35751a8f81af32b1b3e73b732bbc590eb17c8275e667e938`
+- resample_h_2tap_1u8_lq: `b6d8e5c8d0b733d8454ef142b864b57cdaf4dfe45e5cf2731f41e5fa1b904059`
+- unpack_I420_10LE: `c6cfce116a3981e7c3156eab2d890ad3de02a087fc54eb51aafdf959769a4b2a`
+- chroma_up_h2_u16: `447dc2e83ccf55b16b5b95d73dd9c8ba169e32ba2fcca8ff2fa95a27e9e7ec13` (candidate `candidates/video_chroma_up_h2_u16_share.s`, certificate `certs/chroma_up_h2_u16.rel`, the u8 one's with the name changed; I420_10LE/P010/I422_10LE/I420_12LE/Y210 conversions identical)
+
+The channel mixer row's original library is `libgstaudio-1.0.so.0.2810.0`, sha256
+`dcd224dc338752750b27ba5ae5ef2590f840691719d6179ada2643b3e7413bc0`. Its patched library has sha256
+`f0a2d46cecc546672249be2276cf64d8afd37a01fc331727a42814b758633a46`.
+
+### Hotness survey (which C functions execute)
+
+`scripts/hot.py OUT -- survey IN OUT W H [OW OH]` runs the harness under `qemu-aarch64-static -d exec,nochain`.
+It streams the trace through a FIFO, maps each executed translation block's guest PC to a symbol using the
+guest's `/proc/self/maps` and `llvm-nm`, and counts TB executions per function. That is a ranking, not a
+profile. ORC's JIT code counts as `(jit/other)`. The results are in `survey/` (FRAMES=10 video, FRAMES=20 audio).
+- **Video downscale** (cubic, 8 taps): `video_scale_h_ntap_u8` takes 40–52% of TBs. It is C, but it calls ORC
+  functions (through liborc's PLT and the JIT function pointer), so it can't be proved as a whole (G6).
+- **NV12/YUY2 → RGB**: `video_chroma_up_h2_u8` 7%, `pack_RGB` 1.5%. `pack_RGB` and `unpack_RGB` are already
+  vectorised by clang (`ld3`/`st4`).
+- **RGB → YUV**: `video_converter_matrix8_table` 13–16%.
+- **Planar upscale**: `_backup_video_orc_resample_h_2tap_1u8_lq` 6%.
+- **Audio S16 channel mix** (2→1, 1→2): `gst_audio_channel_mixer_mix_int16_interleaved_interleaved` 37–50%.
+- **Audio S16 resample**: `resample_gint16_full_1_c` 31–47% (its inner product is already NEON `smlal`, and it
+  calls `get_taps_gint16_full`), `get_taps_gint16_full` 9–17%, `deinterleave_gint16` 4–7% (calls `memset@plt`).
+- **Float audio**: the `_backup_audio_orc_*` double functions run (ORC has no rule for them), but they are
+  floating point and out of scope.
+
+### video_chroma_up_h2_u8
+
+`MAKE_UPSAMPLE_H2(u8)` handles two AYUV pixels per iteration. The two filters `(3a + b + 2) >> 2` and
+`(a + 3b + 2) >> 2` share `t = a + b + 2`, computed as `t + 2a` and `t + 2b` with `add …, lsl #1`. That is 6
+ALU ops per channel instead of 8 (`candidates/video_chroma_up_h2_u8_share.s`). The loads, stores, addresses
+(the original's 32-bit index, sign- or zero-extended exactly as compiled) and loop are unchanged. x0 at return
+is set like the original's (the checked result register). Certificate `certs/chroma_up_h2_u8.rel`: one cut,
+with every loop register equal on both sides.
+
+A pointer-increment variant reaches 5.4 rb on a78ae (−31%) but needs `width < 2^28` and is not proved (G7).
+
+### _backup_video_orc_resample_h_2tap_1u8_lq
+
+ORC's `ldreslinb` is linear interpolation, `((256 − f)·a + f·b) >> 8`. The candidate computes it as
+`a + ((f·(b − a)) asr 8)`, which is the same value: `256a + f(b − a) ≥ 0`, and `256a` is a multiple of 256. That
+is one `mul` instead of `mul` + `madd`, with no `256 − f`, and a plain `strb` + `add` replaces the 3-uop
+post-index `strb` (`candidates/resample_h_2tap_1u8_lq_lerp.s`). Certificate `certs/resample_h_2tap_1u8_lq.rel`:
+one cut. The original's `w13 = 256` must be pinned at the cut, otherwise the solver finds `256 − f` with
+`w13` unknown.
+
+### gst_audio_channel_mixer_mix_int16_interleaved_interleaved
+
+The dense S16 mixer: `out[n][o] = clamp((Σ_i in[n][i] · m[i][o] + 512) >> 10)`. The candidate
+(`candidates/channel_mixer_mix_int16_ii_layout.s`) keeps the original's loops, loads, stores and registers,
+and fills the same 81 instructions. Three changes:
+- With one input channel the remainder loop runs once at index 0. The candidate inlines it as
+  `ldr` / `ldrsh` / `ldr` / `mul`, 5 instructions instead of 12 plus a taken branch.
+- The paired (even-channel) path falls through into the rounding and the clamp.
+- The repeated `cmp w10, #1` is dropped (its flags are still set).
+
+The estimates are for the per-output-sample paths in `orig/mix_paths/{o,c}{1,2}.s` (llvm-mca runs them as
+straight-line code, so the taken branches the candidate removes are not counted).
+
+The certificate `certs/channel_mixer_mix_int16_ii.rel` has five cuts:
+- the frame, output-channel, paired and remainder loop heads;
+- a pairing of the original's remainder-loop head on the one-channel path with the candidate's inlined
+  copy (`L x5 = 0`, `L x6 = 1`).
+
+`fact a10 <=u 0xffffffff` (`x10` is a zero-extended `ldp w10`) lets `w10 == 1` give `x10 == 1`.
+
+Tests: `harness/mixtest.c` runs 196 default-position cases (1–8 channels each way, 1–1031 samples, with
+saturating inputs) and 81 dense random matrices (1–9 channels). Outputs are identical. In this test the dense
+mixer is 19% of TBs. The `harness/asurvey.c` audio cases are identical too.
+
+### unpack_I420_10LE
+
+The `GST_VIDEO_PACK_FLAG_TRUNCATE_RANGE` test doesn't change inside the loop. The candidate
+(`candidates/unpack_I420_10LE_mask.s`) turns it into a mask in w1 before the loop: 0xfc00 without the flag,
+0 with it. Each pixel then computes `Y | ((Y & m) >> 10)`, which replaces the per-pixel `tst` and three
+`csel`. The chroma step `x & 1 ? 2 : 0` becomes `ubfiz x16, x5, #1, #1`, which frees the constant register.
+
+Certificate `certs/unpack_I420_10LE.rel`: one cut, `R x1 = ite((x1 & 1) == 0, 0xfc00, 0)`, `L x15 = 2`.
+Proved after the G11 fix (the original's prologue has `sbfiz x11, x16, #1, #32`). Tests: `harness/unpacktest.c` gives identical hashes over flags 0 and 1,
+x 0–3, y 0–3 and widths 1–67 and 640.
+
+The `ldrh` version (`candidates/unpack_I420_10LE_h.s`, 29 instructions: 6.6 rb) reads each 10-bit sample with
+one `ldrh` instead of two `ldrb`, `lsl` and `orr`. It is not provable (G10).
+
+## video_converter_matrix8_table
+
+`video_converter_matrix8_table` (video-converter.c) is in `libgstvideo-1.0.so.0.2810.0` at 0x94f80, 112 bytes
+(`orig/video_converter_matrix8_table.s`). Per pixel it does `x = t_r[p[1]] + t_g[p[2]] + t_b[p[3]] + c` and writes
+`p[1..3] = x >> 40, 24, 8`. `p` may alias `data`, because there is no `restrict`, so clang reloads `data->t_r`,
+`t_g` and `t_b` after every pixel's stores (one `ldp` and one `ldr` per pixel).
+
+Candidate `candidates/video_converter_matrix8_table_hoist2.s` (28 instructions, the same 112 bytes):
+- `t_r`, `t_g` and `t_b` are loaded once before the loop. This is valid only if the row misses those fields,
+  which is the separation precondition below.
+- The pixel pointer (x1) is advanced right after the pixel's loads, so the next pixel's loads don't wait on
+  this pixel's stores (the original advances it with the last store's post-index writeback).
+- The pixel loads and stores are the same, in the same order.
+
+| Variant | insns/pixel | a78ae cyc/pixel | a78ae resource bound | neoverse-n1 cyc/pixel |
+| --- | --- | --- | --- | --- |
+| original (clang -O2) | 20 | 13.01 | 5.8 | 14.01 |
+| early pointer advance only (`_early.s`, no precondition) | 21 | 6.01 | 5.8 | 9.01 |
+| **hoist2** (proved) | 19 | **5.01** | 5.0 | 8.01 |
+
+All numbers are llvm-mca estimates (llvm 23, `-mcpu`, 1000 iterations), not measured speed. Most of the
+simulated 13 → 5 comes from llvm-mca making a post-index store's writeback wait for the store's data, which
+puts the whole pixel on the loop-carried chain. Real cores split the writeback off, so the original is
+probably near its resource bound (5.8 cyc/pixel on a78ae). The gain that doesn't depend on that model is
+5.8 → 5.0, about 14%, from removing two loads per pixel.
+
+## Proof
+
+Certificate `certs/matrix8_table.rel`:
+- **Cut:** one, at the loop heads.
+- **Variables:** byte index k, and r10 = 4·width as computed by the code's 32-bit `lsl`.
+- **Facts:** k and r10 are multiples of 4; `k <u 4W`; `k + 4 ≤u 4W`; `r10 ≤u 4W`; the hoisted pointers equal the
+  cut memory's.
+- **Precondition (`sep`):** `sep x0 + 232, 24, x1, lwu(M0, x0 + 192) * 4`, i.e. the pixel row `[p, p + 4·width)`
+  doesn't overlap `data->t_r..t_b` (bytes `[data + 232, data + 256)`).
+
+The Rust check (`REL_CERT_EXPLAIN=1 REL_SEARCH_ONLY=1 … equiv prove … --cert`) accepts.
+
+**Proved and bound to both library files.** The command was:
+
+```
+nocompiler equiv prove ~/work/gstreamer/prefix/lib/libgstvideo-1.0.so.0.2810.0 \
+  ~/work/gstreamer/patched/libgstvideo-1.0.so.0 --function video_converter_matrix8_table --in-place \
+  --target aarch64 --cert certs/matrix8_table.rel --strategy path --mem 8G
+```
+
+It returned status `proved`, level L2, mode native, with Lean's search taking 4.1 s and the kernel check 5.8 s.
+No residual goals.
+
+| | |
+| --- | --- |
+| original `libgstvideo-1.0.so.0.2810.0` | sha256 `a9a7c4d975742efb2997af52eb558f5bb8557c0f79ef47b968138fd39cfc45ca` |
+| patched `libgstvideo-1.0.so.0` (`scripts/patch.py … 0x94f80 112 candidates/…_hoist2.s`) | sha256 `03a1a0c876ea70fb80340e2e5668043a62354ff7bb68b1e9d3e7367913f64a69` |
+| theorems | `RelCheck.deployed_equiv`, `RelCheck.in_place` |
+| region | `[0x94f80, 0x94ff0)` (the function, 112 bytes) |
+
+- **`RelCheck.deployed_equiv`:** both files parse as ELF images. The function's bytes at its link-time address
+  in each image are the code that was checked (`boundL`/`boundR`). The two functions are partially equivalent
+  (`PartialEquiv … (Pre cert)`): from equal states satisfying the precondition, terminating runs end with equal
+  `x0` and equal memory.
+- **`RelCheck.in_place`:** outside the region, the two images have the same bytes and permissions, ELF header
+  and program headers.
+- **Precondition (`Pre cert`):** the certificate's `sep`. The pixel row `[x1, x1 + 4·width)` (width read as
+  `lwu` at `data + 192`) is disjoint from `[data + 232, data + 256)`, the fields `t_r`, `t_g`, `t_b`. That is,
+  the line buffer the converter passes doesn't overlap its own `MatrixData`. GStreamer's line buffers are
+  separate allocations, so this holds in use. It is a hypothesis, not something the proof checks.
+- **Environment hypotheses:** `hL`/`hR`, each file's executable bytes are in memory at their link-time
+  addresses, and `xL`/`xR`, they are executable. These are ET_DYN images, so the relocation assumption stays a
+  hypothesis.
+- **Axioms:** `propext`, `Classical.choice`, `Quot.sound`, and the `native_decide` axiom of the default
+  (native) mode.
+
+
+## Tests
+
+The chroma and 2-tap patched libraries also pass gst `libs/video` (67/67) and the survey harness. The channel
+mixer and unpack candidates are tested by their own harnesses (above).
+
+`scripts/run_tests.sh LIBDIR` runs these under `qemu-aarch64-static`. qemu timings are not performance.
+
+- **GStreamer's unit test `tests/check/libs/video.c`:** 67 checks covering pack/unpack, color convert
+  rgb↔yuv, size convert, convert_frame, and so on. Plugins load in-process (`GST_REGISTRY_FORK=no`).
+  - Original library: `100%: Checks: 67, Failures: 0, Errors: 0`.
+  - Patched library: `100%: Checks: 67, Failures: 0, Errors: 0`.
+- **Diff harness `harness/survey.c`:** 22 conversions (17 format pairs and 5 scalings), with an FNV hash of each
+  output frame. The output is identical between the original and patched libraries, including the 6 RGB→YUV
+  pairs that run `matrix8_table`.
+
+
+## What NoCompiler could not do (and what it can)
+
+- **G1. ORC JIT kernels have no bytes in the .so (structural).** On AArch64, ORC compiles its programs at run
+  time for target `neon`. Almost all of videoconvert and videoscale (unpack/pack, AYUV→RGB matrix, chroma, the
+  cubic scaler) runs as JIT code, which no byte-bound theorem about a file can cover. The `_backup_*` and
+  `_custom_*` C versions in the .so only run if the JIT fails, so their gain is 0 by default. Reproducer:
+  `ORC_DEBUG=4 survey BGRx NV12 64 16` prints `compiling for target "neon"` and `finished compiling (success)` 5 times.
+- **G2. `nosearch` with loads through disjoint stores.** With `nosearch` in `certs/matrix8_table.rel`, Lean
+  rejects (run 1).
+  - The hoisted `t_r`/`t_g`/`t_b` must be re-read through the pixel's three byte stores. The stores miss the
+    fields only by the disjunctive `sep` fact ("row above or below the struct"), which the decider settles only
+    with a refutation that `nosearch` turns off.
+  - The residual goal (a load of three nested `st1` versus a load of the base memory) is not closed by
+    `goal_unfold; bv_decide`, because `goal_unfold` leaves loads of stored memory as opaque atoms.
+  - Without `nosearch`, Lean's own refutation search settles the disjointness in 4 s (the proved run).
+  - Reproducer: add `nosearch` to `certs/matrix8_table.rel`.
+  - Not fixed: the default mode works. A `goal_unfold` rewrite of a load through a store into an `if` on address
+    disjointness would close such goals.
+- **G3. The Rust mirror ignores `nosearch`.** `REL_SEARCH_LEANDEC=1 REL_SEARCH_FULLDEC=1` accepted the
+  `nosearch` certificate that Lean rejected. The mirror refutes with SMT even when the certificate sets
+  `search := false`, so it can't predict a `nosearch` rejection. Reproducer: the same certificate.
+- **G4. The certificate was written by hand.** A `k <u 4·width` fact was missing at first. z3 found the
+  counterexample (k = 2^64 − 4, where `k + 4` wraps to 0) from the dumped query (`REL_SEARCH_SMT_LAST`), which
+  located the missing fact.
+- **G5. llvm-mca and post-index stores.** llvm-mca makes a post-index store's base writeback wait for the
+  store's data. The compiler's `strb w12, [x11], #4` then puts the whole pixel on the loop-carried chain
+  (simulated at 13 cycles/pixel against a resource bound of 5.8). The README reports both numbers.
+- **G6. Non-leaf C kernels that call ORC.** `video_scale_h_ntap_u8`, the hottest C function in every default
+  downscale, gathers pixels in C, then calls `video_orc_resample_h_*`. Those wrappers call `orc_once_enter`
+  through liborc's PLT and run the JIT code through a function pointer. The AArch64 checker runs a callee as
+  part of the function, so the external and indirect calls are out of its domain. A proof would need a call
+  contract: the same callee with the same arguments and memory on both sides, taken as one step.
+- **G7. Load addresses that differ only in where the sign extension sits.** The pointer variant of
+  `video_chroma_up_h2_u8` loads at `x1 + sxtw(j) − 1` where the original loads at `x1 + sxtw(j − 1)`. These are
+  equal under `width < 2^28`, but the checker compares load addresses syntactically, and RwFacts' rewriting by
+  path equalities is not used by the AArch64 checker. Reproducer: `candidates/video_chroma_up_h2_u8_ptr.s`,
+  with `R x9 = x1 + addw(j, 0) - 3` and a `pre addw(x2, 0) <s 0x10000000`.
+- **G8. The Rust check and Lean disagree on `outs`.** With an empty `outs` line, the Rust `REL_CERT_EXPLAIN`
+  check accepted a candidate whose x0 at return differed. Lean compares x0 (`outs := [0]`) and rejected it
+  ("differing result registers [0]"). The fix was in the candidate: it sets x0 like the original.
+- **G9. Original code outside the Rel instruction set.** `_backup_video_orc_resample_h_2tap_4u8_lq`
+  (the C backup of the 4-byte bilinear upscale or downscale, BGRx/RGBA, 12–19% of TBs in default bilinear
+  scaling) was vectorised by clang into `ldp s`, `ushll`/`umull`/`umlal`, `uzp1` and `st1 {v.s}[0]`. The Rel
+  symbolic executor has no SIMD load/store or `uzp1`/`zip` (`simdLdSt`, `simdPermute`), so it gets stuck on
+  the original. `pack_RGB` and `unpack_RGB` (`ld3`/`st4`) hit the same limit.
+- **G10. Loads of different widths are unrelated.** `lhu(M, a)` and `lbu(M, a) | lbu(M, a + 1) << 8` are
+  different terms to the checker, even over the entry memory. As a cut fact the identity is "not decided
+  true". So a candidate can't merge two byte loads into a halfword load (`unpack_I420_10LE_h.s`).
+- **G11 (fixed).** Lean's Rel exec had no `sbfiz` (SBFM with `imms < immr`), and the Rust exec did.
+  So the Lean check of `unpack_I420_10LE` got stuck on the original's `sbfiz x11, x16, #1, #32`. Fixed in
+  `Rel/Exec.lean`: `sbfizTerm` = `slli(sext(src), 64 - r)` for 64-bit fields of 8, 16 or 32 bits, with its
+  soundness in `Rel/SoundData.lean` (`sext_shl_bits`, `sbfizTerm_W`, `sbfiz_weq`).
+- **Out of scope:** floating-point kernels (`matrix_float`, audioresample float), left for the error-bounded
+  work.
+

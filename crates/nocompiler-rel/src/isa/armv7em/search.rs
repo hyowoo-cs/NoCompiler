@@ -106,13 +106,22 @@ impl Isa for Thumb {
     fn nslots(&self) -> usize {
         36
     }
+    fn ra(&self) -> usize {
+        14
+    }
     fn sp(&self) -> usize {
         13
     }
     fn in_dom(&self, pc: u64) -> bool {
         self.code.contains_key(&pc)
     }
-    fn sym(&self, pc: u64, s: &Side, ld: &dyn Fn(LdOp, &P, &P) -> P) -> Res {
+    fn sym(
+        &self,
+        pc: u64,
+        s: &Side,
+        ld: &dyn Fn(LdOp, &P, &P) -> P,
+        exit: &dyn Fn(u64) -> bool,
+    ) -> Res {
         let Some(i) = self.code.get(&pc) else {
             return Res::Dead;
         };
@@ -126,7 +135,7 @@ impl Isa for Thumb {
             i.insn.next().get(),
             s,
             14,
-            &|p| self.in_dom(p),
+            &|p| self.in_dom(p) || exit(p),
             ld,
         )
     }

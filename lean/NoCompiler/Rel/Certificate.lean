@@ -390,6 +390,23 @@ def iteCond : Tm → Option Tm
   | .st _ m a v => iteCond m <|> iteCond a <|> iteCond v
   | _ => none
 
+/-- The `ite` occurrences of `t` added to `acc`, stopping once past `k` (so a huge tree costs
+    about `k` steps). -/
+def iteOccUpTo (k : Nat) : Tm → Nat → Nat
+  | t, acc =>
+    if acc > k then acc else
+    match t with
+    | .ite c a b => iteOccUpTo k b (iteOccUpTo k a (iteOccUpTo k c (acc + 1)))
+    | .rop _ a b | .rwop _ a b | .br _ a b | .ld _ a b => iteOccUpTo k b (iteOccUpTo k a acc)
+    | .uop _ a | .sh _ a _ | .shw _ a _ | .b2w a | .bnot a => iteOccUpTo k a acc
+    | .st _ m a v | .uf _ m a v => iteOccUpTo k v (iteOccUpTo k a (iteOccUpTo k m acc))
+    | _ => acc
+
+/-- The condition `eqUnder` splits on: none past 128 `ite` occurrences (a min/max tree, where
+    four levels of cases decide nothing and only multiply the decisions). -/
+def splitCond (a b : Tm) : Option Tm :=
+  if iteOccUpTo 128 b (iteOccUpTo 128 a 0) > 128 then none else iteCond a <|> iteCond b
+
 /-- Two words are equal under the path: equal normal forms once the conditionals the path decides
     are resolved, or an equality the decision procedure proves, or both by cases on the condition
     of a remaining conditional (`n` levels). -/
@@ -400,7 +417,7 @@ def eqUnder (dec : Path → Tm → Option Bool) : Nat → Path → Tm → Tm →
     let a' := norm (simpP dec P a)
     let b' := norm (simpP dec P b)
     a' == b' || dec P (norm (.br .beq a' b')) == some true ||
-      match iteCond a' <|> iteCond b' with
+      match splitCond a' b' with
       | some c =>
         let l := litOf (norm c)
         eqUnder dec n ((l.1, l.2) :: P) a b && eqUnder dec n ((l.1, !l.2) :: P) a b

@@ -1,0 +1,22 @@
+# _backup_video_orc_resample_h_2tap_1u8_lq: original vs the lerp candidate. One cut at the loop heads
+# (R's prologue has no `mov w13, #256`, so its loop starts 4 bytes earlier); no precondition.
+outs
+zone 0
+
+cut L _backup_video_orc_resample_h_2tap_1u8_lq+0x20 R _backup_video_orc_resample_h_2tap_1u8_lq+0x1c
+  vars n d s t k
+  L x0 = x0
+  R x0 = x0
+  L x8 = n
+  R x8 = n
+  L x9 = d
+  R x9 = d
+  L x10 = s
+  R x10 = s
+  L x11 = t
+  R x11 = t
+  L x12 = k
+  R x12 = k
+  L x13 = 256
+  L free x14 x15 x16 x17
+  R free x13 x14 x15 x16 x17

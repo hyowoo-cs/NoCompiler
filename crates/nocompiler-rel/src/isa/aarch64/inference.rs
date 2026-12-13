@@ -148,6 +148,8 @@ struct Program {
 enum TraceFailure {
     FuelExhausted,
     Incomplete,
+    /// A read of memory the sample did not seed (its first byte's address).
+    Unseeded(u64),
 }
 
 impl Program {
@@ -168,9 +170,16 @@ impl Program {
                     // link write and the call, not the caller-saved clobbers of an opaque call
                     lifted.ops.truncate(2);
                 }
-                // Vector registers are bytes of the register file like any other: a complete
-                // lift runs them (the samples only propose; the checker decides).
-                if !lifted.complete || lifted.ops.iter().any(|op| op.op == Op::Undefine) {
+                // Integer vector code is sampled like the rest of the register file: a read of
+                // a vector register the entry did not set stops the run (`unknown_reads`), and
+                // cuts record only the general registers, which is all the checker relates there.
+                // Floating point stays out (the checker treats it as opaque operations).
+                if !lifted.complete
+                    || lifted
+                        .ops
+                        .iter()
+                        .any(|op| op.op == Op::Undefine || format!("{:?}", op.op).contains("Float"))
+                {
                     return Err(format!("unsupported integer lift at {pc}"));
                 }
                 insns.push(lifted.ops);
@@ -231,8 +240,8 @@ impl Program {
             m.end_instruction();
             for op in ops {
                 let action = step(&mut m, op);
-                if !m.unknown_reads.is_empty() {
-                    return Err(TraceFailure::Incomplete);
+                if let Some(a) = m.unknown_reads.first() {
+                    return Err(TraceFailure::Unseeded(a.get()));
                 }
                 match action {
                     Step::Next => {}
@@ -301,6 +310,56 @@ fn sample_input(rng: &mut Rng) -> ([u64; 32], MemoryMap) {
         }
     }
     (entry, mem)
+}
+
+/// Pointers stored in memory (a struct of pointers, `task->im->buf`) point into an arena whose
+/// 4 KiB pages are seeded when a run first reads them; the run is then repeated on both sides.
+const ARENA: u64 = 0x2000_0000;
+const ARENA_SLOTS: u64 = 1024;
+const ARENA_SLOT: u64 = 1 << 20;
+const PAGE: u64 = 4096;
+
+/// Words of a structured buffer: half small counts, half pointers into the arena.
+fn structured_bytes(rng: &mut Rng, len: u64) -> Vec<u8> {
+    (0..len)
+        .step_by(8)
+        .flat_map(|_| {
+            let w = if rng.next() & 1 == 0 {
+                rng.below(65)
+            } else {
+                ARENA + rng.below(ARENA_SLOTS) * ARENA_SLOT + 8 * rng.below(8)
+            };
+            w.to_le_bytes()
+        })
+        .collect()
+}
+
+/// An entry whose argument buffers hold structured words (see [`ARENA`]).
+fn sample_structured(rng: &mut Rng) -> ([u64; 32], MemoryMap) {
+    let (entry, mut mem) = sample_input(rng);
+    let bufs: Vec<u64> = (ABI.arg_start..ABI.arg_start + 8)
+        .map(|r| entry[r])
+        .filter(|&v| v >= 0x1000_0000)
+        .collect();
+    for v in bufs {
+        // `sample_input` seeds each buffer at `v - 8 - (v >> 16) % 64` rounded to a page
+        let base = (v - 8) & !(PAGE - 1);
+        let bytes = structured_bytes(rng, BUFFER);
+        mem.patch(Addr(base), &bytes);
+    }
+    (entry, mem)
+}
+
+/// Seed the arena page holding `a`, if `a` is in the arena and the page is new.
+fn seed_page(rng: &mut Rng, mem: &mut MemoryMap, a: u64) -> bool {
+    if !(ARENA..ARENA + ARENA_SLOTS * ARENA_SLOT).contains(&a) || mem.slice(Addr(a), 1).is_some() {
+        return false;
+    }
+    let base = a & !(PAGE - 1);
+    let range = AddrRange::sized(Addr(base), PAGE).unwrap();
+    let bytes = structured_bytes(rng, PAGE);
+    mem.add(Segment::new(range, Perms::new(true, true, false), "arena", 0, bytes).unwrap());
+    true
 }
 
 fn same_observation(
@@ -446,6 +505,54 @@ fn sample_runs(
             _ => {}
         }
     }
+    // Too few clean runs that reach a loop: try entries whose buffers hold pointers (structs of
+    // pointers), seeding the pages the runs read on demand and repeating both sides on the grown
+    // memory.
+    let looping = |runs: &[Run]| runs.iter().filter(|r| !r.left.is_empty()).count();
+    if looping(&runs) < 3 {
+        let mut rng = Rng(2);
+        // each pointer field is a coin flip, so few entries are usable: many cheap attempts
+        for _ in 0..32768 {
+            attempts += 1;
+            let (entry, mut memory) = sample_structured(&mut rng);
+            for _ in 0..16 {
+                let unseeded = match (
+                    l.trace(&entry, &memory, &ll, zone),
+                    r.trace(&entry, &memory, &lr, zone),
+                ) {
+                    (Ok((mut ml, left)), Ok((mut mr, right))) => {
+                        if same_observation(&ml, &mr, outs, entry[SP], zone, &memory) {
+                            let mut log = ml.log.take().unwrap_or_default();
+                            log.extend(mr.log.take().unwrap_or_default());
+                            runs.push(Run {
+                                entry,
+                                log,
+                                left,
+                                right,
+                            });
+                        }
+                        None
+                    }
+                    (Err(TraceFailure::Unseeded(a)), _) | (_, Err(TraceFailure::Unseeded(a))) => {
+                        Some(a)
+                    }
+                    (Err(TraceFailure::FuelExhausted), _)
+                    | (_, Err(TraceFailure::FuelExhausted)) => {
+                        fuel_pairs += 1;
+                        None
+                    }
+                    _ => None,
+                };
+                match unseeded {
+                    Some(a) if seed_page(&mut rng, &mut memory, a) => {}
+                    _ => break,
+                }
+            }
+            if looping(&runs) >= 32 {
+                break;
+            }
+        }
+    }
     if runs.len() < 3 {
         let code = if fuel_pairs == attempts {
             "sampling_fuel_exhausted"
@@ -541,7 +648,10 @@ mod tests {
         for (words, expected) in [
             (&[0x14000000][..], TraceFailure::FuelExhausted), // b .
             (&[0xd65f0000][..], TraceFailure::Incomplete),    // ret x0
-            (&[0xf94003e0, 0xd65f03c0][..], TraceFailure::Incomplete), // unseeded read
+            (
+                &[0xf94003e0, 0xd65f03c0][..],
+                TraceFailure::Unseeded(0x8000),
+            ), // unseeded read
         ] {
             let cfg = Cfg::from_words(0x1000, words).unwrap();
             let p = Program::new(&cfg).unwrap();
@@ -553,5 +663,32 @@ mod tests {
         let cfg = Cfg::from_words(0x1000, &[0x9ac05c00]).unwrap(); // crc32cx w0, w0, x0 (not lifted)
         assert!(cfg.loops().is_empty());
         assert!(Program::new(&cfg).is_err());
+    }
+
+    #[test]
+    fn samples_integer_vector_code() {
+        let cfg = Cfg::from_words(
+            0x1000,
+            &[
+                0xfd400000, // ldr d0, [x0]
+                0x2e31a801, // uminv b1, v0.8b
+                0x2e30a802, // umaxv b2, v0.8b
+                0x0e013c20, // umov w0, v1.b[0]
+                0x0e013c41, // umov w1, v2.b[0]
+                0xd65f03c0, // ret
+            ],
+        )
+        .unwrap();
+        let p = Program::new(&cfg).unwrap();
+        let mut entry = [0; 32];
+        entry[0] = 0x4000;
+        entry[SP] = 0x8000;
+        entry[LINK] = 0x2000;
+        let mut memory = MemoryMap::new();
+        let bytes = vec![7, 200, 3, 9, 250, 4, 5, 6];
+        let range = AddrRange::sized(Addr(0x4000), 8).unwrap();
+        memory.add(Segment::new(range, Perms::new(true, false, false), "in", 0, bytes).unwrap());
+        let (m, _) = p.trace(&entry, &memory, &[], 0).ok().unwrap();
+        assert_eq!((m.reg(offset(0), 8), m.reg(offset(1), 8)), (3, 250));
     }
 }

@@ -1,0 +1,101 @@
+# getAverageChildColor: original vs candidate v5 (same code up to the division tail at .._244). Cuts at the
+# start of children 2..7 keep the 3^8 branch paths apart; at the tail, r g b c: the sums and the count.
+cut L .LgetAverageChildColor_9c R .LgetAverageChildColor_9c
+  vars r g b c
+  L x12 = ld(M0, x0)
+  L x9 = r
+  L x8 = g
+  L x10 = b
+  L x11 = c
+  L free x13 x14 x15
+  R x12 = ld(M0, x0)
+  R x9 = r
+  R x8 = g
+  R x10 = b
+  R x11 = c
+  R free x13 x14 x15
+cut L .LgetAverageChildColor_e0 R .LgetAverageChildColor_e0
+  vars r g b c
+  L x12 = ld(M0, x0)
+  L x9 = r
+  L x8 = g
+  L x10 = b
+  L x11 = c
+  L free x13 x14 x15
+  R x12 = ld(M0, x0)
+  R x9 = r
+  R x8 = g
+  R x10 = b
+  R x11 = c
+  R free x13 x14 x15
+cut L .LgetAverageChildColor_124 R .LgetAverageChildColor_124
+  vars r g b c
+  L x12 = ld(M0, x0)
+  L x9 = r
+  L x8 = g
+  L x10 = b
+  L x11 = c
+  L free x13 x14 x15
+  R x12 = ld(M0, x0)
+  R x9 = r
+  R x8 = g
+  R x10 = b
+  R x11 = c
+  R free x13 x14 x15
+cut L .LgetAverageChildColor_168 R .LgetAverageChildColor_168
+  vars r g b c
+  L x12 = ld(M0, x0)
+  L x9 = r
+  L x8 = g
+  L x10 = b
+  L x11 = c
+  L free x13 x14 x15
+  R x12 = ld(M0, x0)
+  R x9 = r
+  R x8 = g
+  R x10 = b
+  R x11 = c
+  R free x13 x14 x15
+cut L .LgetAverageChildColor_1ac R .LgetAverageChildColor_1ac
+  vars r g b c
+  L x12 = ld(M0, x0)
+  L x9 = r
+  L x8 = g
+  L x10 = b
+  L x11 = c
+  L free x13 x14 x15
+  R x12 = ld(M0, x0)
+  R x9 = r
+  R x8 = g
+  R x10 = b
+  R x11 = c
+  R free x13 x14 x15
+cut L .LgetAverageChildColor_1f0 R .LgetAverageChildColor_1f0
+  vars r g b c
+  L x12 = ld(M0, x0)
+  L x9 = r
+  L x8 = g
+  L x10 = b
+  L x11 = c
+  L free x13 x14 x15
+  R x12 = ld(M0, x0)
+  R x9 = r
+  R x8 = g
+  R x10 = b
+  R x11 = c
+  R free x13 x14 x15
+cut L .LgetAverageChildColor_244 R .LgetAverageChildColor_244
+  vars r g b c
+  L free x12
+  L x9 = r
+  L x8 = g
+  L x10 = b
+  L x11 = c
+  L free x13 x14 x15
+  R free x12
+  R x9 = r
+  R x8 = g
+  R x10 = b
+  R x11 = c
+  R free x13 x14 x15
+outs x0

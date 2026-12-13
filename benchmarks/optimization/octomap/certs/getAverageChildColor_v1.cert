@@ -1,0 +1,106 @@
+# getAverageChildColor: original vs candidate v1. Cuts at the start of children 2..7 (both sides process
+# the children in order). r, g, b: the sums of the colours of the set children seen so far; c: their count.
+# The candidate keeps r and b packed in w9 (r + 65536 b); the bounds keep the fields apart.
+cut L .LgetAverageChildColor_9c R .Lc1
+  vars r g b c
+  L x12 = ld(M0, x0)
+  L x9 = r
+  L x8 = g
+  L x10 = b
+  L x11 = c
+  L free x13 x14 x15
+  R x12 = ld(M0, x0)
+  R x9 = r + 65536*b
+  R x8 = g
+  R x11 = c
+  R free x1 x2 x3 x14 x15
+  fact r <=u 510
+  fact g <=u 510
+  fact b <=u 510
+  fact c <=u 2
+cut L .LgetAverageChildColor_e0 R .Lc2
+  vars r g b c
+  L x12 = ld(M0, x0)
+  L x9 = r
+  L x8 = g
+  L x10 = b
+  L x11 = c
+  L free x13 x14 x15
+  R x12 = ld(M0, x0)
+  R x9 = r + 65536*b
+  R x8 = g
+  R x11 = c
+  R free x1 x2 x3 x14 x15
+  fact r <=u 765
+  fact g <=u 765
+  fact b <=u 765
+  fact c <=u 3
+cut L .LgetAverageChildColor_124 R .Lc3
+  vars r g b c
+  L x12 = ld(M0, x0)
+  L x9 = r
+  L x8 = g
+  L x10 = b
+  L x11 = c
+  L free x13 x14 x15
+  R x12 = ld(M0, x0)
+  R x9 = r + 65536*b
+  R x8 = g
+  R x11 = c
+  R free x1 x2 x3 x14 x15
+  fact r <=u 1020
+  fact g <=u 1020
+  fact b <=u 1020
+  fact c <=u 4
+cut L .LgetAverageChildColor_168 R .Lc4
+  vars r g b c
+  L x12 = ld(M0, x0)
+  L x9 = r
+  L x8 = g
+  L x10 = b
+  L x11 = c
+  L free x13 x14 x15
+  R x12 = ld(M0, x0)
+  R x9 = r + 65536*b
+  R x8 = g
+  R x11 = c
+  R free x1 x2 x3 x14 x15
+  fact r <=u 1275
+  fact g <=u 1275
+  fact b <=u 1275
+  fact c <=u 5
+cut L .LgetAverageChildColor_1ac R .Lc5
+  vars r g b c
+  L x12 = ld(M0, x0)
+  L x9 = r
+  L x8 = g
+  L x10 = b
+  L x11 = c
+  L free x13 x14 x15
+  R x12 = ld(M0, x0)
+  R x9 = r + 65536*b
+  R x8 = g
+  R x11 = c
+  R free x1 x2 x3 x14 x15
+  fact r <=u 1530
+  fact g <=u 1530
+  fact b <=u 1530
+  fact c <=u 6
+cut L .LgetAverageChildColor_1f0 R .Lc6
+  vars r g b c
+  L x12 = ld(M0, x0)
+  L x9 = r
+  L x8 = g
+  L x10 = b
+  L x11 = c
+  L free x13 x14 x15
+  R x12 = ld(M0, x0)
+  R x9 = r + 65536*b
+  R x8 = g
+  R x11 = c
+  R free x1 x2 x3 x14 x15
+  fact r <=u 1785
+  fact g <=u 1785
+  fact b <=u 1785
+  fact c <=u 7
+outs x0

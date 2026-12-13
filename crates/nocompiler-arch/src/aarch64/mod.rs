@@ -985,6 +985,11 @@ fn loads_stores(w: u32, addr: Addr) -> Option<Insn> {
     if bits(w, 29, 24) == 0b001000 {
         return load_store_exclusive(w, addr);
     }
+    // Advanced SIMD load/store multiple and single structures (`ld1`…`st4`, `ld1r`), decoded
+    // with the other SIMD forms.
+    if bits(w, 29, 27) == 0b001 && bit(w, 26) == 1 {
+        return simd::decode(w, addr);
+    }
     None
 }
 

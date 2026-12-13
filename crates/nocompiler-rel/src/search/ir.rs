@@ -324,16 +324,22 @@ fn eval(ir: &IrOp, st: &mut St, ld_: &dyn Fn(LdOp, &P, &P) -> P) -> Option<Optio
                     Op::IntRight => ROp::Srl,
                     _ => ROp::Sra,
                 };
-                if s != 8 {
+                if s != 8 && s != 4 {
                     return None;
                 }
-                let r = nf(&rop(o, &x, &y));
+                // a 32-bit operand: its low word, zero- or (`sra`) sign-extended, the result masked
+                let x = match (s, ir.op) {
+                    (8, _) => x,
+                    (_, Op::IntSRight) => sx(&x, s),
+                    _ => mask(&x, s),
+                };
+                let r = mask(&nf(&rop(o, &x, &y)), osz);
                 let past = if ir.op == Op::IntSRight {
-                    nf(&sh(ShOp::Srai, &x, 63))
+                    mask(&nf(&sh(ShOp::Srai, &x, 63)), osz)
                 } else {
                     lit(0)
                 };
-                return Some(Some(V::W(ite(&nbr(BrOp::Bltu, &y, &lit(64)), &r, &past))));
+                return Some(Some(V::W(ite(&nbr(BrOp::Bltu, &y, &lit(bits)), &r, &past))));
             };
             if ir.op == Op::IntSRight {
                 let n = n.min(bits - 1);

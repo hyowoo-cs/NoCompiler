@@ -40,8 +40,8 @@ fn slot_of(off: u64) -> Option<(usize, u64, u8)> {
     }) {
         return Some((r as usize, gpr_offset(r), 8));
     }
-    // vector register `vj`: one slot per byte (Rust-only numbering; certificates leave the
-    // vector registers free, so no cut names these slots)
+    // vector register `vj`: one slot per byte (Rust-only numbering; a cut's vector halves bind
+    // these slots byte by byte, `vec_byte_slot`)
     (0..32u8)
         .find(|&j| {
             let b = vec_offset(j);
@@ -55,6 +55,11 @@ fn slot_of(off: u64) -> Option<(usize, u64, u8)> {
 
 /// The first vector byte slot (after x0–x30, sp and the four flags).
 const VEC_SLOT0: usize = 36;
+
+/// The search slot of byte `k` (0–15) of `vj`.
+pub(crate) fn vec_byte_slot(j: usize, k: usize) -> usize {
+    VEC_SLOT0 + 16 * j + k
+}
 
 /// Slots: x0–x30, sp, the flags, then the 32 vector registers' 16 bytes.
 const NSLOTS: usize = VEC_SLOT0 + 16 * 32;

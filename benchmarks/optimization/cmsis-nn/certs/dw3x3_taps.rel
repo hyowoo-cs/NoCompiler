@@ -68,6 +68,8 @@ cut L 0x183ec R 0x183ec
   L v6.d1 = 0
   R v6.d0 = 0x1000000018
   R v6.d1 = 0
+  slot L r31 + 256 8 = x30
+  slot R r31 + 256 8 = x30
 
 cut L 0x184b4 R 0x184b4
   vars r0 r2 r7 r8 r16 r17 r18 r21 r22 r23 r25 r26 r29 r31 q0a q0b q1a q1b q2a q2b q3a q3b q4a q4b q5a q5b
@@ -129,6 +131,8 @@ cut L 0x184b4 R 0x184b4
   L v6.d1 = 0
   R v6.d0 = 0x1000000018
   R v6.d1 = 0
+  slot L r31 + 256 8 = x30
+  slot R r31 + 256 8 = x30
 
 cut L 0x184c4 R 0x184c4
   vars r0 r1 r2 r5 r7 r8 r16 r17 r18 r19 r20 r21 r22 r23 r24 r25 r26 r29 r30 r31 q0a q0b q1a q1b q2a q2b q3a q3b q4a q4b q5a q5b
@@ -202,6 +206,8 @@ cut L 0x184c4 R 0x184c4
   L v6.d1 = 0
   R v6.d0 = 0x1000000018
   R v6.d1 = 0
+  slot L r31 + 256 8 = x30
+  slot R r31 + 256 8 = x30
 
 cut L 0x1851c R 0x1851c
   vars r0 r1 r2 r5 r6 r7 r8 r9 r12 r14 r16 r17 r18 r19 r20 r21 r22 r23 r24 r25 r26 r28 r29 r30 r31 q0a q0b q1a q1b q2a q2b q3a q3b q4a q4b q5a q5b q7a q7b
@@ -289,6 +295,8 @@ cut L 0x1851c R 0x1851c
   L v6.d1 = 0
   R v6.d0 = 0x1000000018
   R v6.d1 = 0
+  slot L r31 + 256 8 = x30
+  slot R r31 + 256 8 = x30
 
 cut L 0x185e0 R 0x185e0
   vars r0 r1 r2 r3 r4 r5 r6 r7 r8 r9 r12 r14 r16 r17 r18 r19 r20 r21 r22 r23 r24 r25 r26 r27 r28 r29 r30 r31 q0a q0b q1a q1b q2a q2b q3a q3b q4a q4b q5a q5b q7a q7b
@@ -382,6 +390,8 @@ cut L 0x185e0 R 0x185e0
   L v6.d1 = 0
   R v6.d0 = 0x1000000018
   R v6.d1 = 0
+  slot L r31 + 256 8 = x30
+  slot R r31 + 256 8 = x30
 
 cut L 0x1870c R 0x1870c
   vars r0 r1 r3 r5 r7 r8 r9 r10 r11 r12 r15 r16 r18 r20 r21 r22 r23 r24 r25 r26 r29 r30 r31 q0a q0b q1a q1b q2a q2b q3a q3b q4a q4b q5a q5b
@@ -461,6 +471,8 @@ cut L 0x1870c R 0x1870c
   L v6.d1 = 0
   R v6.d0 = 0x1000000018
   R v6.d1 = 0
+  slot L r31 + 256 8 = x30
+  slot R r31 + 256 8 = x30
 
 cut L 0x187f0 R 0x187f0
   vars r0 r1 r3 r4 r5 r6 r7 r8 r9 r10 r11 r12 r13 r14 r15 r16 r17 r18 r20 r21 r22 r23 r24 r25 r26 r27 r28 r29 r30 r31 q0a q0b q1a q1b q2a q2b q3a q3b q4a q4b q5a q5b
@@ -554,3 +566,5 @@ cut L 0x187f0 R 0x187f0
   L v6.d1 = 0
   R v6.d0 = 0x1000000018
   R v6.d1 = 0
+  slot L r31 + 256 8 = x30
+  slot R r31 + 256 8 = x30

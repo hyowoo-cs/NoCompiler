@@ -12,8 +12,11 @@
 //! With `--in-place` (both files `ET_EXEC`, the two functions at the same address), the module also
 //! proves `RelCheck.in_place`: the two files deliver the same bytes and page permissions at every
 //! address outside the region `[start, max end)`, and the same entry and program headers
-//! (`Deployment.Elf.sameOutside`, checked by the kernel). A change elsewhere in the file (data,
-//! other code, the entry, a segment) is rejected.
+//! (`Deployment.Elf.sameOutside`, checked by the kernel). Two `ET_DYN` files, and two Thumb-2
+//! (`EM_ARM`, ELF32) `ET_EXEC` firmware files, are compared on their file images instead
+//! (`Deployment.ELF.Image.Image.sameOutside`: the same ELF header and program headers, and the same
+//! byte and permissions at every link-time address outside the region). A change elsewhere in the
+//! file (data, other code, the entry, a segment) is rejected.
 
 use crate::deployment::placed::Placed;
 use crate::equivalence::{self, Side};
@@ -947,20 +950,14 @@ pub fn verify(
         );
     }
     let region = if in_place && placed.is_none() {
-        if l.machine == EM_ARM {
-            return fail(
-                res,
-                "invalid-input",
-                "--in-place is currently supported for Linux ELF64 (RV64 and AArch64)".into(),
-                3,
-            );
-        }
+        // ELF32 Thumb-2 (EM_ARM) firmware is compared on its file images (`Image.sameOutside`),
+        // as ET_DYN: there is no Linux loader model for it
         if l.exec != r.exec {
             return fail(
                 res,
                 "invalid-input",
-                "--in-place needs two ET_EXEC files (the Linux loader model) or two ET_DYN files \
-                 (their file images)"
+                "--in-place needs two ET_EXEC files (RV64/AArch64: the Linux loader model; Thumb-2: \
+                 their file images) or two ET_DYN files (their file images)"
                     .into(),
                 3,
             );
@@ -1214,8 +1211,10 @@ pub fn verify(
             json!({
                 "theorem": "RelCheck.in_place",
                 "region": [format!("{lo:#x}"), format!("{hi:#x}")],
-                "what": if l.exec {
+                "what": if linux {
                     "outside the region the two files deliver the same bytes and page permissions, entry and program headers"
+                } else if thumb {
+                    "outside the region the two firmware images (ELF32, link-time addresses) have the same bytes and permissions, ELF header and program headers"
                 } else {
                     "outside the region the two files' images (ET_DYN: link-time addresses) have the same bytes and permissions, ELF header and program headers"
                 },
@@ -1228,6 +1227,8 @@ pub fn verify(
             "RelCheck.linux_loadedL, RelCheck.linux_loadedR: ET_EXEC under the Linux loader model, no hypothesis"
         } else if linux {
             "not established: the Linux model's parser rejects a file"
+        } else if thumb {
+            "not applicable: Thumb-2 firmware (no OS loader; the binding assumption stays a hypothesis)"
         } else {
             "not applicable: ET_DYN (the relocation assumption stays a hypothesis)"
         }),

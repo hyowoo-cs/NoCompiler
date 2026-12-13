@@ -35,6 +35,9 @@ done
 expect proved a64-in-place-r "$dir/a64-inplace_l.elf:add3" "$dir/a64-inplace_r.elf:add3" --in-place
 expect not-established a64-in-place-rodata "$dir/a64-inplace_l.elf:add3" "$dir/a64-inplace_rodata.elf:add3" --in-place
 expect proved a64-so-in-place-r "$dir/a64-inplace_l.so:add3" "$dir/a64-inplace_r.so:add3" --in-place
+# Thumb-2 ELF32 firmware (EM_ARM ET_EXEC): the file images compared outside the slot
+expect proved thumb-in-place-r "$dir/thumb-inplace_l.elf:add3" "$dir/thumb-inplace_r.elf:add3" --in-place
+expect not-established thumb-in-place-rodata "$dir/thumb-inplace_l.elf:add3" "$dir/thumb-inplace_rodata.elf:add3" --in-place
 expect not-established a64-so-in-place-rodata "$dir/a64-inplace_l.so:add3" "$dir/a64-inplace_rodata.so:add3" --in-place
 # several functions in place: add3 and dbl replaced (accept), and mid between them changed (reject)
 expect proved a64-so-in-place-2 "$dir/a64-inplace2_l.so" "$dir/a64-inplace2_r.so" --function add3,dbl --in-place

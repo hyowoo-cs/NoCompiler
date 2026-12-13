@@ -162,6 +162,19 @@ run accept fp_reassoc_fast.s:sum4f fp_reassoc_O2.s:sum4f --outs "" --approx 1e-2
     --fp-in "[x1]:1e3" --fp-in "[x1+4]:1e3" --fp-in "[x1+8]:1e3" --fp-in "[x1+12]:1e3"
 run reject fp_reassoc_fast.s:sum4f fp_reassoc_O2.s:sum4f --outs "" --approx 1e-4 --fp-out x0 --fp32 \
     --fp-in "[x1]:1e3" --fp-in "[x1+4]:1e3" --fp-in "[x1+8]:1e3" --fp-in "[x1+12]:1e3"
+# vector FP (fp_simd.c, NEON intrinsics against the scalar code as written): lanes then pairwise
+# (`fmul`/`fmla`/`fadd`/`faddp` .2d/.4s) against left-to-right; a lane-wise `fsub` .2d is
+# exactly the two scalar `fsub`s
+run accept fp_simd.s:dot4v fp_simd.s:dot4 --outs "" --approx 1e-8 --fp-out x0 "${D4[@]}"
+run reject fp_simd.s:dot4v fp_simd.s:dot4 --outs ""
+S8=("${S4[@]}" --fp-in "[x1+32]:1e6" --fp-in "[x1+40]:1e6" --fp-in "[x1+48]:1e6" --fp-in "[x1+56]:1e6")
+run accept fp_simd.s:sum8v fp_simd.s:sum8 --outs "" --approx 1e-8 --fp-out x0 "${S8[@]}"
+run reject fp_simd.s:sum8v fp_simd.s:sum8 --outs "" --approx 1e-10 --fp-out x0 "${S8[@]}"
+S8F=(--fp-in "[x1]:1e3" --fp-in "[x1+4]:1e3" --fp-in "[x1+8]:1e3" --fp-in "[x1+12]:1e3"
+    --fp-in "[x1+16]:1e3" --fp-in "[x1+20]:1e3" --fp-in "[x1+24]:1e3" --fp-in "[x1+28]:1e3")
+run accept fp_simd.s:sum8fv fp_simd.s:sum8f --outs "" --approx 1e-2 --fp-out x0 --fp32 "${S8F[@]}"
+run reject fp_simd.s:sum8fv fp_simd.s:sum8f --outs "" --approx 1e-4 --fp-out x0 --fp32 "${S8F[@]}"
+run accept fp_simd.s:sub2v fp_simd.s:sub2 --outs ""
 cd "$ROOT/examples/equivalence/a64" || exit 2
 
 echo "a64: $ok ok, $bad failed"

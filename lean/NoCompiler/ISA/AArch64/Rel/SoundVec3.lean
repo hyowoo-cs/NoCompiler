@@ -134,11 +134,12 @@ theorem exec_mul (q : Bool) (size : BitVec 2) (rm rn rd : BitVec 5) (s : Arm64.S
 theorem bv5_of_toNat {x : BitVec 5} {n : Nat} (h : x.toNat = n) (hn : n < 32) : x = BitVec.ofNat 5 n := by
   apply BitVec.eq_of_toNat_eq; simp [h, Nat.mod_eq_of_lt hn]
 
-theorem cov_simdThreeSame (C : Ctx ld ρ σ s p) (q u : Bool) (size : BitVec 2) (rm : BitVec 5)
+/-- The integer three-same operations (`vThreeSame`; the floating-point ones, SoundVecFp.lean). -/
+theorem cov_vThreeSame (C : Ctx ld ρ σ s p) (q u : Bool) (size : BitVec 2) (rm : BitVec 5)
     (opc : BitVec 5) (rn rd : BitVec 5) :
     Cov ρ (exec (.simdThreeSame q u size rm opc rn rd) s)
-      (step1 ld p (.simdThreeSame q u size rm opc rn rd) σ) := by
-  simp only [step1]
+      (match vThreeSame σ q u size rm opc rn rd with
+        | some σ' => .next { σ' with pc := some (p + 4) } | none => .stuck) := by
   split
   · rename_i σ' hv
     unfold vThreeSame at hv

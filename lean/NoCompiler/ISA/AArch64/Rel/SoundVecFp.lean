@@ -1,0 +1,165 @@
+import NoCompiler.ISA.AArch64.Rel.SoundFp
+import NoCompiler.ISA.AArch64.Rel.SoundVec3
+
+/-!
+Vector floating point (`vFp3`, Exec.lean): upstream's `simdFpThreeSame` lane by lane, each lane
+the scalar operation (`fpU`'s `fp2Op` / `fp3Op` cases) of the lanes' bits.
+-/
+namespace NoCompiler.ISA.AArch64.Rel
+open NoCompiler.Rel Arm64
+
+theorem gen_eq_pack (q : Bool) (e : Nat) (g : Nat → BitVec 128) :
+    genSimdLanes q e g = pack e g ((if q then 128 else 64) / e) := by
+  unfold genSimdLanes pack packStep
+  simp [Std.Legacy.Range.forIn_eq_forIn_range', Std.Legacy.Range.size]
+
+theorem laneN_gen {e : Nat} (he : okE e = true) (q : Bool) (g : Nat → BitVec 128) (i : Nat) :
+    laneN (genSimdLanes q e g) e i =
+      if i < (if q then 128 else 64) / e then BitVec.ofNat 64 ((g i).toNat % 2 ^ e) else 0 := by
+  rw [gen_eq_pack, laneN_pack (okE_pos he) (okE_le he) _ (nlanes_le he q)]
+
+theorem getSimdLane_trunc64 {e : Nat} (he : e ≤ 64) (v : BitVec 128) (i : Nat) :
+    (getSimdLane v e i).truncate 64 = laneN v e i := by
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_setWidth, getSimdLane_laneN he]
+  exact Nat.mod_eq_of_lt (laneN v e i).isLt
+
+theorem getSimdLane_trunc32 (v : BitVec 128) (i : Nat) :
+    (getSimdLane v 32 i).truncate 32 = (laneN v 32 i).truncate 32 := by
+  rw [← getSimdLane_trunc64 (by decide)]
+  apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_setWidth]
+
+theorem ofNat_zext64 (x : BitVec 64) : BitVec.ofNat 64 ((x.zeroExtend 128).toNat % 2 ^ 64) = x := by
+  apply BitVec.eq_of_toNat_eq
+  simp [BitVec.toNat_setWidth, Nat.mod_eq_of_lt x.isLt]
+
+theorem ofNat_zext32 (x : BitVec 32) :
+    BitVec.ofNat 64 ((x.zeroExtend 128).toNat % 2 ^ 32) = x.zeroExtend 64 := by
+  apply BitVec.eq_of_toNat_eq
+  simp [BitVec.toNat_setWidth, Nat.mod_eq_of_lt x.isLt,
+    Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide : 2 ^ 32 < 2 ^ 64))]
+
+/-- Upstream's step of a modeled vector floating-point operation. -/
+theorem exec_vfp (q u : Bool) (size : BitVec 2) (rm opc rn rd : BitVec 5) (s : Arm64.State)
+    (h : simdFpThreeSameOk q u size opc = true) :
+    exec (.simdThreeSame q u size rm opc rn rd) s =
+      ((s.writeVReg128 rd (simdFpThreeSame q u size opc (s.readVReg128 rd) (s.readVReg128 rn)
+          (s.readVReg128 rm)).1).orFpsr
+        (simdFpThreeSame q u size opc (s.readVReg128 rd) (s.readVReg128 rn)
+          (s.readVReg128 rm)).2).advancePC := by
+  have ho : opc = 0b11010#5 ∨ opc = 0b11011#5 ∨ opc = 0b11001#5 := by
+    unfold simdFpThreeSameOk at h
+    by_cases h1 : opc = 0b11010#5
+    · exact .inl h1
+    by_cases h2 : opc = 0b11011#5
+    · exact .inr (.inl h2)
+    by_cases h3 : opc = 0b11001#5
+    · exact .inr (.inr h3)
+    simp [h1, h2, h3] at h
+  rcases ho with rfl | rfl | rfl <;> rcases bv2_cases size with rfl | rfl | rfl | rfl <;>
+    cases q <;> cases u <;> first | rfl | (exfalso; revert h; decide)
+
+section
+variable {ld : LdOp → Tm → Tm → Tm} {ρ : Env} {σ : Side} {s : Arm64.State} {p : Word}
+
+/-- A two-operand lane: the symbolic term's value is the lane upstream computes. -/
+theorem fp2_lane (C : Ctx ld ρ σ s p) (dbl : Bool) (f : Nat) (opc : BitVec 4) (hf : f < 16)
+    (ho : BitVec.ofNat 4 f = opc) (e : Nat) (hE : e = if dbl then 64 else 32) {A B : Tm}
+    {va vb : BitVec 128} {ia ib : Nat}
+    (ha : A.W ρ = laneN va e ia) (hb : B.W ρ = laneN vb e ib) :
+    (Tm.uf (fpK 1 dbl f) A B (.lit 0)).W ρ =
+      BitVec.ofNat 64 ((simdFp2Lane dbl opc (getSimdLane va e ia)
+        (getSimdLane vb e ib)).1.toNat % 2 ^ e) := by
+  subst ho hE
+  rw [uf_W C]
+  cases dbl
+  · simp only [Bool.false_eq_true, ite_false] at ha hb ⊢
+    simp only [fpU, fpK_tag (show 1 < 16 by decide), fpK_dbl 1 (by decide), fpK_f 1 (by decide),
+      Bool.false_eq_true, ite_false, simdFp2Lane, ha, hb, getSimdLane_trunc32, ofNat_zext32]
+  · simp only [ite_true] at ha hb ⊢
+    simp only [fpU, fpK_tag (show 1 < 16 by decide), fpK_dbl 1 (by decide), fpK_f 1 (by decide),
+      ite_true, simdFp2Lane, ha, hb, getSimdLane_trunc64 (e := 64) (by decide), ofNat_zext64]
+
+/-- A fused multiply-add lane (`f` the `fpK` field, `o1 = 0`, `o0` = sub). -/
+theorem fp3_lane (C : Ctx ld ρ σ s p) (dbl : Bool) (f : Nat) (sub : Bool)
+    (hf : (f % 2 == 1) = false ∧ (f / 2 % 2 == 1) = sub) (e : Nat) (hE : e = if dbl then 64 else 32)
+    {N M D : Tm}
+    {vn vm vd : BitVec 128} {i : Nat}
+    (hn : N.W ρ = laneN vn e i) (hm : M.W ρ = laneN vm e i)
+    (hd : D.W ρ = laneN vd e i) :
+    (Tm.uf (fpK 2 dbl f) N M D).W ρ =
+      BitVec.ofNat 64 ((simdFp3Lane dbl sub (getSimdLane vd e i)
+        (getSimdLane vn e i) (getSimdLane vm e i)).1.toNat
+          % 2 ^ e) := by
+  subst hE
+  rw [uf_W C]
+  cases dbl
+  · simp only [Bool.false_eq_true, ite_false] at hn hm hd ⊢
+    simp only [fpU, fpK_tag (show 2 < 16 by decide), fpK_dbl 2 (by decide), fpK_f 2 (by decide), hf.1, hf.2,
+      Bool.false_eq_true, ite_false, simdFp3Lane, hn, hm, hd, getSimdLane_trunc32, ofNat_zext32]
+  · simp only [ite_true] at hn hm hd ⊢
+    simp only [fpU, fpK_tag (show 2 < 16 by decide), fpK_dbl 2 (by decide), fpK_f 2 (by decide), hf.1, hf.2,
+      ite_true, simdFp3Lane, hn, hm, hd, getSimdLane_trunc64 (e := 64) (by decide), ofNat_zext64]
+
+theorem okE_fp (dbl : Bool) : okE (if dbl then 64 else 32) = true := by cases dbl <;> rfl
+
+theorem cov_vFp3 (C : Ctx ld ρ σ s p) (q u : Bool) (size : BitVec 2) (rm opc rn rd : BitVec 5)
+    (h : simdFpThreeSameOk q u size opc = true) :
+    Cov ρ (exec (.simdThreeSame q u size rm opc rn rd) s)
+      (.next { vFp3 σ q u size rm opc rn rd with pc := some (p + 4) }) := by
+  rw [exec_vfp q u size rm opc rn rd s h]
+  unfold vFp3
+  have he := okE_fp (size.getLsbD 0)
+  have hq : size.getLsbD 0 = true → q = true := by
+    intro hd; cases q <;> simp_all [simdFpThreeSameOk]
+  have ho : opc = 0b11010#5 ∨ opc = 0b11011#5 ∨ opc = 0b11001#5 := by
+    unfold simdFpThreeSameOk at h
+    by_cases h1 : opc = 0b11010#5
+    · exact .inl h1
+    by_cases h2 : opc = 0b11011#5
+    · exact .inr (.inl h2)
+    by_cases h3 : opc = 0b11001#5
+    · exact .inr (.inr h3)
+    simp [h1, h2, h3] at h
+  refine cov_wrV C rd he (V := (simdFpThreeSame q u size opc (s.readVReg128 rd) (s.readVReg128 rn)
+    (s.readVReg128 rm)).1) ?_
+  intro i hi
+  rw [lowQ_W]
+  unfold simdFpThreeSame
+  simp only []
+  rw [laneN_gen he]
+  have hL := fun (r : BitVec 5) j (hj : j < 128 / (if size.getLsbD 0 then 64 else 32)) => rdL_V C r he hj
+  revert hL hi he hq
+  cases size.getLsbD 0 <;> cases size.getLsbD 1 <;> cases q <;> intro he hq hi hL <;>
+    simp only [Bool.false_eq_true, ite_true, ite_false, Bool.true_or, Bool.false_or] at hi hL ⊢
+  case true.false.false => exact absurd (hq rfl) (by decide)
+  case true.true.false => exact absurd (hq rfl) (by decide)
+  all_goals
+    simp only [Nat.reduceDiv, decide_eq_true_eq] at hi hL ⊢
+    first
+      | rw [if_pos hi]
+      | (refine ite_congr ?_ (fun hin => ?_) (fun _ => rfl); · simp)
+    rcases ho with rfl | rfl | rfl
+    · cases u
+      · simp (config := { decide := true }) only [ite_true, ite_false, Bool.not_false]
+        refine fp2_lane C _ _ _ ?_ ?_ _ ?_ (hL _ _ ?_) (hL _ _ ?_) <;> first | decide | omega
+      · simp (config := { decide := true }) only [ite_true, ite_false, Bool.not_true]
+        split <;> rename_i hh <;> (try simp only [hh, ite_true, ite_false]) <;>
+          refine fp2_lane C _ _ _ ?_ ?_ _ ?_ (hL _ _ ?_) (hL _ _ ?_) <;> first | decide | omega
+    · simp (config := { decide := true }) only [ite_true, ite_false]
+      refine fp2_lane C _ _ _ ?_ ?_ _ ?_ (hL _ _ ?_) (hL _ _ ?_) <;> first | decide | omega
+    · simp (config := { decide := true }) only [ite_true, ite_false]
+      refine fp3_lane C _ _ _ ?_ _ ?_ (hL _ _ ?_) (hL _ _ ?_) (hL _ _ ?_) <;> first | decide | omega
+
+theorem cov_simdThreeSame (C : Ctx ld ρ σ s p) (q u : Bool) (size : BitVec 2) (rm : BitVec 5)
+    (opc : BitVec 5) (rn rd : BitVec 5) :
+    Cov ρ (exec (.simdThreeSame q u size rm opc rn rd) s)
+      (step1 ld p (.simdThreeSame q u size rm opc rn rd) σ) := by
+  simp only [step1]
+  split
+  · rename_i h; exact cov_vFp3 C q u size rm opc rn rd h
+  · exact cov_vThreeSame C q u size rm opc rn rd
+
+end
+
+end NoCompiler.ISA.AArch64.Rel

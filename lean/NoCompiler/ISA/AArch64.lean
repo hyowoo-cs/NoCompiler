@@ -68,6 +68,7 @@ import NoCompiler.ISA.AArch64.Rel.SoundOps
 import NoCompiler.ISA.AArch64.Rel.SoundStep
 import NoCompiler.ISA.AArch64.Rel.SoundVec
 import NoCompiler.ISA.AArch64.Rel.SoundVec3
+import NoCompiler.ISA.AArch64.Rel.SoundVecFp
 import NoCompiler.ISA.AArch64.Rel.SoundVecAcross
 import NoCompiler.ISA.AArch64.Rel.SoundVecDiff
 import NoCompiler.ISA.AArch64.Rel.SoundVecDot

@@ -1,5 +1,6 @@
 import NoCompiler.ISA.AArch64.Rel.SoundVecDot
 import NoCompiler.ISA.AArch64.Rel.SoundFp
+import NoCompiler.ISA.AArch64.Rel.SoundVecFp
 import NoCompiler.ISA.AArch64.Rel.VecMem
 import NoCompiler.ISA.AArch64.Lowering.Extension
 import NoCompiler.Rel.Checker.Gen.MicroOp

@@ -539,45 +539,87 @@ theorem sameExact_sound {ρ : Env} {dbl : Bool} {a b : Tm} (h : sameExact dbl a 
 
 /-! ## The approximate check of one output -/
 
-/-- A binary32 value read back from memory (`and v 0xffffffff`, Norm.lean's `extract`): its low
-    32 bits are `v`'s. -/
+/-- A term whose low 32 bits are zero: a multiple of `2^32` (Norm.lean writes `x << n` as
+    `2^n · x`). -/
+def hiZero : Tm → Bool
+  | .rop .mul (.lit k) _ => k.toNat % 2 ^ 32 == 0
+  | .rop .mul _ (.lit k) => k.toNat % 2 ^ 32 == 0
+  | _ => false
+
+/-- A binary32 value read back from memory, as far as its low 32 bits go: the mask of the read
+    (`and v 0xffffffff`, Norm.lean's `extract`) dropped, and the high half of a 64-bit join
+    (`l0 | 2^32·l1`, a vector register's low 64 bits stored whole) dropped. -/
 def stripMask : Tm → Tm
   | .rop .and a b =>
-    if b = .lit 0xffffffff#64 then a else if a = .lit 0xffffffff#64 then b else .rop .and a b
+    if b = .lit 0xffffffff#64 then stripMask a else if a = .lit 0xffffffff#64 then stripMask b
+    else .rop .and a b
+  | .rop .or a b =>
+    if hiZero b then stripMask a else if hiZero a then stripMask b else .rop .or a b
   | t => t
 
 def low32 (dbl : Bool) (t : Tm) : Tm := if dbl then t else stripMask t
 
-theorem low32_val (ρ : Env) (dbl : Bool) (t : Tm) : valW dbl ((low32 dbl t).W ρ) = valW dbl (t.W ρ) := by
+theorem low_mul_zero (x y : Word) (h : x.toNat % 2 ^ 32 = 0) : BitVec.setWidth 32 (x * y) = 0 := by
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_setWidth, BitVec.toNat_mul, Nat.mod_mod_of_dvd _ (by decide : 2 ^ 32 ∣ 2 ^ 64),
+    Nat.mul_mod, h, Nat.zero_mul, Nat.zero_mod]
+  rfl
+
+theorem hiZero_low (ρ : Env) (t : Tm) (h : hiZero t = true) : BitVec.setWidth 32 (t.W ρ) = 0 := by
+  unfold hiZero at h
+  split at h
+  · rename_i k a
+    show BitVec.setWidth 32 (evalR .mul k (a.W ρ)) = 0
+    exact low_mul_zero _ _ (by simpa using h)
+  · rename_i a k _
+    show BitVec.setWidth 32 (evalR .mul (a.W ρ) k) = 0
+    simp only [evalR]; rw [BitVec.mul_comm]; exact low_mul_zero _ _ (by simpa using h)
+  · cases h
+
+theorem stripMask_low (ρ : Env) (t : Tm) :
+    BitVec.setWidth 32 ((stripMask t).W ρ) = BitVec.setWidth 32 (t.W ρ) := by
   have hm : ∀ a : Word, BitVec.setWidth 32 (a &&& 0xffffffff#64) = BitVec.setWidth 32 a := by
     intro a
     rw [BitVec.setWidth_and]
     have : BitVec.setWidth 32 (0xffffffff#64) = BitVec.allOnes 32 := by decide
     rw [this, BitVec.and_allOnes]
-  have hm' : ∀ a : Word, BitVec.setWidth 32 (0xffffffff#64 &&& a) = BitVec.setWidth 32 a := by
-    intro a; rw [BitVec.and_comm]; exact hm a
-  have v1 : ∀ a : Word, view false (a &&& 0xffffffff#64) = view false a := hm
-  have v2 : ∀ a : Word, view false (0xffffffff#64 &&& a) = view false a := hm'
-  cases dbl
-  · show valW false ((stripMask t).W ρ) = _
-    cases t
-    case rop op a b =>
-      cases op
-      case and =>
-        simp only [stripMask]
-        by_cases h1 : b = .lit 0xffffffff#64
-        · subst h1
-          simp only [↓reduceIte]
-          show _ = valW false (evalR .and (a.W ρ) 0xffffffff#64)
-          simp only [valW, evalR]; rw [v1]
-        · by_cases h2 : a = .lit 0xffffffff#64
-          · subst h2
-            simp only [h1, ↓reduceIte]
-            show _ = valW false (evalR .and 0xffffffff#64 (b.W ρ))
-            simp only [valW, evalR]; rw [v2]
-          · simp only [h1, h2, ↓reduceIte]
-      all_goals rfl
+  induction t with
+  | rop op a b iha ihb =>
+    cases op
+    case and =>
+      simp only [stripMask]
+      by_cases h1 : b = .lit 0xffffffff#64
+      · subst h1
+        simp only [↓reduceIte]
+        show _ = BitVec.setWidth 32 (evalR .and (a.W ρ) 0xffffffff#64)
+        simp only [evalR]; rw [hm, iha]
+      · by_cases h2 : a = .lit 0xffffffff#64
+        · subst h2
+          simp only [h1, ↓reduceIte]
+          show _ = BitVec.setWidth 32 (evalR .and 0xffffffff#64 (b.W ρ))
+          simp only [evalR]; rw [BitVec.and_comm, hm, ihb]
+        · simp only [h1, h2, ↓reduceIte]
+    case or =>
+      simp only [stripMask]
+      have hor : BitVec.setWidth 32 ((Tm.rop .or a b).W ρ) =
+          BitVec.setWidth 32 (a.W ρ) ||| BitVec.setWidth 32 (b.W ρ) := by
+        show BitVec.setWidth 32 (evalR .or (a.W ρ) (b.W ρ)) = _
+        simp only [evalR]; rw [BitVec.setWidth_or]
+      by_cases h1 : hiZero b = true
+      · simp only [h1, ↓reduceIte]
+        rw [hor, hiZero_low ρ b h1, iha]; simp
+      · by_cases h2 : hiZero a = true
+        · simp only [h1, h2, ↓reduceIte, Bool.false_eq_true]
+          rw [hor, hiZero_low ρ a h2, ihb]; simp
+        · simp only [h1, h2, ↓reduceIte, Bool.false_eq_true]
     all_goals rfl
+  | _ => rfl
+
+theorem low32_val (ρ : Env) (dbl : Bool) (t : Tm) : valW dbl ((low32 dbl t).W ρ) = valW dbl (t.W ρ) := by
+  cases dbl
+  · show valW false ((stripMask t).W ρ) = valW false (t.W ρ)
+    unfold valW view
+    simp only [BitVec.truncate_eq_setWidth, stripMask_low]
   · rfl
 
 /-- Both sides finite, same exact value, the two inferred errors within `ε`. -/

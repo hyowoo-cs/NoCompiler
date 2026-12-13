@@ -36,6 +36,28 @@ dotr:
 .Lfunc_end2:
 	.size	dotr, .Lfunc_end2-dotr
 
+	.globl	mlav
+	.p2align	2
+	.type	mlav,@function
+mlav:
+	fmla	v2.2d, v1.2d, v0.2d
+	mov	v0.16b, v2.16b
+	ret
+.Lfunc_end3:
+	.size	mlav, .Lfunc_end3-mlav
+
+	.globl	mlavf
+	.p2align	2
+	.type	mlavf,@function
+mlavf:
+	ldr	q1, [x1]
+	ldr	q2, [x0]
+	ldr	q0, [x2]
+	fmla	v0.4s, v1.4s, v2.4s
+	ret
+.Lfunc_end4:
+	.size	mlavf, .Lfunc_end4-mlavf
+
 	.ident	"clang version 15.0.7 (AWS 15.0.7-3.amzn2023.0.4)"
 	.section	".note.GNU-stack","",@progbits
 	.addrsig

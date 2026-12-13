@@ -201,6 +201,14 @@ run accept fp_ret_off.s:axpyrf fp_ret_fast.s:axpyrf --outs "" --fp32 --approx 1e
     --fp-in s0:1 --fp-in s1:1 --fp-in s2:1
 run accept fp_ret_off.s:dotr fp_ret_fast.s:dotr --outs "" --approx 1e-9 --fp-out d0 --fp-trip x2:1000 \
     --fp-array x0:1 --fp-array x1:1
+# vector results (fp_ret.c: float64x2_t lanes from v0..v2, float32x4_t from memory)
+VIN=(--fp-in v0.0:1 --fp-in v0.1:1 --fp-in v1.0:1 --fp-in v1.1:1 --fp-in v2.0:1 --fp-in v2.1:1)
+run accept fp_ret_off.s:mlav fp_ret_fast.s:mlav --outs "" --approx 1e-15 --fp-out v0.0 --fp-out v0.1 "${VIN[@]}"
+run reject fp_ret_off.s:mlav fp_ret_fast.s:mlav --outs "" --approx 1e-17 --fp-out v0.0 --fp-out v0.1 "${VIN[@]}"
+FIN=()
+for b in x0 x1 x2; do for k in 0 4 8 12; do FIN+=(--fp-in "[$b+$k]:1"); done; done
+run accept fp_ret_off.s:mlavf fp_ret_fast.s:mlavf --outs "" --fp32 --approx 1e-6 --fp-out v0.0 \
+    --fp-out v0.1 --fp-out v0.2 --fp-out v0.3 "${FIN[@]}"
 # vectorized reductions (fp_vloop.c: a .2d accumulator, two elements per iteration, faddp at the end)
 # against the scalar loop; n even and <= 1000 assumed
 VDOT=(--fp-out x0 --fp-trip x3:1000 --fp-array x1:1 --fp-array x2:1 --fp-lanes 1:2)

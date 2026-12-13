@@ -59,12 +59,16 @@ structure AFull where
   outs : List Tm
   eps : Rat
   loop : Option ALoop := none
-  /-- Vector registers whose low lane (`d`, or `s` in binary32) is an output (e.g. `d0`, a C
-      function's `double` result). -/
-  vouts : List Nat := []
+  /-- Vector register lanes that are outputs: `(j, i)`, lane `i` of `vj` at the precision's
+      size (64 or 32 bits); `(0, 0)` is `d0` (`s0`), a C function's `double` (`float`) result,
+      `(0, 1)` the second lane of a returned `float64x2_t`. -/
+  vouts : List (Nat × Nat) := []
 
 /-- An output's width in bytes. -/
 def AFull.w (S : AFull) : Nat := if S.dbl then 8 else 4
+
+/-- An output lane's size in bits. -/
+def AFull.e (S : AFull) : Nat := if S.dbl then 64 else 32
 
 /-- A finite float of magnitude at most `X` at address `x`. -/
 def finAt (dbl : Bool) (w : Nat) (M : Mem) (x : Word) (X : Rat) : Prop :=
@@ -95,8 +99,8 @@ def ObsEq (o : Obs) (S : AFull) (s0 sL sR : Arm64.State) : Prop :=
       NoCompiler.ISA.AArch64.mem sL x = NoCompiler.ISA.AArch64.mem sR x) ∧
     (∀ A ∈ S.outs, ∃ vL vR, outVal S s0 sL A = some vL ∧ outVal S s0 sR A = some vR ∧
       (vL - vR).abs ≤ S.eps) ∧
-    (∀ j ∈ S.vouts, ∃ vL vR, valW S.dbl (laneN (vreg sL j) 64 0) = some vL ∧
-      valW S.dbl (laneN (vreg sR j) 64 0) = some vR ∧ (vL - vR).abs ≤ S.eps)
+    (∀ q ∈ S.vouts, ∃ vL vR, valW S.dbl (laneN (vreg sL q.1) S.e q.2) = some vL ∧
+      valW S.dbl (laneN (vreg sR q.1) S.e q.2) = some vR ∧ (vL - vR).abs ≤ S.eps)
 
 def ApproxEquivF (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word)
     (pre : Arm64.State → Prop) (o : Obs) (S : AFull) : Prop :=
@@ -296,8 +300,8 @@ def approxFinal (dec : Path → Tm → Option Bool) (X : Cert) (S : AFull) : Seg
           (S.outs.all fun A => outOk dec X S P
             (low32 S.dbl (nf (.ld (ldOfWidth S.w) L.mem A)))
             (low32 S.dbl (nf (.ld (ldOfWidth S.w) R.mem A)))) &&
-          S.vouts.all fun j => decide (j < 32) &&
-            outOk dec X S P (low32 S.dbl (rdL L j 64 0)) (low32 S.dbl (rdL R j 64 0))))
+          S.vouts.all fun q => decide (q.1 < 32) && decide (q.2 < 128 / S.e) &&
+            outOk dec X S P (low32 S.dbl (rdL L q.1 S.e q.2)) (low32 S.dbl (rdL R q.1 S.e q.2))))
 
 /-- The inputs in the checker's canonical form (the terms the symbolic states hold). -/
 def AFull.normed (S : AFull) : AFull := { S with rng := S.rng.map fun p => (norm p.1, p.2) }
@@ -826,12 +830,16 @@ theorem checkWithF_sound {dec : Path → Tm → Option Bool} (hdec : DecSound de
         refine ⟨vL, vR, ?_, ?_, h3⟩
         · unfold outVal; rw [m1]; exact h1
         · unfold outVal; rw [m2]; exact h2
-      · intro j hj
-        obtain ⟨hj32, ho⟩ := hvout j hj
-        have hj32 : j < 32 := of_decide_eq_true hj32
-        obtain ⟨vL, vR, h1, h2, h3⟩ := hO _ _ (by simpa [AFull.normed] using ho)
-        rw [low32_val, rdL_W (e := 64) (i := 0) left.2.2.2.2.2 hj32 (by decide) (by decide)] at h1
-        rw [low32_val, rdL_W (e := 64) (i := 0) right.2.2.2.2.2 hj32 (by decide) (by decide)] at h2
+      · intro q hq
+        obtain ⟨⟨hj32, hi⟩, ho⟩ := hvout q hq
+        have hj32 : q.1 < 32 := of_decide_eq_true hj32
+        have hi : q.2 < 128 / S.e := of_decide_eq_true hi
+        have he : okE S.e = true := by unfold AFull.e; split <;> decide
+        obtain ⟨vL, vR, h1, h2, h3⟩ := hO _ _ ho
+        change valW S.dbl ((low32 S.dbl (rdL a q.1 S.e q.2)).W env) = some vL at h1
+        change valW S.dbl ((low32 S.dbl (rdL b q.1 S.e q.2)).W env) = some vR at h2
+        rw [low32_val, rdL_W left.2.2.2.2.2 hj32 he hi] at h1
+        rw [low32_val, rdL_W right.2.2.2.2.2 hj32 he hi] at h2
         exact ⟨vL, vR, h1, h2, h3⟩)
     hrL hrR
 
@@ -856,8 +864,8 @@ structure ASpec where
   outs : List Tm
   eps : Rat
   loop : Option ALoopSpec := none
-  /-- Vector registers whose low lane is an output (`AFull.vouts`). -/
-  vouts : List Nat := []
+  /-- Vector register lanes that are outputs (`AFull.vouts`). -/
+  vouts : List (Nat × Nat) := []
 
 /-- The proof's hints for a loop (inferred, not trusted; `ApproxLoopInfer.lean`): each array's
     left and right pointer at the cut, the counter and accumulator variables, the elements per

@@ -113,6 +113,10 @@ fn input(text: &str, fp32: bool) -> Result<String, String> {
         let op = if fp32 { ".lwu" } else { ".ld" };
         return Ok(format!("(Tm.ld {op} (.mvar 0) {})", addr(a)?));
     }
+    // `vJ.I` (binary64): lane I of vJ, a slot of its own
+    if let Some((j, i)) = vlane(t).filter(|&(_, i)| !fp32 && i < 2) {
+        return Ok(format!("(Tm.var {})", 64 + 17 * j + 1 + i));
+    }
     let lane = t
         .strip_prefix('d')
         .filter(|_| !fp32)
@@ -120,18 +124,30 @@ fn input(text: &str, fp32: bool) -> Result<String, String> {
         .and_then(|j| j.parse::<u32>().ok())
         .filter(|&j| j < 32)
         .ok_or(format!(
-            "--fp-in {text}: d0..d31 (s0..s31 with --fp32) or [ADDR] expected"
+            "--fp-in {text}: d0..d31, vJ.0/vJ.1 (s0..s31 with --fp32) or [ADDR] expected"
         ))?;
     // the whole lane: the scalar operations read 64 bits and a binary32 one takes the low 32
     Ok(format!("(Tm.var {})", 64 + 17 * lane + 1))
 }
 
-/// A register output: `dJ` (`sJ` with `--fp32`), J < 32.
-fn vreg_out(text: &str, fp32: bool) -> Option<u32> {
+/// `vJ.I`: register J < 32, lane I.
+fn vlane(text: &str) -> Option<(u32, u32)> {
+    let (j, i) = text.trim().strip_prefix('v')?.split_once('.')?;
+    let (j, i) = (j.parse::<u32>().ok()?, i.parse::<u32>().ok()?);
+    (j < 32).then_some((j, i))
+}
+
+/// A register output `(J, I)`: `dJ` (`sJ` with `--fp32`) is lane 0 of vJ, `vJ.I` lane I (of 2
+/// binary64 lanes, 4 binary32 ones).
+fn vreg_out(text: &str, fp32: bool) -> Option<(u32, u32)> {
     let t = text.trim();
+    if let Some((j, i)) = vlane(t) {
+        return (i < if fp32 { 4 } else { 2 }).then_some((j, i));
+    }
     t.strip_prefix(if fp32 { 's' } else { 'd' })
         .and_then(|j| j.parse::<u32>().ok())
         .filter(|&j| j < 32)
+        .map(|j| (j, 0))
 }
 
 /// A general register `xR` (R < 31) as `var R`.
@@ -209,12 +225,12 @@ pub fn spec(a: &ApproxArgs) -> Result<String, String> {
             Ok(format!("({}, {})", input(t, a.fp32)?, rat(b)?))
         })
         .collect::<Result<Vec<_>, String>>()?;
-    // `dJ`/`sJ`: a register output (the vector register's low lane); else an address
+    // `dJ`/`sJ`/`vJ.I`: a register output (a vector register's lane); else an address
     let mut outs = Vec::new();
     let mut vouts = Vec::new();
     for x in &a.outs {
         match vreg_out(x, a.fp32) {
-            Some(j) => vouts.push(j.to_string()),
+            Some((j, i)) => vouts.push(format!("({j}, {i})")),
             None => outs.push(addr(x)?),
         }
     }

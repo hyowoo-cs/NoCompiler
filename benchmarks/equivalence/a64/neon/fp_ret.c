@@ -10,3 +10,10 @@ double dotr(const double *x, const double *y, long n) {
   for (long i = 0; i < n; i++) s += x[i] * y[i];
   return s;
 }
+
+/* Vector results (`--fp-out v0.0 --fp-out v0.1`, four lanes with --fp32): lane-wise a*b+c,
+   fmul+fadd against fmla. */
+typedef double v2d __attribute__((vector_size(16)));
+typedef float v4f __attribute__((vector_size(16)));
+v2d mlav(v2d a, v2d b, v2d c) { return a * b + c; }
+v4f mlavf(const v4f *a, const v4f *b, const v4f *c) { return *a * *b + *c; }

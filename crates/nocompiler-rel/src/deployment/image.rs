@@ -413,10 +413,15 @@ fn read_side(spec: &str, path: &str) -> Result<Side, String> {
             labels.entry(s.name.clone()).or_insert(s.value);
         }
     }
+    // the code image is the region's words only: the domain is the region (an ELF side has no
+    // callees), and the binding checks exactly these words against the file (a whole `.text`
+    // of a large library would be a multi-megabyte literal in the module)
+    let lo = ((entry - text.addr) / 4) as usize;
+    let words = words[lo..lo + (size / 4) as usize].to_vec();
     Ok(Side {
         src: path.to_string(),
         func,
-        base: text.addr,
+        base: entry,
         words,
         halfwords: Vec::new(),
         thumb_dsp: false,
@@ -799,12 +804,23 @@ pub(crate) fn verify_thumb_l4(
     (result, 0)
 }
 
+/// What the level-1 proof of the two functions takes from the command line (`--infer`, `--cert`
+/// at the files' addresses, `--lemmas`, `--strategy`).
+#[derive(Default)]
+pub struct Level1 {
+    pub infer: String,
+    pub cert: Option<String>,
+    pub lemmas: Option<String>,
+    pub strategy: equivalence::Strategy,
+}
+
 /// `nocompiler equiv prove LEFT.elf RIGHT.elf --function …`: the JSON verdict and the exit code.
 pub fn verify(
     left: &str,
     right: &str,
     keep: Option<&str>,
     in_place: bool,
+    l1: &Level1,
 ) -> (Map<String, Value>, u8) {
     let mut res = Map::new();
     let fail = |mut res: Map<String, Value>, status: &str, error: String, code: u8| {
@@ -885,6 +901,10 @@ pub fn verify(
             .into(),
         ),
         kernel: nocompiler_proof::axioms::kernel_only(),
+        infer: l1.infer.clone(),
+        cert: l1.cert.clone(),
+        lemmas: l1.lemmas.clone(),
+        strategy: l1.strategy,
         ..Default::default()
     };
     let (l1, code) = match equivalence::prove(&o) {

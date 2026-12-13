@@ -221,6 +221,10 @@ pub struct VerifyArgs {
     pub infer: Option<String>,
     /// A supplied region certificate.
     pub cert: Option<String>,
+    /// Two ELF files: hand-proved goals of the path checker (`--lemmas`) for the level-1 proof.
+    pub lemmas: Option<String>,
+    /// Two ELF files: the level-1 checker (`--strategy`).
+    pub strategy: Option<crate::equivalence::Strategy>,
     pub opts: ReplacementOptions,
 }
 
@@ -612,6 +616,12 @@ impl VerifyArgs {
                 &self.right,
                 self.keep.as_deref(),
                 self.opts.in_place,
+                &crate::deployment::image::Level1 {
+                    infer: self.infer.clone().unwrap_or_default(),
+                    cert: self.cert.clone(),
+                    lemmas: self.lemmas.clone(),
+                    strategy: self.strategy.unwrap_or_default(),
+                },
             )),
             Route::TypedReplacement => None,
         };

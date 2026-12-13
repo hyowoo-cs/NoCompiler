@@ -213,6 +213,8 @@ impl ExportArgs {
                 property: None,
                 infer: None,
                 cert: None,
+                lemmas: None,
+                strategy: None,
                 opts: r,
             }
             .run();

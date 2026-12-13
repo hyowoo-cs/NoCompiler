@@ -299,9 +299,13 @@ impl EquivArgs {
         if !program {
             return Ok(Route::Functions);
         }
+        // two linked ELF files (`ORIG.elf:F PATCHED.elf:F`): the level-1 proof of the two functions
+        // takes `--lemmas` and `--strategy` as for two functions
+        let elf_pair = crate::deployment::image::is_elf_pair(&self.orig, &self.cand);
         let only = self
             .functions
             .first_given()
+            .filter(|f| !(elf_pair && matches!(*f, "--lemmas" | "--strategy")))
             .or_else(|| self.dev.first_function_only());
         if let Some(flag) = only {
             return Err(format!(
@@ -336,6 +340,8 @@ impl EquivArgs {
                     property: self.property,
                     infer: self.infer.map(Inference::as_str).map(Into::into),
                     cert: self.cert,
+                    lemmas: self.functions.lemmas,
+                    strategy: self.functions.strategy,
                     opts: self.replacement,
                 }
                 .run()

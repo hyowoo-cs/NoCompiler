@@ -558,6 +558,20 @@ fn section(l: &Image, r: &Image, equiv: &str, linux: bool, region: Option<(u64, 
              #print axioms in_place\n"
         );
     }
+    if let (false, Some((lo, hi))) = (linux, region) {
+        // ET_DYN: the file images (what `Holds` reads), the loader not modelled
+        s += &format!(
+            "\n/-- In place: outside [{lo:#x}, {hi:#x}) the two files' images give the same byte and\n    \
+             permissions at every link-time address, and they have the same ELF header and program\n    \
+             headers. -/\n\
+             theorem in_place : imgL.entry = imgR.entry ∧ imgL.phdrs = imgR.phdrs ∧\n    \
+             ∀ a : Nat, {d}.Replacement.InPlace.inRegion {lo:#x} {hi:#x} a = false →\n      \
+             imgL.byte a = imgR.byte a ∧ imgL.readable a = imgR.readable a ∧\n        \
+             imgL.writable a = imgR.writable a ∧ imgL.executable a = imgR.executable a :=\n  \
+             {d}.ELF.Image.Image.sameOutside_sound (by {dk})\n\
+             #print axioms in_place\n"
+        );
+    }
     s += "\n#print axioms deployed_equiv\n";
     s
 }
@@ -823,11 +837,13 @@ pub fn verify(
                 3,
             );
         }
-        if !(l.exec && r.exec) {
+        if l.exec != r.exec {
             return fail(
                 res,
                 "invalid-input",
-                "--in-place needs two ET_EXEC files (the Linux loader model)".into(),
+                "--in-place needs two ET_EXEC files (the Linux loader model) or two ET_DYN files \
+                 (their file images)"
+                    .into(),
                 3,
             );
         }
@@ -955,7 +971,7 @@ pub fn verify(
             .cloned()
             .unwrap_or_else(|| equivalence::lean_diagnostic(&run.out).to_string());
         if let Some((lo, hi)) = region
-            && run.out.contains(".sameOutside")
+            && run.out.contains("sameOutside")
             && run.out.contains("is false")
         {
             return fail(
@@ -963,7 +979,7 @@ pub fn verify(
                 "not-established",
                 format!(
                     "not in place: the files differ outside [{lo:#x}, {hi:#x}) (bytes, page \
-                     permissions, entry, program headers or segments; Elf.sameOutside is false)"
+                     permissions, entry, program headers or segments; sameOutside is false)"
                 ),
                 1,
             );
@@ -1037,7 +1053,11 @@ pub fn verify(
             json!({
                 "theorem": "RelCheck.in_place",
                 "region": [format!("{lo:#x}"), format!("{hi:#x}")],
-                "what": "outside the region the two files deliver the same bytes and page permissions, entry and program headers",
+                "what": if l.exec {
+                    "outside the region the two files deliver the same bytes and page permissions, entry and program headers"
+                } else {
+                    "outside the region the two files' images (ET_DYN: link-time addresses) have the same bytes and permissions, ELF header and program headers"
+                },
             }),
         );
     }

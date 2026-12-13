@@ -30,6 +30,8 @@ for v in r rodata code entry; do
 done
 expect proved a64-in-place-r "$dir/a64-inplace_l.elf:add3" "$dir/a64-inplace_r.elf:add3" --in-place
 expect not-established a64-in-place-rodata "$dir/a64-inplace_l.elf:add3" "$dir/a64-inplace_rodata.elf:add3" --in-place
+expect proved a64-so-in-place-r "$dir/a64-inplace_l.so:add3" "$dir/a64-inplace_r.so:add3" --in-place
+expect not-established a64-so-in-place-rodata "$dir/a64-inplace_l.so:add3" "$dir/a64-inplace_rodata.so:add3" --in-place
 # the proof for one file must fail on another: a module with its left file replaced must fail at
 # the binding (`boundL`: `decide` proves `rvBind imgL … codeL = true` false)
 swap() { # NAME FROM TO

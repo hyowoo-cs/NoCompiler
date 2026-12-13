@@ -179,7 +179,8 @@ def valid (img : Image) : Bool :=
     else metadataTypes.contains p.type && p.inBytes img.bytes.size) &&
   (img.phdrs.filter (·.type == PT_INTERP)).length ≤ 1 &&
   pairwiseDisjoint img.loads &&
-  img.loads.any (fun p => p.executable && p.inFile img.entry)
+  -- the entry is in an executable load, or the file is a shared library without one (`e_entry` 0)
+  (img.kind == .dyn && img.entry == 0 || img.loads.any (fun p => p.executable && p.inFile img.entry))
 
 /-- The ISA-free reading of an ELF file: `some` exactly when the header and program headers pass
     `valid`. The caller checks `machine` (the ISA binding does). -/
@@ -223,7 +224,7 @@ theorem pairwiseDisjoint_sound : ∀ {l : List Phdr}, pairwiseDisjoint l = true 
 private theorem valid_loads {img : Image} (h : valid img = true) :
     pairwiseDisjoint img.loads = true ∧
     (∀ p ∈ img.loads, p.validLoad img.bytes.size img.cls.bits = true) ∧
-    img.loads.any (fun p => p.executable && p.inFile img.entry) = true := by
+    (img.kind == .dyn && img.entry == 0 || img.loads.any (fun p => p.executable && p.inFile img.entry)) = true := by
   simp only [valid, Bool.and_eq_true, List.all_eq_true] at h
   refine ⟨h.1.2, fun p hp => ?_, h.2⟩
   have hl := List.mem_filter.mp hp
@@ -243,13 +244,17 @@ theorem parse_load_inBytes {bytes : ByteArray} {img : Image} (h : parse bytes = 
   simp only [Phdr.validLoad, Phdr.inBytes, Bool.and_eq_true, decide_eq_true_eq] at this
   exact ⟨this.1, this.2.1⟩
 
-/-- The entry lies in the file bytes of an executable load. -/
+/-- The entry lies in the file bytes of an executable load, unless the file is a shared library
+    without an entry (`ET_DYN`, `e_entry` 0). -/
 theorem parse_entry {bytes : ByteArray} {img : Image} (h : parse bytes = some img) :
+    (img.kind = .dyn ∧ img.entry = 0) ∨
     ∃ p ∈ img.loads, p.executable = true ∧ p.vaddr ≤ img.entry ∧ img.entry < p.vaddr + p.filesz := by
   have := (valid_loads (parse_eq h).2).2.2
-  simp only [List.any_eq_true, Bool.and_eq_true, Phdr.inFile, decide_eq_true_eq] at this
-  obtain ⟨p, hp, ex, lo, hi⟩ := this
-  exact ⟨p, hp, ex, lo, hi⟩
+  simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, List.any_eq_true, Phdr.inFile,
+    decide_eq_true_eq] at this
+  rcases this with hd | ⟨p, hp, ex, lo, hi⟩
+  · exact .inl hd
+  · exact .inr ⟨p, hp, ex, lo, hi⟩
 
 private theorem disjoint_not_both {p q : Phdr} {a : Nat} (d : p.disjoint q = true)
     (hp : p.contains a = true) (hq : q.contains a = true) : False := by

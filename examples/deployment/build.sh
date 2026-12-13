@@ -5,7 +5,7 @@
 # examples in examples/equivalence. Symbols are kept (FILE.elf:FUNCTION); the *-stripped.elf copy needs
 # FILE.elf:START:END. The rv64-inplace_* files (inplace_*.s) are in-place replacements for
 # `equiv prove --in-place`: add3 in a 16-byte slot, followed by unchanged code and data; _rodata, _code
-# and _entry change the data, the other code, or the entry outside the slot; a64-inplace_* (a64_inplace_*.s) are the AArch64 ET_EXEC versions. Hashes in
+# and _entry change the data, the other code, or the entry outside the slot; a64-inplace_* (a64_inplace_*.s) are the AArch64 ET_EXEC versions, a64-inplace_*.so the ET_DYN ones. Hashes in
 # SHA256SUMS.
 set -euo pipefail
 cd -- "$(dirname -- "$0")"
@@ -26,6 +26,10 @@ ld.lld --build-id=none -z max-page-size=4096 -T layout.ld -e twice "$scratch/inp
 for f in inplace_l inplace_r inplace_rodata; do
     clang --target=aarch64-unknown-elf -march=armv8.2-a -c "a64_$f.s" -o "$scratch/a64_$f.o"
     ld.lld --build-id=none -z max-page-size=4096 -T layout.ld -e add3 "$scratch/a64_$f.o" -o "a64-$f.elf"
+done
+# the same as shared objects (ET_DYN): `--in-place` compares the file images
+for f in inplace_l inplace_r inplace_rodata; do
+    ld.lld --build-id=none -z max-page-size=4096 -shared "$scratch/a64_$f.o" -o "a64-$f.so"
 done
 # the L4 example (lean/Tests/Rel/L4Main.lean): tests/regression/equivalence/replace_main_{l,r}.s at the L3 addresses
 for f in l r; do

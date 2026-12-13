@@ -2,6 +2,7 @@ import Lean
 import NoCompiler.Deployment.ELF.FilePath
 import NoCompiler.Deployment.Binding.Linux
 import NoCompiler.Deployment.Replacement.InPlace.Basic
+import NoCompiler.Deployment.Replacement.InPlace.Image
 open NoCompiler.Deployment.Binding NoCompiler.Deployment.ELF NoCompiler.Deployment.ELF.Image
 
 /-!

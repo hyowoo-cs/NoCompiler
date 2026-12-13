@@ -311,7 +311,17 @@ mod tests {
             let Some(i) = super::super::decode(&w.to_le_bytes(), Addr::new(0)) else {
                 panic!("{w:#x} does not decode")
             };
-            assert_eq!(format(&i, Style { llvm: true, ..Style::default() }), want, "{w:#x}");
+            assert_eq!(
+                format(
+                    &i,
+                    Style {
+                        llvm: true,
+                        ..Style::default()
+                    }
+                ),
+                want,
+                "{w:#x}"
+            );
         }
     }
 

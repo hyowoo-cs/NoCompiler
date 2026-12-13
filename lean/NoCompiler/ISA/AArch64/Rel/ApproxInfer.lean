@@ -392,4 +392,157 @@ theorem infer_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Rat)} (hr : Range
     intro bnd h
     exact leafB_sound hr (by simpa [infer] using h) (by simp [exT])
 
+/-! ## Exact values as sums of monomials -/
+
+/-- A monomial: a coefficient and a product of leaves. -/
+abbrev Mono := Int × List Tm
+
+def prodL (ρ : Env) (dbl : Bool) (l : List Tm) : Rat := l.foldr (fun t acc => leafV ρ dbl t * acc) 1
+
+def monoV (ρ : Env) (dbl : Bool) (m : Mono) : Rat := (m.1 : Rat) * prodL ρ dbl m.2
+
+def polyV (ρ : Env) (dbl : Bool) (p : List Mono) : Rat := p.foldr (fun m acc => monoV ρ dbl m + acc) 0
+
+def pmul (p q : List Mono) : List Mono := p.flatMap fun m => q.map fun n => (m.1 * n.1, m.2 ++ n.2)
+
+def pneg (p : List Mono) : List Mono := p.map fun m => (-m.1, m.2)
+
+def psgn (s : Bool) (p : List Mono) : List Mono := if s then pneg p else p
+
+def monos (dbl : Bool) : Tm → List Mono
+  | .uf k a b c =>
+    match opOf k with
+    | some (d, op) =>
+      if d = dbl then
+        match op with
+        | .mul => pmul (monos dbl a) (monos dbl b)
+        | .add => monos dbl a ++ monos dbl b
+        | .sub => monos dbl a ++ pneg (monos dbl b)
+        | .fma o1 o0 => pmul (psgn (o1 != o0) (monos dbl a)) (monos dbl b) ++ psgn o1 (monos dbl c)
+      else [(1, [.uf k a b c])]
+    | none => [(1, [.uf k a b c])]
+  | t => [(1, [t])]
+
+theorem prodL_append (ρ : Env) (dbl : Bool) (l1 l2 : List Tm) :
+    prodL ρ dbl (l1 ++ l2) = prodL ρ dbl l1 * prodL ρ dbl l2 := by
+  induction l1 with
+  | nil => simp only [prodL, List.nil_append, List.foldr_nil]; grind
+  | cons t l ih => simp only [prodL, List.cons_append, List.foldr_cons] at ih ⊢; rw [ih]; grind
+
+theorem polyV_append (ρ : Env) (dbl : Bool) (p q : List Mono) :
+    polyV ρ dbl (p ++ q) = polyV ρ dbl p + polyV ρ dbl q := by
+  induction p with
+  | nil => simp only [polyV, List.nil_append, List.foldr_nil]; grind
+  | cons m p ih => simp only [polyV, List.cons_append, List.foldr_cons] at ih ⊢; rw [ih]; grind
+
+theorem polyV_scale (ρ : Env) (dbl : Bool) (m : Mono) (q : List Mono) :
+    polyV ρ dbl (q.map fun n => (m.1 * n.1, m.2 ++ n.2)) = monoV ρ dbl m * polyV ρ dbl q := by
+  induction q with
+  | nil => simp only [polyV, List.map_nil, List.foldr_nil]; grind
+  | cons n q ih =>
+    simp only [polyV, List.map_cons, List.foldr_cons] at ih ⊢
+    rw [ih]; simp only [monoV, prodL_append, Rat.intCast_mul]; grind
+
+theorem polyV_pmul (ρ : Env) (dbl : Bool) (p q : List Mono) :
+    polyV ρ dbl (pmul p q) = polyV ρ dbl p * polyV ρ dbl q := by
+  induction p with
+  | nil => simp only [pmul, polyV, List.flatMap_nil, List.foldr_nil]; grind
+  | cons m p ih =>
+    simp only [pmul, List.flatMap_cons] at ih ⊢
+    rw [polyV_append, polyV_scale, ih]; simp only [polyV, List.foldr_cons]; grind
+
+theorem polyV_pneg (ρ : Env) (dbl : Bool) (p : List Mono) : polyV ρ dbl (pneg p) = -polyV ρ dbl p := by
+  induction p with
+  | nil => simp only [pneg, polyV, List.map_nil, List.foldr_nil]; grind
+  | cons m p ih =>
+    simp only [pneg, polyV, List.map_cons, List.foldr_cons, monoV] at ih ⊢
+    rw [ih]; simp only [Rat.intCast_neg]; grind
+
+theorem polyV_psgn (ρ : Env) (dbl : Bool) (s : Bool) (p : List Mono) :
+    polyV ρ dbl (psgn s p) = if s then -polyV ρ dbl p else polyV ρ dbl p := by
+  cases s
+  · rfl
+  · exact polyV_pneg ρ dbl p
+
+theorem polyV_leaf (ρ : Env) (dbl : Bool) (t : Tm) : polyV ρ dbl [(1, [t])] = leafV ρ dbl t := by
+  simp only [polyV, monoV, prodL, List.foldr_cons, List.foldr_nil]; grind
+
+theorem monos_sound (ρ : Env) (dbl : Bool) : ∀ t : Tm, polyV ρ dbl (monos dbl t) = exT ρ dbl t := by
+  intro t
+  induction t
+  case uf k a b c iha ihb ihc =>
+    unfold monos exT
+    split
+    · rename_i d op hop
+      split
+      · subst d
+        cases op with
+        | mul => rw [polyV_pmul, iha, ihb]; rfl
+        | add => rw [polyV_append, iha, ihb]; rfl
+        | sub => rw [polyV_append, polyV_pneg, iha, ihb]; simp only [exOp]; try grind
+        | fma o1 o0 =>
+          rw [polyV_append, polyV_pmul, polyV_psgn, polyV_psgn, iha, ihb, ihc]
+          cases o1 <;> cases o0 <;> simp [exOp]
+      · exact polyV_leaf ρ dbl _
+    · exact polyV_leaf ρ dbl _
+  all_goals exact polyV_leaf ρ dbl _
+
+/-- The canonical form: each monomial's leaves sorted (any order serves soundness). -/
+def canon (p : List Mono) : List Mono :=
+  p.map fun m => (m.1, m.2.mergeSort fun a b => Tm.cmp a b != .gt)
+
+theorem prodL_perm (ρ : Env) (dbl : Bool) {l1 l2 : List Tm} (h : l1.Perm l2) :
+    prodL ρ dbl l1 = prodL ρ dbl l2 :=
+  List.Perm.foldr_eq' h (fun _ _ _ _ _ => by grind) 1
+
+theorem polyV_perm (ρ : Env) (dbl : Bool) {p q : List Mono} (h : p.Perm q) :
+    polyV ρ dbl p = polyV ρ dbl q :=
+  List.Perm.foldr_eq' h (fun _ _ _ _ _ => by grind) 0
+
+theorem polyV_canon (ρ : Env) (dbl : Bool) (p : List Mono) : polyV ρ dbl (canon p) = polyV ρ dbl p := by
+  induction p with
+  | nil => rfl
+  | cons m p ih =>
+    simp only [canon, polyV, List.map_cons, List.foldr_cons] at ih ⊢
+    rw [ih]; simp only [monoV]
+    rw [prodL_perm ρ dbl (List.mergeSort_perm _ _)]
+
+/-- Same exact value: the canonical monomial lists are permutations of each other. -/
+def sameExact (dbl : Bool) (a b : Tm) : Bool := (canon (monos dbl a)).isPerm (canon (monos dbl b))
+
+theorem sameExact_sound {ρ : Env} {dbl : Bool} {a b : Tm} (h : sameExact dbl a b = true) :
+    exT ρ dbl a = exT ρ dbl b := by
+  rw [← monos_sound ρ dbl a, ← monos_sound ρ dbl b, ← polyV_canon ρ dbl (monos dbl a),
+    ← polyV_canon ρ dbl (monos dbl b)]
+  exact polyV_perm ρ dbl (List.isPerm_iff.1 h)
+
+/-! ## The approximate check of one output -/
+
+/-- Both sides finite, same exact value, the two inferred errors within `ε`. -/
+def approxOk (rng : List (Tm × Rat)) (dbl : Bool) (ε : Rat) (a b : Tm) : Bool :=
+  sameExact dbl a b &&
+    match infer rng dbl a, infer rng dbl b with
+    | some A, some B => decide (A.2 + B.2 ≤ ε)
+    | _, _ => false
+
+theorem approxOk_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Rat)} {ε : Rat} {a b : Tm}
+    (hr : RangesOk ρ dbl rng) (hu : ρ.u = fpU) (h : approxOk rng dbl ε a b = true) :
+    ∃ va vb, valW dbl (a.W ρ) = some va ∧ valW dbl (b.W ρ) = some vb ∧ (va - vb).abs ≤ ε := by
+  unfold approxOk at h
+  simp only [Bool.and_eq_true] at h
+  obtain ⟨hs, hi⟩ := h
+  split at hi
+  · rename_i A B hA hB
+    obtain ⟨va, hva, -, hea, -⟩ := infer_sound hr hu a hA
+    obtain ⟨vb, hvb, -, heb, -⟩ := infer_sound hr hu b hB
+    refine ⟨va, vb, hva, hvb, ?_⟩
+    have he := sameExact_sound (ρ := ρ) hs
+    rw [he] at hea
+    have := abs_sub_tri va (exT ρ dbl b) vb
+    have e : (exT ρ dbl b - vb).abs = (vb - exT ρ dbl b).abs := by
+      rw [show exT ρ dbl b - vb = -(vb - exT ρ dbl b) by grind, abs_neg']
+    have := of_decide_eq_true hi
+    grind
+  · cases hi
+
 end NoCompiler.ISA.AArch64.Rel.Approx

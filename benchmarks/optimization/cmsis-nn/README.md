@@ -39,3 +39,17 @@ requantization); what is left is in how it builds vectors.
 | live registers at an address | `scripts/live.py LIB START SIZE ADDR…` |
 | identity certificate (cuts at the loop heads, live registers and vector halves equal) | `scripts/idcert.py LIB START SIZE --skip LO:HI …` |
 | differential test | `harness/dwdiff.c` (dlopen both libraries; random shapes, offsets, multipliers, shifts) |
+
+## Patches
+
+| Function | Change | qemu insns (person_detection) | llvm-mca a78ae (per inner iteration) | Differential | Proof |
+| --- | --- | --- | --- | --- | --- |
+| `arm_depthwise_conv_3x3_s8` | the three taps of a kernel row: `ldr s` of 4 input and 4 kernel bytes, `saddw` of the input offset, `sshll` + `mla` (16 → 7 insns per tap; the zero-padding test hoisted to one `tbnz`) | 9.81M → 5.87M (−40%); whole test 29.09M → 25.16M | 48.1 → 9.1 cycles, 59 → 26 insns (RThroughput 30 → 9) | `harness/dwdiff.c`: 5,283 random cases, 0 differ | pending (`certs/dw3x3_taps.rel`) |
+| `arm_nn_mat_mult_nt_t_s8` | 16-column loop: the 8 products of a 2×2 block folded pairwise (`sadalp`) into the 4 accumulators the preheader seeds, instead of `saddw`/`saddw2` into 16 (31 → 24 insns per iteration). The other 12 keep their start values, so the unchanged epilogue's add tree and `addv` give the same sums | 15.65M → 14.24M (−9%) | 12.1 → 8.1 cycles (RThroughput 12 → 8) | `harness/mmdiff.c`: 6,000 random cases, 0 differ | pending (`certs/matmul_nt_t_sadalp.rel`: lane sums equal at the loop head) |
+
+Both patched libraries pass person_detection_test (scores unchanged) and micro_speech_test. Each harness was also
+run against a deliberately broken patch, and it flagged it (149 of 500 and 193 of 262 cases differ).
+
+Patched libraries (from `scripts/patch.py`, in place): `libcmsis-nn.dw3x3.so`
+`dc6f60bd739554006ffdbbd016c95fd93a03641647587e4f8fd0fba763ff60d4`, `libcmsis-nn.mm.so`
+`bcbcdc09514257a29667e5b09a5979358645ef5fad662a444da7d8ed22166eb0`.

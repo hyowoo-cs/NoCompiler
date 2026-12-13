@@ -6,7 +6,10 @@ to one variable shared by the two sides. Liveness is computed on the original's 
 usage: idcert.py LIB START SIZE [--skip LO:HI] [--line 'TEXT' ...] [--cut-line 'TEXT' ...] > CERT.rel
   --skip LO:HI   loop heads in [LO, HI) are not cut (the patched bytes)
   --line         a top-level certificate line (outs, pre, ...)
-  --cut-line     a line added to every cut (e.g. a constant vector half: 'L v6.d0 = 0x1000000018')"""
+  --cut-line     a line added to every cut (e.g. a constant vector half: 'L v6.d0 = 0x1000000018')
+  --split H:J,…  at the cut at H, vector registers J bound to separate variables on each side (lJa/lJb,
+                 rJa/rJb) instead of a shared one: the patch keeps their values only up to a relation
+  --fact H:TEXT  a fact at the cut at H (over those variables, e.g. equal lane sums)"""
 import argparse, re, subprocess
 
 ap = argparse.ArgumentParser()
@@ -15,7 +18,15 @@ ap.add_argument("--skip", action="append", default=[])
 ap.add_argument("--line", action="append", default=[])
 ap.add_argument("--cut-line", action="append", default=[])
 ap.add_argument("--no-vec", action="append", default=[], help="vector register not bound (e.g. 6, stated by --cut-line)")
+ap.add_argument("--split", action="append", default=[])
+ap.add_argument("--fact", action="append", default=[])
 a = ap.parse_args()
+split = {}
+for x in a.split:
+    h, js = x.split(":", 1); split.setdefault(int(h, 0), set()).update(int(j) for j in js.split(","))
+facts = {}
+for x in a.fact:
+    h, t = x.split(":", 1); facts.setdefault(int(h, 0), []).append(t)
 dis = subprocess.run(["llvm-objdump", "-d", "--no-show-raw-insn", f"--start-address={a.start}",
                       f"--stop-address={a.start + a.size}", a.lib], capture_output=True, text=True).stdout
 ins, order = {}, []
@@ -87,14 +98,18 @@ for h in heads:
     print(f"\ncut L {h:#x} R {h:#x}")
     gs = sorted(r for r in live[h] if r <= 31)
     vs = sorted(r - 32 for r in live[h] if r >= 32 and r - 32 not in nov)
-    names = [f"r{r}" for r in gs] + [f"q{j}{c}" for j in vs for c in "ab"]
+    sp_ = split.get(h, set())
+    names = [f"r{r}" for r in gs] + [f"{p}{j}{c}" for j in vs for p in (("l", "r") if j in sp_ else ("q",))
+                                    for c in "ab"]
     if names: print("  vars " + " ".join(names))
     for r in gs:
         n = "sp" if r == 31 else f"x{r}"
         print(f"  L {n} = r{r}\n  R {n} = r{r}")
     for j in vs:
         for k, c in enumerate("ab"):
-            print(f"  L v{j}.d{k} = q{j}{c}\n  R v{j}.d{k} = q{j}{c}")
+            l, r = (f"l{j}{c}", f"r{j}{c}") if j in sp_ else (f"q{j}{c}", f"q{j}{c}")
+            print(f"  L v{j}.d{k} = {l}\n  R v{j}.d{k} = {r}")
+    for t in facts.get(h, []): print(f"  fact {t}")
     free = [f"x{r}" for r in range(31) if r not in gs]
     if free: print("  L free " + " ".join(free) + "\n  R free " + " ".join(free))
     for l in a.cut_line: print("  " + l)

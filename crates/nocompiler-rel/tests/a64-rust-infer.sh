@@ -63,11 +63,11 @@ spin:
     b spin
 .size spin, .-spin
 
-.globl fp_loop
-fp_loop:
-    fadd d0, d0, d0
-    b fp_loop
-.size fp_loop, .-fp_loop
+.globl crc_loop
+crc_loop:
+    crc32cx w0, w0, x1
+    b crc_loop
+.size crc_loop, .-crc_loop
 
 .globl unseeded_loop
 unseeded_loop:
@@ -99,7 +99,8 @@ ASM
 
 leaf="$tmp/cases.s:leaf"
 spin="$tmp/cases.s:spin"
-fp_loop="$tmp/cases.s:fp_loop"
+# (an instruction without an integer lift: the sampler runs complete vector lifts)
+crc_loop="$tmp/cases.s:crc_loop"
 unseeded_loop="$tmp/cases.s:unseeded_loop"
 for infer in rust lean; do
     run "dag-$infer" 0 "$proved and .checker == \"dag\" and .inference == null" \
@@ -123,7 +124,7 @@ failure='.status == "unknown" and .verdict == "reject" and .inference == "rust"
 run different-loops 1 "$failure and .inference_failure.code == \"different_loop_structures\"" \
     "$leaf" "$spin" --target aarch64 --infer rust
 run unsupported-sampling 1 "$failure and .inference_failure.code == \"unsupported_sampling\"" \
-    "$fp_loop" "$fp_loop" --target aarch64 --infer rust
+    "$crc_loop" "$crc_loop" --target aarch64 --infer rust
 # the ported search proves the never-returning loop partially equivalent to itself before the
 # sampling proposer runs out of fuel
 run sampling-fuel 0 "$proved and .search.found" \

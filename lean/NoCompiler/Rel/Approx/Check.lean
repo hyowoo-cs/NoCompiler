@@ -62,9 +62,9 @@ structure ALoop where
   /-- A map loop (`AFull.aout`): the left and right pointers into the output array at the cut. -/
   po : Option (Tm × Tm) := none
 
-/-- The checker's form: the specification (`ASpec`) with the loop's hints (`AHint`) filled in
-    (`combine`). -/
-structure AFull where
+/-- What the specification (`ASpec`) and the checker's form (`AFull`) share: the precision,
+    the inputs, the outputs and how far apart they may be. -/
+structure AOut where
   dbl : Bool
   /-- Inputs: a term over the entry state (`var r`: register `r`, `var (vS j 0)`: the low lane
       of vector register `j`, loads from `mvar 0`) and a bound on its magnitude. -/
@@ -72,20 +72,30 @@ structure AFull where
   /-- Addresses of the outputs, over the entry registers. -/
   outs : List Tm
   eps : Rat
-  loop : Option ALoop := none
   /-- Vector register lanes that are outputs: `(j, i)`, lane `i` of `vj` at the precision's
       size (64 or 32 bits); `(0, 0)` is `d0` (`s0`), a C function's `double` (`float`) result,
       `(0, 1)` the second lane of a returned `float64x2_t`. -/
   vouts : List (Nat × Nat) := []
+
+/-- An output's width in bytes. -/
+def AOut.w (S : AOut) : Nat := if S.dbl then 8 else 4
+
+/-- An output lane's size in bits. -/
+def AOut.e (S : AOut) : Nat := if S.dbl then 64 else 32
+
+/-- The checker's form: the specification (`ASpec`) with the loop's hints (`AHint`) filled in
+    (`combine`). -/
+structure AFull extends AOut where
+  loop : Option ALoop := none
   /-- An output array (map loops): its base and its number of elements, over the entry
       registers; each element finite and within `eps` of the other side's. -/
   aout : Option (Tm × Tm) := none
 
 /-- An output's width in bytes. -/
-def AFull.w (S : AFull) : Nat := if S.dbl then 8 else 4
+abbrev AFull.w (S : AFull) : Nat := S.toAOut.w
 
 /-- An output lane's size in bits. -/
-def AFull.e (S : AFull) : Nat := if S.dbl then 64 else 32
+abbrev AFull.e (S : AFull) : Nat := S.toAOut.e
 
 /-- A loop's precondition, on the entry valuation: the trip count at most `N` and a multiple of
     `u`, each array's elements finite and bounded (in the entry memory, `m 0`). -/
@@ -164,7 +174,7 @@ theorem memEqX_sound (ρ : Env) {eq : Tm → Tm → Bool} (heq : ∀ a b, eq a b
       simp only [Bool.or_eq_true, List.all_eq_true, List.mem_range, List.any_eq_true] at this
       rcases this with ((hzn | ⟨A, hA, hins⟩) | hw) | hbytes
       · exact absurd (Gen.inZone_sound Lanes.isa ρ hzn hlt) hz
-      · have hw8 : S.w ≤ 8 := by unfold AFull.w; split <;> omega
+      · have hw8 : S.w ≤ 8 := by unfold AFull.w AOut.w; split <;> omega
         exact absurd (inside_sound ρ hins hlt hw8) (Nat.not_lt.2 (ho A hA))
       · have := wordEq_byte ρ heq hw _ hlt
         rwa [add_ofNat_sub] at this
@@ -386,8 +396,8 @@ def loopStatic (S : AFull) (L : ALoop) (C : Cut) : Bool :=
 
 theorem loopStatic_normed (S : AFull) (L : ALoop) (C : Cut) :
     loopStatic S.normed L C = loopStatic S L C := by
-  cases S with
-  | mk dbl rng outs eps loop vouts aout => cases rng <;> rfl
+  obtain ⟨⟨dbl, rng, outs, eps, vouts⟩, loop, aout⟩ := S
+  cases rng <;> rfl
 
 /-- Straight-line code (no cuts), or one reduction loop (`ALoop`). -/
 def cutsOk (X : Cert) (S : AFull) : Bool :=
@@ -401,7 +411,7 @@ def cutsOk (X : Cert) (S : AFull) : Bool :=
 theorem ld_out_W (ρ : Env) (S : AFull) (Mt A : Tm) :
     (nf (.ld (ldOfWidth S.w) Mt A)).W ρ = BitVec.ofNat 64 (readLE (Mt.M ρ) (A.W ρ) S.w) := by
   rw [nf_W]
-  exact ld_width_W ρ Mt A (by unfold AFull.w; split <;> rfl)
+  exact ld_width_W ρ Mt A (by unfold AFull.w AOut.w; split <;> rfl)
 
 /-! ### The loop's invariant -/
 
@@ -686,7 +696,7 @@ theorem memories_zero {C : Cut} {σL σR : Side} (hr : C.memRight ≠ some 0) (h
   simp [Cut.memories, hr, Ne.symm hm]
 
 theorem AFull.w_cases (S : AFull) : (S.w = 8 ∧ S.dbl = true) ∨ (S.w = 4 ∧ S.dbl = false) := by
-  unfold AFull.w; cases S.dbl <;> simp
+  unfold AFull.w AOut.w; cases S.toAOut.dbl <;> simp
 
 theorem cutUsing_w_some {ρ : Env} {θ μ : Nat → Option Tm} {v : Nat} {t : Tm} (h : θ v = some t) :
     (ρ.cutUsing θ μ).w v = t.W ρ := by
@@ -779,7 +789,7 @@ theorem storeOk_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
     simp only [Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨⟨⟨⟨⟨⟨⟨hw1, hw2⟩, hm1⟩, hm2⟩, haL⟩, haR⟩, hlds⟩, hap⟩ := h
     subst hw1 hw2 hm1 m2
-    have hwv : (S.w == 2 || S.w == 4 || S.w == 8) = true := by unfold AFull.w; split <;> rfl
+    have hwv : (S.w == 2 || S.w == 4 || S.w == 8) = true := by unfold AFull.w AOut.w; split <;> rfl
     have hg : ∀ op x, (op == ldOfWidth S.w && L.arrs.any fun q => eqUnder dec 4 P x q.2.2.2) = true →
         loadVal op (ρ.m mR) (x.W ρ) = loadVal op (ρ.m C.mem) (x.W ρ) := by
       intro op x hx
@@ -872,7 +882,7 @@ theorem loop_preserve {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
   have hnE := hE _ hn
   generalize ρ.cutUsing θ μ = ρ' at hreg hE' hsub hwv hmv ⊢
   have hnE' := hE' _ hn
-  have hwc : 0 < S.w := by unfold AFull.w; split <;> decide
+  have hwc : 0 < S.w := by unfold AFull.w AOut.w; split <;> decide
   rcases Bool.or_eq_true _ _ ▸ h with hi | hst
   · -- the first arrival
     simp only [Bool.and_eq_true] at hi

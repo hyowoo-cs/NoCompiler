@@ -350,7 +350,7 @@ theorem checkWithF_sound {dec : Path → Tm → Option Bool} (hdec : DecSound de
         obtain ⟨⟨hj32, hi⟩, ho⟩ := hvout q hq
         have hj32 : q.1 < 32 := of_decide_eq_true hj32
         have hi : q.2 < 128 / S.e := of_decide_eq_true hi
-        have he : okE S.e = true := by unfold AFull.e; split <;> decide
+        have he : okE S.e = true := by unfold AFull.e AOut.e; split <;> decide
         obtain ⟨vL, vR, h1, h2, h3⟩ := hO _ _ ho
         change valW S.dbl ((low32 S.dbl (rdL a q.1 S.e q.2)).W env) = some vL at h1
         change valW S.dbl ((low32 S.dbl (rdL b q.1 S.e q.2)).W env) = some vR at h2
@@ -396,14 +396,8 @@ structure ALoopSpec where
 /-- What is approximate, and how much: the outputs (addresses over the entry registers) within
     `eps`, when the inputs (`rng`: terms over the entry state, each a finite float of magnitude at
     most its bound) and the loop's arrays are in range. -/
-structure ASpec where
-  dbl : Bool
-  rng : List (Tm × Rat)
-  outs : List Tm
-  eps : Rat
+structure ASpec extends AOut where
   loop : Option ALoopSpec := none
-  /-- Vector register lanes that are outputs (`AFull.vouts`). -/
-  vouts : List (Nat × Nat) := []
   /-- An output array's base over the entry registers (with a loop: as many elements as its
       trip count, each within `eps`). -/
   aout : Option Tm := none
@@ -423,7 +417,7 @@ structure AHint where
   po : Option (Tm × Tm) := none
 
 /-- An output's width in bytes. -/
-def ASpec.w (S : ASpec) : Nat := if S.dbl then 8 else 4
+abbrev ASpec.w (S : ASpec) : Nat := S.toAOut.w
 
 def ALoopSpec.Pre (L : ALoopSpec) (dbl : Bool) (w : Nat) (s : Arm64.State) : Prop :=
   (L.n.W (entryEnv (M := mach) s)).toNat ≤ L.N ∧ (L.n.W (entryEnv (M := mach) s)).toNat % L.mul = 0 ∧
@@ -438,8 +432,7 @@ def ASpec.Pre (S : ASpec) (s : Arm64.State) : Prop :=
         (q.1.W (entryEnv (M := mach) s))
 
 def ASpec.toF (S : ASpec) : AFull :=
-  { dbl := S.dbl, rng := S.rng, outs := S.outs, eps := S.eps, vouts := S.vouts,
-    aout := S.aout.bind fun A => S.loop.map fun L => (A, L.n) }
+  { toAOut := S.toAOut, aout := S.aout.bind fun A => S.loop.map fun L => (A, L.n) }
 
 /-- Error-bounded equivalence: `PartialEquiv` (Spec.lean) with the declared outputs finite and
     within `S.eps` of each other, under `S.Pre`. -/

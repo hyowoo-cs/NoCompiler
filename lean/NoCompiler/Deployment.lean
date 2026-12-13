@@ -51,6 +51,7 @@ import NoCompiler.Deployment.Binding.Target
 import NoCompiler.Deployment.ELF.AArch64
 import NoCompiler.Deployment.ELF.Basic
 import NoCompiler.Deployment.ELF.FilePath
+import NoCompiler.Deployment.ELF.Read
 import NoCompiler.Deployment.ELF.Image
 import NoCompiler.Deployment.ELF.RV64.Basic
 import NoCompiler.Deployment.ELF.RV64.DefBinary

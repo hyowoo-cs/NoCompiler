@@ -190,6 +190,7 @@ theorem byte_patch {elf : Elf} {fo lo : Nat} {nb : List UInt8} (hok : patchOkB e
     (hs : fo + nb.length ≤ elf.bytes.size) (x : Word)
     (hx : ¬ (lo ≤ x.toNat ∧ x.toNat < lo + nb.length)) : elf.byte x = (patchElf elf fo nb).byte x := by
   unfold Elf.byte
+  simp only [NoCompiler.Deployment.ELF.byteAt_eq]
   have hseg : (patchElf elf fo nb).segmentAt x = elf.segmentAt x := rfl
   rw [hseg]
   cases hsx : elf.segmentAt x with
@@ -248,6 +249,7 @@ theorem textImage_byte {elf : Elf} {base : Word} {off n : Nat} {s : Segment}
       Nat.mod_eq_of_lt (by omega)]
   rw [textImage_get, if_pos hi]
   unfold Elf.byte
+  simp only [NoCompiler.Deployment.ELF.byteAt_eq]
   rw [hseg _ (by omega) (by omega)]
   simp only [hx]
   have ho : s.fileOffset - s.address % elf.page.size + (base.toNat + i - s.pageStart elf.page) = off + i := by

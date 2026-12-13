@@ -10,7 +10,7 @@ def sameOutside (left right : NoCompiler.Deployment.ELF.Image.Image) (lo hi : Na
   decide (left.loads = right.loads) && left.loads.all fun p =>
     (List.range p.filesz).all fun i =>
       decide (lo ≤ p.paddr + i ∧ p.paddr + i < hi) ||
-      left.bytes.data[p.offset + i]? == right.bytes.data[p.offset + i]?
+      ELF.byteAt? left.bytes (p.offset + i) == ELF.byteAt? right.bytes (p.offset + i)
 
 theorem sameOutside_sound {left right : NoCompiler.Deployment.ELF.Image.Image} {lo hi : Nat}
     (ok : sameOutside left right lo hi = true)
@@ -33,6 +33,7 @@ theorem sameOutside_sound {left right : NoCompiler.Deployment.ELF.Image.Image} {
       (a - p.paddr) (List.mem_range.mpr fileOffset)
     have address : p.paddr + (a - p.paddr) = a := by omega
     rw [address, decide_eq_false outside, Bool.false_or] at compared
-    simp only [Option.map_some, beq_iff_eq.mp compared]
+    simp only [ELF.byteAt?_eq] at compared
+    simp only [Option.map_some, ELF.byteAt_eq, beq_iff_eq.mp compared]
 
 end NoCompiler.Deployment.BareMetal.Armv7EM.Flash

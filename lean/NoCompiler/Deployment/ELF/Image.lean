@@ -1,3 +1,4 @@
+import NoCompiler.Deployment.ELF.Read
 /-!
 # The ELF image layer (ISA-free)
 
@@ -30,7 +31,7 @@ namespace NoCompiler.Deployment.ELF.Image
 /-- `n` little-endian bytes at `offset` (missing bytes read as 0; `valid` keeps reads in range). -/
 def le (bytes : ByteArray) (offset : Nat) : Nat → Nat
   | 0 => 0
-  | n + 1 => (bytes.data[offset]?.getD 0).toNat + 256 * le bytes (offset + 1) n
+  | n + 1 => (byteAt bytes offset).toNat + 256 * le bytes (offset + 1) n
 
 inductive Class where
   | elf32
@@ -101,7 +102,7 @@ def Image.segmentAt (img : Image) (a : Nat) : Option Phdr := img.loads.find? (·
 /-- The byte at link-time address `a`: from the file, or zero past `p_filesz`. -/
 def Image.byte (img : Image) (a : Nat) : Option UInt8 :=
   (img.segmentAt a).map fun p =>
-    if a < p.vaddr + p.filesz then img.bytes.data[p.offset + (a - p.vaddr)]?.getD 0 else 0
+    if a < p.vaddr + p.filesz then byteAt img.bytes (p.offset + (a - p.vaddr)) else 0
 
 def Image.readable (img : Image) (a : Nat) : Bool := (img.segmentAt a).any (·.readable)
 def Image.writable (img : Image) (a : Nat) : Bool := (img.segmentAt a).any (·.writable)
@@ -296,7 +297,7 @@ theorem parse_byte_file {bytes : ByteArray} {img : Image} (h : parse bytes = som
   have hb' : p.offset + (a - p.vaddr) < bytes.data.size := hb
   unfold Image.byte
   rw [parse_segmentAt h hp hc, Option.map_some, parse_bytes h]
-  simp only [hi, ↓reduceIte, Array.getElem?_eq_getElem hb', Option.getD_some]
+  simp only [hi, ↓reduceIte, byteAt_eq, Array.getElem?_eq_getElem hb', Option.getD_some]
 
 /-- Past `p_filesz`, a load's bytes are zero. -/
 theorem parse_byte_zero {bytes : ByteArray} {img : Image} (h : parse bytes = some img)

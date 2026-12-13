@@ -1,4 +1,5 @@
 import NoCompiler.ISA.RV64.Model.Step
+import NoCompiler.Deployment.ELF.Read
 
 /-! A conservative ELF64 program-header loader. Execution uses the LOAD map,
 not section names, symbols, or the Rust parser's relocation machinery. -/
@@ -16,12 +17,17 @@ def readBytesLEFrom (get : Nat → Option UInt8) (offset : Nat) : Nat → Nat
   | n+1 => ((get offset).getD 0).toNat + 256 * readBytesLEFrom get (offset+1) n
 
 def readBytesLE (bytes : ByteArray) : Nat → Nat → Nat :=
-  readBytesLEFrom (fun i => bytes.data[i]?)
+  readBytesLEFrom (fun i => byteAt? bytes i)
+
+/-- `readBytesLE` reads in place; as a function of the bytes it is the read through `data`. -/
+theorem readBytesLE_data (bytes : ByteArray) :
+    readBytesLE bytes = readBytesLEFrom (fun i => bytes.data[i]?) := by
+  unfold readBytesLE; congr 1; funext i; exact byteAt?_eq bytes i
 
 theorem readBytesLE_eq_of_get {bytes : ByteArray} {get : Nat → Option UInt8} {off count : Nat}
     (agree : ∀ i, off ≤ i → i < off+count → bytes.data[i]? = get i) :
     readBytesLE bytes off count = readBytesLEFrom get off count := by
-  unfold readBytesLE
+  rw [readBytesLE_data]
   induction count generalizing off with
   | zero => rfl
   | succ count ih =>
@@ -31,7 +37,7 @@ theorem readBytesLE_eq_of_get {bytes : ByteArray} {get : Nat → Option UInt8} {
 theorem readBytesLE_congr {a b : ByteArray} {off count : Nat}
     (agree : ∀ i, off ≤ i → i < off+count → a.data[i]? = b.data[i]?) :
     readBytesLE a off count = readBytesLE b off count :=
-  readBytesLE_eq_of_get agree
+  (readBytesLE_eq_of_get agree).trans (by rw [readBytesLE_data])
 
 structure Segment where
   address : Nat
@@ -115,7 +121,7 @@ def Elf.byte (elf : Elf) (addr : Word) : Option Byte :=
     let lead := s.address % elf.page.size
     let offset := s.fileOffset - lead + (addr.toNat - s.pageStart elf.page)
     if s.fileSize != 0 && (s.fileSize == s.memorySize || offset < s.fileOffset + s.fileSize)
-    then some (BitVec.ofNat 8 (elf.bytes.data[offset]?.getD 0).toNat)
+    then some (BitVec.ofNat 8 (byteAt elf.bytes offset).toNat)
     else some 0
 
 private def programHeader (field : Nat → Nat → Nat) (page : PageRules)

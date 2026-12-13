@@ -147,6 +147,7 @@ theorem addSegment_byte_old {elf : Elf} {soff : Nat} {code : List UInt8} {seg : 
     (hx : seg.pagesContain elf.page x.toNat = false) :
     (addSegment elf soff code seg).byte x = elf.byte x := by
   unfold Elf.byte
+  simp only [NoCompiler.Deployment.ELF.byteAt_eq]
   rw [addSegment_segmentAt_old elf soff code seg x hx]
   cases hsx : elf.segmentAt x with
   | none => rfl
@@ -196,6 +197,7 @@ theorem addSegment_byte_new {elf : Elf} {soff vaddr : Nat} {code : List UInt8} {
       hal, decide_eq_true_eq]
     omega
   unfold Elf.byte
+  simp only [NoCompiler.Deployment.ELF.byteAt_eq]
   rw [addSegment_segmentAt_new elf soff code _ _ hpc]
   have hpg : (addSegment elf soff code ⟨vaddr, soff, code.length, code.length, f⟩).page =
     elf.page := rfl

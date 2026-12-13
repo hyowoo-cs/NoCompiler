@@ -152,7 +152,7 @@ nocompiler equiv check examples/equivalence/sum.s examples/equivalence/sum_wrong
 | `--outs a0,a1` | result registers (default `a0` on RV64, `x0` on AArch64; `''` for `void`) |
 | `--zone N` | dead stack bytes below the entry `sp` (default: the larger signature `stack`) |
 | `--entry-zone N` | the right entry memory may differ from the left one in the N bytes below `sp` (RV64) |
-| `--pre TERM` | extra entry fact (repeatable) |
+| `--pre TERM` | extra entry fact (repeatable), on every ISA in the certificate notation with entry registers by name (`--pre 'a1 <u 2**32'`, `--pre 'x0 + 8*x1 <=u sp'`) or as a parenthesized Lean `Tm` term |
 | `--cert FILE` | use this certificate |
 | `--infer rust\|lean` | the certificate proposer (RV64 defaults to Rust, AArch64 and Thumb-2 to Lean) |
 | `--lemmas FILE.lem` | rewrite lemmas; its `(goal …)` items are path-checker goals proved by hand (`--goal-secs N`, `--goal-rounds N`) |

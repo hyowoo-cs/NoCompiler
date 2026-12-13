@@ -634,7 +634,11 @@ pub(crate) fn general(
             .join(", ")
     );
     // the entry facts: --pre, --sext, --range, and for a typed pair the signatures' bounds
-    let mut facts: Vec<String> = o.pre.clone();
+    let mut facts: Vec<String> = o
+        .pre
+        .iter()
+        .map(|p| crate::certificate::pre_term(p, crate::certificate::Target::Riscv64))
+        .collect::<Result<_, _>>()?;
     for x in o.sext.split(',').filter(|x| !x.trim().is_empty()) {
         let q = reg(x)?;
         facts.push(format!(

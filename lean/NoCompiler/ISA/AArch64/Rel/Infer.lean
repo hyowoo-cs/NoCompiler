@@ -48,6 +48,13 @@ def reachesIn (c : Code) (D : Dom) (src dst : Word) : Bool :=
 /-- `h ≤ p` as addresses. -/
 def h0le (h p : Word) : Bool := decide (h.toNat ≤ p.toNat)
 
+/-- The instruction writes the flags (NZCV). -/
+def setsFlags : Arm64.Instr → Bool
+  | .addSubImm _ op .. | .addSubShift _ op .. | .addSubExt _ op .. | .addSubCarry _ op .. => op.setsFlags
+  | .logicalImm _ op .. | .logicalShift _ op .. => op == .ANDS || op == .BICS
+  | .condCompareReg .. | .condCompareImm .. | .fpCompare .. | .fpCondCompare .. => true
+  | _ => false
+
 /-- Each loop (by back edge): the head, then the block leaders up to its last back edge. A
     backward branch counts only if its target reaches it (otherwise it closes no loop). -/
 def loopCands (c : Code) (D : Dom) : List (List Word) :=
@@ -59,10 +66,17 @@ def loopCands (c : Code) (D : Dom) : List (List Word) :=
     | some t => if t.toNat ≤ pc.toNat ∧ D.mem t ∧ reachesIn c D t pc then some (t, pc) else none
     | none => none
   let heads := (backs.map (·.1)).eraseDups.toArray.qsort (fun a b => a.toNat < b.toNat) |>.toList
-  -- a `b.cond` reads the flags, which a cut does not relate: its latch point is the
-  -- instruction before it (the comparison)
+  -- a `b.cond` reads the flags, which a cut does not relate: its latch point is the last
+  -- instruction before it that sets them (the comparison; other instructions, such as a
+  -- floating-point accumulation, may sit between), else the instruction before it
   let latchPt := fun (b : Word × Word) => match instrAt c b.2 with
-    | some (.bCond _ _) => if h0le b.1 (b.2 - 4) then (b.1, b.2 - 4) else b
+    | some (.bCond _ _) =>
+      let setter := (List.range 16).find? fun k =>
+        let p := b.2 - BitVec.ofNat 64 (4 * (k + 1))
+        h0le b.1 p && ((instrAt c p).map setsFlags).getD false
+      match setter with
+      | some k => (b.1, b.2 - BitVec.ofNat 64 (4 * (k + 1)))
+      | none => if h0le b.1 (b.2 - 4) then (b.1, b.2 - 4) else b
     | _ => b
   heads.map fun h => withLatches (backs.map latchPt) h <|
     let last := (backs.filter (·.1 == h)).foldl (fun m b => if m.toNat < b.2.toNat then b.2 else m) h

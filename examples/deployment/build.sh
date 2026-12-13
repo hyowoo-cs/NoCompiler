@@ -5,7 +5,8 @@
 # examples in examples/equivalence. Symbols are kept (FILE.elf:FUNCTION); the *-stripped.elf copy needs
 # FILE.elf:START:END. The rv64-inplace_* files (inplace_*.s) are in-place replacements for
 # `equiv prove --in-place`: add3 in a 16-byte slot, followed by unchanged code and data; _rodata, _code
-# and _entry change the data, the other code, or the entry outside the slot; a64-inplace_* (a64_inplace_*.s) are the AArch64 ET_EXEC versions, a64-inplace_*.so the ET_DYN ones. Hashes in
+# and _entry change the data, the other code, or the entry outside the slot; a64-inplace_* (a64_inplace_*.s) are the AArch64 ET_EXEC versions, a64-inplace_*.so the ET_DYN ones; a64-placed_l.so (a64_placed_l.s) is the original of the out-of-place
+# example, its candidate a64_placed_cand.s. Hashes in
 # SHA256SUMS.
 set -euo pipefail
 cd -- "$(dirname -- "$0")"
@@ -31,6 +32,10 @@ done
 for f in inplace_l inplace_r inplace_rodata; do
     ld.lld --build-id=none -z max-page-size=4096 -shared "$scratch/a64_$f.o" -o "a64-$f.so"
 done
+# out of place (`equiv prove ORIG.so:add3 CAND.s --patched OUT.so`): add3 in an 8-byte slot, 64
+# zero bytes of unused text, a build-id note (PT_NOTE) for a new segment
+clang --target=aarch64-unknown-elf -march=armv8.2-a -c a64_placed_l.s -o "$scratch/a64_placed_l.o"
+ld.lld --build-id=sha1 -z max-page-size=4096 -shared "$scratch/a64_placed_l.o" -o a64-placed_l.so
 # the L4 example (lean/Tests/Rel/L4Main.lean): tests/regression/equivalence/replace_main_{l,r}.s at the L3 addresses
 for f in l r; do
     clang --target=riscv64-unknown-elf -march=rv64im_zba_zbb -mabi=lp64 -mno-relax \
@@ -52,4 +57,4 @@ done
 ld.lld --build-id=none -z max-page-size=4096 -pie --hash-style=gnu \
     --dynamic-linker /lib/ld-linux-aarch64.so.1 -e sum --strip-all "$scratch/sum_idx.o" \
     -o a64-pie-sum_idx-stripped.elf
-sha256sum -- *.elf > SHA256SUMS
+sha256sum -- *.elf *.so > SHA256SUMS

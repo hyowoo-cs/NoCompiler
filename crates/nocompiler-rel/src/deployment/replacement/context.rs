@@ -73,6 +73,9 @@ pub(crate) enum Route {
     ElfBinding,
     /// As `ElfBinding`, and the files agree outside the replaced code.
     InPlace,
+    /// An AArch64 shared library with a candidate placed by the tool (in place, unused text or a
+    /// new segment), bound to the patched file (L2).
+    Placed,
     /// Two typed RV64 functions (`RelCheck.verified_replacement`).
     TypedReplacement,
 }
@@ -85,6 +88,7 @@ impl Route {
             Self::RegionReplacement => "region-replacement",
             Self::ElfBinding => "elf-binding",
             Self::InPlace => "in-place",
+            Self::Placed => "placed",
             Self::TypedReplacement => "typed-replacement",
         }
     }
@@ -95,7 +99,7 @@ impl Route {
             Self::MultiRegion | Self::Certificate | Self::RegionReplacement => {
                 (Scope::Deployment, Property::Refinement)
             }
-            Self::ElfBinding | Self::InPlace | Self::TypedReplacement => {
+            Self::ElfBinding | Self::InPlace | Self::Placed | Self::TypedReplacement => {
                 (Scope::Function, Property::Equivalence)
             }
         }
@@ -144,6 +148,14 @@ pub struct ReplacementOptions {
     /// stays, so heap addresses agree. Without it the segment goes above the break.
     #[arg(long, value_name = "HEX")]
     pub low_segment: Option<String>,
+    /// AArch64 shared library (`ORIG.so:FUNCTION CAND.s[:FN]`): write the patched library to
+    /// FILE, the candidate in place, in unused text (`--place HEX` to choose) or in a new segment
+    /// (`--new-segment`, or when nothing else holds it), and prove it (docs/deployment.md).
+    #[arg(long, value_name = "FILE")]
+    pub patched: Option<String>,
+    /// With `--patched`: place the candidate in a new segment even if unused text holds it.
+    #[arg(long, requires = "patched")]
+    pub new_segment: bool,
     /// The region's stack zone: bytes below the entry `sp` the candidate may leave different,
     /// followed after the region by the stack map.
     #[arg(long)]
@@ -183,6 +195,8 @@ impl ReplacementOptions {
             ("--kernel-scans", self.kernel_scans),
             ("--place", !self.place.is_empty()),
             ("--low-segment", self.low_segment.is_some()),
+            ("--patched", self.patched.is_some()),
+            ("--new-segment", self.new_segment),
             ("--stack-zone", self.stack_zone.is_some()),
             ("--original-asm", self.original_asm.is_some()),
             ("--linked-candidate", self.linked_candidate.is_some()),
@@ -275,6 +289,71 @@ pub(crate) fn multi_functions(left: &str, region_proof: bool) -> Option<(&str, V
 }
 
 impl VerifyArgs {
+    /// `--patched FILE`: place the candidate in the AArch64 shared library, write the patched file,
+    /// prove it (`image::verify` with the placement).
+    fn run_placed(&self) -> (serde_json::Map<String, Value>, u8) {
+        let fail = |status: &str, error: String, code: u8| {
+            let res = serde_json::Map::from_iter([
+                ("status".into(), json!(status)),
+                ("error".into(), json!(error)),
+            ]);
+            (res, code)
+        };
+        let explicit = match self.opts.place.as_slice() {
+            [] => None,
+            [h] => match u64::from_str_radix(h.trim_start_matches("0x"), 16) {
+                Ok(a) => Some(a),
+                Err(e) => return fail("invalid-input", format!("--place {h}: {e}"), 3),
+            },
+            _ => {
+                return fail(
+                    "invalid-input",
+                    "--place: one address with --patched".into(),
+                    3,
+                );
+            }
+        };
+        let dir = match &self.keep {
+            Some(k) => std::path::PathBuf::from(k),
+            None => match nocompiler_proof::lean_runtime::workspace("place-", None) {
+                Ok(w) => w.keep(),
+                Err(e) => return fail("tool-error", format!("workspace: {e}"), 6),
+            },
+        };
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            return fail("tool-error", format!("{}: {e}", dir.display()), 6);
+        }
+        let out = std::path::PathBuf::from(self.opts.patched.as_deref().unwrap_or_default());
+        let placed = match crate::deployment::placed::place(
+            &self.left,
+            &self.right,
+            &out,
+            explicit,
+            self.opts.new_segment,
+            &dir,
+        ) {
+            Ok(p) => p,
+            Err(e) => return fail("invalid-input", e, 3),
+        };
+        eprintln!(
+            "placed: {} at [{:#x}, {:#x}) -> {}",
+            placed.kind, placed.start, placed.end, placed.patched
+        );
+        crate::deployment::image::verify(
+            &self.left,
+            &placed.patched,
+            Some(&dir.to_string_lossy()),
+            false,
+            &crate::deployment::image::Level1 {
+                infer: self.infer.clone().unwrap_or_default(),
+                cert: self.cert.clone(),
+                lemmas: self.lemmas.clone(),
+                strategy: self.strategy.unwrap_or_default(),
+            },
+            Some(&placed),
+        )
+    }
+
     /// `--region-proof F=MODULE:THEOREM` for the one replaced function: the single-region
     /// instance's hand route, whose `MODULE` imports `<ROOT>.<NAME>.Region` (written by
     /// `proof export ORIG:FUNC CAND --name NAME`) and proves `Elf.region_equiv`'s statement (the
@@ -544,7 +623,16 @@ impl VerifyArgs {
         };
         let multi = multi_functions(&self.left, !self.opts.region_proof.is_empty())
             .filter(|_| self.single_region_proof().is_none());
-        let route = if self.single_region_proof().is_some() && machine == Some(EM_RISCV) {
+        let route = if self.opts.patched.is_some() {
+            if machine != Some(EM_AARCH64) || right_elf.is_some() {
+                return finish(invalid(
+                    "--patched applies to an AArch64 shared library and a candidate: \
+                     ORIG.so:FUNCTION CAND.s[:FN]"
+                        .into(),
+                ));
+            }
+            Route::Placed
+        } else if self.single_region_proof().is_some() && machine == Some(EM_RISCV) {
             Route::RegionReplacement
         } else if !self.opts.region_proof.is_empty() && multi.is_none() {
             return finish(invalid(
@@ -622,7 +710,9 @@ impl VerifyArgs {
                     lemmas: self.lemmas.clone(),
                     strategy: self.strategy.unwrap_or_default(),
                 },
+                None,
             )),
+            Route::Placed => Some(self.run_placed()),
             Route::TypedReplacement => None,
         };
         if let Some((mut res, code)) = deployed {

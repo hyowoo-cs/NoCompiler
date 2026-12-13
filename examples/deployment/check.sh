@@ -5,7 +5,8 @@
 # symbol and by region of a stripped file; semantic negative: a pair that is not equivalent, and
 # the proof module of one pair checked against another file (its binding must fail); in place
 # (`--in-place`): the slot replacement passes, a change to the data, the other code or the entry
-# outside the slot is rejected.
+# outside the slot is rejected; out of place (`--patched`): the candidate in unused text and in a
+# new segment, and a byte changed outside the placement's zone rejected.
 set -uo pipefail
 bin=${1:-target/release}
 dir=examples/deployment
@@ -32,6 +33,31 @@ expect proved a64-in-place-r "$dir/a64-inplace_l.elf:add3" "$dir/a64-inplace_r.e
 expect not-established a64-in-place-rodata "$dir/a64-inplace_l.elf:add3" "$dir/a64-inplace_rodata.elf:add3" --in-place
 expect proved a64-so-in-place-r "$dir/a64-inplace_l.so:add3" "$dir/a64-inplace_r.so:add3" --in-place
 expect not-established a64-so-in-place-rodata "$dir/a64-inplace_l.so:add3" "$dir/a64-inplace_rodata.so:add3" --in-place
+# out of place (`--patched`): the 12-byte candidate for the 8-byte add3 in the 64 zero bytes of
+# unused text, and in a new segment (the PT_NOTE turned into a PT_LOAD)
+expect proved placed-unused "$dir/a64-placed_l.so:add3" "$dir/a64_placed_cand.s" --patched "$work/placed-unused.so"
+expect proved placed-segment "$dir/a64-placed_l.so:add3" "$dir/a64_placed_cand.s" --patched "$work/placed-segment.so" --new-segment
+# a byte changed outside the zone (k, in .rodata) must fail `outside_zone` (sameOutsideZ)
+tamper() { # NAME
+    local name=$1 so="$work/$1.so"
+    if [[ ! -f "$work/$name/Deployed.lean" ]]; then echo "FAIL $name-tampered: no module"; fail=1; return; fi
+    local off
+    off=$(readelf -SW "$so" | sed -n 's/.*\.rodata *PROGBITS *[0-9a-f]* \([0-9a-f]*\) .*/\1/p')
+    cp "$so" "$work/$name-bad.so"
+    printf '\x2b' | dd of="$work/$name-bad.so" bs=1 seek=$((16#$off)) conv=notrunc status=none
+    sed "s#$so\"#$work/$name-bad.so\"#" "$work/$name/Deployed.lean" > "$work/$name-tampered.lean"
+    local out
+    out=$(cd lean && ${LAKE:-lake} env lean "$work/$name-tampered.lean" 2>&1)
+    local line
+    line=$(grep -n "sameOutsideZ_sound" "$work/$name-tampered.lean" | cut -d: -f1)
+    if grep -q "tampered.lean:$line:.*error" <<<"$out" && [[ $(grep -c ": error" <<<"$out") == 1 ]]; then
+        echo "ok   $name-tampered: rejected by outside_zone"
+    else
+        echo "FAIL $name-tampered:"; head -5 <<<"$out"; fail=1
+    fi
+}
+tamper placed-unused
+tamper placed-segment
 # the proof for one file must fail on another: a module with its left file replaced must fail at
 # the binding (`boundL`: `decide` proves `rvBind imgL … codeL = true` false)
 swap() { # NAME FROM TO

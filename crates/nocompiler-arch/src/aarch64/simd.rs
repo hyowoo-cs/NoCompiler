@@ -166,6 +166,38 @@ pub fn decode(w: u32, addr: Addr) -> Option<Insn> {
         return Some(i);
     }
 
+    // LD1 of one lane: the other lanes keep what they held.
+    if w & 0xbfdf_0000 == 0x0d40_0000 || w & 0xbfe0_0000 == 0x0dc0_0000 {
+        let q = bits(w, 30, 30);
+        let s = bits(w, 12, 12);
+        let size = bits(w, 11, 10);
+        let (width, index, bytes) = match (bits(w, 15, 13), size, s) {
+            (0b000, _, _) => (Width::W8, (q << 3) | (s << 2) | size, 1u64),
+            (0b010, 0b00 | 0b10, _) => (Width::W16, (q << 2) | (s << 1) | (size >> 1), 2),
+            (0b100, 0b00, _) => (Width::W32, (q << 1) | s, 4),
+            (0b100, 0b01, 0) => (Width::W64, q, 8),
+            _ => return None,
+        };
+        let post = bits(w, 23, 23) != 0;
+        let rm = bits(w, 20, 16);
+        let mut i = ins(addr, "ld1");
+        i.push(Operand::VectorLane(bits(w, 4, 0) as u8, width, index as u8));
+        i.push(Operand::Mem(Mem {
+            seg: None,
+            base: Some(super::rsp_for(bits(w, 9, 5))),
+            index: (post && rm != 31)
+                .then(|| (super::gpr_for(rm, true), crate::insn::Extend::Lsl, 0)),
+            disp: if post && rm == 31 { bytes as i64 } else { 0 },
+            mode: if post {
+                AddrMode::PostIndex
+            } else {
+                AddrMode::Offset
+            },
+            size: bytes,
+        }));
+        return Some(i);
+    }
+
     // Load and store of multiple structures.
     if w & 0xBFBF_0000 == 0x0C00_0000 || w & 0xBFA0_0000 == 0x0C80_0000 {
         return load_store_structures(w, addr);

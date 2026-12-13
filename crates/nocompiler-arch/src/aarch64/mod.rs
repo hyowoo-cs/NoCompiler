@@ -977,6 +977,10 @@ fn loads_stores(w: u32, addr: Addr) -> Option<Insn> {
     if bits(w, 29, 27) == 0b111 {
         return load_store_reg(w, addr);
     }
+    // Load/store of vector structures (LD1-LD4, ST1-ST4, LD1R, single lanes).
+    if bit(w, 31) == 0 && bits(w, 29, 25) == 0b00110 {
+        return simd::decode(w, addr);
+    }
     // Load/store exclusive.
     if bits(w, 29, 24) == 0b001000 {
         return load_store_exclusive(w, addr);

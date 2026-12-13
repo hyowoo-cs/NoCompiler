@@ -30,6 +30,11 @@ fn shape(l: Lanes) -> (u64, u8) {
 }
 
 /// One lane of a vector register.
+/// Lane `index` of vector register `num`, `size` bytes wide.
+pub(crate) fn vec_lane(num: u8, index: u64, size: u8) -> Varnode {
+    lane(num, index, size)
+}
+
 fn lane(num: u8, index: u64, size: u8) -> Varnode {
     Varnode::register(vec_offset(num) + index * size as u64, size)
 }

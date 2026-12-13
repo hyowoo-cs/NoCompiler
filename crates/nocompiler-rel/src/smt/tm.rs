@@ -210,7 +210,14 @@ impl Session {
     }
     fn ask(&mut self, body: &str, timeout: u32) -> Option<String> {
         if let Some(f) = std::env::var_os("REL_SEARCH_SMT_LAST") {
-            let _ = std::fs::write(f, body);
+            use std::io::Write;
+            if let Ok(mut h) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(f)
+            {
+                let _ = writeln!(h, ";; ----\n{body}");
+            }
         }
         self.stdin
             .write_all(
@@ -259,6 +266,24 @@ fn leaves(t: &P, out: &mut Vec<usize>) {
             leaves(b, out)
         }
     }
+}
+
+/// The literals whose leaves all occur in the last one (the goal), with it: a small core that
+/// refutes most branch conditions (`x < 1` against `x ≤ 0`) without the path's hard facts.
+fn core(lits: &[(P, bool)]) -> Vec<(P, bool)> {
+    let leaf_set = |t: &P| {
+        let mut v = Vec::new();
+        leaves(t, &mut v);
+        v
+    };
+    let Some(goal) = lits.last() else {
+        return Vec::new();
+    };
+    let g: std::collections::HashSet<usize> = leaf_set(&goal.0).into_iter().collect();
+    lits.iter()
+        .filter(|(t, _)| leaf_set(t).iter().all(|x| g.contains(x)))
+        .cloned()
+        .collect()
 }
 
 /// The literals connected to the last one by shared leaves (in their order).
@@ -322,8 +347,15 @@ thread_local! {
 pub(crate) fn refutes(lits: &[(P, bool)]) -> bool {
     // first the literals the last one (the goal) reaches through shared atoms: a contradictory
     // subset refutes them all, and is often much easier
+    let small = core(lits);
+    if small.len() < lits.len() && ask(&script(&small), 300).as_deref() == Some("unsat") {
+        return true;
+    }
     let part = slice(lits);
-    if part.len() < lits.len() && ask(&script(&part), 300).as_deref() == Some("unsat") {
+    if part.len() < lits.len()
+        && part.len() > small.len()
+        && ask(&script(&part), 300).as_deref() == Some("unsat")
+    {
         return true;
     }
     let body = script(lits);

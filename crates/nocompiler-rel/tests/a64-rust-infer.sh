@@ -120,7 +120,9 @@ run different-loops 1 "$failure and .inference_failure.code == \"different_loop_
     "$leaf" "$spin" --target aarch64 --infer rust
 run unsupported-sampling 1 "$failure and .inference_failure.code == \"unsupported_sampling\"" \
     "$fp_loop" "$fp_loop" --target aarch64 --infer rust
-run sampling-fuel 1 "$failure and .inference_failure.code == \"sampling_fuel_exhausted\"" \
+# the ported search proves the never-returning loop partially equivalent to itself before the
+# sampling proposer runs out of fuel
+run sampling-fuel 0 "$proved and .search.found" \
     "$spin" "$spin" --target aarch64 --infer rust
 run insufficient-samples 1 "$failure and .inference_failure.code == \"insufficient_usable_samples\"" \
     "$unseeded_loop" "$unseeded_loop" --target aarch64 --infer rust
@@ -135,11 +137,11 @@ run wrong-typed 1 "$reject" \
     "$a64/const1.s:cst" "$a64/const2.s:cst" --target aarch64 --infer rust --outs ''
 run wrong-fp 1 "$reject" \
     "$neon/fp_swap.s:axpy3" "$neon/fp_O2.s:axpy3" --target aarch64 --infer rust --outs ''
-# The default (no --infer): the Lean proposer when the Rust one proposes nothing, and in the same
-# Lean job when no Rust certificate checks.
-run fallback-none 1 '.inference == "lean" and .infer_seconds != null and .inference_failure.code == "insufficient_usable_samples"' \
+# The default (no --infer): the Rust proposers only (the ported search, then the sampling
+# candidates); no Lean search under check.
+run default-none 1 '.inference == "rust" and .infer_seconds == null and .inference_failure.code == "insufficient_usable_samples"' \
     "$unseeded_loop" "$unseeded_loop" --target aarch64
-run fallback-check 1 '.verdict == "reject" and .candidates == 1 and .inference == "lean"' \
+run default-check 1 '.verdict == "reject" and .candidates == 1 and .inference == "rust"' \
     "$neon/fp_swap.s:axpy3" "$neon/fp_O2.s:axpy3" --target aarch64 --outs ''
 run rv64-default 0 "$proved and .candidates > 0" \
     examples/equivalence/sum.s:sum examples/equivalence/sum_endptr.s:sum_endptr --target riscv64

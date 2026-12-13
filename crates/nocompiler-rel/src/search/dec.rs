@@ -129,6 +129,9 @@ impl Dec {
         let plain = |p: &[(P, bool)], c: &P| -> Option<bool> {
             self.dec1(p, c).or_else(|| self.dec_split(p, c))
         };
+        if std::env::var_os("REL_SEARCH_LEANDEC").is_none() {
+            return self.dec_smt(p, &c);
+        }
         if std::env::var_os("REL_SEARCH_FULLDEC").is_none() {
             return self.dec1(p, &c);
         }
@@ -142,6 +145,27 @@ impl Dec {
             Some((p2, c2)) => plain(&p2, &c2),
             None => plain(p, &c),
         }
+    }
+
+    /// The default decision: the path's literal, else the whole path with the goal's negation
+    /// (then the goal) handed to the SMT solvers, the goal last (the solver's slices start
+    /// from it).
+    fn dec_smt(&self, p: &[(P, bool)], c: &P) -> Option<bool> {
+        if let Some(b) = lookup(p, c) {
+            return Some(b);
+        }
+        let (a, pol) = lit_of(c);
+        let mut q: Vec<(P, bool)> = p.to_vec();
+        q.push((a.clone(), !pol));
+        if self.refutes(&q) {
+            return Some(true);
+        }
+        q.pop();
+        q.push((a, pol));
+        if self.refutes(&q) {
+            return Some(false);
+        }
+        None
     }
 
     /// `decSplit` (with `decArith1`).

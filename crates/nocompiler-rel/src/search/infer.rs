@@ -214,6 +214,19 @@ impl Pair<'_> {
         match self.seg_ends(dec, x, &sl, &sr, &p, true, true) {
             None => false,
             Some(es) => {
+                if std::env::var_os("REL_SEARCH_TRACE").is_some() {
+                    for e in &es {
+                        eprintln!(
+                            "  end {:?} {:?} {}",
+                            e.0.pc.map(|v| format!("{v:#x}")),
+                            e.1.pc.map(|v| format!("{v:#x}")),
+                            e.2.iter()
+                                .map(|q| format!("{}={}", tm_lean(&q.0), q.1))
+                                .collect::<Vec<_>>()
+                                .join(" ")
+                        );
+                    }
+                }
                 es.iter().all(ok)
                     && es.iter().all(|e| match e.0.pc {
                         None => true,

@@ -11,6 +11,7 @@
 //! registers an invariant ranges over.
 
 pub(crate) mod check;
+pub(crate) mod dec;
 pub(crate) mod infer;
 pub(crate) mod ir;
 
@@ -337,12 +338,19 @@ fn lookup(p: &[(P, bool)], c: &P) -> Option<bool> {
 }
 
 /// The decisions of the search: the path's literals, then the SMT solvers (memoised). Lean's
+/// A decision's key: the path (by term) and the goal.
+pub(crate) type DecKey = (Vec<(usize, bool)>, usize);
+
 /// `decInfer` with `REL_SMT`.
 #[derive(Default)]
 pub(crate) struct Dec {
     memo: RefCell<HashMap<Vec<(usize, bool)>, bool>>,
     pub queries: Cell<usize>,
     pub hits: Cell<usize>,
+    pub ref_us: Cell<u128>,
+    pub decs: Cell<usize>,
+    /// `decArith1` answers by path and goal.
+    pub(crate) memo1: RefCell<HashMap<DecKey, Option<bool>>>,
 }
 
 impl Dec {
@@ -357,29 +365,44 @@ impl Dec {
             return *b;
         }
         self.queries.set(self.queries.get() + 1);
-        let b = crate::smt::tm::refutes(lits);
+        let t0 = std::time::Instant::now();
+        let b = if std::env::var_os("REL_SEARCH_LEANDEC").is_some() {
+            crate::symbolic::arithmetic::decide::refutes(lits)
+        } else {
+            crate::smt::tm::refutes(lits)
+        };
+        self.ref_us
+            .set(self.ref_us.get() + t0.elapsed().as_micros());
+        if self.queries.get() % 20 == 0 && std::env::var_os("REL_SEARCH_DEBUG").is_some() {
+            thread_local!(static T0: std::time::Instant = std::time::Instant::now());
+            eprintln!(
+                "dec: {} s, {} decisions, {} refutations ({} ms), {} hits",
+                T0.with(|t| t.elapsed().as_secs()),
+                self.decs.get(),
+                self.queries.get(),
+                self.ref_us.get() / 1000,
+                self.hits.get()
+            );
+        }
+        if let Some(d) = std::env::var_os("REL_SEARCH_SLOW") {
+            let ms = t0.elapsed().as_millis();
+            if ms >= 50 {
+                use std::io::Write;
+                if let Ok(mut f) = std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(d)
+                {
+                    let ls: Vec<String> = lits
+                        .iter()
+                        .map(|(t, b)| format!("{b} {}", tm_lean(t)))
+                        .collect();
+                    let _ = writeln!(f, ";; {ms} ms {b} {}\n{}", lits.len(), ls.join("\n"));
+                }
+            }
+        }
         self.memo.borrow_mut().insert(key, b);
         b
-    }
-
-    /// `dec P c`: `some true` when the path refutes `¬c`, `some false` when it refutes `c`.
-    pub fn dec(&self, p: &[(P, bool)], c: &P) -> Option<bool> {
-        let c = norm(c);
-        if let Some(b) = lookup(p, &c) {
-            return Some(b);
-        }
-        let (a, pol) = lit_of(&c);
-        let mut q: Vec<(P, bool)> = p.to_vec();
-        q.push((a.clone(), !pol));
-        if self.refutes(&q) {
-            return Some(true);
-        }
-        q.pop();
-        q.push((a, pol));
-        if self.refutes(&q) {
-            return Some(false);
-        }
-        None
     }
 }
 

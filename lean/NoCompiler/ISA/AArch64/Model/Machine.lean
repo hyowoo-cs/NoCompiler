@@ -28,10 +28,10 @@ RISC-V, and nothing else:
 * a step that ends in an exception (a permission or alignment fault: upstream sets `status`)
   is not a step: a result proves that no fault happens;
 * the machine also has the instructions of nocompiler's extension layer (`A64/Ext`, today dot
-  product), decoded only where upstream's `Arm64.decode` has nothing (`decodeAll`), so no word
+  product and integer vector multiply by element), decoded only where upstream's `Arm64.decode` has nothing (`decodeAll`), so no word
   upstream decodes changes meaning. They step by the second constructor of `Step`, under the
-  same conditions, with their accesses given by `extAccess`: dot product is `pure` (it touches
-  no memory; the checker marks the vector register it writes, as for upstream's SIMD).
+  same conditions, with their accesses given by `extAccess`: both families are `pure` (they touch
+  no memory; the checker marks the vector register they write, as for upstream's SIMD).
 
 Part of the trusted base of an AArch64 result (docs/trust.md).
 -/
@@ -78,6 +78,14 @@ inductive Access
   | rd (a : Word) (n : Nat)
   | wr (a : Word) (n : Nat)
 
+/-- The bytes of a single-lane `ld1`/`st1`, as upstream's element size. -/
+def laneBytes (opcode : BitVec 3) (size : BitVec 2) : Nat :=
+  let opcHi := opcode.extractLsb' 1 2
+  if opcHi == 0#2 then 1
+  else if opcHi == 1#2 then 2
+  else if size.extractLsb' 0 1 == 0#1 then 4
+  else 8
+
 /-- The access of an instruction at state `s`. -/
 def access : Arm64.Instr → Arm64.State → Access
   | .ldr _ sz _ _ addr, s => .rd (ea s addr) sz.bytes
@@ -96,6 +104,8 @@ def access : Arm64.Instr → Arm64.State → Access
     if isLoad then .rd (s.readReg64 rn) (nregs * (Arm64.SimdMemSize.ofQ q).bytes)
     else .wr (s.readReg64 rn) (nregs * (Arm64.SimdMemSize.ofQ q).bytes)
   | .simdLd1r _ size rn _ _ _, s => .rd (s.readReg64 rn) (Arm64.MemWidth.ofBits size).bytes
+  -- `ld1` of one lane: upstream checks `[Xn, Xn + element bytes)` (`st1` of one lane is outside)
+  | .simdLdSt1Single true _ _ _ opcode _ size rn _, s => .rd (s.readReg64 rn) (laneBytes opcode size)
   | .adr .., _ | .addSubImm .., _ | .logicalImm .., _ | .moveWide .., _ | .bitfield .., _
   | .extr .., _ | .b _, _ | .bl _, _ | .bCond .., _ | .cbz .., _ | .tbz .., _ | .br _, _
   | .blr _, _ | .ret _, _ | .nop, _ | .logicalShift .., _ | .addSubShift .., _
@@ -131,11 +141,12 @@ def InstrOk (P : Perm) (i : Arm64.Instr) (s : Arm64.State) : Prop :=
 def exec (i : Arm64.Instr) (s : Arm64.State) : Arm64.State :=
   Arm64.execInstWithSvc Arm64.noSyscalls i s
 
-/-- What an extension instruction accesses. Dot product touches no memory (`Ext/Dot.lean`: it
-    writes one vector register and the pc), so it is `pure`; a family enters the profile with
-    its access condition here. -/
+/-- What an extension instruction accesses. Dot product and multiply by element touch no memory
+    (`Ext/Dot.lean`, `Ext/MulElem.lean`: each writes one vector register and the pc), so they are
+    `pure`; a family enters the profile with its access condition here. -/
 def extAccess : NoCompiler.ISA.AArch64.Ext.Instr → Arm64.State → Access
   | .dot _, _ => .pure
+  | .mulElem _, _ => .pure
 
 /-- `InstrOk` for an extension instruction. -/
 def ExtOk (P : Perm) (i : NoCompiler.ISA.AArch64.Ext.Instr) (s : Arm64.State) : Prop :=

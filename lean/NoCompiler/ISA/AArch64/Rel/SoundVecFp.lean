@@ -1,5 +1,5 @@
 import NoCompiler.ISA.AArch64.Rel.SoundFp
-import NoCompiler.ISA.AArch64.Rel.SoundVec3
+import NoCompiler.ISA.AArch64.Rel.SoundVecSat
 
 /-!
 Vector floating point (`vFp3`, Exec.lean): upstream's `simdFpThreeSame` lane by lane, each lane
@@ -216,7 +216,7 @@ theorem cov_simdThreeSame (C : Ctx ld ρ σ s p) (q u : Bool) (size : BitVec 2) 
   simp only [step1]
   split
   · rename_i h; exact cov_vFp3 C q u size rm opc rn rd h
-  · exact cov_vThreeSame C q u size rm opc rn rd
+  · exact cov_vThreeSameAll C q u size rm opc rn rd
 
 end
 

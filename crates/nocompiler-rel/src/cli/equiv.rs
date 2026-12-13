@@ -30,6 +30,7 @@ pub enum EquivCommand {
     ///
     /// `equiv check ORIG.s[:F] CAND.s[:F]` (or linked `FILE.elf:F`). Program scope has no check
     /// of its own: use `equiv prove` (or `proof export` for the modules).
+    #[command(after_help = nocompiler_proof::axioms::KERNEL_ONLY_HELP)]
     Check(Box<EquivArgs>),
     /// Prove equivalence (or refinement) in Lean; exits 0 only when the theorem is established.
     ///
@@ -37,6 +38,7 @@ pub enum EquivCommand {
     /// programs. `equiv prove ORIG.elf CAND.s --function F[,G]`: the program with F, G replaced.
     /// The report's `scope` (function, region, program, deployment) and `property` say what
     /// was proved.
+    #[command(after_help = nocompiler_proof::axioms::KERNEL_ONLY_HELP)]
     Prove(Box<EquivArgs>),
     /// Certificates: infer, explore, replay, explain, convert, refute.
     Cert {
@@ -121,7 +123,8 @@ pub struct EquivArgs {
     /// Write proof artifacts under DIR.
     #[arg(long, value_name = "DIR")]
     keep: Option<String>,
-    /// Certificate proposer (default: Rust on RV64 functions, Lean on AArch64 and for regions).
+    /// Certificate proposer (default: Rust, with Lean as the fallback when no Rust certificate
+    /// checks; `rust`: no fallback; `lean`: the Lean proposer only).
     #[arg(long, value_enum)]
     infer: Option<Inference>,
     /// Read the certificate from FILE instead of inferring one.

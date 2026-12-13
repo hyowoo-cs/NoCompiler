@@ -514,3 +514,94 @@ pub fn refute_query_x(l: &[(P, bool)]) -> Vec<C> {
     }
     h
 }
+
+// ---- Lean's `refutes` and the relevance of literals (inference's decisions) ----
+
+/// `opsOf` of a literal.
+pub(crate) fn ops_of(q: &(P, bool)) -> Vec<P> {
+    ops_t(&q.0)
+}
+
+/// `needX`: some atom has extended facts.
+pub(crate) fn need_x(l: &[(P, bool)]) -> bool {
+    tables(l).a.iter().any(x_kind)
+}
+
+fn eq_goal(l: &[(P, bool)]) -> bool {
+    matches!(l.first().map(|q| &*q.0), Some(Tm::Br(BrOp::Beq, _, _)))
+}
+
+fn x_sub(t: &P) -> Vec<P> {
+    match &**t {
+        Tm::Sh(_, u, _) | Tm::Shw(_, u, _) => atoms_of(u),
+        Tm::Rop(_, u, v) | Tm::Rwop(_, u, v) => {
+            let mut a = atoms_of(u);
+            a.extend(atoms_of(v));
+            a
+        }
+        _ => vec![],
+    }
+}
+
+fn var_bound(t: &P) -> bool {
+    matches!(&**t, Tm::Br(_, a, b)
+        if matches!((&**a, &**b), (Tm::Var(_), Tm::Lit(_)) | (Tm::Lit(_), Tm::Var(_))))
+}
+
+fn x_goal(l: &[(P, bool)]) -> bool {
+    let Some(q) = l.first() else { return false };
+    if var_bound(&q.0) {
+        return false;
+    }
+    let x: Vec<P> = tables(l).a.into_iter().filter(x_kind).collect();
+    let s: Vec<P> = x.iter().flat_map(x_sub).collect();
+    ops_of(q)
+        .iter()
+        .flat_map(atoms_of)
+        .any(|a| x_kind(&a) || s.iter().any(|y| Rc::ptr_eq(y, &a)) || !inner(&a).is_empty())
+}
+
+fn decide_q(h: &[C]) -> bool {
+    match nocompiler_logic::integer::presburger::branches(h, 256) {
+        Some(bs) => nocompiler_logic::integer::certificate::refutes_branches(&bs),
+        None => false,
+    }
+}
+
+/// `refutes`: the literals are contradictory by the Presburger search (Lean's, without SMT).
+pub(crate) fn refutes(l: &[(P, bool)]) -> bool {
+    decide_q(&refute_query(l))
+        || ((eq_goal(l) || x_goal(l)) && need_x(l) && decide_q(&refute_query_x(l)))
+}
+
+/// `litAtoms`.
+pub(crate) fn lit_atoms(q: &(P, bool)) -> Vec<P> {
+    let a: Vec<P> = ops_of(q).iter().flat_map(atoms_of).collect();
+    let inn: Vec<P> = a.iter().flat_map(inner).collect();
+    a.into_iter().chain(inn).collect()
+}
+
+/// `relevant`: the path literals connected to the goal through shared atoms.
+pub(crate) fn relevant(p: &[(P, bool)], g: &(P, bool)) -> Vec<(P, bool)> {
+    let las: Vec<Vec<P>> = p.iter().map(lit_atoms).collect();
+    let mut seen: HashSet<*const Tm> = lit_atoms(g).iter().map(Rc::as_ptr).collect();
+    // (`closeAtoms P P.length`: to the fixpoint)
+    loop {
+        let mut grew = false;
+        for la in &las {
+            if la.iter().any(|a| seen.contains(&Rc::as_ptr(a))) {
+                for a in la {
+                    grew |= seen.insert(Rc::as_ptr(a));
+                }
+            }
+        }
+        if !grew {
+            break;
+        }
+    }
+    p.iter()
+        .zip(&las)
+        .filter(|(_, la)| la.iter().any(|a| seen.contains(&Rc::as_ptr(a))))
+        .map(|(q, _)| q.clone())
+        .collect()
+}

@@ -449,20 +449,28 @@ Example: `lean/Tests/Rel/Reorder/Block.lean`, `fwd` / `bwd` as whole functions.
 
 ## 5. Certificate inference
 
-There are two interchangeable proposers, selected with `--infer rust|lean`. The same Lean check decides
-whatever either proposes.
+There are two proposers, selected with `--infer rust|lean`. The same Lean check decides whatever
+either proposes.
+
+By default (and with `--infer rust`) only Rust proposes, on every ISA. On untyped RV64 and AArch64 pairs
+it first runs a port of the Lean proposer's search (`src/search`): the same cut choices, ratios,
+samples, affine invariants and Houdini pruning, with Rust symbolic execution and an SMT solver deciding
+inductiveness, so Lean checks one certificate. Then it tries its sampling candidates. The Lean proposer
+runs only with `--infer lean`. A rejection therefore never waits for a Lean search.
 
 | Proposer | How it proposes |
 | --- | --- |
-| Rust | Runs both functions on random inputs. Places cuts at loop latches, with visit ratios taken from the sampled visit counts (k:1 for unrolled loops). Solves each register as an affine term mod 2^64, and degree-2 terms of a counter and an argument register. Keeps candidate facts that hold in every sample. |
+| Rust, ported search | As the Lean proposer below, in Rust (`src/search`). The RV64 step follows Lean's lowering; the AArch64 step interprets the instruction's IR lifting. The report's `search` field gives its tries, checks and time. |
+| Rust, sampling | Runs both functions on random inputs. Places cuts at loop latches, with visit ratios taken from the sampled visit counts (k:1 for unrolled loops). Solves each register as an affine term mod 2^64, and degree-2 terms of a counter and an argument register. Keeps candidate facts that hold in every sample. |
 | Lean | Proposes cuts at loop heads and latches from a fixed list of ratios, filtered by how the segments end. Prunes non-inductive facts (Houdini). Keeps the first certificate the checker accepts. |
 
 On the Rust side:
 
 - A sampled discrepancy is diagnostic evidence only.
-- When it proposes nothing, the report gives an `inference_failure.code`: `unsupported_cfg`,
-  `different_loop_structures`, `unsupported_sampling`, `sampling_fuel_exhausted`,
-  `insufficient_usable_samples`, `no_loop_cut_alignment`.
+- On AArch64 and Thumb-2, when it proposes nothing, the report gives an `inference_failure.code`:
+  `unsupported_cfg`, `different_loop_structures`, `unsupported_sampling`, `sampling_fuel_exhausted`,
+  `insufficient_usable_samples`, `no_loop_cut_alignment`. On RV64 a pair without a proposal is
+  rejected with the reason in `why`.
 
 Callees reached by direct calls and tail calls are run as part of the function. Their code is added to the
 domain, so the theorem speaks of runs that include them.
@@ -566,6 +574,9 @@ With `--goal-rounds N` it assumes an open goal and checks again. So one run coll
 
 A proved goal also acts as a fact. On a path that contains all but one of its literals, the negation of the
 last joins the path. So a hand-proved bound feeds the checker's own arithmetic.
+
+On AArch64 a `--lemmas` file holds goals only (no rewrite lemmas), for untyped pairs in native mode; the
+check with goals is `ISA.AArch64.Rel.checkH` (`Rel/Hand.lean`).
 
 Hand proofs may be partial or written for any goal. They never replace the comparison of the two functions
 with a specification of one.

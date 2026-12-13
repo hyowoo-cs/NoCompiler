@@ -24,7 +24,9 @@ inductive Opaque where
   | vector (op : VectorOp)
   | mixed (op : MixedOp)
   | dot (d : NoCompiler.ISA.AArch64.Ext.Dot.Instr)
+  | mulElem (d : NoCompiler.ISA.AArch64.Ext.MulElem.Instr)
   | replicate (q : Bool) (size : Arm64.MemWidth) (vt : BitVec 5)
+  | insertLane (size : Arm64.MemWidth) (idx : Nat) (vt : BitVec 5)
   | packVector (wide : Bool) (vt : BitVec 5)
   | splitVector (vt : BitVec 5)
   | checkSpan (write : Bool) (bytes : Nat)
@@ -84,8 +86,14 @@ def sem : OpSem 64 Slot Opaque Arm64.State where
     | .dot d, _, f, s =>
       let out := NoCompiler.ISA.AArch64.Ext.Dot.exec d s
       ([], f, { s with vregs := out.vregs })
+    | .mulElem d, _, f, s =>
+      let out := NoCompiler.ISA.AArch64.Ext.MulElem.exec d s
+      ([], f, { s with vregs := out.vregs })
     | .replicate q size vt, xs, f, s =>
       ([], f, s.writeVReg128 vt (replicated q size (xs.headD 0)))
+    | .insertLane size idx vt, xs, f, s =>
+      ([], f, s.writeVReg128 vt (Arm64.setSimdLane (s.readVReg128 vt) (size.bytes * 8) idx
+        ((xs.headD 0).zeroExtend 128)))
     | .packVector wide vt, xs, f, s =>
       let lo := xs.headD 0
       let v := if wide then xs[1]?.getD 0 ++ lo else lo.zeroExtend 128

@@ -185,6 +185,12 @@ pub(crate) fn goals_head(head: &str, goals: &[GoalItem]) -> Result<String, Strin
         }
     }
     let mut imports: Vec<String> = GOAL_IMPORTS.iter().map(|x| x.to_string()).collect();
+    // the RV64 namespaces exist only in an RV64 module
+    let opens = if head.contains("import NoCompiler.ISA.RV64") {
+        "open NoCompiler NoCompiler.ISA.RV64 NoCompiler.Rel NoCompiler.ISA.RV64.Rel"
+    } else {
+        "open NoCompiler NoCompiler.Rel"
+    };
     let mut bodies = String::new();
     for (i, f) in files.iter().enumerate() {
         let src = std::fs::read_to_string(f).map_err(|e| format!("{f}: {e}"))?;
@@ -201,7 +207,7 @@ pub(crate) fn goals_head(head: &str, goals: &[GoalItem]) -> Result<String, Strin
             }
         }
         bodies.push_str(&format!(
-            "namespace RelGoalProof{i}\nopen NoCompiler NoCompiler.ISA.RV64 NoCompiler.Rel NoCompiler.ISA.RV64.Rel\n{body}\nend RelGoalProof{i}\n\n"
+            "namespace RelGoalProof{i}\n{opens}\n{body}\nend RelGoalProof{i}\n\n"
         ));
     }
     let autos: Vec<&str> = goals
@@ -212,10 +218,7 @@ pub(crate) fn goals_head(head: &str, goals: &[GoalItem]) -> Result<String, Strin
         })
         .collect();
     if !autos.is_empty() {
-        bodies.push_str(&format!(
-            "section\nopen NoCompiler NoCompiler.ISA.RV64 NoCompiler.Rel NoCompiler.ISA.RV64.Rel\n{}\nend\n\n",
-            autos.join("\n")
-        ));
+        bodies.push_str(&format!("section\n{opens}\n{}\nend\n\n", autos.join("\n")));
     }
     let mut defs =
         String::from("\n-- goals proved by hand (docs/implementation/relational-checker.md)\n");
@@ -290,7 +293,7 @@ pub(crate) fn write_goal_files(
         "`(proof lean FILE THEOREM)`; a goal may drop literals (it then settles every path that".into(),
         "contains the rest). `prove … --lemmas goals.lem` checks that each theorem states its goal. -/".into(),
         String::new(),
-        "open NoCompiler NoCompiler.ISA.RV64 NoCompiler.Rel NoCompiler.ISA.RV64.Rel".into(),
+        "open NoCompiler NoCompiler.Rel".into(),
         String::new(),
     ];
     for g in goals {
@@ -595,6 +598,13 @@ theorem uni_ok : cert.uniOkWith fnL fnR = true := (and5 all_ok).2.2.2.2
             json!(if o.kernel { "kernel" } else { "native" }),
         );
         let good = evidence.accepts(&lr, axioms.as_deref()) && errs.is_empty();
+        if let (false, Some(axioms)) = (o.replacement, &axioms) {
+            res.insert("axioms".into(), json!(axioms));
+        }
+        if good {
+            // an earlier attempt's error (the fast route) does not describe this theorem
+            res.remove("error");
+        }
         if good && o.replacement {
             res.insert("theorem".into(), json!(REPLACEMENT));
         }
@@ -634,7 +644,11 @@ pub(crate) fn general(
             .join(", ")
     );
     // the entry facts: --pre, --sext, --range, and for a typed pair the signatures' bounds
-    let mut facts: Vec<String> = o.pre.clone();
+    let mut facts: Vec<String> = o
+        .pre
+        .iter()
+        .map(|p| crate::certificate::pre_term(p, crate::certificate::Target::Riscv64))
+        .collect::<Result<_, _>>()?;
     for x in o.sext.split(',').filter(|x| !x.trim().is_empty()) {
         let q = reg(x)?;
         facts.push(format!(
@@ -791,6 +805,14 @@ pub(crate) fn general(
     }
 
     // stage 1
+    // the Lean proposer (`--infer lean` only: a rejection by the Rust proposers stays fast)
+    let lean_make = || {
+        let blocks = if o.paths { "false" } else { "true" };
+        let table = if o.kernel { "true" } else { "false" };
+        format!(
+            "let (X, ok0, blk) := inferBlocks codeL DL eL codeR DR eR {outs_lean} {zone} {pre} {uni} {blocks} {table}\n  IO.println s!\"REL blocks {{blk}}\"\n  -- again with the goals proved by hand, logged (the goal export)\n  let ok := ok0 || chk X\n  let X := if ok && !ok0 && {table} then withTableH hand codeL DL eL codeR DR eR X else X"
+        )
+    };
     let make = if let Some(gv) = &given {
         // the signatures' entry facts are added; the table of refutations is built here
         with_a(gv)
@@ -800,6 +822,19 @@ pub(crate) fn general(
                 "  let X := X0\n"
             }
             + "  let ok := chk X"
+    } else if let Some(c) = if o.infer != "lean" && !typed && ez == 0 {
+        ported_search(o, l, r, outs, zone, res)
+    } else {
+        search_only("skipped (typed, Lean proposer, or entry zone)");
+        None
+    } {
+        // the ported Lean search found a certificate its own check accepts: Lean checks it once
+        res.insert("inference".into(), json!("rust"));
+        res.insert("candidates".into(), json!(1));
+        format!(
+            "let X0 : Cert := {c}\n  let ok := chk X0\n  let X := if ok && {} then withTableH hand codeL DL eL codeR DR eR X0 else X0",
+            o.kernel
+        )
     } else if o.infer != "lean" {
         let t0 = Instant::now();
         let mut cmd = self_command(&["cert", "infer"])?;
@@ -862,6 +897,7 @@ pub(crate) fn general(
             .collect();
         res.insert("candidates".into(), json!(cands.len()));
         if cands.is_empty() {
+            res.insert("inference".into(), json!("rust"));
             // nothing to check: the sample runs disagree, or no alignment of the loops was found
             res.insert("verdict".into(), json!("reject"));
             let why = if differs.is_empty() {
@@ -874,43 +910,29 @@ pub(crate) fn general(
             };
             res.insert("why".into(), json!(why));
             return Ok(1);
-        }
-        // the entry facts given (`--pre`, `--sext`, `--range`) and the signatures' bounds join
-        // each candidate's precondition and its cuts' facts, as in the Lean proposer
-        if o.proves() && !o.kernel {
-            // one Lean run: the proof module picks the candidate (Houdini, check) and proves it
-            let pick = format!(
-                "(pickCert codeL DL eL codeR DR eR {pre} {uni} {} [{}] {base}).1",
+        } else {
+            res.insert("inference".into(), json!("rust"));
+            // the entry facts given (`--pre`, `--sext`, `--range`) and the signatures' bounds join
+            // each candidate's precondition and its cuts' facts, as in the Lean proposer
+            // each candidate with the signatures' entry facts, the facts that are not inductive
+            // dropped (Houdini), then the checker; then again with the types' unary facts
+            format!(
+                "let A := {pre}\n  let U := {uni}\n  let cands : List Cert := [{}]\n  let prep := fun (u : Bool) (X0 : Cert) => houdini {{ X0 with pre := X0.pre ++ A, cuts := X0.cuts.map fun (C : Cut) => {{ C with facts := A ++ C.facts, uniL := if u then U false C.pcL else [], uniR := if u then U true C.pcR else [] }} }} codeL DL eL codeR DR eR 8\n  let first := fun (u : Bool) => cands.foldl (fun (acc : Cert × Bool) (Y0 : Cert) => if acc.2 then acc else let Y := prep u Y0; (Y, chk Y)) ({base}, false)\n  let r := first false\n  let (X, ok) := if r.2 || !{} then r else first true\n{}",
+                cands.join(", "),
                 if sty { "true" } else { "false" },
-                cands.join(", ")
-            );
-            if g.prove(&pick, false, res)? {
-                res.insert("verdict".into(), json!("accept"));
-                return Ok(0);
-            }
-            res.insert("proof".into(), json!("failed"));
+                if o.kernel {
+                    "  let X := if ok then withTableH hand codeL DL eL codeR DR eR X else X"
+                } else {
+                    "  let X := X"
+                }
+            )
         }
-        // each candidate with the signatures' entry facts, the facts that are not inductive
-        // dropped (Houdini), then the checker; then again with the types' unary facts
-        format!(
-            "let A := {pre}\n  let U := {uni}\n  let cands : List Cert := [{}]\n  let prep := fun (u : Bool) (X0 : Cert) => houdini {{ X0 with pre := X0.pre ++ A, cuts := X0.cuts.map fun (C : Cut) => {{ C with facts := A ++ C.facts, uniL := if u then U false C.pcL else [], uniR := if u then U true C.pcR else [] }} }} codeL DL eL codeR DR eR 8\n  let first := fun (u : Bool) => cands.foldl (fun (acc : Cert × Bool) (Y0 : Cert) => if acc.2 then acc else let Y := prep u Y0; (Y, chk Y)) ({base}, false)\n  let r := first false\n  let (X, ok) := if r.2 || !{} then r else first true\n{}",
-            cands.join(", "),
-            if sty { "true" } else { "false" },
-            if o.kernel {
-                "  let X := if ok then withTableH hand codeL DL eL codeR DR eR X else X"
-            } else {
-                "  let X := X"
-            }
-        )
     } else {
         if ez != 0 {
             return Err("--entry-zone needs --infer rust or --cert".into());
         }
-        let blocks = if o.paths { "false" } else { "true" };
-        let table = if o.kernel { "true" } else { "false" };
-        format!(
-            "let (X, ok0, blk) := inferBlocks codeL DL eL codeR DR eR {outs_lean} {zone} {pre} {uni} {blocks} {table}\n  IO.println s!\"REL blocks {{blk}}\"\n  -- again with the goals proved by hand, logged (the goal export)\n  let ok := ok0 || chk X\n  let X := if ok && !ok0 && {table} then withTableH hand codeL DL eL codeR DR eR X else X"
-        )
+        res.insert("inference".into(), json!("lean"));
+        lean_make()
     };
     // Stage 1, again while a rejection leaves a new goal and `--goal-rounds` allows (the goal
     // assumed)
@@ -977,6 +999,9 @@ pub(crate) fn general(
             return Ok(if o.replacement { 6 } else { 2 });
         };
         let ok = verdict.trim() == "true";
+        if let Some(inf) = rel_line(&lr.out, "inference") {
+            res.insert("inference".into(), json!(inf.trim()));
+        }
         // a named proof that does not state its goal (or does not check) is an error, not a
         // goal left open
         if g.goals {
@@ -1183,4 +1208,97 @@ pub(crate) fn general(
         res.insert("verdict".into(), json!("not-proved"));
     }
     Ok(if good { 0 } else { 1 })
+}
+
+/// The ported Lean proposer (`crate::search`) on an untyped pair: the certificate (Lean source)
+/// when its own check accepts one. Its precondition is the given entry facts (Lean terms), as
+/// the Lean proposer's.
+fn ported_search(
+    o: &Opts,
+    l: &Side,
+    r: &Side,
+    outs: &[u8],
+    zone: u64,
+    res: &mut Map<String, Value>,
+) -> Option<String> {
+    use crate::symbolic::term as tm;
+    let mut pre = Vec::new();
+    for f in &o.pre {
+        let Some(t) = crate::certificate::LeanParser::new(f)
+            .value()
+            .and_then(|v| crate::certificate::tm_of_lean(&v))
+            .ok()
+            .and_then(|t| crate::search::of_t(&t))
+        else {
+            search_only(&format!("skipped (fact {f})"));
+            return None;
+        };
+        pre.push(t);
+    }
+    // the facts of `--sext` and `--range`, as the Lean text above states them
+    for x in o.sext.split(',').filter(|x| !x.trim().is_empty()) {
+        let v = crate::search::var(u64::from(reg(x).ok()?));
+        pre.push(tm::br(
+            tm::BrOp::Beq,
+            &v,
+            &tm::rwop(tm::RWOp::Addw, &v, &tm::lit(0)),
+        ));
+    }
+    for x in &o.range {
+        let p: Vec<&str> = x.split(':').collect();
+        let v = crate::search::var(u64::from(reg(p.first()?).ok()?));
+        let lo = tm::lit(int0(p.get(1)?).ok()? as u64);
+        let hi = tm::lit(int0(p.get(2)?).ok()? as u64);
+        pre.push(tm::br(tm::BrOp::Bge, &v, &lo));
+        pre.push(tm::br(tm::BrOp::Bge, &hi, &v));
+    }
+    let start = Instant::now();
+    let (sl, sr) = match (
+        crate::isa::rv64::search::Rv64::new(l),
+        crate::isa::rv64::search::Rv64::new(r),
+    ) {
+        (Ok(a), Ok(b)) => (a, b),
+        (Err(e), _) | (_, Err(e)) => {
+            res.insert("search".into(), json!({ "error": e }));
+            return None;
+        }
+    };
+    let out = crate::search::run(
+        &sl,
+        l.entry,
+        &sr,
+        r.entry,
+        outs.iter().map(|&x| x as usize).collect(),
+        zone,
+        pre,
+        false,
+    );
+    res.insert(
+        "search".into(),
+        json!({
+            "found": out.cert.is_some(),
+            "tries": out.stats.tries,
+            "solved": out.stats.solved,
+            "checks": out.stats.checks,
+            "smt_queries": out.queries,
+            "seconds": (start.elapsed().as_secs_f64() * 100.0).round() / 100.0,
+            "why": out.why,
+        }),
+    );
+    if std::env::var_os("REL_SEARCH_DEBUG").is_some() {
+        eprintln!("search: {}", res["search"]);
+        eprintln!("search cert: {:?}", out.cert);
+        if std::env::var_os("REL_SEARCH_ONLY").is_some() {
+            std::process::exit(0);
+        }
+    }
+    out.cert
+}
+
+/// `REL_SEARCH_ONLY` (a screen of the ported search without Lean): stop here.
+pub(crate) fn search_only(why: &str) {
+    if std::env::var_os("REL_SEARCH_ONLY").is_some() {
+        eprintln!("search: {{\"skipped\":{why:?}}}");
+        std::process::exit(0);
+    }
 }

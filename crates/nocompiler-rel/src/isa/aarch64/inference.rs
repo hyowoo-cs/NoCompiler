@@ -6,7 +6,7 @@ use nocompiler_core::{Addr, AddrRange, Arch, MemoryMap, Perms, Segment};
 use nocompiler_ir::{
     interp::{Machine, Step, step},
     lift::aarch64::{gpr_offset, lift, sp_offset},
-    op::{IrOp, Op, Space},
+    op::{IrOp, Op},
 };
 
 use crate::{
@@ -32,6 +32,11 @@ const MAX_INSNS: u64 = 256;
 const FUEL: u64 = 1024;
 const STACK: u64 = 4096;
 const BUFFER: u64 = 2048;
+/// The row pointers at the start of a buffer that holds them.
+const POINTERS: u64 = 8;
+/// Sample draws at most, and the usable pairs after which drawing stops (after 128 draws).
+const ATTEMPTS: usize = 2048;
+const USABLE: usize = 64;
 
 fn offset(r: usize) -> u64 {
     if r == SP {
@@ -160,15 +165,9 @@ impl Program {
                     // link write and the call, not the caller-saved clobbers of an opaque call
                     lifted.ops.truncate(2);
                 }
-                if !lifted.complete
-                    || lifted.ops.iter().any(|op| {
-                        op.op == Op::Undefine
-                            || op.out.iter().chain(op.inputs()).any(|v| {
-                                v.space == Space::Register
-                                    && v.offset >= nocompiler_ir::lift::aarch64::vec_offset(0)
-                            })
-                    })
-                {
+                // Vector registers are bytes of the register file like any other: a complete
+                // lift runs them (the samples only propose; the checker decides).
+                if !lifted.complete || lifted.ops.iter().any(|op| op.op == Op::Undefine) {
                     return Err(format!("unsupported integer lift at {pc}"));
                 }
                 insns.push(lifted.ops);
@@ -257,15 +256,18 @@ fn sample_input(rng: &mut Rng) -> ([u64; 32], MemoryMap) {
     entry[SP] = 0x7000_0000 - 16 * rng.below(64);
     entry[LINK] = 0x4000_0000 + 4 * rng.below(1 << 20);
     let mut mem = MemoryMap::new();
-    let mut seed = |start, len| {
-        let bytes = (0..len)
+    let mut seed = |rng: &mut Rng, start, len, pointers: &[u64]| {
+        let mut bytes: Vec<u8> = (0..len)
             .step_by(8)
             .flat_map(|_| rng.next().to_le_bytes())
             .collect();
+        for (k, p) in pointers.iter().enumerate() {
+            bytes[8 + 8 * k..16 + 8 * k].copy_from_slice(&p.to_le_bytes());
+        }
         let range = AddrRange::sized(Addr(start), len).unwrap();
         mem.add(Segment::new(range, Perms::new(true, true, false), "sample", 0, bytes).unwrap());
     };
-    seed(entry[SP] - STACK, STACK);
+    seed(rng, entry[SP] - STACK, STACK, &[]);
     // Mix short counts with buffers at separate bases. Vary their alignment in
     // the seeded range so that the affine solver sees more than page-aligned pointers.
     for (r, value) in entry.iter_mut().enumerate().skip(ABI.arg_start).take(8) {
@@ -274,8 +276,25 @@ fn sample_input(rng: &mut Rng) -> ([u64; 32], MemoryMap) {
             *value = (*value >> 32) % if *value & 2 == 0 { 17 } else { 65 };
         } else {
             let base = 0x1000_0000 + (r as u64) * 0x0100_0000 + ((*value >> 32) % 1024) * 4096;
-            *value = base + 8 + (*value >> 16) % 64;
-            seed(base, BUFFER);
+            // Some buffers start with pointers to buffers of their own (an array of rows):
+            // the pointed-to buffers at a separate base, 8-byte aligned like the array.
+            let rows: Vec<u64> = if *value & 4 != 0 {
+                (0..POINTERS)
+                    .map(|k| {
+                        let at = 0x2000_0000 + (r as u64) * 0x0100_0000 + k * 0x0001_0000;
+                        seed(rng, at, BUFFER, &[]);
+                        at + 8 * (rng.below(8))
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            *value = if rows.is_empty() {
+                base + 8 + (*value >> 16) % 64
+            } else {
+                base + 8
+            };
+            seed(rng, base, BUFFER, &rows);
         }
     }
     (entry, mem)
@@ -390,7 +409,12 @@ fn sample_runs(
     let mut marks = 0;
     let mut fuel_pairs = 0;
     let mut attempts = 0;
-    for _ in 0..128 {
+    // Draw until there are enough usable pairs: an argument that must be a buffer of row
+    // pointers, another a buffer and a third a count leaves few of the first draws usable.
+    for k in 0..ATTEMPTS {
+        if k >= 128 && runs.len() >= USABLE {
+            break;
+        }
         attempts += 1;
         let (entry, memory) = sample_input(&mut rng);
         match (
@@ -523,7 +547,7 @@ mod tests {
                 Some(expected)
             );
         }
-        let cfg = Cfg::from_words(0x1000, &[0x1e602800]).unwrap(); // fadd d0, d0, d0
+        let cfg = Cfg::from_words(0x1000, &[0x9ac05c00]).unwrap(); // crc32cx w0, w0, x0 (not lifted)
         assert!(cfg.loops().is_empty());
         assert!(Program::new(&cfg).is_err());
     }

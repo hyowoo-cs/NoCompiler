@@ -577,6 +577,9 @@ pub(crate) fn validate_prove_inputs(o: &equivalence::Opts, target: Target) -> Re
     if o.require_typed && !matches!(target, Target::Riscv64 | Target::Aarch64) {
         return Err("--require-typed is only supported for RV64 and AArch64".into());
     }
+    for p in &o.pre {
+        crate::certificate::pre_term(p, target)?;
+    }
     if target == Target::Aarch64 {
         let unsupported = [
             (
@@ -585,7 +588,6 @@ pub(crate) fn validate_prove_inputs(o: &equivalence::Opts, target: Target) -> Re
             ),
             (!o.sext.is_empty(), "--sext"),
             (!o.range.is_empty(), "--range"),
-            (o.lemmas.is_some(), "--lemmas"),
             (o.paths, "--paths"),
             (o.no_cap, "--no-cap"),
         ];

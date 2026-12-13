@@ -98,6 +98,12 @@ namespace Adequacy
 @[simp] theorem mem_writeVReg128 (s : Arm64.State) (v x) : (s.writeVReg128 v x).mem = s.mem := rfl
 @[simp] theorem mem_setMem (s : Arm64.State) (m) : (s.setMem m).mem = m := rfl
 
+theorem access_lane (isLoad q post : Bool) (rm : BitVec 5) (opcode : BitVec 3) (sBit : Bool)
+    (size : BitVec 2) (rn : Arm64.Reg) (vt : BitVec 5) (s : Arm64.State) :
+    access (.simdLdSt1Single isLoad q post rm opcode sBit size rn vt) s =
+      if isLoad then .rd (s.readReg64 rn) (laneBytes opcode size) else .none := by
+  cases isLoad <;> rfl
+
 set_option maxHeartbeats 4000000 in
 /-- The supervisor-call handler matters only to SVC, which is outside the profile. -/
 theorem exec_svc {i : Arm64.Instr} {s : Arm64.State} (h : access i s ≠ .none) (svc : Arm64.State → Arm64.State) :
@@ -111,6 +117,8 @@ set_option maxHeartbeats 4000000 in
 theorem exec_mem_pure {i : Arm64.Instr} {s : Arm64.State} (h : access i s = .pure) : (exec i s).mem = s.mem := by
   cases i
   all_goals first | (cases h; done) | (rw [access_ld1] at h; split at h <;> cases h) | skip
+  case simdLdSt1Single isLoad q post rm opcode sBit size rn vt =>
+    rw [access_lane] at h; split at h <;> cases h
   all_goals first
     | exact threeSame_mem _ _ _ _ _ _ _ _ | exact twoReg_mem _ _ _ _ _ _ _ | exact across_mem _ _ _ _ _ _ _
     | exact permute_mem _ _ _ _ _ _ _ | exact ext_mem _ _ _ _ _ _ | exact tbl_mem _ _ _ _ _ _ _
@@ -128,6 +136,12 @@ theorem exec_mem_rd {i : Arm64.Instr} {s : Arm64.State} {a : Word} {n : Nat} (h 
     (exec i s).mem = s.mem := by
   cases i
   all_goals first | (cases h; done) | (rw [access_immShift] at h; split at h <;> cases h) | skip
+  case simdLdSt1Single isLoad q post rm opcode sBit size rn vt =>
+    rw [access_lane] at h
+    cases isLoad
+    · simp at h
+    simp [exec, execInstWithSvc]
+    repeat' (first | (simp; done) | split)
   case simdLdSt1Multi isLoad q size n rn post rm vt =>
     rw [access_ld1] at h
     cases isLoad
@@ -194,6 +208,8 @@ theorem exec_mem_wr {i : Arm64.Instr} {s : Arm64.State} {a : Word} {n : Nat} (h 
       MemMono s.mem (exec i s).mem) := by
   cases i
   all_goals first | (cases h; done) | (rw [access_immShift] at h; split at h <;> cases h) | skip
+  case simdLdSt1Single isLoad q post rm opcode sBit size rn vt =>
+    rw [access_lane] at h; split at h <;> cases h
   case simdLdSt1Multi isLoad q size n rn post rm vt =>
     rw [access_ld1] at h
     cases isLoad

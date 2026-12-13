@@ -134,70 +134,64 @@ theorem exec_mul (q : Bool) (size : BitVec 2) (rm rn rd : BitVec 5) (s : Arm64.S
 theorem bv5_of_toNat {x : BitVec 5} {n : Nat} (h : x.toNat = n) (hn : n < 32) : x = BitVec.ofNat 5 n := by
   apply BitVec.eq_of_toNat_eq; simp [h, Nat.mod_eq_of_lt hn]
 
-/-- The integer three-same operations (`vThreeSame`; the floating-point ones, SoundVecFp.lean). -/
 theorem cov_vThreeSame (C : Ctx ld ρ σ s p) (q u : Bool) (size : BitVec 2) (rm : BitVec 5)
-    (opc : BitVec 5) (rn rd : BitVec 5) :
-    Cov ρ (exec (.simdThreeSame q u size rm opc rn rd) s)
-      (match vThreeSame σ q u size rm opc rn rd with
-        | some σ' => .next { σ' with pc := some (p + 4) } | none => .stuck) := by
-  split
-  · rename_i σ' hv
-    unfold vThreeSame at hv
-    split at hv
-    · rename_i h3; subst h3; exact cov_logic C q u size rm rn rd hv
-    split at hv
-    · cases hv
-    rename_i h3 hsz
-    have he := okE_size size
-    generalize hE : 8 <<< size.toNat = e at hv he
-    simp only [] at hv
-    split at hv
-    · cases hv
-    rename_i t ht
-    have hn := fun i (hi : i < 128 / e) => lane_arg C rn he hi
-    have hm := fun i (hi : i < 128 / e) => lane_arg C rm he hi
-    have hd := fun i (hi : i < 128 / e) => lane_arg C rd he hi
-    unfold varith3T at ht hv
-    by_cases o16 : opc.toNat = 16
-    · simp only [o16, if_true, Option.some.injEq, Option.getD_some] at hv
-      subst hv
-      rw [bv5_of_toNat o16 (by decide)] at hsz ⊢
-      rw [exec_addsub q u size rm rn rd s (fun h => hsz ⟨h.1, .inl h.2⟩), hE]
-      apply cov_zip C rd he q
-      intro i hi _
-      try simp (config := { decide := true }) only [ite_true, ite_false, Option.getD_some]
-      rw [laneArg_mskT (okE_le he) (laneArg_rop (okE_le he) (hn i hi) (hm i hi) _
-        (by cases u <;> simp))]
-      cases u <;> rfl
-    by_cases o18 : opc.toNat = 18
-    · simp only [o16, o18, if_true, if_false, Option.some.injEq, Option.getD_some] at hv
-      subst hv
-      rw [bv5_of_toNat o18 (by decide)] at hsz ⊢
-      rw [exec_mla q u size rm rn rd s (fun h => hsz ⟨h, .inr (by decide)⟩), hE]
-      apply cov_zip C rd he q
-      intro i hi hq
-      simp (config := { decide := true }) only [ite_true, ite_false, Option.getD_some]
-      have hP := laneN_zip he q (s.readVReg128 rn) (s.readVReg128 rm) (fun a b => a * b) i
-      have hlt : i < (if q then 128 else 64) / e := by cases q <;> simp_all
-      rw [if_pos hlt] at hP
-      have hmul := laneArg_rop (okE_le he) (hn i hi) (hm i hi) .mul (by simp)
-      simp only [reduceCtorEq, if_false] at hmul
-      rw [laneArg_mskT (okE_le he) (laneArg_rop (okE_le he) (hd i hi)
-        (laneArg_getSimdLane he hP hmul) _ (by cases u <;> simp))]
-      cases u <;> rfl
-    by_cases o19 : opc.toNat = 19 ∧ u = false
-    · obtain ⟨o19, rfl⟩ := o19
-      simp only [o16, o18, o19, if_true, if_false, and_self, Option.some.injEq, Option.getD_some] at hv
-      subst hv
-      rw [bv5_of_toNat o19 (by decide)] at hsz ⊢
-      rw [exec_mul q size rm rn rd s (fun h => hsz ⟨h, .inr (by decide)⟩), hE]
-      apply cov_zip C rd he q
-      intro i hi _
-      simp (config := { decide := true }) only [ite_true, ite_false, Option.getD_some]
-      rw [laneArg_mskT (okE_le he) (laneArg_rop (okE_le he) (hn i hi) (hm i hi) .mul (by simp))]
-      rfl
-    · simp only [o16, o18, o19, if_false] at ht; cases ht
-  · trivial
+    (opc : BitVec 5) (rn rd : BitVec 5) {σ' : Side} (hv : vThreeSame σ q u size rm opc rn rd = some σ') :
+    Cov ρ (exec (.simdThreeSame q u size rm opc rn rd) s) (.next { σ' with pc := some (p + 4) }) := by
+  unfold vThreeSame at hv
+  split at hv
+  · rename_i h3; subst h3; exact cov_logic C q u size rm rn rd hv
+  split at hv
+  · cases hv
+  rename_i h3 hsz
+  have he := okE_size size
+  generalize hE : 8 <<< size.toNat = e at hv he
+  simp only [] at hv
+  split at hv
+  · cases hv
+  rename_i t ht
+  have hn := fun i (hi : i < 128 / e) => lane_arg C rn he hi
+  have hm := fun i (hi : i < 128 / e) => lane_arg C rm he hi
+  have hd := fun i (hi : i < 128 / e) => lane_arg C rd he hi
+  unfold varith3T at ht hv
+  by_cases o16 : opc.toNat = 16
+  · simp only [o16, if_true, Option.some.injEq, Option.getD_some] at hv
+    subst hv
+    rw [bv5_of_toNat o16 (by decide)] at hsz ⊢
+    rw [exec_addsub q u size rm rn rd s (fun h => hsz ⟨h.1, .inl h.2⟩), hE]
+    apply cov_zip C rd he q
+    intro i hi _
+    try simp (config := { decide := true }) only [ite_true, ite_false, Option.getD_some]
+    rw [laneArg_mskT (okE_le he) (laneArg_rop (okE_le he) (hn i hi) (hm i hi) _
+      (by cases u <;> simp))]
+    cases u <;> rfl
+  by_cases o18 : opc.toNat = 18
+  · simp only [o16, o18, if_true, if_false, Option.some.injEq, Option.getD_some] at hv
+    subst hv
+    rw [bv5_of_toNat o18 (by decide)] at hsz ⊢
+    rw [exec_mla q u size rm rn rd s (fun h => hsz ⟨h, .inr (by decide)⟩), hE]
+    apply cov_zip C rd he q
+    intro i hi hq
+    simp (config := { decide := true }) only [ite_true, ite_false, Option.getD_some]
+    have hP := laneN_zip he q (s.readVReg128 rn) (s.readVReg128 rm) (fun a b => a * b) i
+    have hlt : i < (if q then 128 else 64) / e := by cases q <;> simp_all
+    rw [if_pos hlt] at hP
+    have hmul := laneArg_rop (okE_le he) (hn i hi) (hm i hi) .mul (by simp)
+    simp only [reduceCtorEq, if_false] at hmul
+    rw [laneArg_mskT (okE_le he) (laneArg_rop (okE_le he) (hd i hi)
+      (laneArg_getSimdLane he hP hmul) _ (by cases u <;> simp))]
+    cases u <;> rfl
+  by_cases o19 : opc.toNat = 19 ∧ u = false
+  · obtain ⟨o19, rfl⟩ := o19
+    simp only [o16, o18, o19, if_true, if_false, and_self, Option.some.injEq, Option.getD_some] at hv
+    subst hv
+    rw [bv5_of_toNat o19 (by decide)] at hsz ⊢
+    rw [exec_mul q size rm rn rd s (fun h => hsz ⟨h, .inr (by decide)⟩), hE]
+    apply cov_zip C rd he q
+    intro i hi _
+    simp (config := { decide := true }) only [ite_true, ite_false, Option.getD_some]
+    rw [laneArg_mskT (okE_le he) (laneArg_rop (okE_le he) (hn i hi) (hm i hi) .mul (by simp))]
+    rfl
+  · simp only [o16, o18, o19, if_false] at ht; cases ht
 
 end
 

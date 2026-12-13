@@ -20,7 +20,7 @@ def accessTransfer (wr : Bool) (acc : Machine.Access) (addr : Arm64.AddrMode) : 
   step q op :=
     if q.accessed then
       match op with
-      | .setReg .. | .setPc .. | .opaque (.replicate ..) [] _ => some q
+      | .setReg .. | .setPc .. | .opaque (.replicate ..) [] _ | .opaque (.insertLane ..) [] _ => some q
       | _ => none
     else
       let plain := (flowTransfer.step q.flow op).map (fun flow => ⟨flow, false⟩)
@@ -137,6 +137,10 @@ theorem accessTransfer_sound (s : Arm64.State) (hs : s.status = .Running) (P : P
           cases dst <;> try contradiction
           cases hstep
           exact finish rfl
+        case insertLane =>
+          cases dst <;> try contradiction
+          cases hstep
+          exact finish rfl
       all_goals subst q'
       all_goals exact finish rfl
   · intro q c m hm
@@ -177,6 +181,27 @@ theorem checkedReplicate {s : Arm64.State} (hs : s.status = .Running) (P : Perm)
       (NoCompiler.ISA.AArch64.exec (.simdLd1r q size rn post rm vt) s).status = .Running := by
   have hpc : checkAccess (.simdLd1r q size rn post rm vt) s.pc false
       (accessSize (.ofBits size)) (structureAddr rn) = true := hc
+  exact checkAccess_sound hs P hpc hsp
+    (by simpa [structure_ea, accessSize, physicalPerm] using hm)
+    (by simp [accessSize, Nat.mod_one])
+    (by simpa [structure_ea, accessSize] using hp)
+
+def checkLaneLoad (pc : Word) (q : Bool) (opcode : BitVec 3) (sBit : Bool) (size : BitVec 2)
+    (rn : Arm64.Reg) (post : Bool) (rm vt : BitVec 5) : Bool :=
+  checkAccess (.simdLdSt1Single true q post rm opcode sBit size rn vt) pc false
+    (accessSize (laneSize opcode size)) (structureAddr rn)
+
+theorem checkedLaneLoad {s : Arm64.State} (hs : s.status = .Running) (P : Perm)
+    (q : Bool) (opcode : BitVec 3) (sBit : Bool) (size : BitVec 2) (rn : Arm64.Reg) (post : Bool)
+    (rm vt : BitVec 5)
+    (hc : checkLaneLoad s.pc q opcode sBit size rn post rm vt = true)
+    (hsp : Arm64.checkRegSPAligned s rn = true)
+    (hm : s.mem.canRead (s.readReg64 rn) (laneSize opcode size).bytes = true)
+    (hp : P.canRead (s.readReg64 rn) (laneSize opcode size).bytes) :
+    InstrOk P (.simdLdSt1Single true q post rm opcode sBit size rn vt) s ∧
+      (NoCompiler.ISA.AArch64.exec (.simdLdSt1Single true q post rm opcode sBit size rn vt) s).status = .Running := by
+  have hpc : checkAccess (.simdLdSt1Single true q post rm opcode sBit size rn vt) s.pc false
+      (accessSize (laneSize opcode size)) (structureAddr rn) = true := hc
   exact checkAccess_sound hs P hpc hsp
     (by simpa [structure_ea, accessSize, physicalPerm] using hm)
     (by simp [accessSize, Nat.mod_one])

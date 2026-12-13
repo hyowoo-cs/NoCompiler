@@ -65,13 +65,13 @@ Usage errors exit **2**; `--help` exits **0**.
 
 **`typed verify-text --json`**: `matches` or `differs`, with rules and line numbers. It only ties the text to the object; it proves nothing about the contract.
 
-**`equiv check`**: the checker's verdict on two functions, without a Lean theorem (`checker-accepted` at best). **`equiv cert infer --json`** reports a sampled divergence when it sees one; without `--json` it prints certificate text.
+**`equiv check`**: the checker's verdict on two functions, without a Lean theorem (`checker-accepted` at best). `equiv check --sides` reports the linked images and labels only. **`equiv cert infer --json`** reports a sampled divergence when it sees one; without `--json` it prints certificate text.
 
 **`equiv prove`**: one versioned JSON object.
 - Read `status` first: `proved` means a Lean theorem; `checker-accepted` means checker evidence only (that is `equiv check`).
 - `scope` (`function`, `region`, `program`, `deployment`) and `property` (`equivalence`, `refinement`) say what the theorem is about ([scopes](#9-equivalence-scopes)); the proof class (`partial`, `total`, `total-left`) and the `mode` (`native` or `kernel`) say how. With `--kernel-only` a theorem not in kernel mode is `proof-mode-mismatch`.
 - If the checker accepts but Lean does not establish the theorem, `checker_verdict: accept` and `verdict: not-proved` distinguish the two stages, and `proof_failure` names the stage and reason.
-- `--sides` reports the linked images and labels only. Memory cap per job: 4 GiB (`--mem` or `REL_MEM`).
+- Memory cap per job: 4 GiB (`--mem` or `REL_MEM`).
 
 ### 5.1 What `unknown` means
 
@@ -152,9 +152,9 @@ nocompiler equiv check examples/equivalence/sum.s examples/equivalence/sum_wrong
 | `--outs a0,a1` | result registers (default `a0` on RV64, `x0` on AArch64; `''` for `void`) |
 | `--zone N` | dead stack bytes below the entry `sp` (default: the larger signature `stack`) |
 | `--entry-zone N` | the right entry memory may differ from the left one in the N bytes below `sp` (RV64) |
-| `--pre TERM` | extra entry fact (repeatable) |
+| `--pre TERM` | extra entry fact (repeatable), on every ISA in the certificate notation with entry registers by name (`--pre 'a1 <u 2**32'`, `--pre 'x0 + 8*x1 <=u sp'`) or as a parenthesized Lean `Tm` term |
 | `--cert FILE` | use this certificate |
-| `--infer rust\|lean` | the certificate proposer (RV64 defaults to Rust, AArch64 and Thumb-2 to Lean) |
+| `--infer rust\|lean` | the certificate proposer (default: Rust; the Lean proposer only with `--infer lean`) |
 | `--lemmas FILE.lem` | rewrite lemmas; its `(goal …)` items are path-checker goals proved by hand (`--goal-secs N`, `--goal-rounds N`) |
 | `--strategy auto\|dag\|path\|bitvector` | the checker: `auto` (default) tries the shared-graph checker, then the path checker; `dag` only the shared graph; `path` only the path checker; `bitvector` the RV64 loop-free bit-vector checker |
 | `--region REG:OFF:LEN[:ro]` | memory regions for the shared-graph checker |

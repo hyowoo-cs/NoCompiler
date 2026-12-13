@@ -326,7 +326,7 @@ impl VerifyArgs {
             linked_candidate: o.linked_candidate.clone(),
             dead_regs: o.dead_regs.clone(),
             indirect_calls: o.indirect_calls.clone(),
-            infer: self.infer.clone().unwrap_or_else(|| "lean".into()),
+            infer: self.infer.clone().unwrap_or_default(),
             cert: self.cert.clone().map(Into::into),
             region_proof: self
                 .single_region_proof()
@@ -623,7 +623,7 @@ impl VerifyArgs {
             left: self.left.clone(),
             right: self.right.clone(),
             keep: self.keep.clone(),
-            infer: "lean".into(),
+            infer: self.infer.clone().unwrap_or_default(),
             kernel: true,
             mode: VerificationMode::Prove,
             replacement: true,

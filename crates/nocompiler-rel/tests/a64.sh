@@ -122,6 +122,22 @@ done
 run reject neon_dot.s:dot8 neon_scalar.s:udot8
 run reject neon_O2.s:dot16 neon_scalar.s:sum8
 run reject neon_O2.s:add4 neon_scalar.s:mla4 --outs ""
+# a lane identity left to a hand goal that bv_decide proves (goal_lanes.s); a wrong one rejected
+run accept goal_lanes.s:shl4 goal_lanes.s:add2x2 --strategy path --outs x0
+run reject goal_lanes.s:shl4 goal_lanes.s:add3 --strategy path --outs x0
+# integer multiply by element (the extension layer, mulelem.c): hand-written by-element NEON
+# against general registers only; a signedness and an element-index mistake are rejected
+MSEP2=(--pre "x0 <=u x0 + 32" --pre "x1 <=u x1 + 32" --pre "x2 <=u x2 + 32"
+  --pre "x0 + 32 <=u x1 || x1 + 32 <=u x0" --pre "x0 + 32 <=u x2 || x2 + 32 <=u x0")
+MSEP3=("${MSEP2[@]}" --pre "x3 <=u x3 + 32" --pre "x0 + 32 <=u x3 || x3 + 32 <=u x0")
+for f in mla16 mla32 swmix16; do
+    run accept mulelem_lane.s:$f mulelem_scalar.s:$f --outs "" "${MSEP2[@]}"
+done
+for f in mix2 wmix swmix; do
+    run accept mulelem_lane.s:$f mulelem_scalar.s:$f --outs "" "${MSEP3[@]}"
+done
+run reject mulelem_wrong.s:swmix16 mulelem_scalar.s:swmix16 --outs "" "${MSEP2[@]}"
+run reject mulelem_wrong.s:mix2 mulelem_scalar.s:mix2 --outs "" "${MSEP3[@]}"
 # floating point (neon/fp.c): the operations as uninterpreted functions, so a pair whose
 # floating-point operations are the same and whose integer code differs is checked bit for bit
 # (-O2 against -mcpu=cortex-a53, -O0's stack slots against -O2); FMA contraction and swapped

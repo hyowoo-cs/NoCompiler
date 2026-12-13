@@ -63,5 +63,16 @@ use std::collections::BTreeMap;
 
 pub mod edit;
 pub mod inference;
+
+/// An entry fact given with `--pre`, as a Lean `Tm`: a parenthesized Lean term is taken as it is;
+/// anything else is the certificate notation (`a1 <u 2**32`, `x0 + 8*x1 <=u sp`, entry registers
+/// by name), the same on every ISA.
+pub fn pre_term(p: &str, isa: Target) -> Result<String, String> {
+    if p.trim_start().starts_with('(') {
+        return Ok(p.to_string());
+    }
+    let t = parse_expr(p, &BTreeMap::new(), isa).map_err(|e| format!("--pre {p}: {e}"))?;
+    Ok(lean(&t))
+}
 #[cfg(test)]
 mod tests;

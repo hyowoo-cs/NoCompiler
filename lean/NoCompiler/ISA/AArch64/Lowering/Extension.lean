@@ -13,11 +13,21 @@ theorem run_dot (s : Arm64.State) (d : NoCompiler.ISA.AArch64.Ext.Dot.Instr) :
     MState.setRegs, seqR, List.nil_append]
   rfl
 
+def mulElem (d : NoCompiler.ISA.AArch64.Ext.MulElem.Instr) : List Op :=
+  [.opaque (.mulElem d) [] [], .setPc nextPc]
+
+theorem run_mulElem (s : Arm64.State) (d : NoCompiler.ISA.AArch64.Ext.MulElem.Instr) :
+    MOp.run sem (mulElem d) (view s) = (.ok (view (NoCompiler.ISA.AArch64.Ext.MulElem.exec d s)), []) := by
+  simp only [mulElem, MOp.run_cons _ (.opaque ..), MOp.exec1, MOp.step, List.map_nil, sem,
+    MState.setRegs, seqR, List.nil_append]
+  rfl
+
 def executeExt (i : NoCompiler.ISA.AArch64.Ext.Instr) (s : Arm64.State) : Option Arm64.State :=
   if s.status = .Running then some (NoCompiler.ISA.AArch64.Ext.exec i s) else none
 
 def lowerExt : NoCompiler.ISA.AArch64.Ext.Instr → Option (List Op)
   | .dot d => some (running ++ dot d)
+  | .mulElem d => some (running ++ mulElem d)
 
 theorem run_ext {i : NoCompiler.ISA.AArch64.Ext.Instr} {code : List Op} (h : lowerExt i = some code) (s : Arm64.State) :
     MOp.run sem code (view s) =
@@ -27,6 +37,11 @@ theorem run_ext {i : NoCompiler.ISA.AArch64.Ext.Instr} {code : List Op} (h : low
     simp only [lowerExt, Option.some.injEq] at h
     subst code
     rw [running_run, run_dot]
+    rfl
+  | mulElem d =>
+    simp only [lowerExt, Option.some.injEq] at h
+    subst code
+    rw [running_run, run_mulElem]
     rfl
 
 /-- Matches the instruction sum returned by NoCompiler.ISA.AArch64.decodeAll. -/
@@ -64,8 +79,7 @@ def isaAll : IsaLowering 64 where
     | inl i => exact isaWithSvc.lower_access i _ s P h hn
     | inr i =>
       rw [run_ext h]
-      cases i
-      by_cases hs : s.status = .Running <;> simp [hs, ExtOk, extAccess]
+      cases i <;> by_cases hs : s.status = .Running <;> simp [hs, ExtOk, extAccess]
   lower_sys i _ s h := by
     cases i with
     | inl i => exact isaWithSvc.lower_sys i _ s h

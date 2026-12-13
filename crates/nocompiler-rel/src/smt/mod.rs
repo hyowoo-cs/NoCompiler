@@ -13,6 +13,7 @@
 //! checker accept a pair whose Lean proof then fails, or reject a pair.
 
 pub(crate) mod term;
+pub(crate) mod tm;
 
 use std::io::{Read, Write};
 use std::process::{Child, Command, Stdio};

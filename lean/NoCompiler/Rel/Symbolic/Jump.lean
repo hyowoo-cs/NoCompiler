@@ -214,7 +214,7 @@ theorem jumpCases_sound (ρ : Env) {t : Tm} {σ : Side} {bs : List (Tm × Side)}
 
 A certificate's precondition can give the bytes of a table (`ld op m (lit x) == lit v`, one fact
 per entry; from the file's read-only data). `tableLd` turns a read `ld op m a` into the conditional
-over those entries, `ite (a == x₀) v₀ (… (ite (a == xₙ₋₂) vₙ₋₂ vₙ₋₁))`, when the path shows that `a`
+over those entries, `ite (a == x₀) v₀ (… (ite (a == xₙ₋₁) vₙ₋₁ 0))`, when the path shows that `a`
 is one of the entries' addresses (`dec` refutes `noneOf a xs`, as after the bound check before a
 jump through a table). `tableLd_eval`: under the path its value is the read's. -/
 
@@ -271,10 +271,12 @@ theorem tableFacts_sound {ρ : Env} {P : Path} (hP : P.Holds ρ) {op : LdOp} {m 
   obtain ⟨q, hq, hx⟩ := List.mem_filterMap.mp hxv
   exact factOf_sound hx (hP q hq)
 
-/-- `ite (a == x₀) v₀ (… vₙ₋₁)`: the last entry without a test. -/
+/-- `ite (a == x₀) v₀ (… (ite (a == xₙ₋₁) vₙ₋₁ 0))`: every entry tested (a jump through it splits
+    into one case per entry, and the case of none is refuted with the bound check), the default
+    unused (`tableLd` builds it only when the address is one of the entries). -/
 def tableIte (a : Tm) : List (Word × Word) → Tm
   | [] => .lit 0
-  | (x, v) :: e => if e.isEmpty then .lit v else .ite (.br .beq a (.lit x)) (.lit v) (tableIte a e)
+  | (x, v) :: e => .ite (.br .beq a (.lit x)) (.lit v) (tableIte a e)
 
 /-- A read of a table the path gives, when the path shows the address is one of its entries. -/
 def tableLd (dec : Path → Tm → Option Bool) (P : Path) (op : LdOp) (m a : Tm) : Option Tm :=
@@ -288,36 +290,27 @@ theorem tableIte_W (ρ : Env) (a : Tm) (f : Word → Word) :
   | [], _, ⟨_, h, _⟩ => absurd h (List.not_mem_nil)
   | (x, v) :: e, hf, ⟨xv, hm, ha⟩ => by
     unfold tableIte
-    by_cases he : e.isEmpty
-    · simp only [he, ↓reduceIte]
-      have : e = [] := List.isEmpty_iff.mp he
-      subst this
-      rcases List.mem_singleton.mp hm with rfl
-      rw [ha, hf _ (List.mem_singleton_self _)]; rfl
-    · simp only [he, Bool.false_eq_true, ↓reduceIte]
-      show (if (Tm.eval ρ (.br .beq a (.lit x))).B then Tm.eval ρ (.lit v) else Tm.eval ρ (tableIte a e)).W = _
-      by_cases hx : a.W ρ = x
-      · have hc : (Tm.eval ρ (.br .beq a (.lit x))).B = true := beq_iff_eq.mpr hx
-        simp only [hc, ↓reduceIte]; rw [hx, hf _ (List.mem_cons_self ..)]; rfl
-      · have hc : (Tm.eval ρ (.br .beq a (.lit x))).B = false := beq_false_of_ne hx
-        rw [hc]
-        refine tableIte_W ρ a f e (fun xv h => hf xv (List.mem_cons_of_mem _ h)) ?_
-        rcases List.mem_cons.mp hm with rfl | hm
-        · exact absurd ha hx
-        · exact ⟨xv, hm, ha⟩
+    show (if (Tm.eval ρ (.br .beq a (.lit x))).B then Tm.eval ρ (.lit v) else Tm.eval ρ (tableIte a e)).W = _
+    by_cases hx : a.W ρ = x
+    · have hc : (Tm.eval ρ (.br .beq a (.lit x))).B = true := beq_iff_eq.mpr hx
+      simp only [hc, ↓reduceIte]; rw [hx, hf _ (List.mem_cons_self ..)]; rfl
+    · have hc : (Tm.eval ρ (.br .beq a (.lit x))).B = false := beq_false_of_ne hx
+      rw [hc]
+      refine tableIte_W ρ a f e (fun xv h => hf xv (List.mem_cons_of_mem _ h)) ?_
+      rcases List.mem_cons.mp hm with rfl | hm
+      · exact absurd ha hx
+      · exact ⟨xv, hm, ha⟩
 
 theorem tableIte_eval (ρ : Env) (a : Tm) :
     ∀ e : List (Word × Word), (tableIte a e).eval ρ = .w ((tableIte a e).W ρ)
   | [] => rfl
   | (x, v) :: e => by
     unfold tableIte
+    show (if (Tm.eval ρ (.br .beq a (.lit x))).B then Tm.eval ρ (.lit v) else Tm.eval ρ (tableIte a e)) =
+      V.w (V.W (if (Tm.eval ρ (.br .beq a (.lit x))).B then Tm.eval ρ (.lit v) else Tm.eval ρ (tableIte a e)))
     split
     · rfl
-    · show (if (Tm.eval ρ (.br .beq a (.lit x))).B then Tm.eval ρ (.lit v) else Tm.eval ρ (tableIte a e)) =
-        V.w (V.W (if (Tm.eval ρ (.br .beq a (.lit x))).B then Tm.eval ρ (.lit v) else Tm.eval ρ (tableIte a e)))
-      split
-      · rfl
-      · rw [tableIte_eval ρ a e]; rfl
+    · rw [tableIte_eval ρ a e]; rfl
 
 /-- **A table read is the read.** -/
 theorem tableLd_eval {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {P : Path} {ρ : Env}

@@ -170,7 +170,6 @@ fn table_facts(p: &[(P, bool)], op: LdOp, m: &P) -> Vec<(u64, u64)> {
 fn table_ite(a: &P, e: &[(u64, u64)]) -> P {
     match e.split_first() {
         None => lit(0),
-        Some((&(_, v), [])) => lit(v),
         Some((&(x, v), rest)) => mk(Tm::Ite(
             br(BrOp::Beq, a, &lit(x)),
             lit(v),
@@ -280,7 +279,11 @@ mod tests {
             mk(Tm::Ite(
                 br(BrOp::Beq, &mk(Tm::Var(0)), &lit(0x10)),
                 lit(7),
-                lit(9)
+                mk(Tm::Ite(
+                    br(BrOp::Beq, &mk(Tm::Var(0)), &lit(0x11)),
+                    lit(9),
+                    lit(0)
+                ))
             ))
         );
     }

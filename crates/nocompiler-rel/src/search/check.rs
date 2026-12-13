@@ -764,9 +764,15 @@ impl Pair<'_> {
                     for (a, b, q) in es {
                         if !self.check_pair(dec, x, &a, &b, &q) {
                             return Some(format!(
-                                "{nm}: left end {:?}, right end {:?}",
+                                "{nm}: left end {:?}, right end {:?}, path {}, x0 {} / {}",
                                 a.pc.map(|v| format!("{v:#x}")),
-                                b.pc.map(|v| format!("{v:#x}"))
+                                b.pc.map(|v| format!("{v:#x}")),
+                                q.iter()
+                                    .map(|(t, b)| format!("({}, {b})", super::tm_lean(t)))
+                                    .collect::<Vec<_>>()
+                                    .join(" "),
+                                super::tm_lean(&a.get(0)),
+                                super::tm_lean(&b.get(0))
                             ));
                         }
                     }

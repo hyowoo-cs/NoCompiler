@@ -555,6 +555,9 @@ pub(crate) fn run(
     // this check (opaque loads, undecoded instructions) does not confirm it; Lean's one check
     // decides
     let loop_free = stats.tries == 0 && stats.checks == 1;
+    if loop_free && !ok && std::env::var_os("REL_SEARCH_DEBUG").is_some() {
+        eprintln!("loop-free why: {:?}", pair.explain(&dec, &x));
+    }
     if loop_free && !ok {
         return Outcome {
             cert: Some(x.to_lean()),

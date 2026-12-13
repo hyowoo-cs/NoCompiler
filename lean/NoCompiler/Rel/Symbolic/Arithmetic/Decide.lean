@@ -24,6 +24,7 @@ def two64 : Int := 2 ^ 64
 def opsT : Tm → List Tm
   | .br _ x y => [x, y]
   | .ite c (.blit true) d => opsT c ++ opsT d
+  | .ite c (.blit false) d => opsT c ++ opsT d
   | .bnot c => opsT c
   | _ => []
 
@@ -97,12 +98,16 @@ def encLit (K : Tables) : Tm × Bool → List Constr
   | _ => []
 
 /-- A literal as constraints, disjunctions `ite c true d` included (`c ∨ d`, and its negation
-    `¬c ∧ ¬d`). -/
+    `¬c ∧ ¬d`), and conjunctions `ite c false d` (`¬c ∧ d`, and its negation `c ∨ ¬d`; a value
+    none of a list, as after a jump table's bound check). -/
 def encF (K : Tables) : Tm → Bool → List Constr
   | .ite c a d, b =>
     if a = .blit true then
       if b then [.or (Constr.all (encF K c true)) (Constr.all (encF K d true))]
       else encF K c false ++ encF K d false
+    else if a = .blit false then
+      if b then encF K c false ++ encF K d true
+      else [.or (Constr.all (encF K c true)) (Constr.all (encF K d false))]
     else []
   | .bnot c, b => encF K c (!b)
   | t, b => encLit K (t, b)
@@ -1042,7 +1047,26 @@ theorem encF_holds (ρ : Env) {fb : Val} (K : Tables) :
         rcases Bool.or_eq_true_iff.1 hb with h | h
         · exact .inl (Query.all_holds (ic true h))
         · exact .inr (Query.all_holds (id true h))
-    · simp at hp
+    · split at hp
+      · rename_i _ ha; subst ha
+        have hv : (Tm.ite c (.blit false) d).B ρ = (!c.B ρ && d.B ρ) := by
+          unfold Tm.B; simp only [Tm.eval]; split
+          · rename_i h; rw [h]; rfl
+          · rename_i h; simp only [Bool.not_eq_true] at h; rw [h]; rfl
+        rw [hv] at hb
+        cases b
+        · simp only [Bool.false_eq_true, ite_false, List.mem_singleton] at hp; subst hp
+          unfold Constr.holds; simp only [Constr.eval, Bool.or_eq_true]
+          cases hc : c.B ρ
+          · rw [hc] at hb; simp only [Bool.not_false, Bool.true_and] at hb
+            exact .inr (Query.all_holds (id false hb))
+          · exact .inl (Query.all_holds (ic true hc))
+        · simp only [ite_true, List.mem_append] at hp
+          simp only [Bool.and_eq_true, Bool.not_eq_eq_eq_not, Bool.not_true] at hb
+          rcases hp with hp | hp
+          · exact ic false hb.1 p hp
+          · exact id true hb.2 p hp
+      · simp at hp
   | bnot c ic =>
     intro b hb p hp
     simp only [encF] at hp

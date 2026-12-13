@@ -47,7 +47,7 @@ commands, and [lean.md](lean.md) for the hand-proof fallback. Worked examples:
 ## 5. Check, then prove
 
 ```sh
-nocompiler equiv check orig.s:F cand.s:F --infer rust [--pre …]    # iterate here
+nocompiler equiv check orig.s:F cand.s:F [--pre …]                 # iterate here
 nocompiler equiv prove orig.s:F cand.s:F [--pre …]                 # once it is accepted
 ```
 

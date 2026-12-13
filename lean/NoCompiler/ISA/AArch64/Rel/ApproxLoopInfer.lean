@@ -28,7 +28,10 @@ def ratLean (q : Rat) : String := s!"(({q.num} : Rat) / {q.den})"
 
 def AHint.toLean (H : AHint) : String :=
   "{ ptrs := " ++ listLean (fun (q : Tm × Tm) => s!"({tmLean q.1}, {tmLean q.2})") H.ptrs ++
-  s!", c := {H.c}, as := {H.as}, bs := {H.bs}, u := {H.u}, m := {ratLean H.m}, d := {ratLean H.d} }"
+  s!", c := {H.c}, as := {H.as}, bs := {H.bs}, u := {H.u}, m := {ratLean H.m}, d := {ratLean H.d}" ++
+  (match H.po with
+   | some (pl, pr) => s!", po := some ({tmLean pl}, {tmLean pr})"
+   | none => "") ++ " }"
 
 /-- The variable a cut binds a register to. -/
 def regVar (regs : List (Reg × Tm)) (r : Nat) : Option Nat :=
@@ -100,6 +103,16 @@ def approxLoop (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (S : ASp
     let pl ← some' (regTm C.regsL rb) s!"the cut does not bind x{rb} on the left"
     let pr ← some' (regTm C.regsR rb) s!"the cut does not bind x{rb} on the right"
     pure (pl, pr)
+  -- a map loop (`ASpec.aout`): the output pointers, a memory per side at the cut, no accumulator
+  let po ← match S.aout with
+    | none => pure none
+    | some A => do
+      let rb ← some' (match A with | .var rb => some rb | _ => none) "the output array's base is not a register"
+      let pl ← some' (regTm C.regsL rb) s!"the cut does not bind x{rb} on the left"
+      let pr ← some' (regTm C.regsR rb) s!"the cut does not bind x{rb} on the right"
+      pure (some (pl, pr))
+  let isMap := po.isSome
+  if isMap && (R.lanesL != 1 || R.lanesR != 1) then throw "a map loop has one element per iteration"
   let fresh := fun (used : List Nat) (k : Nat) =>
     (List.range k).foldl (fun (acc : List Nat) _ => acc ++ [freshVar (used ++ acc)]) []
   -- a variable per 64-bit half of the accumulator; binary32 lanes two per half (`accT`)
@@ -107,8 +120,8 @@ def approxLoop (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (S : ASp
   let items := fun (vs : List Nat) (n : Nat) =>
     if S.dbl || n = 1 then vs.map (fun v => ((v, 0) : Nat × Nat))
     else (List.range n).filterMap fun i => vs[i / 2]?.map (·, i % 2 + 1)
-  let as := fresh C.vars (halves R.lanesL)
-  let bs := fresh (C.vars ++ as) (halves R.lanesR)
+  let as := if isMap then [] else fresh C.vars (halves R.lanesL)
+  let bs := if isMap then [] else fresh (C.vars ++ as) (halves R.lanesR)
   let u := max R.lanesL R.lanesR
   if sp.mul % u != 0 then throw s!"the trip count is not specified a multiple of {u}"
   let slot := 64 + 17 * R.acc + 1
@@ -117,11 +130,13 @@ def approxLoop (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (S : ASp
   let live : Tm := .br .bne (.var c) (.lit 0)
   let par : List Tm :=
     if u = 1 then [] else [.br .beq (.rop .and (.var c) (.lit (BitVec.ofNat 64 (u - 1)))) (.lit 0)]
-  let C' : Cut := { C with
-    vars := C.vars ++ as ++ bs, xregsL := xl, xregsR := xr, facts := C.facts ++ [live] ++ par }
+  let C' : Cut := if isMap then
+      { C with memRight := some (C.mem + 1), keepMemR := false, facts := C.facts ++ [live] }
+    else { C with
+      vars := C.vars ++ as ++ bs, xregsL := xl, xregsR := xr, facts := C.facts ++ [live] ++ par }
   let X' : Cert := { X with cuts := [C'] }
   let H0 : AHint := { ptrs := ptrs, c := c, as := items as R.lanesL, bs := items bs R.lanesR, u := u,
-                      m := 0, d := 0 }
+                      m := 0, d := 0, po := po }
   let L0 := sp.withHint H0
   let F := S.toF
   let ps := stepPins X' C' cL DL cR DR

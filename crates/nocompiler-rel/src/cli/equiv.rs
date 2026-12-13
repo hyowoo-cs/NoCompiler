@@ -221,6 +221,11 @@ pub struct FunctionOptions {
     /// per iteration; the trip count is assumed even).
     #[arg(long, value_name = "L:R")]
     fp_lanes: Option<String>,
+    /// With --fp-trip: a map loop's output array, its base register `xR`: each of its trip-count
+    /// elements within EPS of the other side's (each array the loop reads is assumed to be this
+    /// one or disjoint from it).
+    #[arg(long, value_name = "xR")]
+    fp_aout: Option<String>,
 }
 
 /// Developer overrides (hidden): the per-stage budgets, the path checker's mode, and the
@@ -452,6 +457,7 @@ impl EquivArgs {
                 arrays: f.fp_array,
                 acc: f.fp_acc,
                 lanes: f.fp_lanes,
+                aout: f.fp_aout,
             }),
         };
         let (mut report, code) = prove_functions(&o, f.target);

@@ -209,6 +209,14 @@ FIN=()
 for b in x0 x1 x2; do for k in 0 4 8 12; do FIN+=(--fp-in "[$b+$k]:1"); done; done
 run accept fp_ret_off.s:mlavf fp_ret_fast.s:mlavf --outs "" --fp32 --approx 1e-6 --fp-out v0.0 \
     --fp-out v0.1 --fp-out v0.2 --fp-out v0.3 "${FIN[@]}"
+# map loops (fp_map.c, --fp-aout): each output element within eps; fma3 into a separate array,
+# sqadd in place (the output array is also read), fma3f binary32
+MAP=(--fp-aout x0 --fp-trip x4:1000 --fp-array x1:1 --fp-array x2:1 --fp-array x3:1)
+run accept fp_map_off.s:fma3 fp_map_fast.s:fma3 --outs "" --approx 1e-15 "${MAP[@]}"
+run reject fp_map_off.s:fma3 fp_map_fast.s:fma3 --outs "" --approx 1e-16 "${MAP[@]}"
+run accept fp_map_off.s:sqadd fp_map_fast.s:sqadd --outs "" --approx 1e-15 --fp-aout x0 \
+    --fp-trip x2:1000 --fp-array x1:1 --fp-array x0:1
+run accept fp_map_off.s:fma3f fp_map_fast.s:fma3f --outs "" --fp32 --approx 1e-6 "${MAP[@]}"
 # vectorized reductions (fp_vloop.c: a .2d accumulator, two elements per iteration, faddp at the end)
 # against the scalar loop; n even and <= 1000 assumed
 VDOT=(--fp-out x0 --fp-trip x3:1000 --fp-array x1:1 --fp-array x2:1 --fp-lanes 1:2)

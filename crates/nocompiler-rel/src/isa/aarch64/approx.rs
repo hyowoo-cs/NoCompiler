@@ -30,6 +30,8 @@ pub struct ApproxArgs {
     pub acc: Option<u32>,
     /// The accumulator's 64-bit lanes on each side (`L:R`, default `1:1`).
     pub lanes: Option<String>,
+    /// A map loop's output array: its base register (`xR`), as many elements as the trip count.
+    pub aout: Option<String>,
 }
 
 /// The accumulator lanes on each side (`L:R`), each 1 or 2.
@@ -163,8 +165,8 @@ fn xreg(text: &str) -> Result<u32, String> {
 /// iteration of the side with more lanes).
 pub fn loop_spec(a: &ApproxArgs) -> Result<Option<String>, String> {
     let Some(t) = &a.trip else {
-        if !a.arrays.is_empty() || a.acc.is_some() || a.lanes.is_some() {
-            return Err("--fp-array/--fp-acc/--fp-lanes need --fp-trip".into());
+        if !a.arrays.is_empty() || a.acc.is_some() || a.lanes.is_some() || a.aout.is_some() {
+            return Err("--fp-array/--fp-acc/--fp-lanes/--fp-aout need --fp-trip".into());
         }
         return Ok(None);
     };
@@ -211,8 +213,8 @@ pub fn loop_req(a: &ApproxArgs) -> Result<Option<String>, String> {
 
 /// The `ASpec` term.
 pub fn spec(a: &ApproxArgs) -> Result<String, String> {
-    if a.outs.is_empty() {
-        return Err("--approx: give the outputs with --fp-out ADDR".into());
+    if a.outs.is_empty() && a.aout.is_none() {
+        return Err("--approx: give the outputs with --fp-out ADDR (or --fp-aout xR)".into());
     }
     let rng = a
         .ins
@@ -237,8 +239,15 @@ pub fn spec(a: &ApproxArgs) -> Result<String, String> {
         Some(l) => format!(", loop := some {l}"),
         None => String::new(),
     };
+    let ao = match &a.aout {
+        Some(x) => format!(
+            ", aout := some (Tm.var {})",
+            xreg(x).map_err(|e| format!("--fp-aout {e}"))?
+        ),
+        None => String::new(),
+    };
     Ok(format!(
-        "{{ dbl := {}, rng := [{}], outs := [{}], eps := {}{lp}, vouts := [{}] }}",
+        "{{ dbl := {}, rng := [{}], outs := [{}], eps := {}{lp}, vouts := [{}]{ao} }}",
         !a.fp32,
         rng.join(", "),
         outs.join(", "),
@@ -280,19 +289,21 @@ pub fn run(
             addr(p).map_err(|e| format!("--pre {e}"))?
         });
     }
-    // several elements per iteration: the trip count at most N (as in the loop's `ALoop.Pre`,
-    // for the vector side's signed exit test) and a multiple of the lanes
+    // the trip count at most N (as in the loop's `ALoop.Pre`, for a signed exit test: the vector
+    // side's, a map loop's empty case) and, several elements per iteration, a multiple of the lanes
     let (ll, lr) = lanes(a).unwrap_or((1, 1));
-    if ll != lr {
+    if ll != lr || a.aout.is_some() {
         if let Some(t) = &a.trip {
             if let Some((reg, n)) = t.rsplit_once(':') {
                 let r = xreg(reg).map_err(|e| format!("--fp-trip {e}"))?;
                 let n: u64 = n.trim().parse().map_err(|_| format!("--fp-trip {t}"))?;
                 pre.push(format!("(Tm.bnot (Tm.br .bltu (Tm.lit {n}) (Tm.var {r})))"));
-                pre.push(format!(
-                    "(Tm.br .beq (Tm.rop .and (Tm.var {r}) (Tm.lit {})) (Tm.lit 0))",
-                    ll.max(lr) - 1
-                ));
+                if ll != lr {
+                    pre.push(format!(
+                        "(Tm.br .beq (Tm.rop .and (Tm.var {r}) (Tm.lit {})) (Tm.lit 0))",
+                        ll.max(lr) - 1
+                    ));
+                }
             }
         }
     }

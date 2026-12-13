@@ -221,13 +221,39 @@ def Spec.bufsOk : Bool :=
     Tm.within S.C.vars S.C.mem B.base && Tm.within S.C.vars S.C.mem B.N &&
     Tm.within (B.cv :: S.C.vars) S.C.mem B.h && S.C.vars.all (· < fb 0) && decide (S.C.mem < fb 0)
 
-/-- One path end of the unit's exploration. -/
+/-- The literal `rank + 1 = N` (at the head visit). -/
+def Spec.lastT : Tm := eqT (.rop .add (S.sT dec S.rank) (.lit 1)) (S.sT dec S.N)
+
+/-- An end back at the head is the next visit, under the path `P`. -/
+def Spec.nextOk (o : Rel.Side × Path × List JRec) (P : Path) : Bool :=
+  checkCut I dec S.C [] o.1 o.1 P &&
+    dec P (eqT (S.eT o.1 S.rank) (.rop .add (S.sT dec S.rank) (.lit 1))) == some true &&
+    dec P (.br .bltu (S.eT o.1 S.rank) (S.sT dec S.N)) == some true &&
+    dec P (eqT (S.eT o.1 S.N) (S.sT dec S.N)) == some true
+
+/-- An end at the exit, under the path `P`, without exit buffers. -/
+def Spec.lastOk (o : Rel.Side × Path × List JRec) (P : Path) : Bool :=
+  dec P (S.lastT dec) == some true &&
+    match S.exitC with
+    | some C => C.wf && checkCut I dec C [] o.1 o.1 P && C.pcLo == some S.exit &&
+        C.pcR == S.exit && C.memRight == none
+    | none => true
+
+/-- One path end of the unit's exploration. When the exit is the head itself (a nest that stops at
+    its own head, at rank `N`), an end at the head is checked twice: as the next visit when
+    `rank + 1 ≠ N` (and `rank < N`, true at every visit) and as the exit when `rank + 1 = N`. -/
 def Spec.endOkWith (bufCheck : BufInv → Rel.Side × Path × List JRec → Bool)
     (o : Rel.Side × Path × List JRec) : Bool :=
   S.writesOk I dec o && S.bufsOk &&
     match o.1.pc with
     | some p =>
       if p == S.h then
+        if S.exit == S.h then
+          S.bufs.isEmpty && S.exitBufs.isEmpty &&
+            S.nextOk I dec o ((S.lastT dec, false) ::
+              (.br .bltu (S.sT dec S.rank) (S.sT dec S.N), true) :: o.2.1) &&
+            S.lastOk I dec o ((S.lastT dec, true) :: o.2.1)
+        else
         checkCut I dec S.C [] o.1 o.1 o.2.1 &&
           dec o.2.1 (eqT (S.eT o.1 S.rank) (.rop .add (S.sT dec S.rank) (.lit 1))) == some true &&
           dec o.2.1 (.br .bltu (S.eT o.1 S.rank) (S.sT dec S.N)) == some true &&
@@ -260,7 +286,8 @@ def Spec.ends (c : Img) (D : DomT) : List (Rel.Side × Path) :=
 def Spec.pre : Bool :=
   S.C.wf && !S.C.retL && S.C.pcR == S.C.pcL && S.C.regsR == S.C.regsL &&
     S.C.slotsR == S.C.slotsL && S.C.memRight == none && !S.C.baseC && !S.C.baseR &&
-    S.rank.regsOk true && S.N.regsOk true && S.cells.all (AExp.regsOk false) && S.exit != S.h &&
+    S.rank.regsOk true && S.N.regsOk true && S.cells.all (AExp.regsOk false) &&
+    (S.exit != S.h || S.bufs.isEmpty) &&
     (stores S.start.mem).all (fun p => inZoneH I S.wz S.wzh p.1 p.2)
 
 /-- The side's check. -/

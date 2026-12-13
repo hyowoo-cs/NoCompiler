@@ -42,6 +42,9 @@ pub(crate) struct Reorder {
     /// `bind <reg|param> = <expr>`: the block variable as a term over the general checker's
     /// entry registers (Lean `Block.bind`)
     pub(crate) bind: Vec<(u64, T)>,
+    /// `bvar NAME REG`: in rank and count, the block variable `REG` (its value at the block's
+    /// start, Lean `AExp.cvar REG`), not the register at the visit
+    pub(crate) bvars: Vec<u64>,
     /// `keep L|R <addr> = <value>`: an 8-byte frame word the side keeps through the block (both
     /// over the entry registers; Lean `Block.keepL`/`keepR`)
     pub(crate) keep: [Vec<(T, T)>; 2],

@@ -8,6 +8,9 @@
 use super::*;
 use crate::symbolic::arithmetic::decide::{need_x, ops_of, relevant};
 
+/// Lean `iteLimit` (Decide.lean): `decArithWith` skips the `ite` preparation past it.
+const ITE_LIMIT: usize = 128;
+
 /// `eqsOf`/`neqsOf`.
 fn eqs_of(p: &[(P, bool)], pol: bool) -> Vec<LinW> {
     p.iter()
@@ -124,6 +127,14 @@ impl Dec {
 
     /// `decArithWith`.
     pub fn dec(&self, p: &[(P, bool)], c: &P) -> Option<bool> {
+        let r = self.dec0(p, c);
+        if r.is_none() && self.bytes.get() {
+            return super::bytes::dec_bytes(self, p, &norm(c));
+        }
+        r
+    }
+
+    fn dec0(&self, p: &[(P, bool)], c: &P) -> Option<bool> {
         self.decs.set(self.decs.get() + 1);
         let c = norm(c);
         let plain = |p: &[(P, bool)], c: &P| -> Option<bool> {
@@ -139,6 +150,14 @@ impl Dec {
             .chain(p.iter().map(|q| &q.0))
             .any(|t| !ites_of(t).is_empty());
         if !has_ites {
+            return plain(p, &c);
+        }
+        // `iteLimit`: past it the Lean side skips the `ite` preparation
+        let mut n_ites = 0;
+        for t in std::iter::once(&c).chain(p.iter().map(|q| &q.0)) {
+            ite_occ(t, &mut n_ites);
+        }
+        if n_ites > ITE_LIMIT {
             return plain(p, &c);
         }
         match self.ite_prep(p, &c) {
@@ -410,6 +429,18 @@ fn subst_var(v: u64, k: u64, t: &P) -> P {
 }
 
 /// `itesOf` (first occurrences; its users deduplicate).
+/// Lean `(itesOf t).length` added to `n` (occurrences in the tree, as Lean counts them; stops
+/// past `ITE_LIMIT`).
+fn ite_occ(t: &P, n: &mut usize) {
+    if *n > ITE_LIMIT {
+        return;
+    }
+    if matches!(&**t, Tm::Ite(..) | Tm::B2w(_)) {
+        *n += 1;
+    }
+    each_child(t, &mut |u| ite_occ(u, n));
+}
+
 fn ites_of(t: &P) -> Vec<P> {
     nodes(t)
         .into_iter()

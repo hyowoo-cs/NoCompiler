@@ -10,7 +10,9 @@
 //! 32-bit write zeroes the upper half on this architecture, which is a real
 //! effect and is emitted rather than assumed.
 
-use nocompiler_arch::{AddrMode, Extend, Flow, Insn, Mem, Operand, Reg, RegClass, Shift, Width};
+use nocompiler_arch::{
+    AddrMode, Extend, Flow, Insn, Lanes, Mem, Operand, Reg, RegClass, Shift, Width,
+};
 use nocompiler_core::Addr;
 
 use crate::lift::{Builder, Lifted};
@@ -763,17 +765,20 @@ pub fn lift(i: &Insn) -> Lifted {
         "ldp" | "stp" | "ldpsw" | "ldnp" | "stnp" => pair(b, i, ops),
 
         // One lane loaded; the rest of the register keeps what it held.
-        "ld1" => match (ops.first(), ops.get(1)) {
-            (Some(Operand::VectorLane(d, w, index)), Some(Operand::Mem(m))) => {
-                let size = width_bytes(*w);
-                let (addr, _) = address(&mut b, m, i.addr);
-                let at = crate::lift::neon::vec_lane(*d, *index as u64, size);
-                b.emit(Op::Load, Some(at), &[addr]);
-                writeback(&mut b, m);
-                b.finish(true)
+        "ld1" if matches!(ops.first(), Some(Operand::VectorLane(..))) => {
+            match (ops.first(), ops.get(1)) {
+                (Some(Operand::VectorLane(d, w, index)), Some(Operand::Mem(m))) => {
+                    let size = width_bytes(*w);
+                    let (addr, _) = address(&mut b, m, i.addr);
+                    let at = crate::lift::neon::vec_lane(*d, *index as u64, size);
+                    b.emit(Op::Load, Some(at), &[addr]);
+                    writeback(&mut b, m);
+                    b.finish(true)
+                }
+                _ => b.unimplemented(),
             }
-            _ => b.unimplemented(),
-        },
+        }
+        "ld1" | "st1" => structures(b, i, ops),
 
         // A prefetch has no architectural effect beyond timing.
         "prfm" | "prfum" => b.finish(true),
@@ -1276,6 +1281,38 @@ fn load(mut b: Builder, i: &Insn, ops: &[Operand]) -> Lifted {
     if let Operand::Mem(m) = second {
         writeback(&mut b, m);
     }
+    b.finish(true)
+}
+
+/// `ld1`/`st1` of one to four consecutive registers (multiple-structure form): each register's
+/// 8 or 16 bytes in turn, in memory order (no interleaving for one element per structure). A
+/// post-index by an immediate updates the base; by a register it is not lifted.
+fn structures(mut b: Builder, i: &Insn, ops: &[Operand]) -> Lifted {
+    let (Some(Operand::VectorList(first, count, lanes)), Some(Operand::Mem(m))) =
+        (ops.first(), ops.get(1))
+    else {
+        return b.unimplemented();
+    };
+    if m.index.is_some() {
+        return b.unimplemented();
+    }
+    let per = match lanes {
+        Lanes::B16 | Lanes::H8 | Lanes::S4 | Lanes::D2 => 16,
+        Lanes::B8 | Lanes::H4 | Lanes::S2 | Lanes::D1 => 8,
+        Lanes::Q1 => return b.unimplemented(),
+    };
+    let (addr, _) = address(&mut b, m, i.addr);
+    let store = i.mnemonic == "st1";
+    for k in 0..*count as u64 {
+        let here = if k == 0 {
+            addr
+        } else {
+            b.eval(Op::IntAdd, 8, &[addr, Varnode::constant(k * per, 8)])
+        };
+        let num = ((*first as u64 + k) % 32) as u8;
+        crate::lift::neon::wide_transfer(&mut b, here, num, per, store);
+    }
+    writeback(&mut b, m);
     b.finish(true)
 }
 

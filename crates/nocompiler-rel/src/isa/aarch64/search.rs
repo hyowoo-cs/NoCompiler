@@ -21,35 +21,43 @@ struct Ins {
     /// `None`: not decoded (a stuck step; no control flow of its own)
     insn: Option<Insn>,
     target: Option<u64>,
-    ops: Vec<IrOp>,
+    /// The lifted IR; `None` when the lift is incomplete (an instruction with no ops, `nop`,
+    /// steps to the next one).
+    ops: Option<Vec<IrOp>>,
 }
 
 pub(crate) struct A64 {
     code: BTreeMap<u64, Ins>,
 }
 
-/// The slots of the vector registers: Lean's (`vS j i`, Rel/VecDefs.lean), each register as its
-/// two 64-bit halves (the layout slot `vL j` is not used).
-fn v_slot(j: u8, half: u64) -> usize {
-    64 + 17 * j as usize + 1 + half as usize
-}
-
 fn slot_of(off: u64) -> Option<(usize, u64, u8)> {
     if off == sp_offset() {
         return Some((31, off, 8));
     }
-    if off >= vec_offset(0) && off < vec_offset(31) + 16 {
-        let j = ((off - vec_offset(0)) / 16) as u8;
-        let half = (off - vec_offset(j)) / 8;
-        return Some((v_slot(j, half), vec_offset(j) + 8 * half, 8));
+    if let Some(r) = (0..31u8).find(|&r| {
+        let b = gpr_offset(r);
+        b <= off && off < b + 8
+    }) {
+        return Some((r as usize, gpr_offset(r), 8));
     }
-    (0..31u8)
-        .find(|&r| {
-            let b = gpr_offset(r);
-            b <= off && off < b + 8
+    // vector register `vj`: one slot per byte (Rust-only numbering; certificates leave the
+    // vector registers free, so no cut names these slots)
+    (0..32u8)
+        .find(|&j| {
+            let b = vec_offset(j);
+            b <= off && off < b + 16
         })
-        .map(|r| (r as usize, gpr_offset(r), 8))
+        .map(|j| {
+            let k = off - vec_offset(j);
+            (VEC_SLOT0 + 16 * j as usize + k as usize, off, 1)
+        })
 }
+
+/// The first vector byte slot (after x0–x30, sp and the four flags).
+const VEC_SLOT0: usize = 36;
+
+/// Slots: x0–x30, sp, the flags, then the 32 vector registers' 16 bytes.
+const NSLOTS: usize = VEC_SLOT0 + 16 * 32;
 
 fn layout() -> Layout {
     Layout {
@@ -93,7 +101,7 @@ impl A64 {
                         Ins {
                             insn: None,
                             target: None,
-                            ops: vec![],
+                            ops: None,
                         },
                     );
                     continue;
@@ -108,7 +116,7 @@ impl A64 {
                     // clobbers
                     l.ops.truncate(2);
                 }
-                let ops = if l.complete { l.ops } else { vec![] };
+                let ops = l.complete.then_some(l.ops);
                 code.insert(
                     pc,
                     Ins {
@@ -125,7 +133,10 @@ impl A64 {
 
 impl Isa for A64 {
     fn nslots(&self) -> usize {
-        64 + 17 * 32
+        NSLOTS
+    }
+    fn ra(&self) -> usize {
+        30
     }
     fn sp(&self) -> usize {
         31
@@ -133,21 +144,27 @@ impl Isa for A64 {
     fn in_dom(&self, pc: u64) -> bool {
         self.code.contains_key(&pc)
     }
-    fn sym(&self, pc: u64, s: &Side, ld: &dyn Fn(LdOp, &P, &P) -> P) -> Res {
+    fn sym(
+        &self,
+        pc: u64,
+        s: &Side,
+        ld: &dyn Fn(LdOp, &P, &P) -> P,
+        exit: &dyn Fn(u64) -> bool,
+    ) -> Res {
         let Some(i) = self.code.get(&pc) else {
             return Res::Dead;
         };
-        if i.ops.is_empty() {
+        let Some(ops) = &i.ops else {
             return Res::Stuck;
-        }
+        };
         step(
             &layout(),
-            &i.ops,
+            ops,
             pc,
             pc + 4,
             s,
             30,
-            &|p| self.in_dom(p),
+            &|p| self.in_dom(p) || exit(p),
             ld,
         )
     }

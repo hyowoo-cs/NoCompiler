@@ -167,6 +167,34 @@ pub fn lift(mut b: Builder, i: &Insn) -> Lifted {
             }
             b.finish(true)
         }
+        "sdot" | "udot" => {
+            let (Some((d, count, 4)), Some((x, ..)), Some((y, ..))) = (
+                ops.first().and_then(vector),
+                ops.get(1).and_then(vector),
+                ops.get(2).and_then(vector),
+            ) else {
+                return b.unimplemented();
+            };
+            let ext = if i.mnemonic == "sdot" {
+                Op::IntSExt
+            } else {
+                Op::IntZExt
+            };
+            for n in 0..count {
+                let mut acc = lane(d, n, 4);
+                for k in 0..4 {
+                    let xa = b.eval(ext, 4, &[lane(x, 4 * n + k, 1)]);
+                    let ya = b.eval(ext, 4, &[lane(y, 4 * n + k, 1)]);
+                    let p = b.eval(Op::IntMul, 4, &[xa, ya]);
+                    acc = b.eval(Op::IntAdd, 4, &[acc, p]);
+                }
+                b.emit(Op::Copy, Some(lane(d, n, 4)), &[acc]);
+            }
+            if count == 2 {
+                clear_above(&mut b, d, 8);
+            }
+            b.finish(true)
+        }
         "mla" | "mls" => {
             let (Some((d, count, size)), Some((x, ..)), Some((y, ..))) = (
                 ops.first().and_then(vector),

@@ -11,12 +11,15 @@ use crate::search::{Isa, Res, Side};
 use crate::symbolic::term::{LdOp, P};
 use nocompiler_arch::{Flow, Insn};
 use nocompiler_core::{Addr, Arch};
-use nocompiler_ir::lift::aarch64::{flag_c, flag_n, flag_v, flag_z, gpr_offset, lift, sp_offset};
+use nocompiler_ir::lift::aarch64::{
+    flag_c, flag_n, flag_v, flag_z, gpr_offset, lift, sp_offset, vec_offset,
+};
 use nocompiler_ir::op::IrOp;
 use std::collections::BTreeMap;
 
 struct Ins {
-    insn: Insn,
+    /// `None`: not decoded (a stuck step; no control flow of its own)
+    insn: Option<Insn>,
     target: Option<u64>,
     ops: Vec<IrOp>,
 }
@@ -25,9 +28,20 @@ pub(crate) struct A64 {
     code: BTreeMap<u64, Ins>,
 }
 
+/// The slots of the vector registers: Lean's (`vS j i`, Rel/VecDefs.lean), each register as its
+/// two 64-bit halves (the layout slot `vL j` is not used).
+fn v_slot(j: u8, half: u64) -> usize {
+    64 + 17 * j as usize + 1 + half as usize
+}
+
 fn slot_of(off: u64) -> Option<(usize, u64, u8)> {
     if off == sp_offset() {
         return Some((31, off, 8));
+    }
+    if off >= vec_offset(0) && off < vec_offset(31) + 16 {
+        let j = ((off - vec_offset(0)) / 16) as u8;
+        let half = (off - vec_offset(j)) / 8;
+        return Some((v_slot(j, half), vec_offset(j) + 8 * half, 8));
     }
     (0..31u8)
         .find(|&r| {
@@ -69,8 +83,21 @@ impl A64 {
                 .ok_or("function is outside the code image")?;
             for (i, w) in words.iter().enumerate() {
                 let pc = entry + 4 * i as u64;
-                let insn = nocompiler_arch::decode(&Arch::AArch64, &w.to_le_bytes(), Addr(pc))
-                    .ok_or_else(|| format!("decode failed at {pc:#x}"))?;
+                // an instruction the decoder does not know is a stuck step (the Lean check, with
+                // its own decoder, decides the certificate)
+                let Some(insn) =
+                    nocompiler_arch::decode(&Arch::AArch64, &w.to_le_bytes(), Addr(pc))
+                else {
+                    code.insert(
+                        pc,
+                        Ins {
+                            insn: None,
+                            target: None,
+                            ops: vec![],
+                        },
+                    );
+                    continue;
+                };
                 let target = match insn.flow {
                     Flow::Branch(t) | Flow::CondBranch(t) if inside(t.get()) => Some(t.get()),
                     _ => None,
@@ -82,7 +109,14 @@ impl A64 {
                     l.ops.truncate(2);
                 }
                 let ops = if l.complete { l.ops } else { vec![] };
-                code.insert(pc, Ins { insn, target, ops });
+                code.insert(
+                    pc,
+                    Ins {
+                        insn: Some(insn),
+                        target,
+                        ops,
+                    },
+                );
             }
         }
         Ok(A64 { code })
@@ -91,7 +125,7 @@ impl A64 {
 
 impl Isa for A64 {
     fn nslots(&self) -> usize {
-        36
+        64 + 17 * 32
     }
     fn sp(&self) -> usize {
         31
@@ -130,13 +164,14 @@ impl Isa for A64 {
         !self
             .code
             .get(&pc)
-            .is_some_and(|i| matches!(i.insn.flow, Flow::Branch(_)))
+            .and_then(|i| i.insn.as_ref())
+            .is_some_and(|i| matches!(i.flow, Flow::Branch(_)))
     }
     fn latch(&self, h: u64, pc: u64) -> u64 {
-        match self.code.get(&pc) {
+        match self.code.get(&pc).and_then(|i| i.insn.as_ref()) {
             Some(i)
-                if matches!(i.insn.flow, Flow::CondBranch(_))
-                    && i.insn.mnemonic.starts_with("b.")
+                if matches!(i.flow, Flow::CondBranch(_))
+                    && i.mnemonic.starts_with("b.")
                     && h <= pc - 4 =>
             {
                 pc - 4

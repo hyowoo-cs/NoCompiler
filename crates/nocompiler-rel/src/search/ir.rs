@@ -158,6 +158,19 @@ impl St<'_> {
                         None => mask(&self.s.regs[slot], 4),
                     };
                     self.s.set(slot, lo);
+                } else if d + v.size as u64 <= w as u64 {
+                    // a lane inside the slot: the other bytes kept
+                    let bits = 8 * v.size as u32;
+                    let m = if bits >= 64 {
+                        u64::MAX
+                    } else {
+                        (1u64 << bits) - 1
+                    } << (8 * d);
+                    let old = self.s.regs[slot].clone();
+                    let keep = nf(&rop(ROp::And, &old, &lit(!m)));
+                    let new = nf(&sh(ShOp::Slli, &mask(&t, v.size), 8 * d));
+                    self.s.set(slot, nf(&rop(ROp::Or, &keep, &new)));
+                    self.low.remove(&slot);
                 } else {
                     return None;
                 }

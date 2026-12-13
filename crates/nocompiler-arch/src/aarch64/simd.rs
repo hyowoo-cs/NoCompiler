@@ -62,6 +62,26 @@ pub fn decode(w: u32, addr: Addr) -> Option<Insn> {
         return Some(i);
     }
 
+    // SDOT/UDOT (vector): each 32-bit lane of the destination gains the sum of four products
+    // of the byte lanes in it (FEAT_DotProd).
+    if w & 0xBFE0_FC00 == 0x0E80_9400 {
+        let s = if bit(w, 30) == 1 {
+            Lanes::S4
+        } else {
+            Lanes::S2
+        };
+        let b = if bit(w, 30) == 1 {
+            Lanes::B16
+        } else {
+            Lanes::B8
+        };
+        let mut i = ins(addr, if bit(w, 29) == 1 { "udot" } else { "sdot" });
+        i.push(v(bits(w, 4, 0), s));
+        i.push(v(bits(w, 9, 5), b));
+        i.push(v(bits(w, 20, 16), b));
+        return Some(i);
+    }
+
     // Table lookup, and the permutes that share its shape.
     if w & 0xBF20_8C00 == 0x0E00_0000 {
         return table_lookup(w, addr);

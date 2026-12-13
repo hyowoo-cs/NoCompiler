@@ -526,6 +526,18 @@ pub(crate) fn run(
     let dec = Dec::default();
     let mut stats = infer::Stats::default();
     let (x, ok) = infer::infer(&pair, &dec, outs, zone, pre, min, &mut stats);
+    // loop-free: Lean's `infer` has only the base certificate to try, so it is proposed even when
+    // this check (opaque loads, undecoded instructions) does not confirm it; Lean's one check
+    // decides
+    let loop_free = stats.tries == 0 && stats.checks == 1;
+    if loop_free && !ok {
+        return Outcome {
+            cert: Some(x.to_lean()),
+            stats,
+            queries: dec.queries.get(),
+            why: Some("loop-free: the base certificate, not confirmed here (Lean decides)".into()),
+        };
+    }
     let why = if ok {
         None
     } else if stats.tries == 0 && stats.checks == 0 {

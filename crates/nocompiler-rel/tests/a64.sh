@@ -222,6 +222,9 @@ INF=(--fp-trip 1000 --fp-elem 1)
 run accept fp_loop_off.s:dotn fp_vloop.s:dotv --outs "" --approx 1e-9 --fp-out x0 "${INF[@]}"
 run accept fp_loop_off.s:dotnf fp_vloop.s:dotvf --outs "" --fp32 --approx 0.2 --fp-out x0 "${INF[@]}"
 run accept fp_map_off.s:sqadd fp_map_fast.s:sqadd --outs "" --approx 1e-15 --fp-aout x0 "${INF[@]}"
+# a scalar input inside the loop (axpy's a, kept at the cut): within 1e-15, not 1e-17
+run accept fp_map_off.s:axpy fp_map_fast.s:axpy --outs "" --approx 1e-15 --fp-aout x0 --fp-in d0:1 "${INF[@]}"
+run reject fp_map_off.s:axpy fp_map_fast.s:axpy --outs "" --approx 1e-17 --fp-aout x0 --fp-in d0:1 "${INF[@]}"
 # vectorized reductions (fp_vloop.c: a .2d accumulator, two elements per iteration, faddp at the end)
 # against the scalar loop; n even and <= 1000 assumed
 VDOT=(--fp-out x0 --fp-trip x3:1000 --fp-array x1:1 --fp-array x2:1 --fp-lanes 1:2)

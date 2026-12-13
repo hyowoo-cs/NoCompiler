@@ -247,11 +247,11 @@ def newT (dbl : Bool) (θ : Nat → Option Tm) (q : Nat × Nat) : Option Tm :=
   | _ => none
 
 /-- The leaves of a segment from the loop's cut, with their bounds: the accumulators (at most
-    `N · m`), an iteration's elements. -/
+    `N · m`), an iteration's elements, the inputs (kept by the cut, `cutFixed`). -/
 def loopRng (S : AFull) (L : ALoop) (C : Cut) : List (Tm × Rat) :=
   L.as.map (fun a => (accT a, (L.N : Rat) * L.m)) ++ L.bs.map (fun b => (accT b, (L.N : Rat) * L.m)) ++
-    L.arrs.flatMap fun q => (List.range L.u).flatMap fun i =>
-      [(elemAt S C q.2.2.1 i, q.2.1), (elemAt S C q.2.2.2 i, q.2.1)]
+    L.arrs.flatMap (fun q => (List.range L.u).flatMap fun i =>
+      [(elemAt S C q.2.2.1 i, q.2.1), (elemAt S C q.2.2.2 i, q.2.1)]) ++ S.rng
 
 /-- The counter is not 0 (an iteration is left). -/
 def ALoop.live (L : ALoop) : Tm := .br .bne (.var L.c) (.lit 0)
@@ -420,9 +420,9 @@ def mapStatic (S : AFull) (L : ALoop) (C : Cut) : Bool :=
 
 /-- What the loop's invariant needs of its cut: the loop's variables below 64 (so they are 0 at
     the entry, where the invariant holds with no iteration counted), one memory other than the
-    entry's, replaced at each arrival (`mapStatic`), and no other inputs. -/
+    entry's, replaced at each arrival (`mapStatic`). -/
 def loopStatic (S : AFull) (L : ALoop) (C : Cut) : Bool :=
-  C.wf && C.mem != 0 && mapStatic S L C && !C.keepMemL && S.rng.isEmpty &&
+  C.wf && C.mem != 0 && mapStatic S L C && !C.keepMemL &&
     ((L.c, 0) :: (L.as ++ L.bs)).all (fun v => decide (32 ≤ v.1 ∧ v.1 < 64 ∧ v.2 ≤ 2 ∧
       (v.2 = 0 ∨ S.dbl = false))) && decide (0 ≤ L.m) &&
     decide (0 ≤ L.d) && decide (0 < L.u) && regOnly L.n && L.arrs.all (fun q => regOnly q.1) &&
@@ -437,7 +437,7 @@ theorem loopStatic_normed (S : AFull) (L : ALoop) (C : Cut) :
 def cutsOk (X : Cert) (S : AFull) : Bool :=
   match S.loop, X.cuts with
   | none, [] => true
-  | some L, [C] => loopStatic S L C
+  | some L, [C] => loopStatic S L C && S.normed.rng.all (fun p => cutFixed C.vars p.1)
   | _, _ => false
 
 /-- The checker: straight-line segments or one reduction loop, one entry memory, outputs over
@@ -504,7 +504,7 @@ theorem nat_mul_nonneg (k : Nat) {m : Rat} (hm : 0 ≤ m) : 0 ≤ (k : Rat) * m 
   Rat.mul_nonneg (by exact_mod_cast Nat.zero_le k) hm
 
 theorem loopStatic_parts {S : AFull} {L : ALoop} {C : Cut} (h : loopStatic S L C = true) :
-    C.wf = true ∧ C.mem ≠ 0 ∧ mapStatic S L C = true ∧ C.keepMemL = false ∧ S.rng = [] ∧
+    C.wf = true ∧ C.mem ≠ 0 ∧ mapStatic S L C = true ∧ C.keepMemL = false ∧
       (32 ≤ L.c ∧ L.c < 64 ∧ 0 ≤ 2 ∧ (True ∨ S.dbl = false)) ∧
       (∀ a ∈ L.as ++ L.bs, 32 ≤ a.1 ∧ a.1 < 64 ∧ a.2 ≤ 2 ∧ (a.2 = 0 ∨ S.dbl = false)) ∧ 0 ≤ L.m ∧
       0 ≤ L.d ∧ 0 < L.u ∧ regOnly L.n = true ∧ (∀ q ∈ L.arrs, regOnly q.1 = true) ∧
@@ -512,8 +512,8 @@ theorem loopStatic_parts {S : AFull} {L : ALoop} {C : Cut} (h : loopStatic S L C
   simp only [loopStatic, Bool.and_eq_true, bne_iff_ne, ne_eq,
     Bool.not_eq_true', List.isEmpty_iff, List.all_cons, decide_eq_true_eq,
     List.all_eq_true] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hwf, hm⟩, hr⟩, hk⟩, hrng⟩, ⟨hc, hab⟩⟩, hm0⟩, hd0⟩, hu⟩, hn⟩, harr⟩, hnh⟩ := h
-  exact ⟨hwf, hm, hr, hk, hrng, hc, hab, hm0, hd0, hu, hn, harr, hnh⟩
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hwf, hm⟩, hr⟩, hk⟩, ⟨hc, hab⟩⟩, hm0⟩, hd0⟩, hu⟩, hn⟩, harr⟩, hnh⟩ := h
+  exact ⟨hwf, hm, hr, hk, hc, hab, hm0, hd0, hu, hn, harr, hnh⟩
 
 theorem mapStatic_parts {S : AFull} {L : ALoop} {C : Cut} (h : mapStatic S L C = true)
     {p : Tm × Tm} (hp : S.aout = some p) :
@@ -647,7 +647,7 @@ theorem sumV_vars (ρ ρ' : Env) (dbl : Bool) (l : List (Nat × Nat)) (h : ∀ a
 
 theorem LInv_entry {S : AFull} {L : ALoop} {C : Cut} (h : loopStatic S L C = true) (s : Arm64.State) :
     LInv S L C (entryEnv (M := mach) s) := by
-  obtain ⟨-, -, -, -, -, hc, hab, hm, hd, -⟩ := loopStatic_parts h
+  obtain ⟨-, -, -, -, hc, hab, hm, hd, -⟩ := loopStatic_parts h
   have z : ∀ v, 32 ≤ v ∧ v < 64 → (entryEnv (M := mach) s).w v = 0 := fun v hv => by
     simp [entryEnv, Gen.regN, show ¬ v < 32 by omega, show ¬ 64 ≤ v by omega]
   refine ⟨by rw [z _ ⟨hc.1, hc.2.1⟩]; simp, by rw [z _ ⟨hc.1, hc.2.1⟩]; simp,
@@ -674,7 +674,7 @@ theorem LInv_h {S : AFull} {L : ALoop} {C : Cut} {ρ : Env} (h' : Bool → Nat �
 
 theorem MInv_entry {S : AFull} {L : ALoop} {C : Cut} (h : loopStatic S L C = true) (s : Arm64.State) :
     MInv S L C (entryEnv (M := mach) s) := by
-  obtain ⟨-, -, -, -, -, hc, -⟩ := loopStatic_parts h
+  obtain ⟨-, -, -, -, hc, -⟩ := loopStatic_parts h
   intro h0
   have : (entryEnv (M := mach) s).w L.c = 0 := by
     simp [entryEnv, Gen.regN, show ¬ L.c < 32 by omega, show ¬ 64 ≤ L.c by omega]
@@ -683,7 +683,7 @@ theorem MInv_entry {S : AFull} {L : ALoop} {C : Cut} (h : loopStatic S L C = tru
 /-- The map invariant does not read the start registers (`hv`). -/
 theorem MInv_h {S : AFull} {L : ALoop} {C : Cut} {ρ : Env} (h' : Bool → Nat → Word)
     (hs : loopStatic S L C = true) (hI : MInv S L C ρ) : MInv S L C { ρ with h := h' } := by
-  obtain ⟨-, -, hms, -, -, -, -, -, -, -, hn, harr, hnh⟩ := loopStatic_parts hs
+  obtain ⟨-, -, hms, -, -, -, -, -, -, hn, harr, hnh⟩ := loopStatic_parts hs
   have eN : ∀ t, noHv t = true → t.W { ρ with h := h' } = t.W ρ := fun t ht => by
     unfold Tm.W; rw [noHv_eval _ _ ht]
   have eR : ∀ t, regOnly t = true → t.W { ρ with h := h' } = t.W ρ := fun t ht =>
@@ -727,11 +727,16 @@ theorem left_ge {L : ALoop} {ρ : Env} (hmod : (ρ.w L.c).toNat % L.u = 0) (hu :
 
 /-- The leaves' ranges hold at the cut while an iteration is left. -/
 theorem loopRng_ok {S : AFull} {L : ALoop} {C : Cut} {ρ : Env} (hI : LInv S L C ρ) (hm : 0 ≤ L.m)
-    (hu : 0 < L.u) (hc : ρ.w L.c ≠ 0) : RangesOk ρ S.dbl (loopRng S L C) := by
+    (hu : 0 < L.u) (hc : ρ.w L.c ≠ 0) (h0 : RangesOk ρ S.dbl S.rng) :
+    RangesOk ρ S.dbl (loopRng S L C) := by
   obtain ⟨-, hmod, hacc, -, harr⟩ := hI
   have hc0 := left_ge hmod hu hc
   intro p hp
-  simp only [loopRng, List.mem_append, List.mem_map, List.mem_flatMap, List.mem_range,
+  unfold loopRng at hp
+  rw [List.mem_append] at hp
+  rcases hp with hp | hp
+  case inr => exact h0 p hp
+  simp only [List.mem_append, List.mem_map, List.mem_flatMap, List.mem_range,
     List.mem_cons, List.not_mem_nil, or_false] at hp
   rcases hp with (⟨a, ha, rfl⟩ | ⟨b, hb, rfl⟩) | ⟨q, hq, i, hi, rfl | rfl⟩
   · obtain ⟨A, hA, hA'⟩ := hacc a (List.mem_append_left _ ha)
@@ -819,22 +824,22 @@ theorem lanesOf_spec {θ : Nat → Option Tm} {ρ ρ' : Env} {dbl : Bool} (hu : 
 theorem storeOk_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {S : AFull}
     {L : ALoop} {C : Cut} {mR : Nat} {po : Tm × Tm} {P : Path} {ρ : Env} {ML MR : Tm}
     {p : Tm × Tm} (hs : loopStatic S L C = true) (hI : LInv S L C ρ) (hJ : MInv S L C ρ)
-    (hu : ρ.u = fpU) (hP : P.Holds ρ) (hc : ρ.w L.c ≠ 0) (hp : S.aout = some p)
-    (hpo : L.po = some po) (hmr : C.memRight = some mR)
+    (hu : ρ.u = fpU) (h0 : RangesOk ρ S.dbl S.rng) (hP : P.Holds ρ) (hc : ρ.w L.c ≠ 0)
+    (hp : S.aout = some p) (hpo : L.po = some po) (hmr : C.memRight = some mR)
     (hdis : ∀ q ∈ L.arrs, disjOk S.w (L.n.W ρ).toNat (p.1.W ρ) (q.1.W ρ))
     (hnN : (L.n.W ρ).toNat ≤ L.N) (h : storeOk dec S L C mR po P ML MR = true) :
     ∃ vL vR : Word,
       ML.M ρ = writeLE (ρ.m C.mem) (p.1.W ρ + BitVec.ofNat 64 (S.w * L.done ρ)) vL.toNat S.w ∧
       MR.M ρ = writeLE (ρ.m mR) (p.1.W ρ + BitVec.ofNat 64 (S.w * L.done ρ)) vR.toNat S.w ∧
       ∃ a b, valW S.dbl vL = some a ∧ valW S.dbl vR = some b ∧ (a - b).abs ≤ S.eps := by
-  obtain ⟨-, -, hms, -, -, -, -, hm, -, hu0, -⟩ := loopStatic_parts hs
+  obtain ⟨-, -, hms, -, -, -, hm, -, hu0, -⟩ := loopStatic_parts hs
   obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, hwN⟩ := mapStatic_parts hms hp
   have hcpos : 0 < (ρ.w L.c).toNat := by
     have : (ρ.w L.c).toNat ≠ 0 := fun h0 => hc (BitVec.eq_of_toNat_eq (by simpa using h0))
     omega
   obtain ⟨hcn, hq, hmap⟩ := hJ hcpos
   obtain ⟨hpo1, hpo2, hmeq, -⟩ := hmap p po mR hp hpo hmr
-  have hr := loopRng_ok hI hm hu0 hc
+  have hr := loopRng_ok hI hm hu0 hc h0
   have eqs (x y : Tm) (h : eqUnder dec 4 P x y = true) := eqUnder_sound hdec 4 P x y h hP
   have hwn : S.w * (L.n.W ρ).toNat ≤ 2 ^ 64 :=
     Nat.le_of_lt (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ hnN) hwN)
@@ -874,7 +879,7 @@ theorem storeOk_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
 theorem lastOk_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {S : AFull}
     {L : ALoop} {C : Cut} {P : Path} {ρ : Env} {ML MR : Tm} {p : Tm × Tm}
     (hs : loopStatic S L C = true) (hI : LInv S L C ρ) (hJ : MInv S L C ρ) (hu : ρ.u = fpU)
-    (hP : P.Holds ρ) (hp : S.aout = some p)
+    (h0 : RangesOk ρ S.dbl S.rng) (hP : P.Holds ρ) (hp : S.aout = some p)
     (hdis : ∀ q ∈ L.arrs, disjOk S.w (L.n.W ρ).toNat (p.1.W ρ) (q.1.W ρ))
     (hnN : (L.n.W ρ).toNat ≤ L.N) (h : lastOk dec S L C P ML MR = true) :
     (∀ x, ¬ inArr S.w (p.2.W ρ).toNat (p.1.W ρ) x → ML.M ρ x = MR.M ρ x) ∧
@@ -891,7 +896,7 @@ theorem lastOk_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {
   have hcpos : 0 < (ρ.w L.c).toNat := by rw [hc1]; decide
   obtain ⟨hcn, -, hmap⟩ := hJ hcpos
   obtain ⟨-, -, hmeq, hpre⟩ := hmap p po mR hp hpo hmr
-  obtain ⟨vL, vR, eL, eR, hv⟩ := storeOk_sound hdec hs hI hJ hu hP hc hp hpo hmr hdis hnN hst
+  obtain ⟨vL, vR, eL, eR, hv⟩ := storeOk_sound hdec hs hI hJ hu h0 hP hc hp hpo hmr hdis hnN hst
   have hdn : L.done ρ + 1 = (p.2.W ρ).toNat := by
     have e1 : (1 : Word).toNat = 1 := rfl
     rw [hp2]; unfold ALoop.done; rw [hc1] at hcn ⊢; rw [e1] at hcn ⊢; omega
@@ -906,8 +911,8 @@ set_option maxHeartbeats 1000000 in
 theorem loop_preserve {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {S : AFull}
     {L : ALoop} {C : Cut} {cr : List (Nat × Tm)} {σL σR : Side} {P : Path} {ρ : Env}
     {s : Arm64.State} (hs : loopStatic S L C = true) (hI : LInv S L C ρ) (hJ : MInv S L C ρ)
-    (hu : ρ.u = fpU) (hw : ∀ i, i < 32 → ρ.w i = mach.reg s i) (hm0 : ρ.m 0 = mach.mem s)
-    (hpre : L.Pre S.dbl S.w s)
+    (hu : ρ.u = fpU) (h0 : RangesOk ρ S.dbl S.rng) (hw : ∀ i, i < 32 → ρ.w i = mach.reg s i)
+    (hm0 : ρ.m 0 = mach.mem s) (hpre : L.Pre S.dbl S.w s)
     (hdis : ∀ p, S.aout = some p → ∀ q ∈ L.arrs, disjOk S.w (p.2.W (entryEnv (M := mach) s)).toNat
       (p.1.W (entryEnv (M := mach) s)) (q.1.W (entryEnv (M := mach) s)))
     (hP : P.Holds ρ)
@@ -918,7 +923,7 @@ theorem loop_preserve {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
       stepOk dec S L C (pin C cr σL σR) (C.memories σL σR) (C.base σL σR) P) = true) :
     LInv S L C (ρ.cutUsing (pin C cr σL σR) (C.memories σL σR)) ∧
       MInv S L C (ρ.cutUsing (pin C cr σL σR) (C.memories σL σR)) := by
-  obtain ⟨hwf, hmem, hms, hk, -, -, -, hm, hd, hu0, hn, harr, -⟩ := loopStatic_parts hs
+  obtain ⟨hwf, hmem, hms, hk, -, -, hm, hd, hu0, hn, harr, -⟩ := loopStatic_parts hs
   have hμC : C.memories σL σR C.mem = some (C.base σL σR) := memories_mem (mapStatic_ne hms).1 hk
   have hθ32 : ∀ i, i < 32 → pin C cr σL σR i = none := fun i hi => pin_none fun hm' => by
     simp only [Cut.wf, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hwf
@@ -1008,7 +1013,7 @@ theorem loop_preserve {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
         rw [hk1]; push_cast; rfl
       have hdone' : L.done ρ' = L.done ρ + L.u := by
         unfold ALoop.done; rw [wc, hnE', ← hnE, htc']; omega
-      have hR := loopRng_ok hI0 hm hu0 hc
+      have hR := loopRng_ok hI0 hm hu0 hc h0
       -- with an output array: the facts at the cut in the old valuation
       have hdisρ : ∀ p, S.aout = some p → ∀ q ∈ L.arrs,
           disjOk S.w (L.n.W ρ).toNat (p.1.W ρ) (q.1.W ρ) := by
@@ -1034,7 +1039,7 @@ theorem loop_preserve {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
           split at hst'
           · rename_i ML MR hML hMR
             obtain ⟨vL, vR, eL, -, -⟩ :=
-              storeOk_sound hdec hs hI0 hJ hu hP hc hpa hpo hmr (hdisρ p hpa) hnN hst'
+              storeOk_sound hdec hs hI0 hJ hu h0 hP hc hpa hpo hmr (hdisρ p hpa) hnN hst'
             rw [hmv _ _ hML, eL, hy, addr_step]
             rw [hy, addr_step] at hf
             have hwn : S.w * (L.n.W ρ).toNat ≤ 2 ^ 64 :=
@@ -1109,7 +1114,7 @@ theorem loop_preserve {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
         split at hst'
         · rename_i ML MR hML hMR
           obtain ⟨vL, vR, eL, eR, hv⟩ :=
-            storeOk_sound hdec hs hI0 hJ hu hP hc hp hpo hmr (hdisρ p hp) hnN hst'
+            storeOk_sound hdec hs hI0 hJ hu h0 hP hc hp hpo hmr (hdisρ p hp) hnN hst'
           obtain ⟨-, -, hmap⟩ := hJ hcpos
           obtain ⟨hpo1, hpo2, hmeq, hpre'⟩ := hmap p po mR hp hpo hmr
           have hp1' : p.1.W ρ' = p.1.W ρ := by rw [hE' _ hp1, hE _ hp1]
@@ -1131,15 +1136,16 @@ theorem loop_preserve {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
 /-- An output after the loop is within `ε`. -/
 theorem pairOut_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {S : AFull}
     {L : ALoop} {C : Cut} {P : Path} {ρ : Env} {tL tR : Tm} (hs : loopStatic S L C = true)
-    (hI : LInv S L C ρ) (hu : ρ.u = fpU) (hP : P.Holds ρ) (h : pairOut dec S L C P tL tR = true) :
+    (hI : LInv S L C ρ) (hu : ρ.u = fpU) (h0 : RangesOk ρ S.dbl S.rng) (hP : P.Holds ρ)
+    (h : pairOut dec S L C P tL tR = true) :
     ∃ vL vR, valW S.dbl (tL.W ρ) = some vL ∧ valW S.dbl (tR.W ρ) = some vR ∧
       (vL - vR).abs ≤ S.eps := by
-  obtain ⟨-, -, -, -, -, -, -, hm, hd, hu0, -⟩ := loopStatic_parts hs
+  obtain ⟨-, -, -, -, -, -, hm, hd, hu0, -⟩ := loopStatic_parts hs
   unfold pairOut at h
   simp only [Bool.and_eq_true] at h
   obtain ⟨hlive, h⟩ := h
   have hc := live_ne hdec hlive hP
-  have hr := loopRng_ok hI hm hu0 hc
+  have hr := loopRng_ok hI hm hu0 hc h0
   obtain ⟨-, -, -, hAB, -⟩ := hI
   split at h
   · rename_i rL rR iL iR hrL hrR hiL hiR
@@ -1188,8 +1194,15 @@ theorem checkWithF_sound {dec : Path → Tm → Option Bool} (hdec : DecSound de
     · rename_i hx; rw [hx] at hC; cases hC
     · rename_i L C0 hl hx
       rw [hx] at hC; simp at hC; subst hC
-      exact ⟨L, hl, hx, hcuts⟩
+      simp only [Bool.and_eq_true] at hcuts
+      exact ⟨L, hl, hx, hcuts.1⟩
     · cases hcuts
+  -- the inputs' terms, kept by the cut
+  have hfix : ∀ L C, S.loop = some L → X.cuts = [C] → ∀ p ∈ S.normed.rng,
+      cutFixed C.vars p.1 = true := by
+    intro L C hl hx p hp
+    simp only [cutsOk, hl, hx, Bool.and_eq_true, List.all_eq_true] at hcuts
+    exact hcuts.2 p hp
   have hentry : AInv X S s (entryEnv (M := mach) s) := by
     refine ⟨rfl, AFull.normed_ok hrng.1, fun i hi => by simp [entryEnv, Gen.regN, hi], rfl,
       fun L C hl hx => ?_, fun L C hl hx => ?_⟩
@@ -1206,7 +1219,7 @@ theorem checkWithF_sound {dec : Path → Tm → Option Bool} (hdec : DecSound de
       LInv S L C (ρ.cutUsing (pin C cr a b) (C.memories a b)) ∧
         MInv S L C (ρ.cutUsing (pin C cr a b) (C.memories a b)) := by
     intro L C cr a b path ρ hl hx hs hcut hcheck inv hpath
-    obtain ⟨hu, -, hw, hm0, hI, hJ⟩ := inv
+    obtain ⟨hu, hr0, hw, hm0, hI, hJ⟩ := inv
     have hcc := hcheck
     unfold checkCut at hcc
     simp only [Bool.and_eq_true] at hcc
@@ -1217,7 +1230,8 @@ theorem checkWithF_sound {dec : Path → Tm → Option Bool} (hdec : DecSound de
           path) = true := by
       have : S.normed.loop = some L := by simpa [AFull.normed] using hl
       simpa [approxFinal, approxCut, this] using hcut
-    exact loop_preserve hdec' hs (hI L C hl hx) (hJ L C hl hx) hu hw hm0 (hrng.2.1 L hl)
+    exact loop_preserve (S := S.normed) hdec' (by rw [loopStatic_normed]; exact hs) (hI L C hl hx)
+      (hJ L C hl hx) hu hr0 hw hm0 (hrng.2.1 L hl)
       (fun p hp => hrng.2.2 p L hp hl) hpath (pin_isW hvarsC) (cutMemories_isM hMb hMR) hcut'
   exact checkWith_sound_with (M := mach) (Inv := AInv X S s)
     (Observation := ObsEq (obsOf X) S s) sym_sound hdec' hck
@@ -1225,16 +1239,21 @@ theorem checkWithF_sound {dec : Path → Tm → Option Bool} (hdec : DecSound de
     (fun C cr a b path ρ uL uR hC inv hpath hcheck hcut => by
       obtain ⟨L, hl, hx, hs⟩ := hloop C hC
       have hLM' := hLM L C hl hx hs hcut hcheck inv hpath
-      obtain ⟨hu, -, hw, hm0, -, -⟩ := inv
+      obtain ⟨hu, hr0, hw, hm0, -, -⟩ := inv
       have hcc := hcheck
       unfold checkCut at hcc
       simp only [Bool.and_eq_true] at hcc
       obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨_, hvarsC⟩, hMb⟩, hMR⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := hcc
-      obtain ⟨hwf, hmem, hms, -, hrng0, -⟩ := loopStatic_parts hs
+      obtain ⟨hwf, hmem, hms, -, -⟩ := loopStatic_parts hs
       have hn32 : ∀ i, i < 32 → i ∉ C.vars := fun i hi hm => by
         simp only [Cut.wf, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hwf
         have := hwf.1.1.1.1.1.1.1 i hm; omega
-      refine ⟨hu, by simp [AFull.normed, hrng0, RangesOk], fun i hi => ?_, ?_, ?_, ?_⟩
+      have hR0 := rangesOk_cut (ρ := ρ)
+        (ρ' := Gen.startEnv (M := mach) (ρ.cutUsing (pin C cr a b) (C.memories a b)) uL uR)
+        (vs := C.vars) (fun i hi => by simp only [Gen.startEnv, Env.cutUsing, pin_none hi])
+        (by simp only [Gen.startEnv, Env.cutUsing, memories_zero (mapStatic_ne hms).2 hmem]) rfl
+        (hfix L C hl hx) hr0
+      refine ⟨hu, hR0, fun i hi => ?_, ?_, ?_, ?_⟩
       · show (ρ.cutUsing (pin C cr a b) (C.memories a b)).w i = _
         simp only [Env.cutUsing, pin_none (hn32 i hi)]; exact hw i hi
       · show (ρ.cutUsing (pin C cr a b) (C.memories a b)).m 0 = _
@@ -1242,7 +1261,7 @@ theorem checkWithF_sound {dec : Path → Tm → Option Bool} (hdec : DecSound de
       · intro L' C' hl' hx'
         rw [hl] at hl'; cases hl'
         rw [hx] at hx'; cases hx'
-        exact LInv_h _ (loopStatic_parts hs).2.2.2.2.2.2.2.2.2.2.2.2 hLM'.1
+        exact LInv_h _ (loopStatic_parts hs).2.2.2.2.2.2.2.2.2.2.2 hLM'.1
       · intro L' C' hl' hx'
         rw [hl] at hl'; cases hl'
         rw [hx] at hx'; cases hx'
@@ -1270,7 +1289,7 @@ theorem checkWithF_sound {dec : Path → Tm → Option Bool} (hdec : DecSound de
             obtain ⟨L', hl2, -, hs⟩ := hloop C (by rw [hx]; simp)
             rw [hl'] at hl2; cases hl2
             exact pairOut_sound hdec' (S := S.normed) (by rw [loopStatic_normed]; exact hs)
-              (hI L C hl' hx) hu hpath ho
+              (hI L C hl' hx) hu hr hpath ho
           · cases ho
       have hE : ∀ t, regOnly t = true → t.W env = t.W (entryEnv (M := mach) s) := fun t ht =>
         regOnly_W (fun i hi => by rw [ctx.regs i hi]; simp [entryEnv, Gen.regN, hi]) t ht
@@ -1290,7 +1309,7 @@ theorem checkWithF_sound {dec : Path → Tm → Option Bool} (hdec : DecSound de
           have hl' : S.loop = some L := by simpa [AFull.normed] using hl
           obtain ⟨L', hl2, -, hs⟩ := hloop C (by rw [hx]; simp)
           rw [hl'] at hl2; cases hl2
-          obtain ⟨-, -, hms, -, -, -, -, -, -, -, hn, harr, -⟩ := loopStatic_parts hs
+          obtain ⟨-, -, hms, -, -, -, -, -, -, hn, harr, -⟩ := loopStatic_parts hs
           cases hpa : S.aout with
           | none => simp [lastOk, AFull.normed, hpa] at hl0
           | some p =>
@@ -1302,7 +1321,7 @@ theorem checkWithF_sound {dec : Path → Tm → Option Bool} (hdec : DecSound de
               rwa [hE _ hn, hE _ hp1, hE _ (harr q hq)]
             have hnN : (L.n.W env).toNat ≤ L.N := by rw [hE _ hn]; exact (hrng.2.1 L hl').1
             obtain ⟨m1, m2⟩ := lastOk_sound hdec' (S := S.normed) (by rw [loopStatic_normed]; exact hs)
-              (hI L C hl' hx) (hJ L C hl' hx) hu hpath hpa hdisE hnN hl0
+              (hI L C hl' hx) (hJ L C hl' hx) hu hr hpath hpa hdisE hnN hl0
             rw [hp2, hE _ hn, hE _ hp1] at m1 m2
             exact ⟨p, rfl, by rw [hp2]; exact m1, by rw [hp2]; exact m2⟩
         · cases hl0
@@ -1343,7 +1362,7 @@ theorem checkWithF_sound {dec : Path → Tm → Option Bool} (hdec : DecSound de
               obtain ⟨L', hl2, -, hs⟩ := hloop C (by rw [hx]; simp)
               rw [hl'] at hl2; cases hl2
               exact pairOut_sound hdec' (S := S.normed) (by rw [loopStatic_normed]; exact hs)
-                (hI L C hl' hx) hu hpath ho
+                (hI L C hl' hx) hu hr hpath ho
             · cases ho
         obtain ⟨vL, vR, h1, h2, h3⟩ := hO
         change valW S.dbl ((low32 S.dbl _).W env) = _ at h1

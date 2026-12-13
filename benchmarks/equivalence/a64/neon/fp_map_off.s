@@ -59,6 +59,25 @@ fma3f:
 .Lfunc_end2:
 	.size	fma3f, .Lfunc_end2-fma3f
 
+	.globl	axpy
+	.p2align	2
+	.type	axpy,@function
+axpy:
+	cmp	x2, #1
+	b.lt	.LBB3_2
+.LBB3_1:
+	ldr	d1, [x1], #8
+	ldr	d2, [x0]
+	subs	x2, x2, #1
+	fmul	d1, d1, d0
+	fadd	d1, d1, d2
+	str	d1, [x0], #8
+	b.ne	.LBB3_1
+.LBB3_2:
+	ret
+.Lfunc_end3:
+	.size	axpy, .Lfunc_end3-axpy
+
 	.ident	"clang version 15.0.7 (AWS 15.0.7-3.amzn2023.0.4)"
 	.section	".note.GNU-stack","",@progbits
 	.addrsig

@@ -183,6 +183,40 @@ theorem store_hit (m : Mem) (a : Word) (v : Nat) {w : Nat} (hw : w ≤ 8) :
   have := readLE_writeLE_in m a v (k := 0) (n := w) (by omega) hw
   simpa using this
 
+/-! ## Inputs at a cut -/
+
+/-- A term over the entry state that a cut keeps: no variable of `vs` (the cut's), no memory but
+    the entry's, no segment-start register. -/
+def cutFixed (vs : List Nat) : Tm → Bool
+  | .var i => decide (i ∉ vs)
+  | .hv .. => false
+  | .lit _ | .blit _ => true
+  | .mvar j => j == 0
+  | .rop _ a b | .rwop _ a b | .br _ a b | .ld _ a b => cutFixed vs a && cutFixed vs b
+  | .uop _ a | .sh _ a _ | .shw _ a _ | .b2w a | .bnot a => cutFixed vs a
+  | .uf _ a b c | .ite a b c | .st _ a b c => cutFixed vs a && cutFixed vs b && cutFixed vs c
+
+theorem cutFixed_eval {ρ ρ' : Env} {vs : List Nat} (hw : ∀ i, i ∉ vs → ρ'.w i = ρ.w i)
+    (hm : ρ'.m 0 = ρ.m 0) (hu : ρ'.u = ρ.u) : ∀ t, cutFixed vs t = true → t.eval ρ' = t.eval ρ := by
+  intro t
+  induction t with
+  | var i => intro h; simp only [cutFixed, decide_eq_true_eq] at h; simp [Tm.eval, hw i h]
+  | hv => intro h; simp [cutFixed] at h
+  | mvar j => intro h; simp only [cutFixed, beq_iff_eq] at h; subst h; simp [Tm.eval, hm]
+  | uf k a b c iha ihb ihc =>
+    intro h; simp only [cutFixed, Bool.and_eq_true] at h
+    simp only [Tm.eval, iha h.1.1, ihb h.1.2, ihc h.2, hu]
+  | _ => intro h; simp_all [cutFixed, Tm.eval, ← Tm.eval_W, ← Tm.eval_B, ← Tm.eval_M]
+
+/-- The inputs' ranges hold at a cut that keeps their terms. -/
+theorem rangesOk_cut {ρ ρ' : Env} {dbl : Bool} {rng : List (Tm × Rat)} {vs : List Nat}
+    (hw : ∀ i, i ∉ vs → ρ'.w i = ρ.w i) (hm : ρ'.m 0 = ρ.m 0) (hu : ρ'.u = ρ.u)
+    (hf : ∀ p ∈ rng, cutFixed vs p.1 = true) (h : RangesOk ρ dbl rng) : RangesOk ρ' dbl rng := by
+  intro p hp
+  have e : p.1.W ρ' = p.1.W ρ := by
+    show (p.1.eval ρ').W = (p.1.eval ρ).W; rw [cutFixed_eval hw hm hu p.1 (hf p hp)]
+  rw [e]; exact h p hp
+
 /-! ## Floats in memory -/
 
 /-- A finite float of magnitude at most `X` at address `x`. -/

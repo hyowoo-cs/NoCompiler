@@ -128,13 +128,20 @@ def approxLoop (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (S : ASp
   let slot := 64 + 17 * R.acc + 1
   let xl : List (Nat × Tm) := as.zipIdx.map fun (a, i) => (slot + i, Tm.var a)
   let xr : List (Nat × Tm) := bs.zipIdx.map fun (b, i) => (slot + i, Tm.var b)
+  -- a floating-point input in a vector register (`ASpec.rng`), kept through the loop: bound to its
+  -- entry value on both sides (the cut's check proves it unchanged)
+  let keep : List (Nat × Tm) := S.rng.filterMap fun p => match p.1 with
+    | .var k => if 64 ≤ k && !(xl ++ xr).any (·.1 == k) then some (k, .var k) else none
+    | _ => none
   let live : Tm := .br .bne (.var c) (.lit 0)
   let par : List Tm :=
     if u = 1 then [] else [.br .beq (.rop .and (.var c) (.lit (BitVec.ofNat 64 (u - 1)))) (.lit 0)]
   let C' : Cut := if isMap then
-      { C with memRight := some (C.mem + 1), keepMemR := false, facts := C.facts ++ [live] }
+      { C with memRight := some (C.mem + 1), keepMemR := false, xregsL := C.xregsL ++ keep,
+               xregsR := C.xregsR ++ keep, facts := C.facts ++ [live] }
     else { C with
-      vars := C.vars ++ as ++ bs, xregsL := xl, xregsR := xr, facts := C.facts ++ [live] ++ par }
+      vars := C.vars ++ as ++ bs, xregsL := xl ++ keep, xregsR := xr ++ keep,
+      facts := C.facts ++ [live] ++ par }
   let X' : Cert := { X with cuts := [C'] }
   let H0 : AHint := { ptrs := ptrs, c := c, as := items as R.lanesL, bs := items bs R.lanesR, u := u,
                       m := 0, d := 0, po := po }

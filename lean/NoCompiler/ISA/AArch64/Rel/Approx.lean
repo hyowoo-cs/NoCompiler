@@ -12,7 +12,10 @@ outside the outputs included, stays bit-exact.
 
 `checkA`: the relational checker with an approximate return check (`approxFinal`): the outputs by
 `approxOk` (ApproxInfer.lean), the rest of memory by `memEqX` (`memEq` that also lets a store
-inside an output differ). `checkA_sound`: an accepted certificate proves `ApproxEquiv`.
+inside an output differ). `checkA_sound`: an accepted certificate proves `ApproxEquiv`. The
+specification (`ASpec`: outputs, `eps`, input ranges, the loop's trip bound and arrays) is apart
+from the proof's hints (`AHint`: the loop's cut variables and growths), which `combine` fills in
+for the checker (`AFull`); `ASpec.Pre` reads only the specification.
 Straight-line code, or one reduction loop (`ALoop`: the trip count assumed at most `N`; the
 invariant `LInv` bounds the accumulators and their difference by the iterations done); one entry
 memory.
@@ -22,10 +25,10 @@ open NoCompiler.Rel NoCompiler.Rel.Gen NoCompiler.FP Arm64
 open NoCompiler.ISA.AArch64 (preservedRegs)
 open NoCompiler.ISA.AArch64.Rel (mach isa Obs obsOf RelEntry sym_sound)
 
-/-- A reduction loop (one cut, at its head): a counter of the elements left, counting down to 0,
-    accumulators on each side (vector register lanes, bound at the cut: one, or a lane per
-    element of an iteration), and arrays read `u` elements per iteration. The trip count is
-    bounded by `N` and a multiple of `u` (assumed); the error bound grows with it. -/
+/-- A reduction loop as the checker sees it (one cut, at its head; `combine`): the specified trip
+    count and arrays (`ALoopSpec`) with the hints (`AHint`): a counter of the elements left,
+    counting down to 0, accumulators on each side (vector register lanes, bound at the cut: one,
+    or a lane per element of an iteration), arrays read `u` elements per iteration. -/
 structure ALoop where
   /-- The bound on the trip count. -/
   N : Nat
@@ -45,8 +48,9 @@ structure ALoop where
   m : Rat
   d : Rat
 
-/-- What is approximate, and how much. -/
-structure ASpec where
+/-- The checker's form: the specification (`ASpec`) with the loop's hints (`AHint`) filled in
+    (`combine`). -/
+structure AFull where
   dbl : Bool
   /-- Inputs: a term over the entry state (`var r`: register `r`, `var (vS j 0)`: the low lane
       of vector register `j`, loads from `mvar 0`) and a bound on its magnitude. -/
@@ -57,7 +61,7 @@ structure ASpec where
   loop : Option ALoop := none
 
 /-- An output's width in bytes. -/
-def ASpec.w (S : ASpec) : Nat := if S.dbl then 8 else 4
+def AFull.w (S : AFull) : Nat := if S.dbl then 8 else 4
 
 /-- A finite float of magnitude at most `X` at address `x`. -/
 def finAt (dbl : Bool) (w : Nat) (M : Mem) (x : Word) (X : Rat) : Prop :=
@@ -71,16 +75,16 @@ def ALoop.Pre (L : ALoop) (dbl : Bool) (w : Nat) (s : Arm64.State) : Prop :=
       finAt dbl w (mach.mem s) (q.1.W (entryEnv (M := mach) s) + BitVec.ofNat 64 (w * i)) q.2.1
 
 /-- The input precondition, on the entry state. -/
-def ASpec.Pre (S : ASpec) (s : Arm64.State) : Prop :=
+def AFull.Pre (S : AFull) (s : Arm64.State) : Prop :=
   RangesOk (entryEnv (M := mach) s) S.dbl S.rng ∧ ∀ L, S.loop = some L → L.Pre S.dbl S.w s
 
 /-- The value an output holds in a final state. -/
-def outVal (S : ASpec) (s0 s : Arm64.State) (A : Tm) : Option Rat :=
+def outVal (S : AFull) (s0 s : Arm64.State) (A : Tm) : Option Rat :=
   valW S.dbl (BitVec.ofNat 64 (readLE (NoCompiler.ISA.AArch64.mem s) (A.W (entryEnv (M := mach) s0)) S.w))
 
 /-- The observation: `Obs.Eq` with the memory comparison exempting the outputs, and the outputs
     finite and within `eps`. -/
-def ObsEq (o : Obs) (S : ASpec) (s0 sL sR : Arm64.State) : Prop :=
+def ObsEq (o : Obs) (S : AFull) (s0 sL sR : Arm64.State) : Prop :=
   sL.pc = sR.pc ∧ sL.status = sR.status ∧
     (∀ r ∈ o.outs ++ preservedRegs, NoCompiler.ISA.AArch64.reg sL r = NoCompiler.ISA.AArch64.reg sR r) ∧
     (∀ x, ¬ (Spec.stackRegion s0 o.zone).mem x →
@@ -89,8 +93,8 @@ def ObsEq (o : Obs) (S : ASpec) (s0 sL sR : Arm64.State) : Prop :=
     (∀ A ∈ S.outs, ∃ vL vR, outVal S s0 sL A = some vL ∧ outVal S s0 sR A = some vR ∧
       (vL - vR).abs ≤ S.eps)
 
-def ApproxEquiv (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word)
-    (pre : Arm64.State → Prop) (o : Obs) (S : ASpec) : Prop :=
+def ApproxEquivF (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word)
+    (pre : Arm64.State → Prop) (o : Obs) (S : AFull) : Prop :=
   Core.PartialEquiv (NoCompiler.ISA.AArch64.Step cL Perm.top) (NoCompiler.ISA.AArch64.InD DL)
     (NoCompiler.ISA.AArch64.Step cR Perm.top) (NoCompiler.ISA.AArch64.InD DR)
     (fun s => s) (fun s => s.setPC eR) (fun s => s.pc = eL ∧ RelEntry DL DR s ∧ pre s ∧ S.Pre s)
@@ -144,7 +148,7 @@ theorem inside_sound (ρ : Env) {A b : Tm} {w w' : Nat} (h : inside A w b w' = t
   · cases h
 
 /-- `memEq` (outside the zone) that also passes a store inside an output. -/
-def memEqX (eq : Tm → Tm → Bool) (z : Nat) (S : ASpec) (ML MR : Tm) : Bool :=
+def memEqX (eq : Tm → Tm → Bool) (z : Nat) (S : AFull) (ML MR : Tm) : Bool :=
   ML == MR ||
     (Rel.base ML == Rel.base MR &&
       (stores ML ++ stores MR).all fun p =>
@@ -153,7 +157,7 @@ def memEqX (eq : Tm → Tm → Bool) (z : Nat) (S : ASpec) (ML MR : Tm) : Bool :
           (List.range p.2).all fun i => eq (byteAt ML p.1 i) (byteAt MR p.1 i))
 
 theorem memEqX_sound (ρ : Env) {eq : Tm → Tm → Bool} (heq : ∀ a b, eq a b = true → a.W ρ = b.W ρ)
-    {z : Nat} {S : ASpec} {ML MR : Tm} (h : memEqX eq z S ML MR = true) (x : Word)
+    {z : Nat} {S : AFull} {ML MR : Tm} (h : memEqX eq z S ML MR = true) (x : Word)
     (hz : ¬ (zoneRegion (ρ.w isa.sp) z).mem x) (ho : ∀ A ∈ S.outs, S.w ≤ (x - A.W ρ).toNat) :
     ML.M ρ x = MR.M ρ x := by
   unfold memEqX at h
@@ -166,7 +170,7 @@ theorem memEqX_sound (ρ : Env) {eq : Tm → Tm → Bool} (heq : ∀ a b, eq a b
       simp only [Bool.or_eq_true, List.all_eq_true, List.mem_range, List.any_eq_true] at this
       rcases this with ((hzn | ⟨A, hA, hins⟩) | hw) | hbytes
       · exact absurd (inZone_sound isa ρ hzn hlt) hz
-      · have hw8 : S.w ≤ 8 := by unfold ASpec.w; split <;> omega
+      · have hw8 : S.w ≤ 8 := by unfold AFull.w; split <;> omega
         exact absurd (inside_sound ρ hins hlt hw8) (Nat.not_lt.2 (ho A hA))
       · have := wordEq_byte ρ heq hw _ hlt
         rwa [add_ofNat_sub] at this
@@ -192,15 +196,15 @@ theorem proves_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {
   exact this
 
 /-- The element a pointer variable points at, in the cut's memory. -/
-def ldAt (S : ASpec) (C : Cut) (p : Tm) : Tm := nf (.ld (ldOfWidth S.w) (.mvar C.mem) p)
+def ldAt (S : AFull) (C : Cut) (p : Tm) : Tm := nf (.ld (ldOfWidth S.w) (.mvar C.mem) p)
 
 /-- The `i`-th element from a pointer. -/
-def elemAt (S : ASpec) (C : Cut) (p : Tm) (i : Nat) : Tm :=
+def elemAt (S : AFull) (C : Cut) (p : Tm) (i : Nat) : Tm :=
   if i = 0 then ldAt S C p else ldAt S C (.rop .add p (.lit (BitVec.ofNat 64 (S.w * i))))
 
 /-- The leaves of a segment from the loop's cut, with their bounds: the accumulators (at most
     `N · m`), an iteration's elements. -/
-def loopRng (S : ASpec) (L : ALoop) (C : Cut) : List (Tm × Rat) :=
+def loopRng (S : AFull) (L : ALoop) (C : Cut) : List (Tm × Rat) :=
   L.as.map (fun a => (.var a, (L.N : Rat) * L.m)) ++ L.bs.map (fun b => (.var b, (L.N : Rat) * L.m)) ++
     L.arrs.flatMap fun q => (List.range L.u).flatMap fun i =>
       [(elemAt S C q.2.2.1 i, q.2.1), (elemAt S C q.2.2.2 i, q.2.1)]
@@ -227,7 +231,7 @@ def initOk (dec : Path → Tm → Option Bool) (L : ALoop) (θ μ : Nat → Opti
 /-- One iteration from the cut back to it: the counter down by `u` (from a nonzero value), the
     pointers up by `u` elements, the memory unchanged, each accumulator moved by at most `u · m`
     and the sums' difference by at most `u · d` (`lanesB_sound`). -/
-def stepOk (dec : Path → Tm → Option Bool) (S : ASpec) (L : ALoop) (C : Cut)
+def stepOk (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : Cut)
     (θ μ : Nat → Option Tm) (base : Tm) (P : Path) : Bool :=
   let R := loopRng S L C
   match θ L.c with
@@ -250,7 +254,7 @@ def stepOk (dec : Path → Tm → Option Bool) (S : ASpec) (L : ALoop) (C : Cut)
   | none => false
 
 /-- The approximate cut check. -/
-def approxCut (dec : Path → Tm → Option Bool) (S : ASpec) (C : Cut) (cr : List (Nat × Tm))
+def approxCut (dec : Path → Tm → Option Bool) (S : AFull) (C : Cut) (cr : List (Nat × Tm))
     (σL σR : Side) (P : Path) : Bool :=
   match S.loop with
   | some L =>
@@ -260,7 +264,7 @@ def approxCut (dec : Path → Tm → Option Bool) (S : ASpec) (C : Cut) (cr : Li
 
 /-- An output after the loop: the accumulators' sums' difference (at most `N · d`) and the two
     inferred errors within `ε`. -/
-def pairOut (dec : Path → Tm → Option Bool) (S : ASpec) (L : ALoop) (C : Cut) (P : Path)
+def pairOut (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : Cut) (P : Path)
     (tL tR : Tm) : Bool :=
   let R := loopRng S L C
   proves dec P L.live &&
@@ -271,14 +275,14 @@ def pairOut (dec : Path → Tm → Option Bool) (S : ASpec) (L : ALoop) (C : Cut
     | _, _, _, _ => false
 
 /-- An output: within `ε` from the inputs' ranges, or after the loop. -/
-def outOk (dec : Path → Tm → Option Bool) (X : Cert) (S : ASpec) (P : Path) (tL tR : Tm) : Bool :=
+def outOk (dec : Path → Tm → Option Bool) (X : Cert) (S : AFull) (P : Path) (tL tR : Tm) : Bool :=
   approxOk S.rng S.dbl S.eps tL tR ||
     match S.loop, X.cuts with
     | some L, [C] => pairOut dec S L C P tL tR
     | _, _ => false
 
 /-- The approximate return check. -/
-def approxFinal (dec : Path → Tm → Option Bool) (X : Cert) (S : ASpec) : SegmentChecks where
+def approxFinal (dec : Path → Tm → Option Bool) (X : Cert) (S : AFull) : SegmentChecks where
   cut := approxCut dec S
   final := fun L R P =>
     isa.cutOk L R &&
@@ -289,11 +293,11 @@ def approxFinal (dec : Path → Tm → Option Bool) (X : Cert) (S : ASpec) : Seg
             (low32 S.dbl (nf (.ld (ldOfWidth S.w) R.mem A)))))
 
 /-- The inputs in the checker's canonical form (the terms the symbolic states hold). -/
-def ASpec.normed (S : ASpec) : ASpec := { S with rng := S.rng.map fun p => (norm p.1, p.2) }
+def AFull.normed (S : AFull) : AFull := { S with rng := S.rng.map fun p => (norm p.1, p.2) }
 
-theorem ASpec.normed_ok {ρ : Env} {S : ASpec} (h : RangesOk ρ S.dbl S.rng) : RangesOk ρ S.dbl S.normed.rng := by
+theorem AFull.normed_ok {ρ : Env} {S : AFull} (h : RangesOk ρ S.dbl S.rng) : RangesOk ρ S.dbl S.normed.rng := by
   intro p hp
-  simp only [ASpec.normed, List.mem_map] at hp
+  simp only [AFull.normed, List.mem_map] at hp
   obtain ⟨q, hq, rfl⟩ := hp
   obtain ⟨v, hv, hb⟩ := h q hq
   exact ⟨v, by rw [norm_W]; exact hv, hb⟩
@@ -301,14 +305,14 @@ theorem ASpec.normed_ok {ρ : Env} {S : ASpec} (h : RangesOk ρ S.dbl S.rng) : R
 /-- What the loop's invariant needs of its cut: the loop's variables below 64 (so they are 0 at
     the entry, where the invariant holds with no iteration counted), one memory other than the
     entry's, replaced at each arrival, and no other inputs. -/
-def loopStatic (S : ASpec) (L : ALoop) (C : Cut) : Bool :=
+def loopStatic (S : AFull) (L : ALoop) (C : Cut) : Bool :=
   C.wf && C.mem != 0 && C.memRight.isNone && !C.keepMemL && S.rng.isEmpty &&
     (L.c :: (L.as ++ L.bs)).all (fun v => decide (32 ≤ v ∧ v < 64)) && decide (0 ≤ L.m) &&
     decide (0 ≤ L.d) && decide (0 < L.u) && regOnly L.n && L.arrs.all (fun q => regOnly q.1) &&
     L.arrs.all (fun q => noHv q.2.2.1 && noHv q.2.2.2)
 
 /-- Straight-line code (no cuts), or one reduction loop (`ALoop`). -/
-def cutsOk (X : Cert) (S : ASpec) : Bool :=
+def cutsOk (X : Cert) (S : AFull) : Bool :=
   match S.loop, X.cuts with
   | none, [] => true
   | some L, [C] => loopStatic S L C
@@ -316,33 +320,25 @@ def cutsOk (X : Cert) (S : ASpec) : Bool :=
 
 /-- The checker: straight-line segments or one reduction loop, one entry memory, outputs over
     the entry registers. -/
-def checkWithA (dec : Path → Tm → Option Bool) (cL : Code) (DL : Dom) (eL : Word) (cR : Code)
-    (DR : Dom) (eR : Word) (X : Cert) (S : ASpec) : Bool :=
+def checkWithF (dec : Path → Tm → Option Bool) (cL : Code) (DL : Dom) (eL : Word) (cR : Code)
+    (DR : Dom) (eR : Word) (X : Cert) (S : AFull) : Bool :=
   cutsOk X S && X.entryMemR == 0 && S.outs.all regOnly &&
     checkWithChecks isa (decLem X.lemmas dec) (approxFinal (decLem X.lemmas dec) X S.normed) (fun _ _ p => p)
       cL DL cR DR X (entrySide eL) (X.rightEntry eR)
 
-def checkA (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) (X : Cert)
-    (S : ASpec) : Bool :=
-  checkWithA (decArithWith (refutesT X.table X.search)) cL DL eL cR DR eR X S
-
-def checkAV (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) (X : Cert)
-    (S : ASpec) : Bool :=
-  checkWithA (decArithWith (refutesV X.table)) cL DL eL cR DR eR X S
-
 /-! ## Soundness -/
 
-theorem ld_out_W (ρ : Env) (S : ASpec) (Mt A : Tm) :
+theorem ld_out_W (ρ : Env) (S : AFull) (Mt A : Tm) :
     (nf (.ld (ldOfWidth S.w) Mt A)).W ρ = BitVec.ofNat 64 (readLE (Mt.M ρ) (A.W ρ) S.w) := by
   rw [nf_W]
-  exact ld_width_W ρ Mt A (by unfold ASpec.w; split <;> rfl)
+  exact ld_width_W ρ Mt A (by unfold AFull.w; split <;> rfl)
 
 /-! ### The loop's invariant -/
 
 /-- At the loop's cut, with `c` elements left (`k = N - c` counted): each accumulator finite
     with magnitude at most `k · m`, the sums' difference at most `k · d`; the `c` elements left of
     each array finite and bounded. -/
-def LInv (S : ASpec) (L : ALoop) (C : Cut) (env : Env) : Prop :=
+def LInv (S : AFull) (L : ALoop) (C : Cut) (env : Env) : Prop :=
   (env.w L.c).toNat ≤ L.N ∧ (env.w L.c).toNat % L.u = 0 ∧
     (∀ a ∈ L.as ++ L.bs, ∃ A, valW S.dbl (env.w a) = some A ∧
       A.abs ≤ ((L.N - (env.w L.c).toNat : Nat) : Rat) * L.m) ∧
@@ -353,7 +349,7 @@ def LInv (S : ASpec) (L : ALoop) (C : Cut) (env : Env) : Prop :=
       finAt S.dbl S.w (env.m C.mem) (q.2.2.2.W env + BitVec.ofNat 64 (S.w * i)) q.2.1
 
 /-- What the proof keeps about each segment's valuation. -/
-def AInv (X : Cert) (S : ASpec) (s : Arm64.State) (env : Env) : Prop :=
+def AInv (X : Cert) (S : AFull) (s : Arm64.State) (env : Env) : Prop :=
   env.u = fpU ∧ RangesOk env S.dbl S.normed.rng ∧ (∀ i, i < 32 → env.w i = mach.reg s i) ∧
     env.m 0 = mach.mem s ∧ ∀ L C, S.loop = some L → X.cuts = [C] → LInv S L C env
 
@@ -365,7 +361,7 @@ theorem nat_sub_le_rat (N c : Nat) {m : Rat} (hm : 0 ≤ m) : ((N - c : Nat) : R
 theorem nat_mul_nonneg (k : Nat) {m : Rat} (hm : 0 ≤ m) : 0 ≤ (k : Rat) * m :=
   Rat.mul_nonneg (by exact_mod_cast Nat.zero_le k) hm
 
-theorem loopStatic_parts {S : ASpec} {L : ALoop} {C : Cut} (h : loopStatic S L C = true) :
+theorem loopStatic_parts {S : AFull} {L : ALoop} {C : Cut} (h : loopStatic S L C = true) :
     C.wf = true ∧ C.mem ≠ 0 ∧ C.memRight = none ∧ C.keepMemL = false ∧ S.rng = [] ∧
       (32 ≤ L.c ∧ L.c < 64) ∧ (∀ a ∈ L.as ++ L.bs, 32 ≤ a ∧ a < 64) ∧ 0 ≤ L.m ∧
       0 ≤ L.d ∧ 0 < L.u ∧ regOnly L.n = true ∧ (∀ q ∈ L.arrs, regOnly q.1 = true) ∧
@@ -398,7 +394,7 @@ theorem sumV_vars (ρ ρ' : Env) (dbl : Bool) (l : List Nat) (h : ∀ a ∈ l, �
     simp only [List.map_cons, sumV, List.foldr] at ih' ⊢
     rw [ih', leafV_var, leafV_var, h a List.mem_cons_self]
 
-theorem LInv_entry {S : ASpec} {L : ALoop} {C : Cut} (h : loopStatic S L C = true) (s : Arm64.State) :
+theorem LInv_entry {S : AFull} {L : ALoop} {C : Cut} (h : loopStatic S L C = true) (s : Arm64.State) :
     LInv S L C (entryEnv (M := mach) s) := by
   obtain ⟨-, -, -, -, -, hc, hab, hm, hd, -⟩ := loopStatic_parts h
   have z : ∀ v, 32 ≤ v ∧ v < 64 → (entryEnv (M := mach) s).w v = 0 := fun v hv => by
@@ -411,7 +407,7 @@ theorem LInv_entry {S : ASpec} {L : ALoop} {C : Cut} (h : loopStatic S L C = tru
   exact Rat.le_trans (show ((0:Rat) - 0).abs ≤ 0 by rw [Rat.sub_self]; decide) (nat_mul_nonneg _ hd)
 
 /-- The invariant does not read the start registers (`hv`). -/
-theorem LInv_h {S : ASpec} {L : ALoop} {C : Cut} {ρ : Env} (h' : Bool → Nat → Word)
+theorem LInv_h {S : AFull} {L : ALoop} {C : Cut} {ρ : Env} (h' : Bool → Nat → Word)
     (hn : ∀ q ∈ L.arrs, noHv q.2.2.1 = true ∧ noHv q.2.2.2 = true) (hI : LInv S L C ρ) :
     LInv S L C { ρ with h := h' } := by
   obtain ⟨h1, h0, h2, h3, h4⟩ := hI
@@ -424,11 +420,11 @@ theorem LInv_h {S : ASpec} {L : ALoop} {C : Cut} {ρ : Env} (h' : Bool → Nat �
     unfold Tm.W; rw [noHv_eval _ _ (hn q hq).2]
   rw [e1, e2]; exact h4 q hq i hi
 
-theorem ldAt_W (ρ : Env) (S : ASpec) (C : Cut) (p : Tm) :
+theorem ldAt_W (ρ : Env) (S : AFull) (C : Cut) (p : Tm) :
     (ldAt S C p).W ρ = BitVec.ofNat 64 (readLE (ρ.m C.mem) (p.W ρ) S.w) :=
   ld_out_W ρ S (.mvar C.mem) p
 
-theorem elemAt_W (ρ : Env) (S : ASpec) (C : Cut) (p : Tm) (i : Nat) :
+theorem elemAt_W (ρ : Env) (S : AFull) (C : Cut) (p : Tm) (i : Nat) :
     (elemAt S C p i).W ρ = BitVec.ofNat 64 (readLE (ρ.m C.mem) (p.W ρ + BitVec.ofNat 64 (S.w * i)) S.w) := by
   unfold elemAt
   split
@@ -452,7 +448,7 @@ theorem left_ge {L : ALoop} {ρ : Env} (hmod : (ρ.w L.c).toNat % L.u = 0) (hu :
   exact Nat.le_of_dvd (by omega) (Nat.dvd_of_mod_eq_zero hmod)
 
 /-- The leaves' ranges hold at the cut while an iteration is left. -/
-theorem loopRng_ok {S : ASpec} {L : ALoop} {C : Cut} {ρ : Env} (hI : LInv S L C ρ) (hm : 0 ≤ L.m)
+theorem loopRng_ok {S : AFull} {L : ALoop} {C : Cut} {ρ : Env} (hI : LInv S L C ρ) (hm : 0 ≤ L.m)
     (hu : 0 < L.u) (hc : ρ.w L.c ≠ 0) : RangesOk ρ S.dbl (loopRng S L C) := by
   obtain ⟨-, hmod, hacc, -, harr⟩ := hI
   have hc0 := left_ge hmod hu hc
@@ -537,7 +533,7 @@ theorem lanesOf_spec {θ : Nat → Option Tm} {ρ ρ' : Env} {dbl : Bool}
 
 set_option maxHeartbeats 1000000 in
 /-- The invariant at an arrival at the loop's cut. -/
-theorem loop_preserve {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {S : ASpec}
+theorem loop_preserve {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {S : AFull}
     {L : ALoop} {C : Cut} {cr : List (Nat × Tm)} {σL σR : Side} {P : Path} {ρ : Env}
     {s : Arm64.State} (hs : loopStatic S L C = true) (hI : LInv S L C ρ) (hu : ρ.u = fpU)
     (hw : ∀ i, i < 32 → ρ.w i = mach.reg s i) (hm0 : ρ.m 0 = mach.mem s)
@@ -656,7 +652,7 @@ theorem loop_preserve {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
     · cases hst
 
 /-- An output after the loop is within `ε`. -/
-theorem pairOut_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {S : ASpec}
+theorem pairOut_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {S : AFull}
     {L : ALoop} {C : Cut} {P : Path} {ρ : Env} {tL tR : Tm} (hs : loopStatic S L C = true)
     (hI : LInv S L C ρ) (hu : ρ.u = fpU) (hP : P.Holds ρ) (h : pairOut dec S L C P tL tR = true) :
     ∃ vL vR, valW S.dbl (tL.W ρ) = some vL ∧ valW S.dbl (tR.W ρ) = some vR ∧
@@ -677,12 +673,12 @@ theorem pairOut_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
     exact ⟨vL, vR, hvL, hvR, by grind⟩
   · cases h
 
-theorem checkWithA_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {cL cR : Code}
-    {DL DR : Dom} {eL eR : Word} {X : Cert} {S : ASpec}
-    (h : checkWithA dec cL DL eL cR DR eR X S = true) :
-    ApproxEquiv cL DL eL cR DR eR (Rel.Pre X) (obsOf X) S := by
+theorem checkWithF_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {cL cR : Code}
+    {DL DR : Dom} {eL eR : Word} {X : Cert} {S : AFull}
+    (h : checkWithF dec cL DL eL cR DR eR X S = true) :
+    ApproxEquivF cL DL eL cR DR eR (Rel.Pre X) (obsOf X) S := by
   intro s sL sR ⟨hpc, hent, hpre, hrng⟩ hrL hrR
-  unfold checkWithA at h
+  unfold checkWithF at h
   simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
   obtain ⟨⟨⟨hcuts, hmemR⟩, hreg⟩, hck⟩ := h
   have hdec' := decLem_sound (ls := X.lemmas) hdec
@@ -716,7 +712,7 @@ theorem checkWithA_sound {dec : Path → Tm → Option Bool} (hdec : DecSound de
       exact ⟨L, hl, hx, hcuts⟩
     · cases hcuts
   have hentry : AInv X S s (entryEnv (M := mach) s) := by
-    refine ⟨rfl, ASpec.normed_ok hrng.1, fun i hi => by simp [entryEnv, Gen.regN, hi], rfl, ?_⟩
+    refine ⟨rfl, AFull.normed_ok hrng.1, fun i hi => by simp [entryEnv, Gen.regN, hi], rfl, ?_⟩
     intro L C hl hx
     obtain ⟨L', hl', hx', hs⟩ := hloop C (by rw [hx]; simp)
     rw [hl] at hl'; cases hl'
@@ -735,7 +731,7 @@ theorem checkWithA_sound {dec : Path → Tm → Option Bool} (hdec : DecSound de
       have hn32 : ∀ i, i < 32 → i ∉ C.vars := fun i hi hm => by
         simp only [Cut.wf, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hwf
         have := hwf.1.1.1.1.1.1.1 i hm; omega
-      refine ⟨hu, by simp [ASpec.normed, hrng0, RangesOk], fun i hi => ?_, ?_, ?_⟩
+      refine ⟨hu, by simp [AFull.normed, hrng0, RangesOk], fun i hi => ?_, ?_, ?_⟩
       · show (ρ.cutUsing (pin C cr a b) (C.memories a b)).w i = _
         simp only [Env.cutUsing, pin_none (hn32 i hi)]; exact hw i hi
       · show (ρ.cutUsing (pin C cr a b) (C.memories a b)).m 0 = _
@@ -746,7 +742,7 @@ theorem checkWithA_sound {dec : Path → Tm → Option Bool} (hdec : DecSound de
         have hcut' : (initOk (decLem X.lemmas dec) L (pin C cr a b) (C.memories a b) (C.base a b) path ||
             stepOk (decLem X.lemmas dec) S.normed L C (pin C cr a b) (C.memories a b) (C.base a b)
               path) = true := by
-          simpa [approxFinal, approxCut, ASpec.normed, hl] using hcut
+          simpa [approxFinal, approxCut, AFull.normed, hl] using hcut
         exact LInv_h _ (loopStatic_parts hs).2.2.2.2.2.2.2.2.2.2.2.2
           (loop_preserve hdec' hs (hI L C hl hx) hu hw hm0 (hrng.2 L hl) hpath (pin_isW hvarsC)
             (cutMemories_isM hMb hMR) hcut'))
@@ -789,10 +785,10 @@ theorem checkWithA_sound {dec : Path → Tm → Option Bool} (hdec : DecSound de
           · exact approxOk_sound hr hu ho
           · split at ho
             · rename_i L C hl hx
-              have hl' : S.loop = some L := by simpa [ASpec.normed] using hl
+              have hl' : S.loop = some L := by simpa [AFull.normed] using hl
               obtain ⟨L', hl2, -, hs⟩ := hloop C (by rw [hx]; simp)
               rw [hl'] at hl2; cases hl2
-              exact pairOut_sound hdec' (S := S.normed) (by simpa [loopStatic, ASpec.normed] using hs)
+              exact pairOut_sound hdec' (S := S.normed) (by simpa [loopStatic, AFull.normed] using hs)
                 (hI L C hl' hx) hu hpath ho
             · cases ho
         obtain ⟨vL, vR, h1, h2, h3⟩ := hO
@@ -809,13 +805,151 @@ theorem checkWithA_sound {dec : Path → Tm → Option Bool} (hdec : DecSound de
         · unfold outVal; rw [m2]; exact h2)
     hrL hrR
 
+/-! ## The specification, apart from the proof's hints -/
+
+/-- A reduction loop's specification: the trip count (a term over the entry registers), assumed
+    at most `N` and a multiple of `mul`, and the arrays the loop reads (base address over the
+    entry registers, each of the trip count's elements a finite float of magnitude at most the
+    bound). -/
+structure ALoopSpec where
+  N : Nat
+  n : Tm
+  arrs : List (Tm × Rat) := []
+  mul : Nat := 1
+
+/-- What is approximate, and how much: the outputs (addresses over the entry registers) within
+    `eps`, when the inputs (`rng`: terms over the entry state, each a finite float of magnitude at
+    most its bound) and the loop's arrays are in range. -/
+structure ASpec where
+  dbl : Bool
+  rng : List (Tm × Rat)
+  outs : List Tm
+  eps : Rat
+  loop : Option ALoopSpec := none
+
+/-- The proof's hints for a loop (inferred, not trusted; `ApproxLoopInfer.lean`): each array's
+    left and right pointer at the cut, the counter and accumulator variables, the elements per
+    iteration, the per-element growths. -/
+structure AHint where
+  ptrs : List (Tm × Tm) := []
+  c : Nat
+  as : List Nat
+  bs : List Nat
+  u : Nat := 1
+  m : Rat
+  d : Rat
+
+/-- An output's width in bytes. -/
+def ASpec.w (S : ASpec) : Nat := if S.dbl then 8 else 4
+
+def ALoopSpec.Pre (L : ALoopSpec) (dbl : Bool) (w : Nat) (s : Arm64.State) : Prop :=
+  (L.n.W (entryEnv (M := mach) s)).toNat ≤ L.N ∧ (L.n.W (entryEnv (M := mach) s)).toNat % L.mul = 0 ∧
+    ∀ q ∈ L.arrs, ∀ i, i < (L.n.W (entryEnv (M := mach) s)).toNat →
+      finAt dbl w (mach.mem s) (q.1.W (entryEnv (M := mach) s) + BitVec.ofNat 64 (w * i)) q.2
+
+/-- The input precondition, on the entry state: specification fields only. -/
+def ASpec.Pre (S : ASpec) (s : Arm64.State) : Prop :=
+  RangesOk (entryEnv (M := mach) s) S.dbl S.rng ∧ ∀ L, S.loop = some L → L.Pre S.dbl S.w s
+
+def ASpec.toF (S : ASpec) : AFull := { dbl := S.dbl, rng := S.rng, outs := S.outs, eps := S.eps }
+
+/-- Error-bounded equivalence: `PartialEquiv` (Spec.lean) with the declared outputs finite and
+    within `S.eps` of each other, under `S.Pre`. -/
+def ApproxEquiv (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word)
+    (pre : Arm64.State → Prop) (o : Obs) (S : ASpec) : Prop :=
+  Core.PartialEquiv (NoCompiler.ISA.AArch64.Step cL Perm.top) (NoCompiler.ISA.AArch64.InD DL)
+    (NoCompiler.ISA.AArch64.Step cR Perm.top) (NoCompiler.ISA.AArch64.InD DR)
+    (fun s => s) (fun s => s.setPC eR) (fun s => s.pc = eL ∧ RelEntry DL DR s ∧ pre s ∧ S.Pre s)
+    (ObsEq o S.toF)
+
+/-- The checker's loop: the specification's trip count and arrays with the hints. -/
+def ALoopSpec.withHint (sp : ALoopSpec) (h : AHint) : ALoop :=
+  { N := sp.N, n := sp.n, arrs := List.zipWith (fun a p => (a.1, a.2, p.1, p.2)) sp.arrs h.ptrs,
+    c := h.c, as := h.as, bs := h.bs, u := h.u, m := h.m, d := h.d }
+
+/-- The specification with the hints: the loop's elements per iteration must divide the
+    specified multiple. -/
+def combine (S : ASpec) (H : Option AHint) : Option AFull :=
+  match S.loop, H with
+  | none, none => some S.toF
+  | some sp, some h => if sp.mul % h.u == 0 then some { S.toF with loop := some (sp.withHint h) } else none
+  | _, _ => none
+
+theorem mem_zipWith' {α β γ : Type} {f : α → β → γ} :
+    ∀ {l1 : List α} {l2 : List β} {c : γ}, c ∈ List.zipWith f l1 l2 → ∃ a ∈ l1, ∃ b, c = f a b
+  | [], _, _, h => by simp at h
+  | _ :: _, [], _, h => by simp at h
+  | a :: l1, b :: l2, c, h => by
+    simp only [List.zipWith_cons_cons, List.mem_cons] at h
+    rcases h with h | h
+    · exact ⟨a, List.mem_cons_self .., b, h⟩
+    · obtain ⟨a', ha', b', e⟩ := mem_zipWith' h
+      exact ⟨a', List.mem_cons_of_mem _ ha', b', e⟩
+
+theorem combine_pre {S : ASpec} {H : Option AHint} {F : AFull} (hc : combine S H = some F)
+    {s : Arm64.State} (h : S.Pre s) : F.Pre s := by
+  unfold combine at hc
+  cases hs : S.loop <;> cases H <;> simp only [hs, reduceCtorEq] at hc
+  · cases hc; exact ⟨h.1, fun L hl => by simp [ASpec.toF] at hl⟩
+  · rename_i sp hd
+    split at hc
+    · rename_i hu
+      cases hc
+      refine ⟨h.1, fun L hl => ?_⟩
+      simp only [Option.some.injEq] at hl
+      subst hl
+      obtain ⟨h1, h2, h3⟩ := h.2 sp hs
+      simp only [beq_iff_eq] at hu
+      refine ⟨h1, ?_, fun q hq i hi => ?_⟩
+      · show (sp.n.W (entryEnv (M := mach) s)).toNat % hd.u = 0
+        rw [← Nat.mod_mod_of_dvd _ (Nat.dvd_of_mod_eq_zero hu), h2, Nat.zero_mod]
+      · obtain ⟨a, ha, b, rfl⟩ := mem_zipWith' hq
+        exact h3 a ha i hi
+    · cases hc
+
+theorem combine_obs {S : ASpec} {H : Option AHint} {F : AFull} (hc : combine S H = some F) (o : Obs) :
+    ObsEq o F = ObsEq o S.toF := by
+  unfold combine at hc
+  cases hs : S.loop <;> cases H <;> simp only [hs, reduceCtorEq] at hc
+  · cases hc; rfl
+  · split at hc
+    · cases hc; rfl
+    · cases hc
+
+def checkWithA (dec : Path → Tm → Option Bool) (cL : Code) (DL : Dom) (eL : Word) (cR : Code)
+    (DR : Dom) (eR : Word) (X : Cert) (S : ASpec) (H : Option AHint) : Bool :=
+  match combine S H with
+  | some F => checkWithF dec cL DL eL cR DR eR X F
+  | none => false
+
+def checkA (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) (X : Cert)
+    (S : ASpec) (H : Option AHint) : Bool :=
+  checkWithA (decArithWith (refutesT X.table X.search)) cL DL eL cR DR eR X S H
+
+def checkAV (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) (X : Cert)
+    (S : ASpec) (H : Option AHint) : Bool :=
+  checkWithA (decArithWith (refutesV X.table)) cL DL eL cR DR eR X S H
+
+theorem checkWithA_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {cL cR : Code}
+    {DL DR : Dom} {eL eR : Word} {X : Cert} {S : ASpec} {H : Option AHint}
+    (h : checkWithA dec cL DL eL cR DR eR X S H = true) :
+    ApproxEquiv cL DL eL cR DR eR (Rel.Pre X) (obsOf X) S := by
+  unfold checkWithA at h
+  split at h
+  · rename_i F hF
+    intro s sL sR ⟨hpc, hent, hpre, hS⟩ hrL hrR
+    rw [← combine_obs hF]
+    exact checkWithF_sound hdec h s sL sR ⟨hpc, hent, hpre, combine_pre hF hS⟩ hrL hrR
+  · cases h
+
 /-- **Soundness**: an accepted certificate proves error-bounded equivalence. -/
 theorem checkA_sound {cL cR : Code} {DL DR : Dom} {eL eR : Word} {X : Cert} {S : ASpec}
-    (h : checkA cL DL eL cR DR eR X S = true) : ApproxEquiv cL DL eL cR DR eR (Rel.Pre X) (obsOf X) S :=
+    {H : Option AHint} (h : checkA cL DL eL cR DR eR X S H = true) :
+    ApproxEquiv cL DL eL cR DR eR (Rel.Pre X) (obsOf X) S :=
   checkWithA_sound (decArithWith_sound (refutesT_sound X.table X.search)) h
 
 theorem checkAV_sound {cL cR : Code} {DL DR : Dom} {eL eR : Word} {X : Cert} {S : ASpec}
-    (h : checkAV cL DL eL cR DR eR X S = true) (ht : TableOk X.table) :
+    {H : Option AHint} (h : checkAV cL DL eL cR DR eR X S H = true) (ht : TableOk X.table) :
     ApproxEquiv cL DL eL cR DR eR (Rel.Pre X) (obsOf X) S :=
   checkWithA_sound (decArithWith_sound (refutesV_sound ht)) h
 

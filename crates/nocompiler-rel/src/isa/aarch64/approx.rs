@@ -135,8 +135,10 @@ fn xreg(text: &str) -> Result<u32, String> {
         .ok_or(format!("{text}: x0..x30 expected"))
 }
 
-/// The `LoopReq` term, if a loop is declared.
-pub fn loop_req(a: &ApproxArgs) -> Result<Option<String>, String> {
+/// The loop's specification (`ALoopSpec`), if a loop is declared: the trip count's register and
+/// bound, the arrays, and the multiple the trip count is assumed to be (the elements per
+/// iteration of the side with more lanes).
+pub fn loop_spec(a: &ApproxArgs) -> Result<Option<String>, String> {
     let Some(t) = &a.trip else {
         if !a.arrays.is_empty() || a.acc.is_some() || a.lanes.is_some() {
             return Err("--fp-array/--fp-acc/--fp-lanes need --fp-trip".into());
@@ -160,15 +162,27 @@ pub fn loop_req(a: &ApproxArgs) -> Result<Option<String>, String> {
             Ok(format!("(Tm.var {}, {})", xreg(b)?, rat(bound)?))
         })
         .collect::<Result<Vec<_>, String>>()?;
+    let (ll, lr) = lanes(a)?;
+    Ok(Some(format!(
+        "{{ N := {n}, n := Tm.var {}, arrs := [{}], mul := {} }}",
+        xreg(r)?,
+        arrs.join(", "),
+        ll.max(lr)
+    )))
+}
+
+/// The `LoopReq` term (how the accumulators are found), if a loop is declared.
+pub fn loop_req(a: &ApproxArgs) -> Result<Option<String>, String> {
+    if a.trip.is_none() {
+        return Ok(None);
+    }
     let acc = a.acc.unwrap_or(0);
     if acc >= 32 {
         return Err("--fp-acc: 0..31 expected".into());
     }
     let (ll, lr) = lanes(a)?;
     Ok(Some(format!(
-        "{{ N := {n}, n := Tm.var {}, arrs := [{}], acc := {acc}, lanesL := {ll}, lanesR := {lr} }}",
-        xreg(r)?,
-        arrs.join(", ")
+        "{{ acc := {acc}, lanesL := {ll}, lanesR := {lr} }}"
     )))
 }
 
@@ -192,8 +206,12 @@ pub fn spec(a: &ApproxArgs) -> Result<String, String> {
         .iter()
         .map(|x| addr(x))
         .collect::<Result<Vec<_>, String>>()?;
+    let lp = match loop_spec(a)? {
+        Some(l) => format!(", loop := some {l}"),
+        None => String::new(),
+    };
     Ok(format!(
-        "{{ dbl := {}, rng := [{}], outs := [{}], eps := {} }}",
+        "{{ dbl := {}, rng := [{}], outs := [{}], eps := {}{lp} }}",
         !a.fp32,
         rng.join(", "),
         outs.join(", "),
@@ -285,9 +303,9 @@ pub fn run(
         super::header(l, r)
     );
     // the refutations the approximate checker itself asks for (`withTableA`)
-    let with_table = |x: &str, sp: &str| {
+    let with_table = |x: &str, h: &str| {
         format!(
-            "if {table} then ISA.AArch64.Rel.Approx.withTableA codeL DL eL codeR DR eR {x} {sp} else {x}"
+            "if {table} then ISA.AArch64.Rel.Approx.withTableA codeL DL eL codeR DR eR {x} spec {h} else {x}"
         )
     };
     let body = match &req {
@@ -298,10 +316,10 @@ pub fn run(
   let X0 := ISA.AArch64.Rel.Approx.headCert codeL DL eL codeR DR eR
     {{ outs := [{outs_l}], zone := {zone}, pre := [{pre}] }} {kl} {kr}
   match ISA.AArch64.Rel.Approx.approxLoop codeL DL codeR DR X0 spec req with
-  | .ok (X1, S) =>
+  | .ok (X1, H) =>
     let X := {wt}
-    IO.println s!\"REL verdict {{ISA.AArch64.Rel.Approx.checkA codeL DL eL codeR DR eR X S}}\"
-    IO.println s!\"REL spec {{ISA.AArch64.Rel.Approx.ASpec.toLean S}}\"
+    IO.println s!\"REL verdict {{ISA.AArch64.Rel.Approx.checkA codeL DL eL codeR DR eR X spec (some H)}}\"
+    IO.println s!\"REL hint {{ISA.AArch64.Rel.Approx.AHint.toLean H}}\"
     IO.println s!\"REL cert {{X.toLean}}\"
   | .error e =>
     IO.println \"REL verdict false\"
@@ -310,17 +328,17 @@ pub fn run(
   IO.println \"REL end\"
 ",
             pre = pre.join(", "),
-            wt = with_table("X1", "S"),
+            wt = with_table("X1", "(some H)"),
         ),
         None => format!(
             "def cert0 : Cert := {cert}
 #eval show IO Unit from do
   let X := {wt}
-  IO.println s!\"REL verdict {{ISA.AArch64.Rel.Approx.checkA codeL DL eL codeR DR eR X spec}}\"
+  IO.println s!\"REL verdict {{ISA.AArch64.Rel.Approx.checkA codeL DL eL codeR DR eR X spec none}}\"
   IO.println s!\"REL cert {{X.toLean}}\"
   IO.println \"REL end\"
 ",
-            wt = with_table("cert0", "spec"),
+            wt = with_table("cert0", "none"),
         ),
     };
     let stage1 =
@@ -366,19 +384,21 @@ pub fn run(
         thms += &format!("@[irreducible] def cert : Cert := {cert}\n\n");
     }
     thms += &format!(
-        "theorem rel_ok : {chk} codeL DL eL codeR DR eR cert spec = true := by nocompiler_kernel\n\
+        "theorem rel_ok : {chk} codeL DL eL codeR DR eR cert spec hint = true := by nocompiler_kernel\n\
          /-- Any two finished runs from the same entry state whose declared inputs are finite floats\n    \
          within their bounds end alike, except that each declared output need only be a finite float\n    \
          within `spec.eps` of the other side's. -/\n\
          theorem approx_equiv : ISA.AArch64.Rel.Approx.ApproxEquiv codeL DL eL codeR DR eR\n    \
          (ISA.AArch64.Rel.Pre cert) (ISA.AArch64.Rel.obsOf cert) spec := {snd}\n"
     );
-    let spec2 = match crate::equivalence::rel_line(&lr.out, "spec") {
-        Some(t) if req.is_some() => t.trim().to_string(),
-        _ => spec.clone(),
+    // the hints (not part of the statement: `approx_equiv` mentions `spec` only)
+    let hint = match crate::equivalence::rel_line(&lr.out, "hint") {
+        Some(t) if req.is_some() => format!("some {}", t.trim()),
+        _ => "none".to_string(),
     };
     let module = format!(
-        "{header}def spec : ISA.AArch64.Rel.Approx.ASpec := {spec2}\n{thms}\nend RelCheck\n"
+        "{header}def spec : ISA.AArch64.Rel.Approx.ASpec := {spec}\n\
+         def hint : Option ISA.AArch64.Rel.Approx.AHint := {hint}\n{thms}\nend RelCheck\n"
     );
     let f2 = tmp.join("Stage2.lean");
     let evidence = Evidence {

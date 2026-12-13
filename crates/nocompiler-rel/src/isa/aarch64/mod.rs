@@ -840,7 +840,9 @@ pub fn general(
             "ISA.AArch64.Rel.checkC codeL",
         )
     };
-    let goal_mode = !typed(l, r) && !o.kernel;
+    // (with same-callee calls Stage 1 decides with `checkC` alone: the goal-log run is the plain
+    // checker, which would run the listed callees' code instead)
+    let goal_mode = !typed(l, r) && !o.kernel && same.is_empty();
     let mut goals = load_goals_a64(o, goal_mode, tmp)?;
     let mk_head = |goals: &[GoalItem]| -> Result<String, String> {
         let base = with_same_dom(&header(l, r), &same);

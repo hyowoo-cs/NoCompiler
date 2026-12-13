@@ -46,11 +46,12 @@ def bnd : Tm → Nat
   | .uf _ x y z | .ite x y z | .st _ x y z => max (bnd x) (max (bnd y) (bnd z))
 
 /-- The memory after a call: the caller's `n` frame words from `sp` (as the memory `m` before the
-    call has them) over the unknown memory `mvar mf`. -/
+    call has them, normalised: a load resolves through a store to the stored term as it is) over
+    the unknown memory `mvar mf`. -/
 def frameMem (sp m : Tm) (mf : Nat) : Nat → Tm
   | 0 => .mvar mf
   | n + 1 => .st 8 (frameMem sp m mf n) (.rop .add sp (.lit (BitVec.ofNat 64 (8 * n))))
-      (.ld .ld m (.rop .add sp (.lit (BitVec.ofNat 64 (8 * n)))))
+      (norm (.ld .ld m (.rop .add sp (.lit (BitVec.ofNat 64 (8 * n))))))
 
 /-- The frame size of the named call site returning to `p` (`Cert.frames`). -/
 def frameOf (X : Cert) (p : Word) : Option Nat := (X.frames.find? (·.1 == p)).map (·.2)
@@ -194,6 +195,9 @@ theorem frameMem_M {sp m : Tm} {b K : Nat} {ρ : Env} {Mw mu : Mem} {s : Word}
   | n + 1, hn => by
     have ih := frameMem_M hsp hm hmf hK hfr n (by omega)
     funext x
+    show writeLE ((frameMem sp m b n).M ρ) (sp.W ρ + BitVec.ofNat 64 (8 * n))
+      ((norm (.ld .ld m (.rop .add sp (.lit (BitVec.ofNat 64 (8 * n)))))).W ρ).toNat 8 x = Mw x
+    rw [norm_W]
     show writeLE ((frameMem sp m b n).M ρ) (sp.W ρ + BitVec.ofNat 64 (8 * n))
       (read64 (m.M ρ) (sp.W ρ + BitVec.ofNat 64 (8 * n))).toNat 8 x = Mw x
     rw [ih, hsp, hm]

@@ -1,0 +1,395 @@
+import NoCompiler.FP.Ops
+import NoCompiler.ISA.AArch64.Rel.SoundStep
+
+/-!
+Error-bounded equivalence (docs/typed/fp-equivalence.md): the floating-point part of the check, on
+the relational checker's terms. A floating-point operation is a term `uf k a b c` whose meaning is
+upstream's operation (`fpU`, SoundStep.lean).
+
+* `exT`: the exact value of a term, every rounding erased; the leaves (operands that are not one of
+  the covered operations of the precision) are the values of their bit patterns.
+* `infer`: a forward error analysis. From bounds `|x| ≤ B` of the leaves it computes, for a term,
+  `M` and `e` with `|exT t| ≤ M` and `|value of t − exT t| ≤ e` (interval magnitude and first-order
+  propagation of the rounding errors, each rounding bounded by the rounding lemma, `FP/Ops.lean`),
+  and checks that no operation overflows.
+* `monos`: the exact value as a sum of monomials over the leaves; two terms whose sorted monomial
+  lists are permutations of each other have the same exact value (`sameExact`).
+* `approxOk`: both sides finite, same exact value, errors within the tolerance; `approxOk_sound`.
+-/
+namespace NoCompiler.ISA.AArch64.Rel.Approx
+open NoCompiler.Rel NoCompiler.FP Arm64
+
+/-! ## Precision -/
+
+/-- The format of a precision (`dbl`: binary64). -/
+def fmtOf : Bool → FpFormat
+  | true => fpFormat64
+  | false => fpFormat32
+
+theorem fmtOf_ok : (dbl : Bool) → FmtOk (fmtOf dbl)
+  | true => fmtOk64
+  | false => fmtOk32
+
+/-- The bit pattern a word holds: all 64 bits, or the low 32. -/
+def view : (dbl : Bool) → Word → BitVec (fmtOf dbl).width
+  | true, w => w
+  | false, w => w.truncate 32
+
+/-- The value of a word as a float of the precision. -/
+def valW (dbl : Bool) (w : Word) : Option Rat := fpVal (fmtOf dbl) (view dbl w)
+
+/-! ## The covered operations -/
+
+inductive FOp where
+  | mul | add | sub
+  /-- `fp3Op o1 o0`: `(±n)·m + (±a)`. -/
+  | fma (o1 o0 : Bool)
+  deriving DecidableEq, Repr
+
+/-- Which operation `uf k` is (`fpK`, Exec.lean), with its precision. -/
+def opOf (k : Nat) : Option (Bool × FOp) :=
+  if k % 16 = 1 then
+    if k / 32 = 0 then some ((k / 16) % 2 == 1, .mul)
+    else if k / 32 = 2 then some ((k / 16) % 2 == 1, .add)
+    else if k / 32 = 3 then some ((k / 16) % 2 == 1, .sub) else none
+  else if k % 16 = 2 then
+    if k / 32 < 4 then some ((k / 16) % 2 == 1, .fma (k / 32 % 2 == 1) (k / 32 / 2 % 2 == 1))
+    else none
+  else none
+
+/-- The operation on bit patterns. -/
+def opBits (dbl : Bool) : FOp → BitVec (fmtOf dbl).width → BitVec (fmtOf dbl).width →
+    BitVec (fmtOf dbl).width → BitVec (fmtOf dbl).width
+  | .mul, x, y, _ => (fpMul (fmtOf dbl) .RNE x y).1
+  | .add, x, y, _ => (fpAdd (fmtOf dbl) .RNE x y).1
+  | .sub, x, y, _ => (fpSub (fmtOf dbl) .RNE x y).1
+  | .fma o1 o0, x, y, z => (fp3Op (fmtOf dbl) o1 o0 x y z).1
+
+/-- The exact operation. -/
+def exOp : FOp → Rat → Rat → Rat → Rat
+  | .mul, x, y, _ => x * y
+  | .add, x, y, _ => x + y
+  | .sub, x, y, _ => x - y
+  | .fma o1 o0, x, y, z => (if o1 != o0 then -x else x) * y + (if o1 then -z else z)
+
+theorem trunc_zext (x : BitVec 32) : BitVec.setWidth 32 (BitVec.zeroExtend 64 x) = x := by
+  simp
+
+theorem fpU_op {k : Nat} {dbl : Bool} {op : FOp} (h : opOf k = some (dbl, op)) (a b c : Word) :
+    view dbl (fpU k a b c) = opBits dbl op (view dbl a) (view dbl b) (view dbl c) := by
+  have hd : ((k / 16) % 2 == 1) = dbl := by
+    unfold opOf at h
+    split at h
+    · split at h
+      · cases h; rfl
+      split at h
+      · cases h; rfl
+      split at h
+      · cases h; rfl
+      cases h
+    split at h
+    · split at h
+      · cases h; rfl
+      cases h
+    cases h
+  unfold fpU
+  dsimp only
+  rw [hd]
+  unfold opOf at h
+  rw [hd] at h
+  by_cases h1 : k % 16 = 1
+  · simp only [h1, ↓reduceIte] at h ⊢
+    by_cases h0 : k / 32 = 0
+    · simp only [h0, ↓reduceIte, Option.some.injEq, Prod.mk.injEq, true_and] at h
+      subst h; rw [h0]
+      cases dbl <;> simp [view, opBits, fmtOf, evalFp2Op64, evalFp2Op32] <;> (try erw [trunc_zext]) <;> rfl
+    by_cases h2 : k / 32 = 2
+    · simp [h2] at h
+      subst h; rw [h2]
+      cases dbl <;> simp [view, opBits, fmtOf, evalFp2Op64, evalFp2Op32] <;> (try erw [trunc_zext]) <;> rfl
+    by_cases h3 : k / 32 = 3
+    · simp [h3] at h
+      subst h; rw [h3]
+      cases dbl <;> simp [view, opBits, fmtOf, evalFp2Op64, evalFp2Op32] <;> (try erw [trunc_zext]) <;> rfl
+    simp [h0, h2, h3] at h
+  · by_cases h2 : k % 16 = 2
+    · simp only [h1, h2, ↓reduceIte] at h ⊢
+      by_cases h4 : k / 32 < 4
+      · simp [h4] at h
+        subst h
+        cases dbl <;> simp [view, opBits, fmtOf, evalFp3Op64, evalFp3Op32] <;> (try erw [trunc_zext])
+      · simp [h4] at h
+    · simp [h1, h2] at h
+
+/-! ## Exact values -/
+
+/-- A leaf's value (`0` if it is not finite; the analysis only uses finite leaves). -/
+def leafV (ρ : Env) (dbl : Bool) (t : Tm) : Rat := (valW dbl (t.W ρ)).getD 0
+
+/-- The exact value: roundings erased. -/
+def exT (ρ : Env) (dbl : Bool) : Tm → Rat
+  | .uf k a b c =>
+    match opOf k with
+    | some (d, op) => if d = dbl then exOp op (exT ρ dbl a) (exT ρ dbl b) (exT ρ dbl c)
+        else leafV ρ dbl (.uf k a b c)
+    | none => leafV ρ dbl (.uf k a b c)
+  | t => leafV ρ dbl t
+
+/-! ## Error inference -/
+
+/-- `(M, e)` for an operation from its operands' bounds; `none` if it may overflow. -/
+def boundOp (dbl : Bool) (op : FOp) (A B C : Rat × Rat) : Option (Rat × Rat) :=
+  let u := uR (fmtOf dbl)
+  let η := etaR (fmtOf dbl)
+  let mf := maxFin (fmtOf dbl)
+  match op with
+  | .mul =>
+    let P := (A.1 + A.2) * (B.1 + B.2)
+    if P ≤ mf then some (A.1 * B.1, u * P + η + (A.1 + A.2) * B.2 + B.1 * A.2) else none
+  | .add | .sub =>
+    let P := (A.1 + A.2) + (B.1 + B.2)
+    if P ≤ mf then some (A.1 + B.1, u * P + η + A.2 + B.2) else none
+  | .fma _ _ =>
+    let P := (A.1 + A.2) * (B.1 + B.2) + (C.1 + C.2)
+    if P ≤ mf then some (A.1 * B.1 + C.1, u * P + η + (A.1 + A.2) * B.2 + B.1 * A.2 + C.2) else none
+
+/-- A leaf's bound: the declared input ranges. -/
+def leafB (rng : List (Tm × Rat)) (t : Tm) : Option (Rat × Rat) :=
+  match rng.find? (fun p => p.1 == t) with
+  | some p => if 0 ≤ p.2 then some (p.2, 0) else none
+  | none => none
+
+def infer (rng : List (Tm × Rat)) (dbl : Bool) : Tm → Option (Rat × Rat)
+  | .uf k a b c =>
+    match opOf k with
+    | some (d, op) =>
+      if d = dbl then
+        match infer rng dbl a, infer rng dbl b,
+            (match op with | .fma _ _ => infer rng dbl c | _ => some (0, 0)) with
+        | some A, some B, some C => boundOp dbl op A B C
+        | _, _, _ => none
+      else leafB rng (.uf k a b c)
+    | none => leafB rng (.uf k a b c)
+  | t => leafB rng t
+
+/-! ## Soundness of the inference -/
+
+/-- The declared ranges hold: each input is a finite float with `|x| ≤ B`. -/
+def RangesOk (ρ : Env) (dbl : Bool) (rng : List (Tm × Rat)) : Prop :=
+  ∀ p ∈ rng, ∃ v, valW dbl (p.1.W ρ) = some v ∧ v.abs ≤ p.2
+
+/-- What `infer` promises of a term. -/
+def Good (ρ : Env) (dbl : Bool) (t : Tm) (b : Rat × Rat) : Prop :=
+  ∃ v, valW dbl (t.W ρ) = some v ∧ (exT ρ dbl t).abs ≤ b.1 ∧ (v - exT ρ dbl t).abs ≤ b.2 ∧ 0 ≤ b.2
+
+theorem leafB_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Rat)} (hr : RangesOk ρ dbl rng)
+    {t : Tm} {b : Rat × Rat} (h : leafB rng t = some b) (hex : exT ρ dbl t = leafV ρ dbl t) :
+    Good ρ dbl t b := by
+  unfold leafB at h
+  split at h
+  · rename_i p hp
+    split at h
+    · cases h
+      have hm := List.mem_of_find?_eq_some hp
+      have he := List.find?_some hp
+      simp only [beq_iff_eq] at he
+      obtain ⟨v, hv, hb⟩ := hr p hm
+      rw [he] at hv
+      refine ⟨v, hv, ?_, ?_, Rat.le_refl⟩
+      · rw [hex, leafV, hv]; exact hb
+      · rw [hex, leafV, hv, Option.getD_some, Rat.sub_self]
+        have : (0 : Rat).abs = 0 := by decide
+        rw [this]; exact Rat.le_refl
+    · cases h
+  · cases h
+
+theorem abs_le_add {v x e M : Rat} (h1 : (v - x).abs ≤ e) (h2 : x.abs ≤ M) : v.abs ≤ M + e := by
+  have := abs_sub_tri v x 0
+  have e1 : v - 0 = v := by grind
+  have e2 : x - 0 = x := by grind
+  rw [e1, e2] at this
+  grind [abs_neg']
+
+/-- `|va·vb - xa·xb| ≤ (Ma + ea)·eb + Mb·ea`. -/
+theorem mul_err {va vb xa xb Ma Mb ea eb : Rat} (ha : (va - xa).abs ≤ ea) (hb : (vb - xb).abs ≤ eb)
+    (hxa : xa.abs ≤ Ma) (hxb : xb.abs ≤ Mb) :
+    (va * vb - xa * xb).abs ≤ (Ma + ea) * eb + Mb * ea := by
+  have e : va * vb - xa * xb = va * (vb - xb) + xb * (va - xa) := by grind
+  rw [e]
+  have h1 := abs_add_le (va * (vb - xb)) (xb * (va - xa))
+  rw [abs_mul', abs_mul'] at h1
+  have hva := abs_le_add ha hxa
+  have t1 := mul_le_mul' hva hb (abs_nonneg' _) (abs_nonneg' _)
+  have t2 := mul_le_mul' hxb ha (abs_nonneg' _) (abs_nonneg' _)
+  grind
+
+theorem infer_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Rat)} (hr : RangesOk ρ dbl rng)
+    (hu : ρ.u = fpU) : ∀ (t : Tm) {b : Rat × Rat}, infer rng dbl t = some b → Good ρ dbl t b := by
+  intro t
+  induction t
+  case uf k a b c iha ihb ihc =>
+    intro bnd h
+    unfold infer at h
+    split at h
+    · rename_i d op hop
+      split at h
+      · subst d
+        split at h
+        · rename_i A B C hA hB hC
+          obtain ⟨va, hva, hxa, hea, hea0⟩ := iha hA
+          obtain ⟨vb, hvb, hxb, heb, heb0⟩ := ihb hB
+          have hW : (Tm.uf k a b c).W ρ = fpU k (a.W ρ) (b.W ρ) (c.W ρ) := by
+            rw [← hu]; rfl
+          have hex : exT ρ dbl (.uf k a b c) = exOp op (exT ρ dbl a) (exT ρ dbl b) (exT ρ dbl c) := by
+            simp [exT, hop]
+          have hF := fmtOf_ok dbl
+          have hu0 : 0 ≤ uR (fmtOf dbl) := Rat.le_of_lt (p2_pos _)
+          have hη0 : 0 ≤ etaR (fmtOf dbl) := Rat.le_of_lt (p2_pos _)
+          have hMa := Rat.le_trans (abs_nonneg' _) hxa
+          have hMb := Rat.le_trans (abs_nonneg' _) hxb
+          have hva' := abs_le_add hea hxa
+          have hvb' := abs_le_add heb hxb
+          unfold valW at hva hvb
+          unfold Good valW
+          rw [hW, fpU_op hop, hex]
+          cases op with
+          | mul =>
+            simp only [boundOp] at h
+            split at h
+            · cases h
+              rename_i hP
+              have hm : (va * vb).abs ≤ maxFin (fmtOf dbl) := by
+                rw [abs_mul']; exact Rat.le_trans (mul_le_mul' hva' hvb' (abs_nonneg' _) (abs_nonneg' _)) hP
+              obtain ⟨r, hr', hre⟩ := fpMul_near (fmtOf dbl) hF _ _ hva hvb hm
+              refine ⟨r, hr', ?_, ?_, ?_⟩
+              · simp only [exOp]; rw [abs_mul']; exact mul_le_mul' hxa hxb (abs_nonneg' _) (abs_nonneg' _)
+              · simp only [exOp]
+                have h1 := abs_sub_tri r (va * vb) (exT ρ dbl a * exT ρ dbl b)
+                have h2 := mul_err hea heb hxa hxb
+                have h3 : (va * vb).abs ≤ (A.1 + A.2) * (B.1 + B.2) := by
+                  rw [abs_mul']; exact mul_le_mul' hva' hvb' (abs_nonneg' _) (abs_nonneg' _)
+                have h4 := mul_le_mul_l h3 hu0
+                grind
+              · have := Rat.mul_nonneg (show 0 ≤ A.1 + A.2 by grind) heb0
+                have := Rat.mul_nonneg hMb hea0
+                have := Rat.mul_nonneg hu0 (Rat.mul_nonneg (show 0 ≤ A.1 + A.2 by grind) (show 0 ≤ B.1 + B.2 by grind))
+                grind
+            · cases h
+          | add =>
+            simp only [boundOp] at h
+            split at h
+            · cases h
+              rename_i hP
+              have hm : (va + vb).abs ≤ maxFin (fmtOf dbl) :=
+                Rat.le_trans (abs_add_le _ _) (by grind)
+              obtain ⟨r, hr', hre⟩ := fpAdd_near (fmtOf dbl) hF _ _ hva hvb hm
+              refine ⟨r, hr', ?_, ?_, ?_⟩
+              · simp only [exOp]; exact Rat.le_trans (abs_add_le _ _) (by grind)
+              · simp only [exOp]
+                have h1 := abs_sub_tri r (va + vb) (exT ρ dbl a + exT ρ dbl b)
+                have h2 : (va + vb - (exT ρ dbl a + exT ρ dbl b)).abs ≤ A.2 + B.2 := by
+                  have e : va + vb - (exT ρ dbl a + exT ρ dbl b) =
+                      (va - exT ρ dbl a) + (vb - exT ρ dbl b) := by grind
+                  rw [e]; exact Rat.le_trans (abs_add_le _ _) (by grind)
+                have h3 : (va + vb).abs ≤ (A.1 + A.2) + (B.1 + B.2) :=
+                  Rat.le_trans (abs_add_le _ _) (by grind)
+                have h4 := mul_le_mul_l h3 hu0
+                grind
+              · have := Rat.mul_nonneg hu0 (show 0 ≤ (A.1 + A.2) + (B.1 + B.2) by grind)
+                grind
+            · cases h
+          | sub =>
+            simp only [boundOp] at h
+            split at h
+            · cases h
+              rename_i hP
+              have hsub : ∀ x y : Rat, (x - y).abs ≤ x.abs + y.abs := fun x y => by
+                have := abs_add_le x (-y); rw [abs_neg'] at this
+                have e : x + -y = x - y := by grind
+                rw [e] at this; exact this
+              have hm : (va - vb).abs ≤ maxFin (fmtOf dbl) :=
+                Rat.le_trans (hsub _ _) (by grind)
+              obtain ⟨r, hr', hre⟩ := fpSub_near (fmtOf dbl) hF _ _ hva hvb hm
+              refine ⟨r, hr', ?_, ?_, ?_⟩
+              · simp only [exOp]; exact Rat.le_trans (hsub _ _) (by grind)
+              · simp only [exOp]
+                have h1 := abs_sub_tri r (va - vb) (exT ρ dbl a - exT ρ dbl b)
+                have h2 : (va - vb - (exT ρ dbl a - exT ρ dbl b)).abs ≤ A.2 + B.2 := by
+                  have e : va - vb - (exT ρ dbl a - exT ρ dbl b) =
+                      (va - exT ρ dbl a) - (vb - exT ρ dbl b) := by grind
+                  rw [e]; exact Rat.le_trans (hsub _ _) (by grind)
+                have h3 : (va - vb).abs ≤ (A.1 + A.2) + (B.1 + B.2) :=
+                  Rat.le_trans (hsub _ _) (by grind)
+                have h4 := mul_le_mul_l h3 hu0
+                grind
+              · have := Rat.mul_nonneg hu0 (show 0 ≤ (A.1 + A.2) + (B.1 + B.2) by grind)
+                grind
+            · cases h
+          | fma o1 o0 =>
+            obtain ⟨vc, hvc, hxc, hec, hec0⟩ := ihc hC
+            have hMc := Rat.le_trans (abs_nonneg' _) hxc
+            have hvc' := abs_le_add hec hxc
+            unfold valW at hvc
+            simp only [boundOp] at h
+            split at h
+            · cases h
+              rename_i hP
+              -- signs do not change magnitudes or errors
+              have sgn : ∀ (s : Bool) (v x : Rat), ((if s then -v else v) - (if s then -x else x)).abs =
+                  (v - x).abs := by
+                intro s v x; cases s
+                · rfl
+                · simp only [ite_true]; rw [show -v - -x = -(v - x) by grind, abs_neg']
+              have sgnA : ∀ (s : Bool) (v : Rat), (if s then -v else v).abs = v.abs := by
+                intro s v; cases s
+                · rfl
+                · simp only [ite_true]; rw [abs_neg']
+              generalize hn : (if (o1 != o0) = true then -va else va) = n'
+              generalize hxn : (if (o1 != o0) = true then -exT ρ dbl a else exT ρ dbl a) = xn
+              generalize hz : (if o1 = true then -vc else vc) = z'
+              generalize hxz : (if o1 = true then -exT ρ dbl c else exT ρ dbl c) = xz
+              have en : (n' - xn).abs ≤ A.2 := by rw [← hn, ← hxn, sgn]; exact hea
+              have xn' : xn.abs ≤ A.1 := by rw [← hxn, sgnA]; exact hxa
+              have ez : (z' - xz).abs ≤ C.2 := by rw [← hz, ← hxz, sgn]; exact hec
+              have xz' : xz.abs ≤ C.1 := by rw [← hxz, sgnA]; exact hxc
+              have nv : n'.abs ≤ A.1 + A.2 := abs_le_add en xn'
+              have zv : z'.abs ≤ C.1 + C.2 := abs_le_add ez xz'
+              have hprod : (n' * vb).abs ≤ (A.1 + A.2) * (B.1 + B.2) := by
+                rw [abs_mul']; exact mul_le_mul' nv hvb' (abs_nonneg' _) (abs_nonneg' _)
+              have hsum : (n' * vb + z').abs ≤ (A.1 + A.2) * (B.1 + B.2) + (C.1 + C.2) :=
+                Rat.le_trans (abs_add_le _ _) (by grind)
+              obtain ⟨r, hr', hre⟩ := fp3Op_near (fmtOf dbl) hF o1 o0 _ _ _ hva hvb hvc
+                (by rw [hn, hz]; exact Rat.le_trans hsum hP)
+              rw [hn, hz] at hre
+              refine ⟨r, hr', ?_, ?_, ?_⟩
+              · simp only [exOp]; rw [hxn, hxz]
+                refine Rat.le_trans (abs_add_le _ _) ?_
+                rw [abs_mul']
+                have := mul_le_mul' xn' hxb (abs_nonneg' _) (abs_nonneg' _)
+                grind
+              · simp only [exOp]; rw [hxn, hxz]
+                have h1 := abs_sub_tri r (n' * vb + z') (xn * exT ρ dbl b + xz)
+                have h2 : (n' * vb + z' - (xn * exT ρ dbl b + xz)).abs ≤
+                    (A.1 + A.2) * B.2 + B.1 * A.2 + C.2 := by
+                  have e : n' * vb + z' - (xn * exT ρ dbl b + xz) =
+                      (n' * vb - xn * exT ρ dbl b) + (z' - xz) := by grind
+                  rw [e]
+                  have := mul_err en heb xn' hxb
+                  exact Rat.le_trans (abs_add_le _ _) (by grind)
+                have h4 := mul_le_mul_l hsum hu0
+                grind
+              · have := Rat.mul_nonneg (show 0 ≤ A.1 + A.2 by grind) heb0
+                have := Rat.mul_nonneg hMb hea0
+                have := Rat.mul_nonneg hu0 (show 0 ≤ (A.1 + A.2) * (B.1 + B.2) + (C.1 + C.2) by
+                  have := Rat.mul_nonneg (show 0 ≤ A.1 + A.2 by grind) (show 0 ≤ B.1 + B.2 by grind)
+                  grind)
+                grind
+            · cases h
+        · cases h
+      · exact leafB_sound hr h (by simp [exT, hop, *])
+    · exact leafB_sound hr h (by simp [exT, *])
+  all_goals
+    intro bnd h
+    exact leafB_sound hr (by simpa [infer] using h) (by simp [exT])
+
+end NoCompiler.ISA.AArch64.Rel.Approx

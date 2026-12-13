@@ -403,7 +403,7 @@ fn low32f(n: u32, t: &P) -> LinW {
     }
 }
 
-fn strip32(l: &LinW) -> LinW {
+pub(crate) fn strip32(l: &LinW) -> LinW {
     strip_with(&|x| low32f(2, x), l)
 }
 

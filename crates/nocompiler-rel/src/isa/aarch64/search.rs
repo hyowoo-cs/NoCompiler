@@ -46,6 +46,7 @@ fn layout() -> Layout {
             (flag_c().offset, 34),
             (flag_v().offset, 35),
         ],
+        code_mask: u64::MAX,
     }
 }
 

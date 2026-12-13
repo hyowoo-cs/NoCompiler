@@ -16,6 +16,7 @@
 //! Nothing here is trusted: the verdict is a Lean theorem whose axioms are checked.
 
 pub mod inference;
+pub(crate) mod search;
 
 use nocompiler_proof::axioms::Evidence;
 use serde_json::{Map, Value, json};
@@ -278,6 +279,38 @@ pub fn general(
         };
         format!(
             "let X0 : Cert := {gv}\n  let X0 := ({prepare}) X0\n  \
+             let ok0 := ISA.Armv7EM.Rel.check prof codeL DL eL codeR DR eR X0\n  \
+             let X := if ok0 && {k} then ISA.Armv7EM.Rel.withTable prof codeL DL eL codeR DR eR X0 else X0\n  \
+             let ok := ok0",
+            k = o.kernel
+        )
+    } else if let Some(cert) = if o.infer != "lean" {
+        // the given facts as search terms (none given as Lean source)
+        let pre: Option<Vec<crate::symbolic::term::P>> = o
+            .pre
+            .iter()
+            .map(|p| {
+                if p.trim_start().starts_with('(') {
+                    return None;
+                }
+                crate::certificate::parse_expr(
+                    p,
+                    &std::collections::BTreeMap::new(),
+                    crate::certificate::Target::Thumb,
+                )
+                .ok()
+                .and_then(|t| crate::search::of_t(&t))
+            })
+            .collect();
+        crate::search::ported_search(search::Thumb::new, o.kernel, l, r, outs, zone, &pre, res)
+    } else {
+        None
+    } {
+        // the ported Lean search found a certificate its own check accepts: Lean checks it once
+        res.insert("inference".into(), json!("rust"));
+        res.insert("candidates".into(), json!(1));
+        format!(
+            "let X0 : Cert := {cert}\n  let X0 := ({prepare}) X0\n  \
              let ok0 := ISA.Armv7EM.Rel.check prof codeL DL eL codeR DR eR X0\n  \
              let X := if ok0 && {k} then ISA.Armv7EM.Rel.withTable prof codeL DL eL codeR DR eR X0 else X0\n  \
              let ok := ok0",

@@ -455,6 +455,10 @@ pub(crate) fn explore(
     }
 }
 
+/// The search's steps per path (the certificate keeps Lean's fuel): a loop left without a cut
+/// is unrolled until the fuel runs out, and with symbolic bounds that costs seconds per try.
+const SEARCH_FUEL: usize = 1024;
+
 /// `sideRun`.
 pub(crate) fn side_run(
     k: &Cfg,
@@ -506,11 +510,11 @@ impl Pair<'_> {
         st_l: bool,
         st_r: bool,
     ) -> Option<Vec<(Side, Side, Path)>> {
-        let outs_l = side_run(&cfg_l(self.l, x), dec, x.fuel, st_l, sl, p)?;
+        let outs_l = side_run(&cfg_l(self.l, x), dec, x.fuel.min(SEARCH_FUEL), st_l, sl, p)?;
         let mut out = Vec::new();
         let kr = cfg_r(self.r, x);
         for (ol, pl) in outs_l {
-            for (or, pr) in side_run(&kr, dec, x.fuel, st_r, sr, &pl)? {
+            for (or, pr) in side_run(&kr, dec, x.fuel.min(SEARCH_FUEL), st_r, sr, &pl)? {
                 out.push((ol.clone(), or, pr));
             }
         }

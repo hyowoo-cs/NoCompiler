@@ -4,7 +4,7 @@
 
 use super::check::*;
 use super::*;
-use crate::symbolic::arithmetic::norm::nf;
+use crate::symbolic::arithmetic::norm::{nf, strip32};
 
 /// A choice of cuts (left and right points) and its loop pairing.
 type Choice = (Vec<(u64, u64)>, (usize, usize));
@@ -128,7 +128,7 @@ fn loop_pairings(ll: &[Vec<u64>], lr: &[Vec<u64>]) -> Vec<Vec<(Vec<u64>, Vec<u64
 }
 
 /// `loopRatios`.
-const LOOP_RATIOS: [(usize, usize); 11] = [
+pub(crate) const LOOP_RATIOS: [(usize, usize); 11] = [
     (1, 1),
     (2, 1),
     (1, 2),
@@ -173,11 +173,15 @@ fn cut_choices(cs: &[(Vec<u64>, Vec<u64>)]) -> Vec<Vec<(u64, u64)>> {
 }
 
 /// `loopTries`.
-pub(crate) fn loop_tries(ll: &[Vec<u64>], lr: &[Vec<u64>]) -> Vec<Choice> {
+pub(crate) fn loop_tries(
+    ll: &[Vec<u64>],
+    lr: &[Vec<u64>],
+    ratios: &[(usize, usize)],
+) -> Vec<Choice> {
     let mut out = Vec::new();
     for ps in loop_pairings(ll, lr) {
         let cc = cut_choices(&ps);
-        for r in LOOP_RATIOS {
+        for &r in ratios {
             for c in &cc {
                 out.push((c.clone(), r));
             }
@@ -285,13 +289,13 @@ fn obs_value(dec: &Dec, p: &Path, s: &Side, o: &Obsv) -> P {
 }
 
 /// `slotsOf`: the stack slots stored to in the zone.
-fn slots_of(sp: usize, zone: u64, ms: &[P]) -> Vec<(P, u64)> {
+fn slots_of(sp: usize, zone: u64, ms: &[P], lw: bool) -> Vec<(P, u64)> {
     let mut out: Vec<(P, u64)> = Vec::new();
     for m in ms {
         for (a, w) in stores(m) {
             let a = norm(&a);
             if zone > 0
-                && in_zone(sp, zone, &a, w)
+                && in_zone(sp, zone, &if lw { strip_mask32(&a) } else { a.clone() }, w)
                 && !out.iter().any(|q| Rc::ptr_eq(&q.0, &a) && q.1 == w)
             {
                 out.push((a, w));
@@ -299,6 +303,24 @@ fn slots_of(sp: usize, zone: u64, ms: &[P]) -> Vec<(P, u64)> {
         }
     }
     out
+}
+
+/// `stripMask32`: an outer 32-bit mask dropped (Thumb-2 stack addresses).
+fn strip_mask32(a: &P) -> P {
+    match &**a {
+        Tm::Rop(ROp::And, x, m) | Tm::Rop(ROp::And, m, x) if m.as_lit() == Some(0xffff_ffff) => {
+            x.clone()
+        }
+        _ => a.clone(),
+    }
+}
+
+/// `lowMask`: a 32-bit value from a relation over low words (a variable stays as it is).
+fn low_mask(t: P) -> P {
+    match &*t {
+        Tm::Var(_) => t,
+        _ => rop(ROp::And, &t, &lit(0xffff_ffff)),
+    }
 }
 
 /// `affine`: `target k = D + Σ c_q · basis_q k` for every sample.
@@ -402,15 +424,23 @@ pub(crate) struct Inv {
 pub(crate) fn inv_of(isa: &dyn Isa, dec: &Dec, zone: u64, ss: &[&Sample]) -> Inv {
     let regs = isa.inv_regs();
     let sp = isa.sp();
+    let lw = isa.low32();
+    let linw = |v: &P| if lw { strip32(&lin(v)) } else { lin(v) };
+    let combo = |vs: &[u64], cs: &[u64], d: &LinW| {
+        let t = combo(vs, cs, d);
+        if lw { low_mask(t) } else { t }
+    };
     let st_l = slots_of(
         sp,
         zone,
         &ss.iter().map(|s| s.l.mem.clone()).collect::<Vec<_>>(),
+        lw,
     );
     let st_r = slots_of(
         sp,
         zone,
         &ss.iter().map(|s| s.r.mem.clone()).collect::<Vec<_>>(),
+        lw,
     );
     let base_r = st_r.is_empty() && !st_l.is_empty();
     let mut slots: Vec<(P, u64)> = st_l.clone();
@@ -450,7 +480,7 @@ pub(crate) fn inv_of(isa: &dyn Isa, dec: &Dec, zone: u64, ss: &[&Sample]) -> Inv
     };
     let lins_l: Vec<Vec<LinW>> = vals_l
         .iter()
-        .map(|vs| vs.iter().map(lin).collect())
+        .map(|vs| vs.iter().map(linw).collect())
         .collect();
     // indices into `obs`
     let fresh: Vec<usize> = (0..obs.len())
@@ -508,9 +538,13 @@ pub(crate) fn inv_of(isa: &dyn Isa, dec: &Dec, zone: u64, ss: &[&Sample]) -> Inv
         match constant(vs) {
             Some(v) => exprs_r.push(v),
             None => {
-                let tl: Vec<LinW> = vs.iter().map(lin).collect();
+                let tl: Vec<LinW> = vs.iter().map(linw).collect();
                 match affine(&basis, &tl) {
                     Some((cs, d)) => exprs_r.push(combo(&ivars, &cs, &d)),
+                    None if lw => {
+                        exprs_r.push(var(obs[i].2));
+                        vars.push(obs[i].2);
+                    }
                     None => {
                         exprs_r.push(var(obs[i].2));
                         vars.push(obs[i].2);
@@ -555,7 +589,7 @@ pub(crate) fn inv_of(isa: &dyn Isa, dec: &Dec, zone: u64, ss: &[&Sample]) -> Inv
             lin(v)
                 .ts
                 .iter()
-                .all(|(_, a)| matches!(&**a, Tm::Var(i) if *i < 32))
+                .all(|(_, a)| matches!(&**a, Tm::Var(i) if *i < if lw { 15 } else { 32 }))
         })
     };
     let cidx: Vec<usize> = indep
@@ -570,6 +604,7 @@ pub(crate) fn inv_of(isa: &dyn Isa, dec: &Dec, zone: u64, ss: &[&Sample]) -> Inv
         .collect();
     let prods: Vec<P> = indep
         .iter()
+        .filter(|_| !lw)
         .filter_map(|&i| prod_fact(&ctrs, &args, &lins_l[i], obs[i].1))
         .collect();
     ints.extend(rints);
@@ -827,7 +862,7 @@ pub(crate) fn infer(
         return (base, ok);
     }
     let mut last = base.clone();
-    for (choice, (kl, kr)) in loop_tries(&ll, &lr) {
+    for (choice, (kl, kr)) in loop_tries(&ll, &lr, pair.l.ratios()) {
         if stats.solved >= 24 {
             break;
         }
@@ -868,6 +903,10 @@ pub(crate) fn infer(
                 (t2 - t1).as_millis(),
                 t2.elapsed().as_millis()
             );
+            if !ok {
+                eprintln!("  why: {:?}", pair.explain(dec, &x2));
+                eprintln!("  cert: {}", x2.to_lean());
+            }
         }
         if ok {
             if min {

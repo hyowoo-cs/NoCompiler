@@ -15,8 +15,10 @@ pub(crate) mod dec;
 pub(crate) mod infer;
 pub(crate) mod ir;
 
+use crate::equivalence::Side as Func;
 use crate::symbolic::arithmetic::norm::{LinW, lin, lit_of, norm};
 use crate::symbolic::term::*;
+use serde_json::{Map, Value, json};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -95,6 +97,15 @@ pub(crate) trait Isa {
     fn const_needs_w(&self) -> bool;
     /// Registers compared at a return besides the results (callee-saved).
     fn keep(&self) -> Vec<usize>;
+    /// 32-bit registers (Thumb-2): invariants over low words (`strip32`, `lowMask`), stack slots
+    /// at masked addresses, counters among the entry registers r0–r14, no scaled or product facts.
+    fn low32(&self) -> bool {
+        false
+    }
+    /// The visit ratios tried for each choice of cuts.
+    fn ratios(&self) -> &'static [(usize, usize)] {
+        &infer::LOOP_RATIOS
+    }
 }
 
 pub(crate) fn var(i: u64) -> P {
@@ -532,4 +543,62 @@ pub(crate) fn run(
         queries: dec.queries.get(),
         why,
     }
+}
+
+/// The ported search on an untyped pair: the certificate (Lean source) when its own check
+/// accepts one, its statistics in the report's `search` field
+/// (`REL_SEARCH_DEBUG`: printed; `REL_SEARCH_ONLY`: exit after the search).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn ported_search<I: Isa>(
+    new: fn(&Func) -> Result<I, String>,
+    kernel: bool,
+    l: &Func,
+    r: &Func,
+    outs: &[u8],
+    zone: u64,
+    pre: &Option<Vec<crate::symbolic::term::P>>,
+    res: &mut Map<String, Value>,
+) -> Option<String> {
+    let Some(pre) = pre.clone() else {
+        crate::checker::general::search_only("skipped (a fact given as Lean)");
+        return None;
+    };
+    let start = std::time::Instant::now();
+    let (sl, sr) = match (new(l), new(r)) {
+        (Ok(a), Ok(b)) => (a, b),
+        (Err(e), _) | (_, Err(e)) => {
+            res.insert("search".into(), json!({ "error": e }));
+            return None;
+        }
+    };
+    let out = crate::search::run(
+        &sl,
+        l.entry,
+        &sr,
+        r.entry,
+        outs.iter().map(|&x| x as usize).collect(),
+        zone,
+        pre,
+        kernel,
+    );
+    res.insert(
+        "search".into(),
+        json!({
+            "found": out.cert.is_some(),
+            "tries": out.stats.tries,
+            "solved": out.stats.solved,
+            "checks": out.stats.checks,
+            "smt_queries": out.queries,
+            "seconds": (start.elapsed().as_secs_f64() * 100.0).round() / 100.0,
+            "why": out.why,
+        }),
+    );
+    if std::env::var_os("REL_SEARCH_DEBUG").is_some() {
+        eprintln!("search: {}", res["search"]);
+        eprintln!("search cert: {:?}", out.cert);
+        if std::env::var_os("REL_SEARCH_ONLY").is_some() {
+            std::process::exit(0);
+        }
+    }
+    out.cert
 }

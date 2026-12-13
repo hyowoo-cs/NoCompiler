@@ -641,7 +641,16 @@ pub fn general(
             k = o.kernel
         )
     } else if let Some(cert) = if rust && !typed(l, r) {
-        ported_search(o, l, r, outs, zone, &lean_pre_t, res)
+        crate::search::ported_search(
+            search::A64::new,
+            o.kernel,
+            l,
+            r,
+            outs,
+            zone,
+            &lean_pre_t,
+            res,
+        )
     } else {
         crate::checker::general::search_only("skipped (typed or Lean proposer)");
         None
@@ -842,60 +851,4 @@ end RelCheck
         res.insert("pre_weaker".into(), json!(weaker));
     }
     prove_cert(o, l, r, &cert, weaker, uni > 0, tmp, res)
-}
-
-/// The ported Lean proposer (`crate::search`) on an untyped pair: the certificate (Lean source)
-/// when its own check accepts one. Its precondition is the given facts and the buffers' entry
-/// facts (`buffer_pre`), as the Lean proposer gets them.
-fn ported_search(
-    o: &Opts,
-    l: &Side,
-    r: &Side,
-    outs: &[u8],
-    zone: u64,
-    pre: &Option<Vec<crate::symbolic::term::P>>,
-    res: &mut Map<String, Value>,
-) -> Option<String> {
-    let Some(pre) = pre.clone() else {
-        crate::checker::general::search_only("skipped (a fact given as Lean)");
-        return None;
-    };
-    let start = std::time::Instant::now();
-    let (sl, sr) = match (search::A64::new(l), search::A64::new(r)) {
-        (Ok(a), Ok(b)) => (a, b),
-        (Err(e), _) | (_, Err(e)) => {
-            res.insert("search".into(), json!({ "error": e }));
-            return None;
-        }
-    };
-    let out = crate::search::run(
-        &sl,
-        l.entry,
-        &sr,
-        r.entry,
-        outs.iter().map(|&x| x as usize).collect(),
-        zone,
-        pre,
-        o.kernel,
-    );
-    res.insert(
-        "search".into(),
-        json!({
-            "found": out.cert.is_some(),
-            "tries": out.stats.tries,
-            "solved": out.stats.solved,
-            "checks": out.stats.checks,
-            "smt_queries": out.queries,
-            "seconds": (start.elapsed().as_secs_f64() * 100.0).round() / 100.0,
-            "why": out.why,
-        }),
-    );
-    if std::env::var_os("REL_SEARCH_DEBUG").is_some() {
-        eprintln!("search: {}", res["search"]);
-        eprintln!("search cert: {:?}", out.cert);
-        if std::env::var_os("REL_SEARCH_ONLY").is_some() {
-            std::process::exit(0);
-        }
-    }
-    out.cert
 }

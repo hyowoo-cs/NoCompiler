@@ -8,7 +8,7 @@
 //! reads `x <ₛ y` as Lean's derived flag slots do.
 
 use super::*;
-use crate::symbolic::arithmetic::norm::{nf, nf_not};
+use crate::symbolic::arithmetic::norm::{lin, nf, nf_not, strip32};
 use nocompiler_ir::op::{IrOp, Op, Space, Varnode};
 
 /// Where the IR's registers live in a side's slots.
@@ -17,6 +17,8 @@ pub(crate) struct Layout {
     pub slot_of: fn(u64) -> Option<(usize, u64, u8)>,
     /// The flag bytes (N, Z, C, V) and their slots.
     pub flags: [(u64, usize); 4],
+    /// The bits of a jump target that address code (Thumb: the low bit selects the set).
+    pub code_mask: u64,
 }
 
 #[derive(Clone)]
@@ -35,6 +37,12 @@ const GES: u8 = 4; // a ≥ₛ b
 fn mask(t: &P, s: u8) -> P {
     if s >= 8 {
         t.clone()
+    } else if s == 4 {
+        // Lean's `zx32T`: inner 32-bit extensions stripped first
+        match &**t {
+            Tm::B2w(_) => t.clone(),
+            _ => nf(&rop(ROp::And, &strip32(&lin(t)).to_tm(), &lit(0xffff_ffff))),
+        }
     } else {
         nf(&rop(ROp::And, t, &lit((1u64 << (8 * s as u32)) - 1)))
     }
@@ -488,8 +496,19 @@ pub(crate) fn step(
     let jump = |st: &St, t: &P| -> Option<Option<u64>> {
         let t = norm(t);
         if let Some(a) = t.as_lit() {
+            let a = a & lay.code_mask;
             return in_dom(a).then_some(Some(a));
         }
+        // the entry return address, also read as a 32-bit word (Thumb: `bx lr`)
+        let t = match &*t {
+            Tm::Rop(ROp::And, x, m) | Tm::Rop(ROp::And, m, x)
+                if lay.code_mask != u64::MAX
+                    && matches!(m.as_lit(), Some(0xffff_ffff | 0xffff_fffe)) =>
+            {
+                x.clone()
+            }
+            _ => t,
+        };
         if Rc::ptr_eq(&t, &var(ra as u64)) {
             return Some(None);
         }

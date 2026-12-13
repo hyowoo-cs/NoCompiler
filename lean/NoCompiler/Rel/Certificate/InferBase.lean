@@ -282,6 +282,8 @@ def Cert.toLean (X : Cert) : String :=
   (if X.entryMemR = 0 then "" else s!"entryMemR := {X.entryMemR}, ") ++
   (if X.entryZone = 0 then "" else s!"entryZone := {X.entryZone}, ") ++
   (if X.lemmas.isEmpty then "" else s!"lemmas := {listLean hintLean X.lemmas}, ") ++
+  (if X.calls.isEmpty then "" else s!"calls := {listLean hexW X.calls}, ") ++
+  (if X.exits.isEmpty then "" else s!"exits := {listLean hexW X.exits}, ") ++
   s!"  cuts := {listLean cutLean X.cuts} }"
 
 end NoCompiler.Rel

@@ -496,6 +496,7 @@ name = "nocompiler-rel"
 version = "0.1.5"
 dependencies = [
  "clap",
+ "nocompiler-analysis",
  "nocompiler-arch",
  "nocompiler-core",
  "nocompiler-format",

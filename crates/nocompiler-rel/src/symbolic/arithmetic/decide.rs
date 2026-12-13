@@ -32,7 +32,7 @@ fn idx_of(xs: &[P], t: &P) -> Option<usize> {
 fn ops_t(t: &P) -> Vec<P> {
     match &**t {
         Tm::Br(_, x, y) => vec![x.clone(), y.clone()],
-        Tm::Ite(c, a, d) if matches!(&**a, Tm::Blit(true)) => {
+        Tm::Ite(c, a, d) if matches!(&**a, Tm::Blit(_)) => {
             let mut v = ops_t(c);
             v.extend(ops_t(d));
             v
@@ -172,6 +172,15 @@ fn enc_f(k: &Tables, t: &P, b: bool) -> Vec<C> {
                     let mut x = enc_f(k, c, false);
                     x.extend(enc_f(k, d, false));
                     x
+                }
+            } else if matches!(&**a, Tm::Blit(false)) {
+                // `ite c false d`: `¬c ∧ d` (a value none of a list), its negation `c ∨ ¬d`
+                if b {
+                    let mut x = enc_f(k, c, false);
+                    x.extend(enc_f(k, d, true));
+                    x
+                } else {
+                    vec![or(all(&enc_f(k, c, true)), all(&enc_f(k, d, false)))]
                 }
             } else {
                 vec![]
@@ -604,4 +613,25 @@ pub(crate) fn relevant(p: &[(P, bool)], g: &(P, bool)) -> Vec<(P, bool)> {
         .filter(|(_, la)| la.iter().any(|a| seen.contains(&Rc::as_ptr(a))))
         .map(|(q, _)| q.clone())
         .collect()
+}
+
+#[cfg(test)]
+mod none_of_tests {
+    use super::*;
+    use crate::symbolic::arithmetic::norm::norm;
+
+    /// `u <= 3` and `u` none of 0..3 (`ite (u == 0) false (ite (u - 1 == 0) false ...)`, the
+    /// normal form after a jump table's bound check) is contradictory.
+    #[test]
+    fn a_bounded_value_is_one_of_the_list() {
+        let u = norm(&rop(ROp::And, &mk(Tm::Var(0)), &lit(0xffff_ffff)));
+        let mut none = blit(true);
+        for k in (0..4u64).rev() {
+            let c = norm(&br(BrOp::Beq, &u, &lit(k)));
+            none = mk(Tm::Ite(c, blit(false), none));
+        }
+        let le3 = (br(BrOp::Bltu, &lit(3), &u), false);
+        assert!(refutes(&[(none.clone(), true), le3.clone()]));
+        assert!(!refutes(&[(none, false), le3]));
+    }
 }

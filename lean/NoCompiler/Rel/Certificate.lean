@@ -1,4 +1,5 @@
 import NoCompiler.Rel.Symbolic.Exec
+import NoCompiler.Rel.Symbolic.Jump
 import NoCompiler.Rel.Symbolic.Lemma
 import NoCompiler.Logic.Certificate
 
@@ -328,7 +329,8 @@ def resolveP (dec : Path → Tm → Option Bool) (P : Path) (op : LdOp) : Tm →
       if disjP dec P a op.width b w then resolveP dec P op m a
       else if dec P (norm (.br .beq a b)) == some true then nf (.ld op (.st w m b v) b)
       else nf (.ld op (.st w m b v) a)
-  | m, a => nf (.ld op m a)
+  -- a table the path gives (`tableLd`: a jump table's entries, from the precondition)
+  | m, a => (tableLd dec P op m a).getD (nf (.ld op m a))
 
 /-- `a & b`, dropped to `a` when the path shows `a` has no bit outside the constant `b` (a mask
     that keeps what is there, e.g. rounding an aligned pointer down). -/

@@ -1,4 +1,5 @@
 import NoCompiler.ISA.AArch64.Rel.Lowered
+import NoCompiler.Rel.Symbolic.Jump
 import NoCompiler.Rel.Replacement.Checker.RelatedEntries
 import NoCompiler.ISA.AArch64.Rel.Spec
 import NoCompiler.ISA.AArch64.Typed.Sem
@@ -16,10 +17,39 @@ namespace NoCompiler.ISA.AArch64.Rel
 open NoCompiler.ISA.AArch64.Typed
 open NoCompiler.Rel Arm64
 
+/-- What the lowering does not cover: `br xN` whose target splits by value (a jump table,
+    `Rel/Symbolic/Jump.lean`). -/
+def jumpRes (i : Arm64.Instr) (σ : Side) : Res :=
+  match i with
+  | .br rn =>
+    match jumpCases (rd64 σ rn) σ with
+    | some bs => .cases bs
+    | none => .stuck
+  | _ => .stuck
+
+theorem jumpRes_sound {ρ : Env} {σ : Side} {s : Arm64.State} (h : Rep ρ σ s) (i : Arm64.Instr) :
+    Gen.Covers mach 30 ρ (exec i s) (jumpRes i σ) := by
+  cases i
+  case br rn =>
+    have hx : exec (.br rn) s = s.setPC (s.readReg64 rn) := by
+      simp [NoCompiler.ISA.AArch64.exec, execInstWithSvc]
+    simp only [jumpRes]
+    cases hj : jumpCases (rd64 σ rn) σ with
+    | none => trivial
+    | some bs =>
+      obtain ⟨b, hb, hc, he⟩ := jumpCases_sound ρ hj
+      refine ⟨b, hb, hc, ?_⟩
+      rw [he, hx, ← rd64_W h rn]
+      exact rep_setPC h _
+  all_goals trivial
+
 /-- Fetch the AArch64 instruction and run its shared symbolic lowering. -/
 def sym (c : Code) (ld : LdOp → Tm → Tm → Tm) (pc : Word) (σ : Side) : Res :=
   match instrAt c pc with
-  | some i => symViaLowering ld (.inl i) σ
+  | some i =>
+    match symViaLowering ld (.inl i) σ with
+    | .stuck => jumpRes i σ
+    | r => r
   | none =>
     match extAt c pc with
     | some i => symViaLowering ld (.inr i) σ
@@ -69,9 +99,13 @@ theorem sym_sound : NoCompiler.Rel.Gen.Sym mach isa where
       show Cov ρ (exec i s) (sym c ld p σ)
       unfold sym
       rw [← hpc, hi]
-      exact symViaLowering_sound hld hu hr (by
+      have hlow : Cov ρ (exec i s) (symViaLowering ld (.inl i) σ) := symViaLowering_sound hld hu hr (by
         change NoCompiler.ISA.AArch64.Lowering.execute i s = some (exec i s)
         simp [NoCompiler.ISA.AArch64.Lowering.execute, hrun, hrun'])
+      show Cov ρ (exec i s)
+        (match symViaLowering ld (.inl i) σ with | .stuck => jumpRes i σ | r => r)
+      generalize symViaLowering ld (.inl i) σ = R at hlow ⊢
+      cases R <;> first | exact jumpRes_sound hr i | exact hlow
     | @ext i hrun hi _ _ =>
       show Cov ρ (NoCompiler.ISA.AArch64.Ext.exec i s) (sym c ld p σ)
       unfold sym

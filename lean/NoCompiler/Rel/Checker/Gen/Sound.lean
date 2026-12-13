@@ -83,6 +83,7 @@ def Covers (ra : Nat) (ρ : Env) (s' : M.S) : Res → Prop
   | .fork c t f => (c.B ρ = true ∧ Rep M ra ρ t s') ∨ (c.B ρ = false ∧ Rep M ra ρ f s')
   | .dead => False
   | .stuck => True
+  | .cases bs => ∃ b ∈ bs, b.1.B ρ = true ∧ Rep M ra ρ b.2 s'
 
 /-- The instruction set's symbolic step represents the machine's steps. -/
 structure Sym (I : Isa Img DomT) : Prop where
@@ -255,6 +256,7 @@ theorem summ_sound {I : Isa Img DomT} (hI : Sym M I) (hc : I.calls = true) {c : 
           · cases h
       | stuck => cases h
       | dead => cases h
+      | cases _ => cases h
 
 variable (M) in
 /-- **A call contract holds for the callee's code** (`CallC`): from a live state at the entry
@@ -418,6 +420,47 @@ theorem forkPath_holds {ρ : Env} {P : Path} (hP : P.Holds ρ)
     cases b <;> cases (litOf c).1.B ρ <;> cases (litOf c).2 <;> decide
   · exact hP q hq
 
+/-- A case whose condition holds and whose side represents the successor is explored. -/
+theorem arriveCases_sound {ra : Nat} {K : Cfg Img DomT} {ρ : Env} {sf : M.S}
+    {k : List (Word × Nat) → Side → Path → Option (List (Side × Path))}
+    (hk : ∀ cnt σ P outs, k cnt σ P = some outs → ∀ (s : M.S) n, Rep M ra ρ σ s → P.Holds ρ →
+      σ.pc.isSome → RunN (M := M) K.c K.D n s sf → Reached ra K ρ outs n s sf)
+    (hdec : DecSound K.dec) {cnt : List (Word × Nat)} {P : Path} :
+    ∀ {bs : List (Tm × Side)} {outs : List (Side × Path)}, arriveCases K k cnt P bs = some outs →
+      ∀ {b : Tm × Side}, b ∈ bs → b.1.B ρ = true → ∀ {s : M.S} {n : Nat}, Rep M ra ρ b.2 s →
+      P.Holds ρ → RunN (M := M) K.c K.D n s sf → Reached ra K ρ outs (n + 1) s sf := by
+  intro bs
+  induction bs with
+  | nil => intro _ _ _ hb; cases hb
+  | cons hd bs ih =>
+    obtain ⟨c, σ⟩ := hd
+    intro outs h b hb hc s n hr hP hrun
+    unfold arriveCases at h
+    split at h
+    · rename_i hd
+      rcases List.mem_cons.1 hb with rfl | hb
+      · rw [hdec ρ P _ false hd hP] at hc; cases hc
+      · exact ih h hb hc hr hP hrun
+    · split at h
+      · rename_i a b' ha hb'
+        cases h
+        rcases List.mem_cons.1 hb with rfl | hb
+        · exact (arrive_sound hk ha hr hP hrun).mono
+            (fun _ member => List.mem_append_left _ member) (Nat.le_refl _)
+        · exact (ih hb' hb hc hr hP hrun).mono
+            (fun _ member => List.mem_append_right _ member) (Nat.le_refl _)
+      · cases h
+    · simp only at h
+      split at h
+      · rename_i a b' ha hb'
+        cases h
+        rcases List.mem_cons.1 hb with rfl | hb
+        · exact (arrive_sound hk ha hr (by simpa using forkPath_holds hP hc) hrun).mono
+            (fun _ member => List.mem_append_left _ member) (Nat.le_refl _)
+        · exact (ih hb' hb hc hr hP hrun).mono
+            (fun _ member => List.mem_append_right _ member) (Nat.le_refl _)
+      · cases h
+
 theorem explore_sound {I : Isa Img DomT} (hI : Sym M I) (K : Cfg Img DomT)
     (hK : K.inDom = I.inDom) (hdec : DecSound K.dec)
     (hld : LdSound K.ldf) (hcc : CallsOk M I.ra K) {ρ : Env} (hra : M.retOk (ρ.w I.ra))
@@ -484,6 +527,16 @@ theorem explore_sound {I : Isa Img DomT} (hI : Sym M I) (K : Cfg Img DomT)
               · exact (prepend (arrive_sound hk hb' hrf (by simpa using forkPath_holds hP hc) hrun')).mono
                   (fun _ member => List.mem_append_right _ member) (Nat.le_refl _)
             · cases h
+        | cases bs =>
+          simp only at h
+          split at h
+          · rename_i a ha
+            split at h
+            case isFalse => cases h
+            cases h
+            obtain ⟨b, hb, hc, hrb⟩ := hcov
+            exact prepend (arriveCases_sound hk hdec ha hb hc hrb hP hrun')
+          · cases h
     · cases h
 
 /-! ## Memory -/

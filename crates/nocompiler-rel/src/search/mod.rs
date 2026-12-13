@@ -16,6 +16,7 @@ pub(crate) mod dec;
 pub(crate) mod infer;
 pub(crate) mod ir;
 pub(crate) mod reorder;
+pub(crate) mod jump;
 
 use crate::equivalence::Side as Func;
 use crate::symbolic::arithmetic::norm::{LinW, lin, lit_of, norm};
@@ -65,6 +66,8 @@ pub(crate) enum Res {
     Fork(P, Side, Side),
     Dead,
     Stuck,
+    /// An indirect jump split by value (Lean `Res.cases`): the side of a condition that holds.
+    Cases(Vec<(P, Side)>),
 }
 
 /// An instruction set as the search uses it (Lean `Gen.Isa` and the per-ISA inference data).
@@ -573,6 +576,9 @@ pub(crate) fn run(
     // this check (opaque loads, undecoded instructions) does not confirm it; Lean's one check
     // decides
     let loop_free = stats.tries == 0 && stats.checks == 1;
+    if loop_free && !ok && std::env::var_os("REL_SEARCH_DEBUG").is_some() {
+        eprintln!("loop-free why: {:?}", pair.explain(&dec, &x));
+    }
     if loop_free && !ok {
         return Outcome {
             cert: Some(x.to_lean()),

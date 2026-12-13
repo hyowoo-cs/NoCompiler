@@ -25,6 +25,10 @@ private theorem runningSymbolic :
     exact h.elim (fun hp => hp.2.2.1) (fun hp => hp.2.2.1)
   | dead => simp [hres, represented] at hrepresented
   | stuck => simp [hres, represented] at hrepresented
+  | cases bs =>
+    rw [hres] at h
+    obtain ⟨_, _, _, hrb⟩ := h
+    exact hrb.2.1
 
 #print axioms NoCompiler.Rel.Gen.sym_withInvariant
 #print axioms NoCompiler.Rel.Gen.finalWithInvariant

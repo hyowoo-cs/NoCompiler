@@ -8,22 +8,26 @@ outs
 zone 24
 # push {r4-r7, lr}: the function's own 20-byte frame, which no store through src/dst reaches
 frame 20
+# Each variable is a register's value, so the checker can read it off at a path's end: a = r0
+# (r0 + 4j - 4 for the j-th group), k = the original's counter (c - j + 1, the candidate's is one
+# lower); r1 = r1 + 8j - 16 is r1 + 2a - 2r0 - 8.
 cut L 0x801a440 R 0x801a438
-  vars j c p q o
-  L r0 = r0 + 4*j - 4
-  L r1 = r1 + 8*j - 16
-  L r4 = c - j + 1
+  vars a k p q o
+  L sp = sp - 20
+  L r0 = a
+  L r1 = r1 + 2*a - 2*r0 - 8
+  L r4 = k
   L r5 = p
   L r14 = q
   L r12 = o
   L free r6 r7
-  R r0 = r0 + 4*j - 4
-  R r1 = r1 + 8*j - 16
-  R r4 = c - j
+  R sp = sp - 20
+  R r0 = a
+  R r1 = r1 + 2*a - 2*r0 - 8
+  R r4 = k - 1
   R r5 = p
   R r14 = q
   R r12 = o
   R free r6 r7
-  fact 1 <=u j
-  fact j + 1 <=u c
-  fact c <=u 536870912
+  fact 2 <=u k
+  fact k <=u 536870912

@@ -114,6 +114,10 @@ const BASES: &[&str] = &[
     "neg", "nop", "orn", "orr", "pop", "push", "rbit", "rev", "rev16", "revsh", "ror", "rrx",
     "rsb", "rsc", "sbc", "sbfx", "sdiv", "smlal", "smull", "sub", "sxtb", "sxth", "teq", "tst",
     "ubfx", "udiv", "umlal", "umull", "uxtb", "uxtb16", "uxth",
+    // The ARMv7E-M DSP packing, extend-and-add and halfword multiplies.
+    "sxtb16", "sxtab16", "uxtab16", "sxtab", "uxtab", "sxtah", "uxtah", "pkhbt", "pkhtb", "smlad",
+    "smladx", "smuad", "smuadx", "smlabb", "smlabt", "smlatb", "smlatt", "smulbb", "smulbt",
+    "smultb", "smultt",
     // The loads and stores, which are the rest of what a compiler emits.
     "ldr", "ldrb", "ldrd", "ldrh", "ldrsb", "ldrsh", "str", "strb", "strd", "strh",
     // The load and store multiple forms, whose suffix is the direction the
@@ -557,6 +561,22 @@ pub fn lift_mode(i: &Insn, thumb: bool) -> Lifted {
             // word it loads, and `ldr pc, [sp], #4` is that for one register.
             // Each is the whole instruction and not just its flow.
             if p.base == "pop" {
+                if p.cond != 14 {
+                    // in an IT block (`popeq {.., pc}`): when the condition fails, the next
+                    // instruction; otherwise the whole pop
+                    let skip = condition(&mut b, p.cond ^ 1);
+                    b.emit(
+                        Op::CBranch,
+                        None,
+                        &[Varnode::constant(i.next().get(), 4), skip],
+                    );
+                    let always = Parts {
+                        base: p.base,
+                        flags: p.flags,
+                        cond: 14,
+                    };
+                    return stack_multiple(b, &always, ops);
+                }
                 return stack_multiple(b, &p, ops);
             }
             if p.base.starts_with("ldr") {
@@ -618,6 +638,9 @@ pub fn lift_mode(i: &Insn, thumb: bool) -> Lifted {
         "umull" | "smull" | "umlal" | "smlal" => long_multiply(b, &p, ops),
         "uxtb" | "uxth" | "sxtb" | "sxth" => extend(b, &p, ops),
         "uxtb16" => uxtb16(b, &p, ops),
+        "sxtb16" | "sxtab16" | "uxtab16" | "sxtab" | "uxtab" | "sxtah" | "uxtah" | "pkhbt"
+        | "pkhtb" | "smlad" | "smladx" | "smuad" | "smuadx" | "smlabb" | "smlabt" | "smlatb"
+        | "smlatt" | "smulbb" | "smulbt" | "smultb" | "smultt" => dsp(b, &p, ops),
         "clz" | "rev" | "rev16" | "revsh" | "rbit" => reverses(b, &p, ops),
         "bfi" | "bfc" | "ubfx" | "sbfx" => bitfield(b, &p, ops),
         _ => memory(b, i, &p, ops, thumb),
@@ -1004,6 +1027,89 @@ fn uxtb16(mut b: Builder, p: &Parts, ops: &[Operand]) -> Lifted {
         return b.unimplemented();
     };
     let value = b.eval(Op::IntAnd, 4, &[x, Varnode::constant(0x00ff_00ff, 4)]);
+    put(&mut b, p, reg(dest), value);
+    b.finish(true)
+}
+
+/// The `bits`-bit field of `x` at `lsb`, sign- or zero-extended to 32 bits.
+fn field(b: &mut Builder, x: Varnode, lsb: u64, bits: u64, signed: bool) -> Varnode {
+    let up = b.eval(Op::IntLeft, 4, &[x, Varnode::constant(32 - lsb - bits, 1)]);
+    let right = if signed { Op::IntSRight } else { Op::IntRight };
+    b.eval(right, 4, &[up, Varnode::constant(32 - bits, 1)])
+}
+
+/// The ARMv7E-M DSP extension's packing (`pkhbt`, `pkhtb`), extend-and-add (`sxtab`,
+/// `sxtab16`, ...) and halfword multiplies (`smlad`, `smlabb`, ...). The Q flag the
+/// accumulating multiplies set on overflow is not modelled (the lift only proposes).
+fn dsp(mut b: Builder, p: &Parts, ops: &[Operand]) -> Lifted {
+    let Some(dest) = ops.first().and_then(writable) else {
+        return b.unimplemented();
+    };
+    let mut src = Vec::new();
+    for o in ops.iter().skip(1) {
+        let Some((v, _)) = source(&mut b, o) else {
+            return b.unimplemented();
+        };
+        src.push(v);
+    }
+    let m = p.base;
+    let lanes = |b: &mut Builder, n: Option<Varnode>, x: Varnode, signed: bool| {
+        let (mut lo, mut hi) = (field(b, x, 0, 8, signed), field(b, x, 16, 8, signed));
+        if let Some(n) = n {
+            lo = b.eval(Op::IntAdd, 4, &[n, lo]);
+            let nh = b.eval(Op::IntRight, 4, &[n, Varnode::constant(16, 1)]);
+            hi = b.eval(Op::IntAdd, 4, &[nh, hi]);
+        }
+        let lo = b.eval(Op::IntAnd, 4, &[lo, Varnode::constant(0xffff, 4)]);
+        let hi = b.eval(Op::IntLeft, 4, &[hi, Varnode::constant(16, 1)]);
+        b.eval(Op::IntOr, 4, &[hi, lo])
+    };
+    let half =
+        |b: &mut Builder, x: Varnode, top: bool| field(b, x, if top { 16 } else { 0 }, 16, true);
+    let value = match (m, src.as_slice()) {
+        ("sxtb16", &[x]) => lanes(&mut b, None, x, true),
+        ("sxtab16" | "uxtab16", &[n, x]) => lanes(&mut b, Some(n), x, m.starts_with('s')),
+        ("sxtab" | "uxtab" | "sxtah" | "uxtah", &[n, x]) => {
+            let bits = if m.ends_with('b') { 8 } else { 16 };
+            let e = field(&mut b, x, 0, bits, m.starts_with('s'));
+            b.eval(Op::IntAdd, 4, &[n, e])
+        }
+        ("pkhbt" | "pkhtb", &[n, x]) => {
+            let (top, bottom) = if m == "pkhbt" { (x, n) } else { (n, x) };
+            let t = b.eval(Op::IntAnd, 4, &[top, Varnode::constant(0xffff_0000, 4)]);
+            let u = b.eval(Op::IntAnd, 4, &[bottom, Varnode::constant(0xffff, 4)]);
+            b.eval(Op::IntOr, 4, &[t, u])
+        }
+        ("smlad" | "smladx" | "smuad" | "smuadx", args) if args.len() >= 2 => {
+            let (n, x) = (args[0], args[1]);
+            let swap = m.ends_with('x');
+            let (n0, n1) = (half(&mut b, n, false), half(&mut b, n, true));
+            let (x0, x1) = (half(&mut b, x, swap), half(&mut b, x, !swap));
+            let p0 = b.eval(Op::IntMul, 4, &[n0, x0]);
+            let p1 = b.eval(Op::IntMul, 4, &[n1, x1]);
+            let sum = b.eval(Op::IntAdd, 4, &[p0, p1]);
+            match (m.starts_with("smla"), args.get(2)) {
+                (true, Some(&a)) => b.eval(Op::IntAdd, 4, &[sum, a]),
+                (false, None) => sum,
+                _ => return b.unimplemented(),
+            }
+        }
+        (_, args) if m.starts_with("smla") || m.starts_with("smul") => {
+            let (Some(&n), Some(&x)) = (args.first(), args.get(1)) else {
+                return b.unimplemented();
+            };
+            let sel = m.as_bytes();
+            let (nt, xt) = (sel[4] == b't', sel[5] == b't');
+            let (a, c) = (half(&mut b, n, nt), half(&mut b, x, xt));
+            let prod = b.eval(Op::IntMul, 4, &[a, c]);
+            match (m.starts_with("smla"), args.get(2)) {
+                (true, Some(&acc)) => b.eval(Op::IntAdd, 4, &[prod, acc]),
+                (false, None) => prod,
+                _ => return b.unimplemented(),
+            }
+        }
+        _ => return b.unimplemented(),
+    };
     put(&mut b, p, reg(dest), value);
     b.finish(true)
 }

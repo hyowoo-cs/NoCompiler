@@ -20,6 +20,9 @@ pub(crate) struct Cut {
     pub slots_l: Vec<(P, u64, P)>,
     pub slots_r: Vec<(P, u64, P)>,
     pub base_r: bool,
+    /// AArch64 vector-register halves, per side: the 8 byte slots of a half and its term (the
+    /// byte bindings are in `regs_l`/`regs_r`; a half's variable is pinned to the bytes' word)
+    pub halves: [Vec<([usize; 8], P)>; 2],
 }
 
 impl Cut {
@@ -37,6 +40,7 @@ impl Cut {
             slots_l: vec![],
             slots_r: vec![],
             base_r: false,
+            halves: [vec![], vec![]],
         }
     }
 }
@@ -418,6 +422,16 @@ pub(crate) fn mem_eq(
                     &nf(&ld(ld_of_width(*w), mr, a)),
                 ))
             || (0..*w).all(|i| eq(&byte_at(ml, a, i), &byte_at(mr, a, i)))
+            || {
+                trace(|| {
+                    format!(
+                        "mem_eq: differ at {a:?} ({w} bytes): {:?} vs {:?}",
+                        nf(&ld(ld_of_width(*w), ml, a)),
+                        nf(&ld(ld_of_width(*w), mr, a))
+                    )
+                });
+                false
+            }
     })
 }
 
@@ -744,6 +758,17 @@ pub(crate) fn pin(c: &Cut, sl: &Side, sr: &Side) -> HashMap<u64, P> {
             Some(sl.get(q.0))
         } else if let Some(q) = c.regs_r.iter().find(|q| Rc::ptr_eq(&q.1, &vt)) {
             Some(sr.get(q.0))
+        } else if let Some((h, st)) = [(&c.halves[0], sl), (&c.halves[1], sr)]
+            .into_iter()
+            .find_map(|(hs, st)| Some((hs.iter().find(|h| Rc::ptr_eq(&h.1, &vt))?, st)))
+        {
+            // the half's word from its 8 bytes
+            let mut w = rop(ROp::And, &st.get(h.0[0]), &lit(0xff));
+            for (k, &b) in h.0.iter().enumerate().skip(1) {
+                let byte = rop(ROp::And, &st.get(b), &lit(0xff));
+                w = rop(ROp::Or, &w, &sh(ShOp::Slli, &byte, 8 * k as u64));
+            }
+            Some(nf(&w))
         } else if let Some(s) = c.slots_l.iter().find(|s| Rc::ptr_eq(&s.2, &vt)) {
             Some(nf(&ld(ld_of_width(s.1), &sl.mem, &s.0)))
         } else {

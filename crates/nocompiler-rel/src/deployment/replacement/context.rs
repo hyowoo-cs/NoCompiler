@@ -699,6 +699,12 @@ impl VerifyArgs {
                 (l.len() >= 2 && l.len() == r.len()).then_some((orig, l, patched, r))
             })
             .flatten();
+        // two Thumb-2 functions of ELF files (`FILE.elf:FN` or `FILE.elf:START:END` on both sides,
+        // no certificate module): the function-level binding (`image::verify`), in place with
+        // `--in-place`; two whole firmware files go to the certificate route
+        let thumb_functions = machine == Some(EM_ARM)
+            && left_elf.is_some_and(|p| p != self.left)
+            && right_elf.is_some_and(|p| p != self.right);
         let route = if in_place_functions.is_some() {
             Route::InPlaceFunctions
         } else if self.opts.patched.is_some() {
@@ -718,7 +724,8 @@ impl VerifyArgs {
             ));
         } else if multi.is_some() {
             Route::MultiRegion
-        } else if machine == Some(EM_ARM) || (certificate.is_some() && machine == Some(EM_AARCH64))
+        } else if (machine == Some(EM_ARM) && (certificate.is_some() || !thumb_functions))
+            || (certificate.is_some() && machine == Some(EM_AARCH64))
         {
             Route::Certificate
         } else if matches!(machine, Some(EM_RISCV | EM_AARCH64))

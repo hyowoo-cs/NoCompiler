@@ -85,6 +85,39 @@ Axioms: `propext`, `Classical.choice`, `Quot.sound` and the `native_decide` auxi
 binding, checker). Test: [harness/ctoridx.c](harness/ctoridx.c) under qemu, all 256 tags, the same
 results on both libraries (hash `f9f845ec1dedd1ef`).
 
+## One library with every `ctorIdx` replaced
+
+The six constructor-index functions of `ROp`, `RWOp` and `UOp` (each unboxed and `___boxed`) replaced by their
+[candidates](candidates/) in one copy of the `build.sh` library, with the in-place patcher of the GStreamer benchmark
+(the rest of each original range filled with `udf #0`):
+
+```
+P=benchmarks/optimization/nocompiler-self/candidates
+python3 benchmarks/optimization/gstreamer/scripts/patch.py ORIG/libncself.so PATCHED/libncself.so \
+  0x38284 0x114 $P/ROp_ctorIdx_csel.s   0x38398 0x110 $P/ROp_ctorIdx_boxed_csel.s \
+  0x3de2c 0xa4  $P/RWOp_ctorIdx_csel.s  0x3ded0 0xa0  $P/RWOp_ctorIdx_boxed_csel.s \
+  0x412a4 0x7c  $P/UOp_ctorIdx_csel.s   0x41320 0x78  $P/UOp_ctorIdx_boxed_csel.s
+nocompiler equiv prove ORIG/libncself.so PATCHED/libncself.so --in-place --strategy path --infer rust \
+  --function lp_nocompiler_NoCompiler_ROp_ctorIdx,lp_nocompiler_NoCompiler_ROp_ctorIdx___boxed,lp_nocompiler_NoCompiler_RWOp_ctorIdx,lp_nocompiler_NoCompiler_RWOp_ctorIdx___boxed,lp_nocompiler_NoCompiler_UOp_ctorIdx,lp_nocompiler_NoCompiler_UOp_ctorIdx___boxed
+```
+
+- original `a3fe1cfcb92e5cb9f196e4ea07bb63095a52015183718936772c282e069de310`
+- patched `979ea387628e719cf21b8fed700f835e35c0c5b60b095f948b9e931a78e00991`
+
+`proved` (16 min under `nc-lean`): `RelCheck.deployed_equiv` for each of the six functions and one `RelCheck.in_place`
+over the union of their ranges. Hypotheses `hL`/`hR`/`xL`/`xR` (each file's code and the jump tables' bytes in memory
+at their link-time addresses). Axioms: `propext`, `Classical.choice`, `Quot.sound` and the `native_decide` auxiliaries
+(parse, binding, checker).
+
+Test: [harness/ctoridx6.c](harness/ctoridx6.c) under `qemu-aarch64-static`, all 256 tags through all six functions,
+the same hash on both libraries (`9df1de971029780`).
+
+**Speed.** Not a speedup in instruction count: over the 256 tags qemu counts 5.3–5.9 executed instructions per call
+for the originals (an out-of-range tag leaves after the bound check) and 7 for the candidates; on a valid tag (below
+30) it is 8 against 7. What the candidates remove is the table load and the indirect branch. In a real NoCompiler
+check these functions take no measurable time (the time is in `instDecidableEqTm.decEq`, allocation and GMP), so the
+library shows the binding of several proved replacements in NoCompiler's own binary rather than a faster checker.
+
 ## `instDecidableEqTm.decEq`: the constructor test
 
 `decEq` on `Tm` is the hottest function of a real Stage 1 run (104 of 198 samples). It is

@@ -12,8 +12,11 @@
 //! With `--in-place` (both files `ET_EXEC`, the two functions at the same address), the module also
 //! proves `RelCheck.in_place`: the two files deliver the same bytes and page permissions at every
 //! address outside the region `[start, max end)`, and the same entry and program headers
-//! (`Deployment.Elf.sameOutside`, checked by the kernel). A change elsewhere in the file (data,
-//! other code, the entry, a segment) is rejected.
+//! (`Deployment.Elf.sameOutside`, checked by the kernel). Two `ET_DYN` files, and two Thumb-2
+//! (`EM_ARM`, ELF32) `ET_EXEC` firmware files, are compared on their file images instead
+//! (`Deployment.ELF.Image.Image.sameOutside`: the same ELF header and program headers, and the same
+//! byte and permissions at every link-time address outside the region). A change elsewhere in the
+//! file (data, other code, the entry, a segment) is rejected.
 
 use crate::deployment::placed::Placed;
 use crate::equivalence::{self, Side};
@@ -28,8 +31,12 @@ pub(crate) const EM_RISCV: u16 = 243;
 pub(crate) const EM_AARCH64: u16 = 183;
 const EM_ARM: u16 = 40;
 
-/// Detect whether any Thumb-2 wide instruction in `halfwords[lo..hi]` uses ARMv7E-M DSP encodings
-/// (`qadd`/`qsub`/`qdadd`/`qdsub` or `smla*`/`smul*`/`smlad*`/`smlsd*` / `ssat`/`usat` etc.).
+/// Detect whether any Thumb-2 wide instruction in `halfwords[lo..hi]` uses an ARMv7E-M DSP
+/// encoding: `qadd`/`qsub`/`qdadd`/`qdsub`, `smla*`/`smul*`/`smlad*`/`smlsd*`/`smlal*`, the
+/// parallel additions (`sadd16`, ...), the extend-and-add forms (`sxtab`, `sxtab16`, ...),
+/// `sxtb16`/`uxtb16` and `pkhbt`/`pkhtb`. A function using one is checked under the DSP profile:
+/// under the base profile the instruction faults, and both sides faulting would make the
+/// (partial) equivalence vacuous.
 fn has_thumb_dsp(halfwords: &[u16], lo: usize, hi: usize) -> bool {
     let mut i = lo.min(hi);
     let end = hi.min(halfwords.len());
@@ -48,6 +55,22 @@ fn has_thumb_dsp(halfwords: &[u16], lo: usize, hi: usize) -> bool {
                 }
                 // SMLALBB/BT/TB/TT, SMLALD{X} (0xFBC0..0xFBCF, hw2[7:6] == 0b10)
                 if (0xFBC0..=0xFBCF).contains(&hw) && (hw2 & 0x00C0) == 0x0080 {
+                    return true;
+                }
+                // parallel addition and subtraction (0xFA80..0xFAFF, hw2 1111 xxxx 0xxx xxxx)
+                if (hw & 0xFF80) == 0xFA80 && (hw2 & 0xF080) == 0xF000 {
+                    return true;
+                }
+                // extend (0xFA00..0xFA5F, hw2 1111 xxxx 10xx xxxx): all but SXTH/UXTH/SXTB/UXTB
+                // (op1 000/001/100/101 with Rn = PC) are DSP
+                if (hw & 0xFF80) == 0xFA00 && (hw2 & 0xF0C0) == 0xF080 {
+                    let op1 = (hw >> 4) & 7;
+                    if matches!(op1, 0b010 | 0b011) || (hw & 0xF) != 0xF {
+                        return true;
+                    }
+                }
+                // PKHBT / PKHTB (0xEAC0..0xEACF: data processing, shifted register, op 0110, S 0)
+                if (hw & 0xFFF0) == 0xEAC0 && (hw2 & 0x8010) == 0 {
                     return true;
                 }
             }
@@ -209,7 +232,7 @@ pub(crate) fn read_thumb_side(
     }
     let lo = ((entry - text_addr) / 2) as usize;
     let hi = lo + (size / 2) as usize;
-    let thumb_dsp = has_thumb_dsp(&halfwords, lo, hi);
+    let mut thumb_dsp = has_thumb_dsp(&halfwords, lo, hi);
     // Calls (`bl`) and tail calls (`b.w`) to function symbols, transitively: their code runs as
     // part of the function (docs/implementation/relational-checker.md, level 0).
     let mut callees: Vec<(u64, u64, String)> = Vec::new();
@@ -275,6 +298,11 @@ pub(crate) fn read_thumb_side(
                 i += 1;
             }
         }
+    }
+    // the callees run as part of the function: their instructions choose the profile too
+    for c in &callees {
+        let lo = ((c.0 - text_addr) / 2) as usize;
+        thumb_dsp |= has_thumb_dsp(&halfwords, lo, lo + (c.1 / 2) as usize);
     }
     Ok(Side {
         src: src_path.to_string(),
@@ -950,20 +978,14 @@ pub fn verify(
         );
     }
     let region = if in_place && placed.is_none() {
-        if l.machine == EM_ARM {
-            return fail(
-                res,
-                "invalid-input",
-                "--in-place is currently supported for Linux ELF64 (RV64 and AArch64)".into(),
-                3,
-            );
-        }
+        // ELF32 Thumb-2 (EM_ARM) firmware is compared on its file images (`Image.sameOutside`),
+        // as ET_DYN: there is no Linux loader model for it
         if l.exec != r.exec {
             return fail(
                 res,
                 "invalid-input",
-                "--in-place needs two ET_EXEC files (the Linux loader model) or two ET_DYN files \
-                 (their file images)"
+                "--in-place needs two ET_EXEC files (RV64/AArch64: the Linux loader model; Thumb-2: \
+                 their file images) or two ET_DYN files (their file images)"
                     .into(),
                 3,
             );
@@ -1219,8 +1241,10 @@ pub fn verify(
             json!({
                 "theorem": "RelCheck.in_place",
                 "region": [format!("{lo:#x}"), format!("{hi:#x}")],
-                "what": if l.exec {
+                "what": if linux {
                     "outside the region the two files deliver the same bytes and page permissions, entry and program headers"
+                } else if thumb {
+                    "outside the region the two firmware images (ELF32, link-time addresses) have the same bytes and permissions, ELF header and program headers"
                 } else {
                     "outside the region the two files' images (ET_DYN: link-time addresses) have the same bytes and permissions, ELF header and program headers"
                 },
@@ -1233,6 +1257,8 @@ pub fn verify(
             "RelCheck.linux_loadedL, RelCheck.linux_loadedR: ET_EXEC under the Linux loader model, no hypothesis"
         } else if linux {
             "not established: the Linux model's parser rejects a file"
+        } else if thumb {
+            "not applicable: Thumb-2 firmware (no OS loader; the binding assumption stays a hypothesis)"
         } else {
             "not applicable: ET_DYN (the relocation assumption stays a hypothesis)"
         }),
@@ -1432,6 +1458,36 @@ end RelCheck
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn thumb_dsp_encodings_choose_the_dsp_profile() {
+        let dsp = |h0: u16, h1: u16| has_thumb_dsp(&[h0, h1], 0, 2);
+        // pkhbt, pkhtb, sxtab16 (ror #0 / #8), sxtb16, uxtb16, sxtab, uxtah, sadd16, uadd8
+        for (h0, h1) in [
+            (0xeac3, 0x4c03),
+            (0xeac7, 0x4e25),
+            (0xfa2c, 0xf784),
+            (0xfa2c, 0xf796),
+            (0xfa2f, 0xf182),
+            (0xfa3f, 0xf182),
+            (0xfa41, 0xf082),
+            (0xfa11, 0xf082),
+            (0xfa91, 0xf002),
+            (0xfa81, 0xf042),
+        ] {
+            assert!(dsp(h0, h1), "{h0:04x} {h1:04x}");
+        }
+        // base ARMv7-M: sxtb.w, uxth.w ror #8, and.w, orr.w lsl #16, lsl.w (register)
+        for (h0, h1) in [
+            (0xfa4f, 0xf081),
+            (0xfa1f, 0xf091),
+            (0xea01, 0x0002),
+            (0xea41, 0x4002),
+            (0xfa01, 0xf002),
+        ] {
+            assert!(!dsp(h0, h1), "{h0:04x} {h1:04x}");
+        }
+    }
 
     #[test]
     fn statement_and_insert() {

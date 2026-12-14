@@ -373,6 +373,21 @@ def vTwoMisc (σ : Side) (q u : Bool) (size : BitVec 2) (opc : BitVec 5) (rn rd 
     some (narrowV σ q e rn.toNat rd.toNat fun t => vlaneT (if u then 1 else 0) size.toNat 0 t (.lit 0))
   else none
 
+/-- `saddlp`/`uaddlp` (`00010`) and `sadalp`/`uadalp` (`00110`): lanes `2i` and `2i+1` added at
+    twice the width, the accumulating forms adding `vd`'s lane `i`. -/
+def vPairLong (σ : Side) (q u : Bool) (size : BitVec 2) (opc : BitVec 5) (rn rd : VReg) : Option Side :=
+  if size = 3#2 ∨ ¬ (opc = 0b00010#5 ∨ opc = 0b00110#5) then none else
+  let e := 8 <<< size.toNat
+  let ext := fun t => if u then t else sxT e t
+  some (wrV σ rd.toNat (2 * e) (lowQ q (2 * e) fun i =>
+    let sum := nf (.rop .add (ext (rdL σ rn.toNat e (2 * i))) (ext (rdL σ rn.toNat e (2 * i + 1))))
+    mskT (2 * e) (if opc = 0b00110#5 then nf (.rop .add (rdL σ rd.toNat (2 * e) i) sum) else sum)))
+
+def vTwoMiscAll (σ : Side) (q u : Bool) (size : BitVec 2) (opc : BitVec 5) (rn rd : VReg) : Option Side :=
+  match vTwoMisc σ q u size opc rn rd with
+  | some σ' => some σ'
+  | none => vPairLong σ q u size opc rn rd
+
 /-- The lane-function number of a narrowing shift: `shrn`/`rshrn` (`0` `1000r`), `sqshrun`/
     `sqrshrun` (`1` `1000r`), `sqshrn`/`sqrshrn` (`0` `1001r`), `uqshrn`/`uqrshrn` (`1` `1001r`). -/
 def narrowShOp (op : Bool) (opc : BitVec 5) : Nat :=

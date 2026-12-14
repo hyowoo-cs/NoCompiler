@@ -126,7 +126,7 @@ fn ule_t(a: &P, b: &P) -> P {
 }
 
 /// `[a, a + w)` and `[b, b + l)` neither wrap nor overlap (Lean `Gen.disjT`).
-fn disj_t(a: &P, w: u64, b: &P, l: u64) -> P {
+pub(crate) fn disj_t(a: &P, w: u64, b: &P, l: u64) -> P {
     let aw = rop(ROp::Add, a, &lit(w));
     let bl = rop(ROp::Add, b, &lit(l));
     let f = blit(false);
@@ -142,7 +142,7 @@ fn disj_t(a: &P, w: u64, b: &P, l: u64) -> P {
 }
 
 /// A condition joined to every case of a step (Lean `Gen.addFact`).
-fn add_fact(c: &P, r: Res) -> Res {
+pub(crate) fn add_fact(c: &P, r: Res) -> Res {
     let and = |d: &P| crate::search::ite(c, d, &blit(false));
     match r {
         Res::Next(s) => Res::Cases(vec![(c.clone(), s)]),
@@ -162,8 +162,8 @@ fn slot_of(off: u64) -> Option<(usize, u64, u8)> {
     }) {
         return Some((r as usize, gpr_offset(r), 8));
     }
-    // vector register `vj`: one slot per byte (Rust-only numbering; certificates leave the
-    // vector registers free, so no cut names these slots)
+    // vector register `vj`: one slot per byte (Rust-only numbering; a cut's vector halves bind
+    // these slots byte by byte, `vec_byte_slot`)
     (0..32u8)
         .find(|&j| {
             let b = vec_offset(j);
@@ -177,6 +177,11 @@ fn slot_of(off: u64) -> Option<(usize, u64, u8)> {
 
 /// The first vector byte slot (after x0–x30, sp and the four flags).
 const VEC_SLOT0: usize = 36;
+
+/// The search slot of byte `k` (0–15) of `vj`.
+pub(crate) fn vec_byte_slot(j: usize, k: usize) -> usize {
+    VEC_SLOT0 + 16 * j + k
+}
 
 /// Slots: x0–x30, sp, the flags, then the 32 vector registers' 16 bytes.
 const NSLOTS: usize = VEC_SLOT0 + 16 * 32;

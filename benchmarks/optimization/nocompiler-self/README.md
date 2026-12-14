@@ -7,7 +7,7 @@ library and proves each replacement equivalent in place, on the library's bytes.
 
 | Function | Change | Effect (qemu, executed instructions) | Proof |
 |---|---|---|---|
-| `instDecidableEqTm.decEq` (the hottest function of a check) | constructor test without jump tables | **−19%** in `decEq` (−42% in the test) | whole function, in place (887 s) |
+| `instDecidableEqTm.decEq` (the hottest function of a check) | constructor test without jump tables | **−19%** in `decEq` (−42% in the test) | whole function, in place (75 s) |
 | six `ctorIdx` functions (`ROp`, `RWOp`, `UOp`, boxed and unboxed) | no jump table | none (7 vs 5.3–8 instructions); removes a load and an indirect branch | each whole function, in place, all six in one library (16 min) |
 
 Each proof is `RelCheck.deployed_equiv` (the function in the two files) and `RelCheck.in_place`
@@ -36,15 +36,18 @@ can't be measured here, because the library is AArch64 and the checker runs on t
 **Proof.**
 
 ```
-REL_STAGE1_NOCHECK=1 nocompiler equiv prove ORIG/libncself.so deceq_tags.so \
+nocompiler equiv prove ORIG/libncself.so deceq_tags.so \
   --function lp_nocompiler_NoCompiler_Rel_instDecidableEqTm_decEq --in-place \
   --cert certs/decEq_tags.rel --strategy path
 ```
 
 - original `libncself.so` `a3fe1cfcb92e5cb9f196e4ea07bb63095a52015183718936772c282e069de310`
 - patched `f49cb19d210b26bbfb1c1ec4732883825def489e0e7cd29d153e040b9bf2b31d`
-- time: 887 s, one module per segment, six at a time (`REL_SPLIT_JOBS=6`). The loop-head segment
-  takes 881 s, one other 185 s, each of the rest at most 26 s.
+- time: 75 s in all (Stage 1 search 42 s, its check 35 s, Stage 2 28 s with one module per segment,
+  four at a time). The loop-head segment takes 21 s, each of the rest at most 7 s. It was 887 s for
+  Stage 2 alone: the checker's own observability showed the decider taking 883 of the loop-head
+  segment's 886 s, now cut by reading tables and splitting jumps with range checks and by
+  leaving the tables' bytes out of every cut's facts.
 
 The theorem's hypotheses (listed in the report):
 

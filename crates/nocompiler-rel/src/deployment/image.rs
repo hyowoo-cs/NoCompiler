@@ -1090,7 +1090,10 @@ pub fn verify(
         std::fs::write(&out, text).map_err(|e| e.to_string())?;
         // a Stage 2 in modules (`prove_split`) imports them from its directory
         let extra = lean_runtime::Extra {
-            lean_path: dir.join("RelSHead.olean").is_file().then(|| dir.to_path_buf()),
+            lean_path: dir
+                .join("RelSHead.olean")
+                .is_file()
+                .then(|| dir.to_path_buf()),
             ..Default::default()
         };
         let run = lean_runtime::run_with(

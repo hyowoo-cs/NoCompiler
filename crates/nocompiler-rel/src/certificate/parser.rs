@@ -505,6 +505,7 @@ pub fn parse_certificate(
     // `nosearch`: refutations not in the table fail at once (the undecided conditions become
     // residual goals for hand proofs instead of a long search)
     let mut nosearch = false;
+    let mut frame: Option<u64> = None;
     let mut pre: Vec<T> = Vec::new();
     let mut lemmas: Vec<(String, Vec<T>)> = Vec::new();
     let mut calls: Vec<u64> = Vec::new();
@@ -556,6 +557,18 @@ pub fn parse_certificate(
                 }
                 "nosearch" => {
                     nosearch = true;
+                    return Ok(());
+                }
+                // `frame F` (the private frame); `frame RET K` (a call site's frame) is below
+                "frame" if w.len() <= 2 => {
+                    if isa != Target::Aarch64 {
+                        return Err("frame: AArch64 only".into());
+                    }
+                    let f = num(w.get(1).ok_or("frame F")?)?;
+                    if f == 0 || f >= 1 << 32 {
+                        return Err("frame F: 0 < F < 2^32".into());
+                    }
+                    frame = Some(f as u64);
                     return Ok(());
                 }
                 "pre" => {
@@ -1669,6 +1682,7 @@ pub fn parse_certificate(
         .map(|sb| Ok((sb.side, sum_lean(sb, &pre)?)))
         .collect::<Result<Vec<_>, String>>()?;
     Ok(CertText {
+        frame,
         cert: format!(
             "{{ outs := {}, zone := {zone}, {entry}pre := {}, cuts := {} }}",
             lst(outs.iter().map(|o| o.to_string()).collect()),

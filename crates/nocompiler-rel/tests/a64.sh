@@ -259,6 +259,12 @@ run reject fp_rel.s:divs_l fp_rel.s:divs_r --outs "" --approx 8e-16 --fp-out d0 
 run reject fp_rel.s:divs_l fp_rel.s:divs_r --outs "" --approx 1 --fp-out d0 --fp-in d0:1 --fp-in d1:1 --fp-in d2:1
 run accept fp_rel.s:divf_l fp_rel.s:divf_r --outs "" --approx 2.1e-15 --fp-out d0 --fp-in d0:1 --fp-in d1:1 --fp-in d2:1 --fp-in d3:0.5..4
 run reject fp_rel.s:divf_l fp_rel.s:divf_r --outs "" --approx 1.9e-15 --fp-out d0 --fp-in d0:1 --fp-in d1:1 --fp-in d2:1 --fp-in d3:0.5..4
+# FSQRT on both sides (|sqrt x1 - sqrt x2| <= |x1 - x2| / (2s), x1, x2 >= s^2; in squares):
+# sqrt(a*b + c) against sqrt(fma(a, b, c)) with a*b + c in [1.25, 5] (1.17e-15); an operand range
+# reaching 0 is rejected
+run accept fp_rel.s:sqrtf_l fp_rel.s:sqrtf_r --outs "" --approx 1.2e-15 --fp-out d0 --fp-in d0:0.5..1 --fp-in d1:0.5..1 --fp-in d2:1..4
+run reject fp_rel.s:sqrtf_l fp_rel.s:sqrtf_r --outs "" --approx 1.1e-15 --fp-out d0 --fp-in d0:0.5..1 --fp-in d1:0.5..1 --fp-in d2:1..4
+run reject fp_rel.s:sqrtf_l fp_rel.s:sqrtf_r --outs "" --approx 1 --fp-out d0 --fp-in d0:1 --fp-in d1:1 --fp-in d2:1..4
 # vector results (fp_ret.c: float64x2_t lanes from v0..v2, float32x4_t from memory)
 VIN=(--fp-in v0.0:1 --fp-in v0.1:1 --fp-in v1.0:1 --fp-in v1.1:1 --fp-in v2.0:1 --fp-in v2.1:1)
 run accept fp_ret_off.s:mlav fp_ret_fast.s:mlav --outs "" --approx 1e-15 --fp-out v0.0 --fp-out v0.1 "${VIN[@]}"

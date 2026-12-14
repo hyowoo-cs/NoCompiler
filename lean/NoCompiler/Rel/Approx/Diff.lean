@@ -18,6 +18,8 @@ once, a bound on `|value of a − value of b|`.
 * FDIV (`fpDiv_near`) is an opaque leaf whose range is the operands' ranges' quotient (the
   denominator's excluding 0, `divRange`); two FDIVs by the same denominator are compared
   through their numerators (`divCongr`).
+* FSQRT (`fpSqrt_near`, in squares) is an opaque leaf with rational square-root bounds of the
+  operand's range (`sqrtRange`); two FSQRTs are compared through their operands (`sqrtCongr`).
 * Rounding shared by both sides is counted once: a covered operation that occurs on both sides
   (`common`) is an opaque leaf (`K`), its value the computed one, the same on both sides; only the
   roundings outside the shared subterms enter the bound. The bound is the better of with and
@@ -258,6 +260,9 @@ def negOf (dbl : Bool) (k : Nat) : Bool := k == 3 + 16 * ((if dbl then 1 else 0)
 /-- `uf k` is FABS (`fpK 3 dbl 1`). -/
 def absOf (dbl : Bool) (k : Nat) : Bool := k == 3 + 16 * ((if dbl then 1 else 0) + 2 * 1)
 
+/-- `uf k` is FSQRT (`fpK 3 dbl 3`). -/
+def sqrtOf (dbl : Bool) (k : Nat) : Bool := k == 3 + 16 * ((if dbl then 1 else 0) + 2 * 3)
+
 /-- `uf k` is FDIV (`fpK 1 dbl 1`). -/
 def divOf (dbl : Bool) (k : Nat) : Bool := k == 1 + 16 * ((if dbl then 1 else 0) + 2 * 1)
 
@@ -266,7 +271,8 @@ def UfOk1 (u : Nat → Word → Word → Word → Word) : Prop :=
   ∀ (dbl : Bool) {k : Nat} (a b c : Word),
     (negOf dbl k = true → view dbl (u k a b c) = fpNeg (fmtOf dbl) (view dbl a)) ∧
     (absOf dbl k = true → view dbl (u k a b c) = fpAbs (fmtOf dbl) (view dbl a)) ∧
-    (divOf dbl k = true → view dbl (u k a b c) = (fpDiv (fmtOf dbl) .RNE (view dbl a) (view dbl b)).1)
+    (divOf dbl k = true → view dbl (u k a b c) = (fpDiv (fmtOf dbl) .RNE (view dbl a) (view dbl b)).1) ∧
+    (sqrtOf dbl k = true → view dbl (u k a b c) = (fpSqrt (fmtOf dbl) .RNE (view dbl a)).1)
 
 theorem neg_val {ρ : Env} {dbl : Bool} (hu1 : UfOk1 ρ.u) {k : Nat} {a b c : Tm} {v : Rat}
     (hn : negOf dbl k = true) (hv : valW dbl (a.W ρ) = some v) :
@@ -375,7 +381,7 @@ theorem div_val {ρ : Env} {dbl : Bool} (hu1 : UfOk1 ρ.u) {k : Nat} {a b c : Tm
     ∃ r, valW dbl ((Tm.uf k a b c).W ρ) = some r ∧
       (r - va / vb).abs ≤ uR (fmtOf dbl) * (va / vb).abs + etaR (fmtOf dbl) := by
   show ∃ r, fpVal _ (view dbl (ρ.u k (a.W ρ) (b.W ρ) (c.W ρ))) = some r ∧ _
-  rw [(hu1 dbl _ _ _).2.2 hd]
+  rw [(hu1 dbl _ _ _).2.2.1 hd]
   exact fpDiv_near _ (fmtOf_ok dbl) _ _ ha hb hb0 hm
 
 theorem divOf_opOf {dbl : Bool} {k : Nat} (h : divOf dbl k = true) : opOf k = none := by
@@ -383,6 +389,191 @@ theorem divOf_opOf {dbl : Bool} {k : Nat} (h : divOf dbl k = true) : opOf k = no
 
 theorem divOf_neg {dbl : Bool} {k : Nat} (h : divOf dbl k = true) : negOf dbl k = false ∧ absOf dbl k = false := by
   cases dbl <;> simp only [divOf, beq_iff_eq] at h <;> subst h <;> decide
+
+/-! ### FSQRT -/
+
+theorem sqrtOf_opOf {dbl : Bool} {k : Nat} (h : sqrtOf dbl k = true) : opOf k = none := by
+  cases dbl <;> simp only [sqrtOf, beq_iff_eq] at h <;> subst h <;> rfl
+
+theorem sqrtOf_ne {dbl : Bool} {k : Nat} (h : sqrtOf dbl k = true) :
+    negOf dbl k = false ∧ absOf dbl k = false ∧ divOf dbl k = false := by
+  cases dbl <;> simp only [sqrtOf, beq_iff_eq] at h <;> subst h <;> decide
+
+theorem uR_le (dbl : Bool) : uR (fmtOf dbl) ≤ 1 / 4 := by
+  have hF := fmtOf_ok dbl
+  have h1 : uR (fmtOf dbl) ≤ p2 (-2) := p2_mono (by have := hF.frac; omega)
+  have h2 : p2 (-2) * p2 2 = 1 := by rw [← p2_add]; exact p2_zero
+  have h3 : p2 2 = 4 := by rw [show (2 : Int) = 1 + 1 by rfl, p2_add, p2_one]; grind
+  grind
+
+/-- Rational square-root bounds: `sqLo v ² ≤ v ≤ sqHi v ²` (to `2^-128`). -/
+def sqK : Nat := 128
+
+def sqLo (v : Rat) : Rat := ((natSqrt (v * p2 (2 * (sqK : Int))).floor.toNat : Nat) : Rat) * p2 (-(sqK : Int))
+
+def sqHi (v : Rat) : Rat :=
+  ((natSqrt (v * p2 (2 * (sqK : Int))).ceil.toNat + 1 : Nat) : Rat) * p2 (-(sqK : Int))
+
+theorem p2_sq (k : Int) : p2 (-k) * p2 (-k) * p2 (2 * k) = 1 := by
+  rw [← p2_add, ← p2_add, show -k + -k + 2 * k = 0 by omega, p2_zero]
+
+theorem sqLo_spec {v : Rat} (hv : 0 ≤ v) : 0 ≤ sqLo v ∧ sqLo v * sqLo v ≤ v := by
+  unfold sqLo
+  have hpm := p2_sq (sqK : Int)
+  have hP0 := p2_pos (2 * (sqK : Int))
+  have hp := p2_pos (-(sqK : Int))
+  generalize p2 (2 * (sqK : Int)) = P at hpm hP0 ⊢
+  generalize p2 (-(sqK : Int)) = m at hp hpm ⊢
+  have hF0 : 0 ≤ (v * P).floor := by
+    have := Rat.floor_monotone (Rat.mul_nonneg hv (Rat.le_of_lt hP0))
+    rwa [show (0 : Rat).floor = 0 from rfl] at this
+  have hFc : (((v * P).floor.toNat : Nat) : Rat) ≤ v * P := by
+    have := Rat.floor_le (v * P)
+    rw [show (((v * P).floor.toNat : Nat) : Rat) = (((v * P).floor : Int) : Rat) by
+      rw [← Int.toNat_of_nonneg hF0]; rfl] ; exact this
+  obtain ⟨hq, -⟩ := natSqrt_spec (v * P).floor.toNat
+  generalize natSqrt (v * P).floor.toNat = q at hq
+  have hq0 : (0 : Rat) ≤ q := by exact_mod_cast Nat.zero_le _
+  have hqq : ((q : Rat) * q) ≤ v * P := Rat.le_trans (by exact_mod_cast hq) hFc
+  refine ⟨Rat.mul_nonneg hq0 (Rat.le_of_lt hp), ?_⟩
+  have e : (q : Rat) * m * ((q : Rat) * m) = ((q : Rat) * q) * (m * m) := by grind
+  rw [e]
+  have := mul_le_mul_r hqq (Rat.mul_nonneg (Rat.le_of_lt hp) (Rat.le_of_lt hp))
+  have e2 : v * P * (m * m) = v := by
+    rw [show v * P * (m * m) = v * (m * m * P) by grind, hpm, Rat.mul_one]
+  grind
+
+theorem sqHi_spec (v : Rat) : 0 ≤ sqHi v ∧ v ≤ sqHi v * sqHi v := by
+  unfold sqHi
+  have hpm := p2_sq (sqK : Int)
+  have hP0 := p2_pos (2 * (sqK : Int))
+  have hp := p2_pos (-(sqK : Int))
+  generalize p2 (2 * (sqK : Int)) = P at hpm hP0 ⊢
+  generalize p2 (-(sqK : Int)) = m at hp hpm ⊢
+  have hFc : v * P ≤ (((v * P).ceil.toNat : Nat) : Rat) := by
+    have h1 := Rat.le_ceil (x := v * P)
+    have h2 : (((v * P).ceil : Int) : Rat) ≤ (((v * P).ceil.toNat : Nat) : Rat) := by
+      have := Int.self_le_toNat (v * P).ceil
+      exact_mod_cast this
+    exact Rat.le_trans h1 h2
+  obtain ⟨-, hq⟩ := natSqrt_spec (v * P).ceil.toNat
+  generalize natSqrt (v * P).ceil.toNat = q at hq
+  have hq0 : (0 : Rat) ≤ ((q + 1 : Nat) : Rat) := by exact_mod_cast Nat.zero_le _
+  have hqq : v * P ≤ ((q + 1 : Nat) : Rat) * ((q + 1 : Nat) : Rat) :=
+    Rat.le_trans hFc (by exact_mod_cast Nat.le_of_lt hq)
+  refine ⟨Rat.mul_nonneg hq0 (Rat.le_of_lt hp), ?_⟩
+  generalize ((q + 1 : Nat) : Rat) = Q at hq0 hqq
+  have e : Q * m * (Q * m) = (Q * Q) * (m * m) := by grind
+  rw [e]
+  have := mul_le_mul_r hqq (Rat.mul_nonneg (Rat.le_of_lt hp) (Rat.le_of_lt hp))
+  have e2 : v * P * (m * m) = v := by
+    rw [show v * P * (m * m) = v * (m * m * P) by grind, hpm, Rat.mul_one]
+  grind
+
+theorem sqrt_val {ρ : Env} {dbl : Bool} (hu1 : UfOk1 ρ.u) {k : Nat} {a b c : Tm} {va B : Rat}
+    (hs : sqrtOf dbl k = true) (ha : valW dbl (a.W ρ) = some va) (hx : 0 ≤ va) (hB0 : 0 ≤ B)
+    (hB : va ≤ B * B) (hBm : 2 * B ≤ maxFin (fmtOf dbl)) :
+    ∃ r, valW dbl ((Tm.uf k a b c).W ρ) = some r ∧
+      ∃ w h : Rat, 0 ≤ h ∧ 8 * h ≤ uR (fmtOf dbl) * w ∧ 0 ≤ w - h ∧ (w - h) * (w - h) ≤ va ∧
+        va ≤ (w + h) * (w + h) ∧ (r - w).abs ≤ uR (fmtOf dbl) * w + etaR (fmtOf dbl) := by
+  show ∃ r, fpVal _ (view dbl (ρ.u k (a.W ρ) (b.W ρ) (c.W ρ))) = some r ∧ _
+  rw [(hu1 dbl _ _ _).2.2.2 hs]
+  exact fpSqrt_near _ (fmtOf_ok dbl) _ ha hx hB0 hB hBm
+
+/-- What FSQRT's rounding gives in rationals: `w ≤ B·(1 + u/4)·…`, the result within
+    `[s·(1 − 2u) − η, B·(1 + 2u) + η]` when `s² ≤ x ≤ B²`. -/
+theorem sqrt_bounds {u η x s B w h r : Rat} (hu0 : 0 ≤ u) (hu : u ≤ 1 / 4) (hη : 0 ≤ η)
+    (hs0 : 0 ≤ s) (hs : s * s ≤ x) (hB0 : 0 ≤ B) (hB : x ≤ B * B)
+    (hh0 : 0 ≤ h) (hh : 8 * h ≤ u * w) (hl0 : 0 ≤ w - h) (hl : (w - h) * (w - h) ≤ x)
+    (hhi : x ≤ (w + h) * (w + h)) (hr : (r - w).abs ≤ u * w + η) :
+    0 ≤ w ∧ w * 31 ≤ B * 32 ∧ s * (1 - 2 * u) - η ≤ r ∧ r ≤ B * (1 + 2 * u) + η := by
+  have hw0 : 0 ≤ w := by grind
+  have hwB : w - h ≤ B := le_of_sq_le hl0 hB0 (Rat.le_trans hl hB)
+  have hsw : s ≤ w + h := le_of_sq_le hs0 (by grind) (Rat.le_trans hs hhi)
+  have huw : u * w ≤ w / 4 := by have := mul_le_mul_r hu hw0; grind
+  have hw32 : w * 31 ≤ B * 32 := by grind
+  have huw2 : u * w * 31 ≤ u * B * 32 := by
+    have := mul_le_mul_l hw32 hu0; grind
+  have huB : 0 ≤ u * B := Rat.mul_nonneg hu0 hB0
+  have huuB : u * (u * B) ≤ u * B / 4 := by have := mul_le_mul_r hu huB; grind
+  have hrw := le_abs (r - w)
+  have hrw' := neg_le_abs (r - w)
+  refine ⟨hw0, hw32, ?_, ?_⟩
+  · -- `s(1 − 2u) ≤ (w + uw/8)(1 − 2u) ≤ (1 − u)w`
+    have h1 : s * (1 - 2 * u) ≤ (w + h) * (1 - 2 * u) := mul_le_mul_r hsw (by grind)
+    have h2 : (w + h) * (1 - 2 * u) ≤ w + h - 2 * (u * w) := by
+      have : 0 ≤ h * u := Rat.mul_nonneg hh0 hu0; grind
+    grind
+  · -- `w ≤ B + uB/7`, `r ≤ (1 + u)w + η`
+    have h1 : u * w ≤ u * (B + u * B * 32 / 31 / 8) := by
+      apply mul_le_mul_l _ hu0; grind
+    have : u * (B + u * B * 32 / 31 / 8) = u * B + u * (u * B) * 4 / 31 := by grind
+    grind
+
+/-- The range of FSQRT's result from its operand's (value and error): the operand's range must
+    be nonnegative, and the root not overflow. -/
+def sqrtRange (dbl : Bool) (A : Range × Rat) : Option Range :=
+  let W := A.1.widen A.2
+  if 0 ≤ W.lo then
+    let B := sqHi W.hi
+    if 2 * B ≤ maxFin (fmtOf dbl) then
+      some ⟨sqLo W.lo * (1 - 2 * uR (fmtOf dbl)) - etaR (fmtOf dbl),
+        B * (1 + 2 * uR (fmtOf dbl)) + etaR (fmtOf dbl)⟩
+    else none
+  else none
+
+theorem sqrtRange_sound {ρ : Env} {dbl : Bool} (hu1 : UfOk1 ρ.u) {k : Nat} {a b c : Tm}
+    {A : Range × Rat} {I : Range} {va xa : Rat} (hs : sqrtOf dbl k = true)
+    (ha : valW dbl (a.W ρ) = some va) (hxa : A.1.Mem xa) (hea : (va - xa).abs ≤ A.2)
+    (h : sqrtRange dbl A = some I) :
+    ∃ r, valW dbl ((Tm.uf k a b c).W ρ) = some r ∧ I.Mem r := by
+  unfold sqrtRange at h
+  simp only at h
+  split at h
+  · rename_i hlo
+    split at h
+    · rename_i hBm
+      cases h
+      have hW := Range.widen_mem hxa hea
+      generalize A.1.widen A.2 = W at hW hlo hBm
+      obtain ⟨hW1, hW2⟩ := hW
+      obtain ⟨hB0, hB⟩ := sqHi_spec W.hi
+      obtain ⟨hs0, hsq⟩ := sqLo_spec hlo
+      have hx : 0 ≤ va := Rat.le_trans hlo hW1
+      obtain ⟨r, hr, w, e, he0, he, hl0, hl, hhi, hre⟩ :=
+        sqrt_val (b := b) (c := c) hu1 hs ha hx hB0 (Rat.le_trans hW2 hB) hBm
+      obtain ⟨-, -, h1, h2⟩ := sqrt_bounds (Rat.le_of_lt (p2_pos _)) (uR_le dbl)
+        (Rat.le_of_lt (p2_pos _)) hs0 (Rat.le_trans hsq hW1) hB0 (Rat.le_trans hW2 hB) he0 he hl0
+        hl hhi hre
+      exact ⟨r, hr, h1, h2⟩
+    · cases h
+  · cases h
+
+/-- `|w1 − w2| ≤ h1 + h2 + g/(2s)` when `(wi − hi)² ≤ xi ≤ (wi + hi)²`, `s² ≤ xi`, `|x1 − x2| ≤ g`. -/
+theorem sq_gap {w1 h1 x1 w2 h2 x2 s g : Rat} (hs : 0 < s) (hg : (x1 - x2).abs ≤ g)
+    (hl1 : 0 ≤ w1 - h1) (hlo1 : (w1 - h1) * (w1 - h1) ≤ x1)
+    (h20 : 0 ≤ h2) (hl2 : 0 ≤ w2 - h2)
+    (hhi2 : x2 ≤ (w2 + h2) * (w2 + h2)) (hs2 : s * s ≤ x2) (h10 : 0 ≤ h1) :
+    w1 - w2 ≤ h1 + h2 + g * (2 * s)⁻¹ := by
+  have hg0 : 0 ≤ g := Rat.le_trans (abs_nonneg' _) hg
+  have hi0 : 0 ≤ g * (2 * s)⁻¹ :=
+    Rat.mul_nonneg hg0 (Rat.le_of_lt (Rat.inv_pos.2 (by grind)))
+  by_cases hc : w1 - h1 ≤ w2 + h2
+  · grind
+  · have hlt : w2 + h2 < w1 - h1 := Rat.not_le.1 hc
+    have hs2' : s ≤ w2 + h2 := le_of_sq_le (Rat.le_of_lt hs) (by grind) (Rat.le_trans hs2 hhi2)
+    -- `(lo1 − hi2)·2s ≤ (lo1 − hi2)(lo1 + hi2) = lo1² − hi2² ≤ x1 − x2 ≤ g`
+    have hd0 : 0 ≤ (w1 - h1) - (w2 + h2) := by grind
+    have h1' : ((w1 - h1) - (w2 + h2)) * (2 * s) ≤ ((w1 - h1) - (w2 + h2)) * ((w1 - h1) + (w2 + h2)) :=
+      mul_le_mul_l (by grind) hd0
+    have h2' : ((w1 - h1) - (w2 + h2)) * ((w1 - h1) + (w2 + h2)) =
+        (w1 - h1) * (w1 - h1) - (w2 + h2) * (w2 + h2) := by grind
+    have hx := le_abs (x1 - x2)
+    have h3 : ((w1 - h1) - (w2 + h2)) * (2 * s) ≤ g := by grind
+    have h4 : (w1 - h1) - (w2 + h2) ≤ g * (2 * s)⁻¹ := by
+      have := mul_le_mul_r h3 (Rat.le_of_lt (Rat.inv_pos.2 (show 0 < 2 * s by grind)))
+      rwa [Rat.mul_assoc, Rat.mul_inv_cancel _ (by grind), Rat.mul_one] at this
+    grind
 
 /-- The exact value, the subterms `K` opaque: their computed values are leaves. -/
 def exK (ρ : Env) (dbl : Bool) (K : List Tm) : Tm → Rat
@@ -437,6 +628,10 @@ def inferK (rng : List (Tm × Range)) (dbl : Bool) (K : List Tm) : Tm → Option
           (divRange dbl A B).map fun I =>
             (I.widen (uR (fmtOf dbl) * I.mag + etaR (fmtOf dbl)), 0)
         | _, _ => none
+      else if sqrtOf dbl k then
+        match inferK rng dbl K a with
+        | some A => (sqrtRange dbl A).map fun I => (I, 0)
+        | none => none
       else leafR rng (.uf k a b c)
   | .lit w => match valW dbl w with | some v => some (.pt v, 0) | none => none
   | t => leafR rng t
@@ -574,7 +769,24 @@ theorem inferK_sound {ρ : Env} {dbl : Bool} {K : List Tm} {rng : List (Tm × Ra
                 · rw [hex]; exact Range.widen_mem hq (Rat.le_trans hre (by grind))
                 · rw [hex, Rat.sub_self]; exact zero_le_zero_abs
             · cases h
-          · exact leafR_sound hr h (by simp [exK, hop, hn])
+          · rename_i hd
+            split at h
+            · rename_i hs
+              split at h
+              · rename_i A hA
+                cases hI : sqrtRange dbl A with
+                | none => rw [hI] at h; cases h
+                | some I =>
+                  rw [hI] at h; cases h
+                  obtain ⟨va, hva, hxa, hea, -⟩ := iha hA
+                  obtain ⟨r, hr', hI'⟩ := sqrtRange_sound (b := b) (c := c) hu1 hs hva hxa hea hI
+                  have hex : exK ρ dbl K (.uf k a b c) = r := by
+                    simp only [exK, hop, hn, Bool.false_eq_true, ↓reduceIte, leafV, hr', Option.getD_some]
+                  refine ⟨r, hr', ?_, ?_, Rat.le_refl⟩
+                  · rw [hex]; exact hI'
+                  · rw [hex, Rat.sub_self]; exact zero_le_zero_abs
+              · cases h
+            · exact leafR_sound hr h (by simp [exK, hop, hn])
   case lit w =>
     intro bnd h
     simp only [inferK] at h
@@ -1102,22 +1314,129 @@ theorem divCongr_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Range)} {a b :
     · cases h
   · cases h
 
+/-- FSQRT's operands. -/
+def sqrtArgs (dbl : Bool) : Tm → Option (Nat × Tm × Tm × Tm)
+  | .uf k a b c => if sqrtOf dbl k then some (k, a, b, c) else none
+  | _ => none
+
+theorem sqrtArgs_eq {dbl : Bool} {t : Tm} {k : Nat} {a b c : Tm}
+    (h : sqrtArgs dbl t = some (k, a, b, c)) : t = .uf k a b c ∧ sqrtOf dbl k = true := by
+  cases t <;> simp only [sqrtArgs, reduceCtorEq] at h
+  split at h
+  · rename_i hd; cases h; exact ⟨rfl, hd⟩
+  · cases h
+
+/-- FSQRT on both sides: `|√x1 − √x2| ≤ |x1 − x2| / (2s)` for `x1, x2 ≥ s²`, with the
+    roundings (`sq_gap`; in squares, no irrational value). -/
+def sqrtCongr (rng : List (Tm × Range)) (dbl : Bool) (a b : Tm) : Option Rat :=
+  match sqrtArgs dbl a, sqrtArgs dbl b with
+  | some (_, n1, _, _), some (_, n2, _, _) =>
+    match diffBoth rng dbl n1 n2, inferK rng dbl [] n1, inferK rng dbl [] n2 with
+    | some g, some A1, some A2 =>
+      let W1 := A1.1.widen A1.2
+      let W2 := A2.1.widen A2.2
+      let sv := minR (sqLo W1.lo) (sqLo W2.lo)
+      let B1 := sqHi W1.hi
+      let B2 := sqHi W2.hi
+      if 0 ≤ W1.lo ∧ 0 ≤ W2.lo ∧ 0 < sv ∧ 2 * B1 ≤ maxFin (fmtOf dbl) ∧ 2 * B2 ≤ maxFin (fmtOf dbl) then
+        some (g * (2 * sv)⁻¹ + 5 / 4 * uR (fmtOf dbl) * (B1 + B2) + 2 * etaR (fmtOf dbl))
+      else none
+    | _, _, _ => none
+  | _, _ => none
+
+theorem sqrtCongr_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Range)} {a b : Tm} {d : Rat}
+    (hr : RangesOk ρ dbl rng) (hu : UfOk ρ.u) (hu1 : UfOk1 ρ.u) (h : sqrtCongr rng dbl a b = some d) :
+    ∃ va vb, valW dbl (a.W ρ) = some va ∧ valW dbl (b.W ρ) = some vb ∧ (va - vb).abs ≤ d := by
+  unfold sqrtCongr at h
+  split at h
+  · rename_i k1 n1 d1 c1 k2 n2 d2 c2 ha hb
+    obtain ⟨rfl, hs1⟩ := sqrtArgs_eq ha
+    obtain ⟨rfl, hs2⟩ := sqrtArgs_eq hb
+    split at h
+    · rename_i g A1 A2 hg hA1 hA2
+      simp only at h
+      split at h
+      · rename_i hc
+        obtain ⟨hlo1, hlo2, hsv, hB1m, hB2m⟩ := hc
+        cases h
+        obtain ⟨w1, w2, hw1, hw2, hgl⟩ := diffBoth_sound hr hu hu1 hg
+        obtain ⟨v1, hv1, hx1, he1, -⟩ := inferK_sound hr hu hu1 n1 hA1
+        obtain ⟨v2, hv2, hx2, he2, -⟩ := inferK_sound hr hu hu1 n2 hA2
+        rw [valW_uniq hw1 hv1, valW_uniq hw2 hv2] at hgl
+        obtain ⟨hW1a, hW1b⟩ := Range.widen_mem hx1 he1
+        obtain ⟨hW2a, hW2b⟩ := Range.widen_mem hx2 he2
+        generalize A1.1.widen A1.2 = W1 at hW1a hW1b hlo1 hB1m hsv
+        generalize A2.1.widen A2.2 = W2 at hW2a hW2b hlo2 hB2m hsv
+        obtain ⟨hB10, hB1⟩ := sqHi_spec W1.hi
+        obtain ⟨hB20, hB2⟩ := sqHi_spec W2.hi
+        obtain ⟨hs10, hs1q⟩ := sqLo_spec hlo1
+        obtain ⟨hs20, hs2q⟩ := sqLo_spec hlo2
+        have hx1 : 0 ≤ v1 := Rat.le_trans hlo1 hW1a
+        have hx2 : 0 ≤ v2 := Rat.le_trans hlo2 hW2a
+        obtain ⟨r1, hr1, m1, e1, he10, he1', hl10, hl1, hh1, hre1⟩ :=
+          sqrt_val (b := d1) (c := c1) hu1 hs1 hv1 hx1 hB10 (Rat.le_trans hW1b hB1) hB1m
+        obtain ⟨r2, hr2, m2, e2, he20, he2', hl20, hl2, hh2, hre2⟩ :=
+          sqrt_val (b := d2) (c := c2) hu1 hs2 hv2 hx2 hB20 (Rat.le_trans hW2b hB2) hB2m
+        have hu0 : 0 ≤ uR (fmtOf dbl) := Rat.le_of_lt (p2_pos _)
+        have hη0 : 0 ≤ etaR (fmtOf dbl) := Rat.le_of_lt (p2_pos _)
+        obtain ⟨hm10, hm1B, -, -⟩ := sqrt_bounds hu0 (uR_le dbl) hη0 hs10 (Rat.le_trans hs1q hW1a)
+          hB10 (Rat.le_trans hW1b hB1) he10 he1' hl10 hl1 hh1 hre1
+        obtain ⟨hm20, hm2B, -, -⟩ := sqrt_bounds hu0 (uR_le dbl) hη0 hs20 (Rat.le_trans hs2q hW2a)
+          hB20 (Rat.le_trans hW2b hB2) he20 he2' hl20 hl2 hh2 hre2
+        generalize hsvd : minR (sqLo W1.lo) (sqLo W2.lo) = sv at hsv
+        have hsv1 : sv ≤ sqLo W1.lo := hsvd ▸ minR_le_l _ _
+        have hsv2 : sv ≤ sqLo W2.lo := hsvd ▸ minR_le_r _ _
+        have hss1 : sv * sv ≤ v1 :=
+          Rat.le_trans (mul_le_mul' hsv1 hsv1 (Rat.le_of_lt hsv) (Rat.le_of_lt hsv))
+            (Rat.le_trans hs1q hW1a)
+        have hss2 : sv * sv ≤ v2 :=
+          Rat.le_trans (mul_le_mul' hsv2 hsv2 (Rat.le_of_lt hsv) (Rat.le_of_lt hsv))
+            (Rat.le_trans hs2q hW2a)
+        have hgl' : (v2 - v1).abs ≤ g := by
+          rw [show v2 - v1 = -(v1 - v2) by grind, abs_neg']; exact hgl
+        have g12 := sq_gap hsv hgl hl10 hl1 he20 hl20 hh2 hss2 he10
+        have g21 := sq_gap hsv hgl' hl20 hl2 he10 hl10 hh1 hss1 he20
+        refine ⟨r1, r2, hr1, hr2, ?_⟩
+        generalize sqHi W1.hi = B1 at hB10 hB1 hm1B hB1m
+        generalize sqHi W2.hi = B2 at hB20 hB2 hm2B hB2m
+        have t1 := mul_le_mul_l hm1B hu0
+        have t2 := mul_le_mul_l hm2B hu0
+        have q1 := le_abs (r1 - m1)
+        have q1' := neg_le_abs (r1 - m1)
+        have q2 := le_abs (r2 - m2)
+        have q2' := neg_le_abs (r2 - m2)
+        have hab : (r1 - r2).abs ≤ (r1 - m1).abs + (m1 - m2).abs + (m2 - r2).abs := by
+          have := abs_sub_tri r1 m1 r2
+          have := abs_sub_tri m1 m2 r2
+          grind
+        have hmm : (m1 - m2).abs ≤ e1 + e2 + g * (2 * sv)⁻¹ := by
+          unfold Rat.abs; split <;> grind
+        have hm2r : (m2 - r2).abs = (r2 - m2).abs := by
+          rw [show m2 - r2 = -(r2 - m2) by grind, abs_neg']
+        grind
+      · cases h
+    · cases h
+  · cases h
+
 /-- A bound on `|value of a − value of b|`, computed once (`diffBoth`), or, when both are FABS,
     from their operands' (`||x| − |y|| ≤ |x − y|` and `≤ |x + y|`); FDIV by the same denominator
-    on both sides by `divCongr`. -/
+    on both sides by `divCongr`, FSQRT on both sides by `sqrtCongr`. -/
 def inferDiff (rng : List (Tm × Range)) (dbl : Bool) (a b : Tm) : Option Rat :=
   minO (match absArg dbl a, absArg dbl b with
     | some a', some b' =>
       minO (diffBoth rng dbl a b) (minO (diffBoth rng dbl a' b') (diffBoth rng dbl a' (negT dbl b')))
     | _, _ => diffBoth rng dbl a b)
-    (divCongr rng dbl a b)
+    (minO (divCongr rng dbl a b) (sqrtCongr rng dbl a b))
 
 theorem inferDiff_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Range)} {a b : Tm} {d : Rat}
     (hr : RangesOk ρ dbl rng) (hu : UfOk ρ.u) (hu1 : UfOk1 ρ.u) (h : inferDiff rng dbl a b = some d) :
     ∃ va vb, valW dbl (a.W ρ) = some va ∧ valW dbl (b.W ρ) = some vb ∧ (va - vb).abs ≤ d := by
   unfold inferDiff at h
   rcases minO_cases h with h | h
-  case inr => exact divCongr_sound hr hu hu1 h
+  case inr =>
+    rcases minO_cases h with h | h
+    · exact divCongr_sound hr hu hu1 h
+    · exact sqrtCongr_sound hr hu hu1 h
   split at h
   · rename_i a' b' ha hb
     rcases minO_cases h with h | h

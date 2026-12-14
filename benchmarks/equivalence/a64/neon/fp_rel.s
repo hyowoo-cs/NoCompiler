@@ -132,3 +132,19 @@ divf_r:
 	fmadd	d4, d0, d1, d2
 	fdiv	d0, d4, d3
 	ret
+
+	// FSQRT on both sides: sqrt(a*b + c) against sqrt(fma(a, b, c)) (|sqrt x1 - sqrt x2| <=
+	// |x1 - x2| / (2s) for x1, x2 >= s^2); the operand's range must stay above 0
+	.globl	sqrtf_l
+	.p2align	2
+sqrtf_l:
+	fmul	d3, d0, d1
+	fadd	d3, d3, d2
+	fsqrt	d0, d3
+	ret
+	.globl	sqrtf_r
+	.p2align	2
+sqrtf_r:
+	fmadd	d3, d0, d1, d2
+	fsqrt	d0, d3
+	ret

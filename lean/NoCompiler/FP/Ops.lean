@@ -465,6 +465,175 @@ theorem fpDiv_near (fmt : FpFormat) (hF : FmtOk fmt) (a b : BitVec fmt.width) {x
       exact near_zero fmt
   · exact absurd hyv hy
 
+/-! ## Square root -/
+
+theorem natSqrtBits_spec (n : Nat) : ∀ (k acc : Nat), acc * acc ≤ n →
+    n < (acc + 2 ^ k) * (acc + 2 ^ k) →
+    natSqrtBits n k acc * natSqrtBits n k acc ≤ n ∧
+      n < (natSqrtBits n k acc + 1) * (natSqrtBits n k acc + 1)
+  | 0, acc, h1, h2 => by simp only [natSqrtBits]; simpa using ⟨h1, h2⟩
+  | k + 1, acc, h1, h2 => by
+    simp only [natSqrtBits, Nat.one_shiftLeft]
+    have e : acc + 2 ^ (k + 1) = acc + 2 ^ k + 2 ^ k := by rw [Nat.pow_succ]; omega
+    split
+    · rename_i hc
+      exact natSqrtBits_spec n k _ hc (by rw [← e]; exact h2)
+    · rename_i hc
+      exact natSqrtBits_spec n k _ h1 (by omega)
+
+theorem natSqrt_spec (n : Nat) : natSqrt n * natSqrt n ≤ n ∧ n < (natSqrt n + 1) * (natSqrt n + 1) := by
+  unfold natSqrt
+  split
+  · rename_i h; simp at h; subst h; decide
+  · rename_i h
+    have hn : n ≠ 0 := by simpa using h
+    apply natSqrtBits_spec n _ 0 (by simp)
+    rw [Nat.zero_add, ← Nat.pow_add]
+    have := Nat.lt_log2_self (n := n)
+    calc n < 2 ^ (Nat.log2 n + 1) := this
+      _ ≤ 2 ^ (Nat.log2 n / 2 + 1 + (Nat.log2 n / 2 + 1)) := Nat.pow_le_pow_right (by decide) (by omega)
+
+theorem le_of_sq_le {a b : Rat} (ha : 0 ≤ a) (hb : 0 ≤ b) (h : a * a ≤ b * b) : a ≤ b := by
+  apply Decidable.byContradiction; intro hn
+  have hlt : b < a := Rat.not_le.1 hn
+  have h1 : b * b ≤ b * a := Rat.mul_le_mul_of_nonneg_left (Rat.le_of_lt hlt) hb
+  have h2 : b * a < a * a := Rat.mul_lt_mul_of_pos_right hlt (by grind)
+  grind
+
+/-- The rounded square root of `rad · 4^E` (`q = ⌊√rad⌋`, `rad ≥ 2^(2f+7)`), in squares: the
+    rounding is that of a `w` with `(w − h)² ≤ x ≤ (w + h)²`, `h ≤ u·w/8`. -/
+theorem sqrt_core (fmt : FpFormat) (hF : FmtOk fmt) (rad : Nat) (E : Int) {x B : Rat}
+    (hrad : 2 ^ (2 * fmt.fracBits + 7) ≤ rad) (hxv : x = (rad : Rat) * (p2 E * p2 E))
+    (hB0 : 0 ≤ B) (hB : x ≤ B * B) (hBm : 2 * B ≤ maxFin fmt) :
+    ∃ r, fpVal fmt (BitVec.ofNat fmt.width (roundDyadic fmt .RNE false (natSqrt rad) E
+        (rad - natSqrt rad * natSqrt rad != 0)).1) = some r ∧
+      ∃ w h : Rat, 0 ≤ h ∧ 8 * h ≤ uR fmt * w ∧ 0 ≤ w - h ∧ (w - h) * (w - h) ≤ x ∧
+        x ≤ (w + h) * (w + h) ∧ (r - w).abs ≤ uR fmt * w + etaR fmt := by
+  obtain ⟨hq1, hq2⟩ := natSqrt_spec rad
+  generalize natSqrt rad = q at hq1 hq2
+  have hpE := p2_pos E
+  have hq0 : (0 : Rat) ≤ q := by exact_mod_cast Nat.zero_le _
+  -- `q ≥ 2^(f+3)`
+  have hqb : 2 ^ (fmt.fracBits + 3) ≤ q := by
+    apply Decidable.byContradiction; intro hn
+    have h1 : q + 1 ≤ 2 ^ (fmt.fracBits + 3) := by omega
+    have h2 := Nat.mul_le_mul h1 h1
+    rw [← Nat.pow_add, show fmt.fracBits + 3 + (fmt.fracBits + 3) = 2 * fmt.fracBits + 6 by omega] at h2
+    have h3 : 2 ^ (2 * fmt.fracBits + 6) < 2 ^ (2 * fmt.fracBits + 7) :=
+      Nat.pow_lt_pow_right (by decide) (by omega)
+    omega
+  have hqR : p2 ((fmt.fracBits : Int) + 3) ≤ (q : Rat) := by
+    rw [show ((fmt.fracBits : Int) + 3) = ((fmt.fracBits + 3 : Nat) : Int) by omega, p2_nat]
+    exact_mod_cast hqb
+  -- `u · q · p2 E ≥ 4 · p2 E`
+  have hu4 : uR fmt * p2 ((fmt.fracBits : Int) + 3) = 4 := by
+    unfold uR; rw [← p2_add, show -((fmt.fracBits : Int) + 1) + ((fmt.fracBits : Int) + 3) = 2 by omega]
+    rw [show (2 : Int) = 1 + 1 by rfl, p2_add, p2_one]; grind
+  have hu0 : 0 ≤ uR fmt := Rat.le_of_lt (p2_pos _)
+  have huq : 4 * p2 E ≤ uR fmt * ((q : Rat) * p2 E) := by
+    rw [← hu4, ← Rat.mul_assoc]
+    exact Rat.mul_le_mul_of_nonneg_right (Rat.mul_le_mul_of_nonneg_left hqR hu0) (Rat.le_of_lt hpE)
+  -- `q · p2 E ≤ B`
+  have hsq : ((q : Rat) * p2 E) * ((q : Rat) * p2 E) ≤ x := by
+    rw [hxv, show ((q : Rat) * p2 E) * ((q : Rat) * p2 E) = ((q * q : Nat) : Rat) * (p2 E * p2 E) by
+      push_cast; grind]
+    exact Rat.mul_le_mul_of_nonneg_right (by exact_mod_cast hq1) (Rat.le_of_lt (Rat.mul_pos hpE hpE))
+  have hqB : (q : Rat) * p2 E ≤ B :=
+    le_of_sq_le (Rat.mul_nonneg hq0 (Rat.le_of_lt hpE)) hB0 (Rat.le_trans hsq hB)
+  have hup : x ≤ (((q : Rat) + 1) * p2 E) * (((q : Rat) + 1) * p2 E) := by
+    rw [hxv, show (((q : Rat) + 1) * p2 E) * (((q : Rat) + 1) * p2 E) =
+      (((q + 1) * (q + 1) : Nat) : Rat) * (p2 E * p2 E) by push_cast; grind]
+    exact Rat.mul_le_mul_of_nonneg_right (by exact_mod_cast Nat.le_of_lt hq2)
+      (Rat.le_of_lt (Rat.mul_pos hpE hpE))
+  have hq1R : (1 : Rat) ≤ q := by
+    have : 1 ≤ q := Nat.le_trans (Nat.one_le_two_pow) hqb
+    exact_mod_cast this
+  have hpq : p2 E ≤ (q : Rat) * p2 E := by
+    have := Rat.mul_le_mul_of_nonneg_right hq1R (Rat.le_of_lt hpE); rwa [Rat.one_mul] at this
+  by_cases hex : rad - q * q = 0
+  · have hst : (rad - q * q != 0) = false := by simp [hex]
+    rw [hst]
+    have hxq : x = ((q : Rat) * p2 E) * ((q : Rat) * p2 E) := by
+      have : rad = q * q := by omega
+      rw [hxv, this]; push_cast; grind
+    obtain ⟨r, hr, he⟩ := roundDyadic_near' fmt hF false q E false 0 Rat.le_refl (by decide)
+      (fun _ => rfl) (fun h => by cases h) ((q : Rat) * p2 E)
+      (by rw [show sgnR false = 1 from rfl, Rat.one_mul, Rat.add_zero]) (by rw [abs_of_nonneg (Rat.mul_nonneg hq0 (Rat.le_of_lt hpE))]; grind)
+    clear hst
+    refine ⟨r, hr, (q : Rat) * p2 E, 0, Rat.le_refl, ?_, ?_, ?_, ?_, ?_⟩
+    · have := Rat.mul_nonneg hu0 (Rat.mul_nonneg hq0 (Rat.le_of_lt hpE)); grind
+    · have := Rat.mul_nonneg hq0 (Rat.le_of_lt hpE); grind
+    · rw [hxq]; grind
+    · rw [hxq]; grind
+    · rwa [abs_of_nonneg (Rat.mul_nonneg hq0 (Rat.le_of_lt hpE))] at he
+  · have hst : (rad - q * q != 0) = true := by simp [hex]
+    rw [hst]
+    have hw0 : 0 ≤ ((q : Rat) + 1 / 2) * p2 E :=
+      Rat.mul_nonneg (by grind) (Rat.le_of_lt hpE)
+    have hbits : fmt.fracBits + 2 ≤ rdBits q := by
+      have h1 : 2 ^ (fmt.fracBits + 1) ≤ 2 ^ (fmt.fracBits + 3) := Nat.pow_le_pow_right (by decide) (by omega)
+      exact rdBits_ge (Nat.le_trans h1 hqb)
+    have hwm : (((q : Rat) + 1 / 2) * p2 E).abs ≤ maxFin fmt := by
+      rw [abs_of_nonneg hw0]
+      have : ((q : Rat) + 1 / 2) * p2 E = (q : Rat) * p2 E + p2 E / 2 := by grind
+      grind
+    obtain ⟨r, hr, he⟩ := roundDyadic_near' fmt hF false q E true (1 / 2) (by grind) (by grind)
+      (fun h => by cases h) (fun _ => hbits) (((q : Rat) + 1 / 2) * p2 E) (by simp [sgnR]) hwm
+    refine ⟨r, hr, ((q : Rat) + 1 / 2) * p2 E, p2 E / 2, by grind, ?_, ?_, ?_, ?_, ?_⟩
+    · have : uR fmt * (((q : Rat) + 1 / 2) * p2 E) =
+          uR fmt * ((q : Rat) * p2 E) + uR fmt * (p2 E / 2) := by grind
+      have := Rat.mul_nonneg hu0 (show 0 ≤ p2 E / 2 by grind)
+      grind
+    · grind
+    · rw [show ((q : Rat) + 1 / 2) * p2 E - p2 E / 2 = (q : Rat) * p2 E by grind]; exact hsq
+    · rw [show ((q : Rat) + 1 / 2) * p2 E + p2 E / 2 = ((q : Rat) + 1) * p2 E by grind]; exact hup
+    · rwa [abs_of_nonneg hw0] at he
+
+theorem fpSqrt_near (fmt : FpFormat) (hF : FmtOk fmt) (a : BitVec fmt.width) {x B : Rat}
+    (ha : fpVal fmt a = some x) (hx : 0 ≤ x) (hB0 : 0 ≤ B) (hB : x ≤ B * B)
+    (hBm : 2 * B ≤ maxFin fmt) :
+    ∃ r, fpVal fmt (fpSqrt fmt .RNE a).1 = some r ∧
+      ∃ w h : Rat, 0 ≤ h ∧ 8 * h ≤ uR fmt * w ∧ 0 ≤ w - h ∧ (w - h) * (w - h) ≤ x ∧
+        x ≤ (w + h) * (w + h) ∧ (r - w).abs ≤ uR fmt * w + etaR fmt := by
+  unfold fpSqrt
+  rcases fpVal_some fmt a ha with ⟨sig, e, hA, hxv, hs, -, -⟩ | ⟨hA, hxv⟩
+  · have hmsb : a.msb = false := by
+      cases hm : a.msb
+      · rfl
+      · exfalso; rw [hm] at hxv
+        have : (0 : Rat) < (sig : Rat) * p2 e :=
+          Rat.mul_pos (by exact_mod_cast Nat.pos_of_ne_zero hs) (p2_pos e)
+        simp [sgnR] at hxv; grind
+    rw [hmsb] at hA hxv
+    rw [hA]
+    dsimp only
+    generalize hbs : (if sig.log2 + 1 < 2 * (fmt.fracBits + 3) + 2 then
+      2 * (fmt.fracBits + 3) + 2 - (sig.log2 + 1) else 0) = bs
+    generalize hsh : (if ((e - Int.ofNat bs) % 2 == 0) = true then bs else bs + 1) = sh
+    have hev : (e - Int.ofNat sh) % 2 = 0 := by
+      rw [← hsh]; split
+      · rename_i h; simpa using h
+      · rename_i h; simp only [beq_iff_eq] at h; simp only [Int.ofNat_eq_natCast] at h ⊢; push_cast; omega
+    have hsig : 2 ^ sig.log2 ≤ sig := Nat.log2_self_le hs
+    have hshl : sig <<< sh = sig * 2 ^ sh := Nat.shiftLeft_eq _ _
+    refine sqrt_core fmt hF (sig <<< sh) ((e - Int.ofNat sh) / 2) ?_ ?_ hB0 hB hBm
+    · rw [hshl]
+      have hsb : 2 * fmt.fracBits + 7 ≤ sig.log2 + sh := by
+        rw [← hsh, ← hbs]; split <;> split <;> omega
+      calc 2 ^ (2 * fmt.fracBits + 7) ≤ 2 ^ (sig.log2 + sh) := Nat.pow_le_pow_right (by decide) hsb
+        _ = 2 ^ sig.log2 * 2 ^ sh := Nat.pow_add _ _ _
+        _ ≤ sig * 2 ^ sh := Nat.mul_le_mul_right _ hsig
+    · rw [hxv, hshl, ← p2_add]
+      have : (e - Int.ofNat sh) / 2 + (e - Int.ofNat sh) / 2 = e - Int.ofNat sh := by
+        simp only [Int.ofNat_eq_natCast] at hev ⊢; omega
+      rw [this]; push_cast
+      rw [p2_natPow, show sgnR false = 1 from rfl, Rat.one_mul, Rat.mul_assoc, ← p2_add]
+      congr 2; simp only [Int.ofNat_eq_natCast]; omega
+  · rw [hA]
+    dsimp only
+    refine ⟨0, by rw [ha, hxv], 0, 0, Rat.le_refl, ?_, ?_, ?_, ?_, ?_⟩ <;>
+      first | (rw [hxv]; grind) | grind | exact near_zero fmt
+
 /-! ## The bit-level class tests on finite operands -/
 
 theorem unpackRaw_spec (fmt : FpFormat) (raw : Nat) :

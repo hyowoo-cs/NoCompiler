@@ -6,7 +6,7 @@
   `53068bf825de510009576cb1869c2272daf5df4165a80395fcabe3bcf9032df5`.
 - Candidates are written in place (`scripts/patch_inplace.py`) and proved with
   `nocompiler equiv prove ORIG.elf:F PATCHED.elf:F --in-place --cert certs/F.rel`.
-- Status (2026-12-14 20:16):
+- Status (2026-12-14 23:06):
   - `arm_q7_to_q15_with_offset`: proved (L2, in place): `status: proved`, exit code 0, theorem
     `RelCheck.deployed_equiv` (both ELF files parse, their code images are bound to the files'
     executable bytes, and the two functions are equivalent) and `RelCheck.in_place` (outside
@@ -18,8 +18,14 @@
     Checker: nocompiler `k/q7-good` at 4d8b837a (9bc0deb7, the checker before #281, with the
     `elf_file` 64 KB literal (52985e57) and the binding-module change (4d8b837a: Deployed.lean
     through `lake lean`, the compiled checker, as Stage 2) cherry-picked; both also on
-    `rel/thumb-elf-literal`). On main after #281 Stage 1 for this certificate does not finish
-    in 1500 s (not investigated further).
+    `rel/thumb-elf-literal`, merged as #287).
+    On main: `#281` (the shared frame of AArch64 and Thumb) puts each store's frame fact on every
+    path and the decider encodes it as a case split; for this certificate every refutation became
+    2.5x slower for the same queries (Stage 1 entry segment: 4618 decisions, 13.6k refutations,
+    37 s before, 92 s after; Stage 1 did not finish in 1500 s). With `rel/decide-frame-atoms`
+    (32ed8aad: a frame fact only in the refutations of goals that name all its atoms, the
+    relevant literals without disjunctive ones first) on main: proved, `status: proved`, exit
+    code 0, Stage 1 589 s, Stage 2 578 s, total 1749 s (the branch at 32ed8aad, its own binary).
   - `arm_nn_mat_mult_kernel_s8_s16`: stopped (not proved). The Rust port of the checker accepts
     `certs/mat_mult_kernel_s8_s16.rel` (10 cuts, all segments). In Lean the entry, row-loop, 2x2
     and 1x2 loop segments passed; the gaps found:

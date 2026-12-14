@@ -1,0 +1,29 @@
+# unpack_I420_10LE: original vs the mask candidate (candidates/unpack_I420_10LE_mask.s). One cut at the loop heads; the right x1 is the mask
+# (0xfc00 without GST_VIDEO_PACK_FLAG_TRUNCATE_RANGE, 0 with it), the left x15 is the
+# constant 2 (the right steps the chroma pointers with ubfiz), every other loop register equal. No precondition.
+outs
+zone 0
+
+cut L unpack_I420_10LE+0x94 R unpack_I420_10LE+0x9c
+  vars a5 a8 a9 a10 a11 a12 a13 a14
+  L x5 = a5
+  R x5 = a5
+  L x8 = a8
+  R x8 = a8
+  L x9 = a9
+  R x9 = a9
+  L x10 = a10
+  R x10 = a10
+  L x11 = a11
+  R x11 = a11
+  L x12 = a12
+  R x12 = a12
+  L x13 = a13
+  R x13 = a13
+  L x14 = a14
+  R x14 = a14
+  L x15 = 2
+  L x1 = x1
+  R x1 = ite((x1 & 1) == 0, 0xfc00, 0)
+  L free x0 x2 x3 x4 x6 x7 x16 x17 x18
+  R free x0 x2 x3 x4 x6 x7 x15 x16 x17 x18

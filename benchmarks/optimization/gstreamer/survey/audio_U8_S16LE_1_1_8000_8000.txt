@@ -1,0 +1,11 @@
+# audio U8_S16LE_1_1_8000_8000 (FRAMES=20, 4800 frames per call; qemu exec trace TB counts)
+    607223  16.5% liborc-0.4.so.0.44.0 orc_opcode_set_find_by_name
+    221050   6.0% liborc-0.4.so.0.44.0 memset
+    211268   5.7% liborc-0.4.so.0.44.0 compiler_rt.parity.__paritydi2
+     87034   2.4% (jit/other) 
+      8216   0.2% liborc-0.4.so.0.44.0 orc_rule_register
+      7635   0.2% liborc-0.4.so.0.44.0 strlen
+      4976   0.1% liborc-0.4.so.0.44.0 orc_compiler_rewrite_vars2
+      3493   0.1% liborc-0.4.so.0.44.0 orc_compiler_compile_program
+      3362   0.1% liborc-0.4.so.0.44.0 orc_neon64_emit_loop
+      3070   0.1% liborc-0.4.so.0.44.0 memcpy

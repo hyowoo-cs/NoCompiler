@@ -24,6 +24,12 @@ These benchmarks measure the speed of equivalence-checked rewrites.
 | [optimization/tflm](optimization/tflm/measure.py) | modeled cycles of the TFLite Micro kernels in [equivalence/tflm](equivalence/tflm/README.md) |
 | [optimization/person](optimization/person/README.md) | TFLM person detection: requant and conv replaced in the linked ELF, proved in Lean |
 | [optimization/unzip](optimization/unzip) | a function of unzip replaced in the linked binary |
+| [optimization/RESULTS.md](optimization/RESULTS.md) | summary: proved in-place replacements in released AArch64 libraries |
+| [optimization/octomap](optimization/octomap/README.md) | OctoMap 2.0.1: `getAverageChildColor` replaced in `liboctomap.so`, proved |
+| [optimization/apriltag](optimization/apriltag/README.md) | AprilTag 3.4.5: `do_minmax_task` replaced in `libapriltag.so`, proved |
+| [optimization/gstreamer](optimization/gstreamer/README.md) | GStreamer 1.28.10: five video functions and the S16 channel mixer, proved |
+| [optimization/nav2](optimization/nav2/README.md) | Nav2 Jazzy costmap merges: five loop regions, proved |
+| [optimization/nocompiler-self](optimization/nocompiler-self/README.md) | NoCompiler's compiled Lean: profile and `ROp.ctorIdx` without its jump table, proved |
 
 ## Equivalence
 

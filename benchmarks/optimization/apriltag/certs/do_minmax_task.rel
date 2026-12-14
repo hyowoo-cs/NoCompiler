@@ -1,0 +1,23 @@
+outs
+zone 0
+
+cut L .Ldo_minmax_task_58 R .Ldo_minmax_task_58
+  vars v200 v201 v202 v203 v204 v205 v206 v207 v208
+  L x0 = v200
+  R x0 = v200
+  L x8 = v201
+  R x8 = v201
+  L x9 = v202
+  R x9 = v202
+  L x10 = v203
+  R x10 = v203
+  L x11 = v204
+  R x11 = v204
+  L x12 = v205
+  R x12 = v205
+  L x13 = v206
+  R x13 = v206
+  L x14 = v207
+  R x14 = v207
+  L x15 = v208
+  R x15 = v208

@@ -1,0 +1,11 @@
+# I420_I420_640_480_320_240 bilinear (SURVEY_METHOD=linear SURVEY_MAXTAPS=2 = videoconvertscale's default; FRAMES=10)
+    758588  18.3% (jit/other) 
+       322   0.0% libgstvideo-1.0.so.0.2810.0 _backup_video_orc_convert_UYVY_GRAY8
+       176   0.0% libgstvideo-1.0.so.0.2810.0 gst_video_converter_new_with_pool
+       150   0.0% libgstvideo-1.0.so.0.2810.0 convert_scale_planes
+       150   0.0% libgstvideo-1.0.so.0.2810.0 convert_plane_hv_halve
+       150   0.0% libgstvideo-1.0.so.0.2810.0 gst_parallelized_task_runner_run
+       140   0.0% libgstvideo-1.0.so.0.2810.0 gst_video_converter_frame
+       120   0.0% libgstvideo-1.0.so.0.2810.0 gst_parallelized_task_runner_finish
+       109   0.0% libgstvideo-1.0.so.0.2810.0 gst_video_converter_free
+        99   0.0% libgstvideo-1.0.so.0.2810.0 video_orc_planar_chroma_444_420

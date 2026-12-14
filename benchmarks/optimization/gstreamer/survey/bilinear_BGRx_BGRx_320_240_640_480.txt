@@ -1,0 +1,11 @@
+# BGRx_BGRx_320_240_640_480 bilinear (SURVEY_METHOD=linear SURVEY_MAXTAPS=2 = videoconvertscale's default; FRAMES=10)
+   3110558  37.7% (jit/other) 
+   1540800  18.7% libgstvideo-1.0.so.0.2810.0 _backup_video_orc_resample_h_2tap_4u8_lq
+     82974   1.0% libgstvideo-1.0.so.0.2810.0 gst_video_scaler_2d
+     14409   0.2% libgstvideo-1.0.so.0.2810.0 video_orc_resample_v_2tap_u8_lq
+     13502   0.2% libgstvideo-1.0.so.0.2810.0 gst_video_resampler_init
+     10094   0.1% libgstvideo-1.0.so.0.2810.0 make_s16_taps
+      9601   0.1% libgstvideo-1.0.so.0.2810.0 video_scale_v_2tap_u8
+      7209   0.1% libgstvideo-1.0.so.0.2810.0 video_orc_resample_h_2tap_4u8_lq
+      2400   0.0% libgstvideo-1.0.so.0.2810.0 video_scale_h_2tap_4u8
+      2240   0.0% libgstvideo-1.0.so.0.2810.0 get_linear_tap

@@ -1,0 +1,11 @@
+# audio S16LE_F32LE_2_2_48000_48000 (FRAMES=20, 4800 frames per call; qemu exec trace TB counts)
+    606458  16.4% liborc-0.4.so.0.44.0 orc_opcode_set_find_by_name
+    221050   6.0% liborc-0.4.so.0.44.0 memset
+    209868   5.7% liborc-0.4.so.0.44.0 compiler_rt.parity.__paritydi2
+    105914   2.9% (jit/other) 
+     48100   1.3% libgstaudio-1.0.so.0.2810.0 _backup_audio_orc_s32_to_double
+     24120   0.7% libgstaudio-1.0.so.0.2810.0 _backup_audio_orc_pack_f32
+      8216   0.2% liborc-0.4.so.0.44.0 orc_rule_register
+      4511   0.1% liborc-0.4.so.0.44.0 orc_compiler_rewrite_vars2
+      3883   0.1% liborc-0.4.so.0.44.0 strlen
+      2916   0.1% liborc-0.4.so.0.44.0 orc_compiler_compile_program

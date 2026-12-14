@@ -1,0 +1,11 @@
+# I420_I420_320_240_640_480 bilinear (SURVEY_METHOD=linear SURVEY_MAXTAPS=2 = videoconvertscale's default; FRAMES=10)
+   2313600  31.7% libgstvideo-1.0.so.0.2810.0 _backup_video_orc_resample_h_2tap_1u8_lq
+   1228958  16.9% (jit/other) 
+    166122   2.3% libgstvideo-1.0.so.0.2810.0 gst_video_scaler_2d
+     28809   0.4% libgstvideo-1.0.so.0.2810.0 video_orc_resample_v_2tap_u8_lq
+     27066   0.4% libgstvideo-1.0.so.0.2810.0 gst_video_resampler_init
+     19203   0.3% libgstvideo-1.0.so.0.2810.0 video_scale_v_2tap_u8
+     14442   0.2% libgstvideo-1.0.so.0.2810.0 make_s16_taps
+     14409   0.2% libgstvideo-1.0.so.0.2810.0 video_orc_resample_h_2tap_1u8_lq
+      4800   0.1% libgstvideo-1.0.so.0.2810.0 video_scale_h_2tap_1u8
+      4480   0.1% libgstvideo-1.0.so.0.2810.0 get_linear_tap

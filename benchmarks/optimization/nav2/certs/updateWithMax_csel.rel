@@ -1,0 +1,59 @@
+# updateWithMax region [0xedb10, 0xedb90): original vs the branchless candidate. Two cuts: the row loop and
+# the cell loop heads. The candidate's costmap_ pointer is ld(M0, x20 + 272); the precondition keeps the
+# master stores off that field, so the original's per-cell reload is the same value.
+outs
+zone 0
+exit 0xedb74
+sep x20 + 272, 8, x19, 0x100000000
+
+cut L 0xedb20 R 0xedb2c
+  vars r2 r9 r21
+  L x2 = r2
+  R x2 = r2
+  L x9 = r9
+  R x9 = r9
+  L x21 = r21
+  R x21 = r21
+  L x0 = x0
+  R x0 = x0
+  L x19 = x19
+  R x19 = x19
+  L x20 = x20
+  R x20 = x20
+  L x22 = x22
+  R x22 = x22
+  L x23 = x23
+  R x23 = x23
+  L x24 = x24
+  R x24 = x24
+  R x6 = ld(M0, x20 + 272)
+  fact ld(M1, x20 + 272) == ld(M0, x20 + 272)
+  L free x1 x6 x7 x8
+  R free x1 x7 x10 x11
+
+cut L 0xedb30 R 0xedb38
+  vars r1 r2 r9 r21
+  L x1 = r1
+  R x1 = r1
+  L x2 = r2
+  R x2 = r2
+  L x9 = r9
+  R x9 = r9
+  L x21 = r21
+  R x21 = r21
+  L x0 = x0
+  R x0 = x0
+  L x19 = x19
+  R x19 = x19
+  L x20 = x20
+  R x20 = x20
+  L x22 = x22
+  R x22 = x22
+  L x23 = x23
+  R x23 = x23
+  L x24 = x24
+  R x24 = x24
+  R x6 = ld(M0, x20 + 272)
+  fact ld(M2, x20 + 272) == ld(M0, x20 + 272)
+  L free x6 x7 x8
+  R free x7 x10 x11

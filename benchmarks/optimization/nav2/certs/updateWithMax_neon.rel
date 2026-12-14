@@ -1,0 +1,423 @@
+# updateWithMax region [0xedb10, 0xedb74) of libnav2_costmap_2d_core.so against the NEON candidate
+# candidates/updateWithMax_neon.s (16 cells per step, new = umax(c + 1, old + 1) - 1; the scalar tail
+# as the original), placed out of place (new segment), exiting to the original epilogue 0xedb74. The
+# vector path is taken per row when W = max_i - min_i > 16, the row's indices do not wrap, costmap_
+# and master are below 2^48, and costmap_'s row lies W + 8 below master's (one vector loop) or above
+# it (the other): run-time tests. The row's first 16·q cells, q = (W - 1) / 16, are one reorder block
+# per vector loop: the original's cell loop stops at its own head, the vector loop exits to the scalar
+# tail.
+zone 0
+exit 0xedb74
+sep x20 + 272, 8, x19, 0x100000000
+
+cut L 0xedb20 R .Lrow
+  vars r2 r9 r21
+  L x2 = r2
+  R x2 = r2
+  L x9 = r9
+  R x9 = r9
+  L x21 = r21
+  R x21 = r21
+  L x0 = x0
+  R x0 = x0
+  L x19 = x19
+  R x19 = x19
+  L x20 = x20
+  R x20 = x20
+  L x22 = x22
+  R x22 = x22
+  L x23 = x23
+  R x23 = x23
+  L x24 = x24
+  R x24 = x24
+  R x6 = ld(M1, x20 + 272)
+  L free x1 x6 x7 x8 x10 x11 x12 x13 x14
+  R free x1 x7 x8 x10 x11 x12 x13 x14
+  fact r2 <=u 0xffffffff
+  fact r9 <=u 0xffffffff
+
+cut L 0xedb30 R .Lvabove
+  vars r1 r2 r9 r21 q
+  L x1 = r1
+  R x1 = r1
+  R x13 = r1
+  R x12 = q
+  R x11 = 0
+  L x2 = r2
+  R x2 = r2
+  L x9 = r9
+  R x9 = r9
+  L x21 = r21
+  R x21 = r21
+  L x0 = x0
+  R x0 = x0
+  L x19 = x19
+  R x19 = x19
+  L x20 = x20
+  R x20 = x20
+  L x22 = x22
+  R x22 = x22
+  L x23 = x23
+  R x23 = x23
+  L x24 = x24
+  R x24 = x24
+  R x6 = ld(M2, x20 + 272)
+  L free x6 x7 x8 x10 x11 x12 x13 x14
+  R free x7 x8 x10 x14
+  fact r2 <=u 0xffffffff
+  fact r9 <=u 0xffffffff
+  fact r1 == ((r2 + r9) & 0xffffffff)
+  fact r1 <=u r9
+  fact 16 <u r9 - r1
+  fact 16 * q <u r9 - r1
+  fact r9 - r1 <=u 16 * q + 16
+  fact q <u 0x10000000
+  fact ld(M2, x20 + 272) <u 0x1000000000000
+  fact x19 <u 0x1000000000000
+  fact x19 + (r9 - r1) + 8 <=u ld(M2, x20 + 272)
+
+cut L 0xedb30 R .Lvbelow
+  vars r1 r2 r9 r21 q
+  L x1 = r1
+  R x1 = r1
+  R x13 = r1
+  R x12 = q
+  R x11 = 0
+  L x2 = r2
+  R x2 = r2
+  L x9 = r9
+  R x9 = r9
+  L x21 = r21
+  R x21 = r21
+  L x0 = x0
+  R x0 = x0
+  L x19 = x19
+  R x19 = x19
+  L x20 = x20
+  R x20 = x20
+  L x22 = x22
+  R x22 = x22
+  L x23 = x23
+  R x23 = x23
+  L x24 = x24
+  R x24 = x24
+  R x6 = ld(M3, x20 + 272)
+  L free x6 x7 x8 x10 x11 x12 x13 x14
+  R free x7 x8 x10 x14
+  fact r2 <=u 0xffffffff
+  fact r9 <=u 0xffffffff
+  fact r1 == ((r2 + r9) & 0xffffffff)
+  fact r1 <=u r9
+  fact 16 <u r9 - r1
+  fact 16 * q <u r9 - r1
+  fact r9 - r1 <=u 16 * q + 16
+  fact q <u 0x10000000
+  fact ld(M3, x20 + 272) <u 0x1000000000000
+  fact x19 <u 0x1000000000000
+  fact ld(M3, x20 + 272) + (r9 - r1) + 8 <=u x19
+
+cut L 0xedb30 R .Lcell
+  vars r1 r2 r9 r21
+  L x1 = r1
+  R x1 = r1
+  L x2 = r2
+  R x2 = r2
+  L x9 = r9
+  R x9 = r9
+  L x21 = r21
+  R x21 = r21
+  L x0 = x0
+  R x0 = x0
+  L x19 = x19
+  R x19 = x19
+  L x20 = x20
+  R x20 = x20
+  L x22 = x22
+  R x22 = x22
+  L x23 = x23
+  R x23 = x23
+  L x24 = x24
+  R x24 = x24
+  R x6 = ld(M4, x20 + 272)
+  L free x6 x7 x8 x10 x11 x12 x13 x14
+  R free x7 x8 x10 x11 x12 x13 x14
+  fact r2 <=u 0xffffffff
+  fact r9 <=u 0xffffffff
+
+reorder L 0xedb30 exit 0xedb30 R .Lvabove exit .Lcell
+  vars i c
+  bvar S x13
+  bvar Q x12
+  block
+  bind x0 = x0
+  bind x19 = x19
+  bind x20 = x20
+  bind x22 = x22
+  bind x23 = x23
+  bind x24 = x24
+  bind sp = sp
+  bind x3 = x3
+  bind x4 = x4
+  bind x5 = x5
+  bind x15 = x15
+  bind x16 = x16
+  bind x17 = x17
+  bind x18 = x18
+  bind x25 = x25
+  bind x26 = x26
+  bind x27 = x27
+  bind x28 = x28
+  bind x29 = x29
+  bind x30 = x30
+  L x0 = x0
+  L x1 = i
+  L free x6 x7 x8 x12 x13
+  fact L ld(M1, x20 + 272) == x6
+  fact L x2 <=u 0xffffffff
+  fact L x9 <=u 0xffffffff
+  fact L S <=u x9
+  fact L 16 <u (x9 - S)
+  fact L 16 * Q <u (x9 - S)
+  fact L (x9 - S) <=u 16 * Q + 16
+  fact L Q <u 0x10000000
+  fact L x6 <u 0x1000000000000
+  fact L x19 <u 0x1000000000000
+  fact L x19 + (x9 - S) + 8 <=u x6
+  fact L S <=u i
+  fact L i <=u 0xffffffff
+  fact L i - S <u 16 * Q
+  rank L x1 - S
+  count L 16 * Q
+  cell L x1 + x19
+  R x0 = x0
+  R x1 = S + 16 * c
+  R x11 = c
+  R free x7 x8 x10 x14
+  fact R x2 <=u 0xffffffff
+  fact R x9 <=u 0xffffffff
+  fact R S <=u x9
+  fact R 16 <u (x9 - S)
+  fact R 16 * Q <u (x9 - S)
+  fact R (x9 - S) <=u 16 * Q + 16
+  fact R Q <u 0x10000000
+  fact R x6 <u 0x1000000000000
+  fact R x19 <u 0x1000000000000
+  fact R x19 + (x9 - S) + 8 <=u x6
+  fact R c <u Q
+  rank R x11
+  count R Q
+  cell R x1 + x19 + 0
+  cell R x1 + x19 + 1
+  cell R x1 + x19 + 2
+  cell R x1 + x19 + 3
+  cell R x1 + x19 + 4
+  cell R x1 + x19 + 5
+  cell R x1 + x19 + 6
+  cell R x1 + x19 + 7
+  cell R x1 + x19 + 8
+  cell R x1 + x19 + 9
+  cell R x1 + x19 + 10
+  cell R x1 + x19 + 11
+  cell R x1 + x19 + 12
+  cell R x1 + x19 + 13
+  cell R x1 + x19 + 14
+  cell R x1 + x19 + 15
+  out x19 + S
+  len 16 * Q
+  exit L x1 = S + 16 * Q
+  exit L x0 = x0
+  exit L x2 = x2
+  exit L x9 = x9
+  exit L x19 = x19
+  exit L x20 = x20
+  exit L x21 = x21
+  exit L x22 = x22
+  exit L x23 = x23
+  exit L x24 = x24
+  exit L sp = sp
+  exit L x3 = x3
+  exit L x4 = x4
+  exit L x5 = x5
+  exit L x15 = x15
+  exit L x16 = x16
+  exit L x17 = x17
+  exit L x18 = x18
+  exit L x25 = x25
+  exit L x26 = x26
+  exit L x27 = x27
+  exit L x28 = x28
+  exit L x29 = x29
+  exit L x30 = x30
+  exit L fact x2 <=u 0xffffffff
+  exit L fact x9 <=u 0xffffffff
+  exit L fact x20 + 272 <=u x20 + 280
+  exit L fact x19 <=u x19 + 0x100000000
+  exit L fact x20 + 280 <=u x19 || x19 + 0x100000000 <=u x20 + 272
+  exit R x1 = S + 16 * Q
+  exit R x0 = x0
+  exit R x2 = x2
+  exit R x9 = x9
+  exit R x19 = x19
+  exit R x20 = x20
+  exit R x21 = x21
+  exit R x22 = x22
+  exit R x23 = x23
+  exit R x24 = x24
+  exit R sp = sp
+  exit R x3 = x3
+  exit R x4 = x4
+  exit R x5 = x5
+  exit R x15 = x15
+  exit R x16 = x16
+  exit R x17 = x17
+  exit R x18 = x18
+  exit R x25 = x25
+  exit R x26 = x26
+  exit R x27 = x27
+  exit R x28 = x28
+  exit R x29 = x29
+  exit R x30 = x30
+  exit R fact x2 <=u 0xffffffff
+  exit R fact x9 <=u 0xffffffff
+  exit R fact x20 + 272 <=u x20 + 280
+  exit R fact x19 <=u x19 + 0x100000000
+  exit R fact x20 + 280 <=u x19 || x19 + 0x100000000 <=u x20 + 272
+
+reorder L 0xedb30 exit 0xedb30 R .Lvbelow exit .Lcell
+  vars i c
+  bvar S x13
+  bvar Q x12
+  block
+  bind x0 = x0
+  bind x19 = x19
+  bind x20 = x20
+  bind x22 = x22
+  bind x23 = x23
+  bind x24 = x24
+  bind sp = sp
+  bind x3 = x3
+  bind x4 = x4
+  bind x5 = x5
+  bind x15 = x15
+  bind x16 = x16
+  bind x17 = x17
+  bind x18 = x18
+  bind x25 = x25
+  bind x26 = x26
+  bind x27 = x27
+  bind x28 = x28
+  bind x29 = x29
+  bind x30 = x30
+  L x0 = x0
+  L x1 = i
+  L free x6 x7 x8 x12 x13
+  fact L ld(M1, x20 + 272) == x6
+  fact L x2 <=u 0xffffffff
+  fact L x9 <=u 0xffffffff
+  fact L S <=u x9
+  fact L 16 <u (x9 - S)
+  fact L 16 * Q <u (x9 - S)
+  fact L (x9 - S) <=u 16 * Q + 16
+  fact L Q <u 0x10000000
+  fact L x6 <u 0x1000000000000
+  fact L x19 <u 0x1000000000000
+  fact L x6 + (x9 - S) + 8 <=u x19
+  fact L S <=u i
+  fact L i <=u 0xffffffff
+  fact L i - S <u 16 * Q
+  rank L x1 - S
+  count L 16 * Q
+  cell L x1 + x19
+  R x0 = x0
+  R x1 = S + 16 * c
+  R x11 = c
+  R free x7 x8 x10 x14
+  fact R x2 <=u 0xffffffff
+  fact R x9 <=u 0xffffffff
+  fact R S <=u x9
+  fact R 16 <u (x9 - S)
+  fact R 16 * Q <u (x9 - S)
+  fact R (x9 - S) <=u 16 * Q + 16
+  fact R Q <u 0x10000000
+  fact R x6 <u 0x1000000000000
+  fact R x19 <u 0x1000000000000
+  fact R x6 + (x9 - S) + 8 <=u x19
+  fact R c <u Q
+  rank R x11
+  count R Q
+  cell R x1 + x19 + 0
+  cell R x1 + x19 + 1
+  cell R x1 + x19 + 2
+  cell R x1 + x19 + 3
+  cell R x1 + x19 + 4
+  cell R x1 + x19 + 5
+  cell R x1 + x19 + 6
+  cell R x1 + x19 + 7
+  cell R x1 + x19 + 8
+  cell R x1 + x19 + 9
+  cell R x1 + x19 + 10
+  cell R x1 + x19 + 11
+  cell R x1 + x19 + 12
+  cell R x1 + x19 + 13
+  cell R x1 + x19 + 14
+  cell R x1 + x19 + 15
+  out x19 + S
+  len 16 * Q
+  exit L x1 = S + 16 * Q
+  exit L x0 = x0
+  exit L x2 = x2
+  exit L x9 = x9
+  exit L x19 = x19
+  exit L x20 = x20
+  exit L x21 = x21
+  exit L x22 = x22
+  exit L x23 = x23
+  exit L x24 = x24
+  exit L sp = sp
+  exit L x3 = x3
+  exit L x4 = x4
+  exit L x5 = x5
+  exit L x15 = x15
+  exit L x16 = x16
+  exit L x17 = x17
+  exit L x18 = x18
+  exit L x25 = x25
+  exit L x26 = x26
+  exit L x27 = x27
+  exit L x28 = x28
+  exit L x29 = x29
+  exit L x30 = x30
+  exit L fact x2 <=u 0xffffffff
+  exit L fact x9 <=u 0xffffffff
+  exit L fact x20 + 272 <=u x20 + 280
+  exit L fact x19 <=u x19 + 0x100000000
+  exit L fact x20 + 280 <=u x19 || x19 + 0x100000000 <=u x20 + 272
+  exit R x1 = S + 16 * Q
+  exit R x0 = x0
+  exit R x2 = x2
+  exit R x9 = x9
+  exit R x19 = x19
+  exit R x20 = x20
+  exit R x21 = x21
+  exit R x22 = x22
+  exit R x23 = x23
+  exit R x24 = x24
+  exit R sp = sp
+  exit R x3 = x3
+  exit R x4 = x4
+  exit R x5 = x5
+  exit R x15 = x15
+  exit R x16 = x16
+  exit R x17 = x17
+  exit R x18 = x18
+  exit R x25 = x25
+  exit R x26 = x26
+  exit R x27 = x27
+  exit R x28 = x28
+  exit R x29 = x29
+  exit R x30 = x30
+  exit R fact x2 <=u 0xffffffff
+  exit R fact x9 <=u 0xffffffff
+  exit R fact x20 + 272 <=u x20 + 280
+  exit R fact x19 <=u x19 + 0x100000000
+  exit R fact x20 + 280 <=u x19 || x19 + 0x100000000 <=u x20 + 272

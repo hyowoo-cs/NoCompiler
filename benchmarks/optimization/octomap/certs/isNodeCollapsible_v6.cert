@@ -1,0 +1,13 @@
+# isNodeCollapsible: original vs candidate v6. One cut at the loop head (children 1..7): the offset k,
+# the children array c and the first child d agree; the original has set w0 = 1.
+cut L .LisNodeCollapsible_68 R .Lloop
+  vars k c d
+  L x8 = c
+  L x9 = d
+  L x10 = k
+  L x0 = 1
+  L free x11 x12 x13
+  R x8 = c
+  R x9 = d
+  R x10 = k
+  R free x2 x3 x4 x11 x12 x13 x14 x15 x16 x17

@@ -1,5 +1,6 @@
 # identity certificate: 20 cuts at the loop heads of [0x2695c, 0x2760c)
 outs x0
+frame 336
 
 cut L 0x269c0 R 0x269c0
   vars r2 r3 r6 r8 r9 r10 r12 r27 r29 r30

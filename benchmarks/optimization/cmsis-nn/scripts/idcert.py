@@ -10,7 +10,9 @@ usage: idcert.py LIB START SIZE [--skip LO:HI] [--line 'TEXT' ...] [--cut-line '
   --split H:J,…  at the cut at H, vector registers J bound to separate variables on each side (lJa/lJb,
                  rJa/rJb) instead of a shared one: the patch keeps their values only up to a relation
   --fact H:TEXT  a fact at the cut at H (over those variables, e.g. equal lane sums)
-  --frame F      sp at every cut is the entry sp minus F (the prologue's frame), not a variable"""
+  --frame F      sp at every cut is the entry sp minus F (the prologue's frame), not a variable;
+                 the certificate's `frame F` (the theorem PartialEquivF F: stores through a base
+                 other than sp miss [sp, sp + F))"""
 import argparse, re, subprocess
 
 ap = argparse.ArgumentParser()
@@ -95,6 +97,8 @@ heads = sorted({t for ad in order for t in succ(ad) if t is not None and t <= ad
                 and not any(lo <= t < hi for lo, hi in skips)})
 print(f"# identity certificate: {len(heads)} cuts at the loop heads of [{a.start:#x}, {a.start + a.size:#x})")
 for l in a.line: print(l)
+# the theorem's assumption: the function's own frame is not written through an argument
+if a.frame is not None: print(f"frame {a.frame}")
 nov = {int(x) for x in a.no_vec}
 for h in heads:
     print(f"\ncut L {h:#x} R {h:#x}")

@@ -190,6 +190,18 @@ fn vector_halves_at_cuts_round_trip() {
 }
 
 #[test]
+fn frame_line() {
+    let c = parse_certificate("frame 336\n", Target::Aarch64, None, None, None, None).unwrap();
+    assert_eq!(c.frame, Some(336));
+    let c = parse_certificate("outs x0\n", Target::Aarch64, None, None, None, None).unwrap();
+    assert_eq!(c.frame, None);
+    for bad in ["frame 0\n", "frame\n"] {
+        assert!(parse_certificate(bad, Target::Aarch64, None, None, None, None).is_err());
+    }
+    assert!(parse_certificate("frame 16\n", Target::Riscv64, None, None, None, None).is_err());
+}
+
+#[test]
 fn exit_addresses_round_trip() {
     let encoded = parse_certificate_lean(
         Target::Riscv64,

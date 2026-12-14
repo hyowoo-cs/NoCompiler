@@ -103,6 +103,9 @@ pub(in crate::certificate) const BUF_CV: u64 = 1 << 23;
 /// and its `sum` blocks (`(side, SumSpec)`, side 0 = L).
 pub struct CertText {
     pub cert: String,
+    /// `frame F`: the runs keep a private stack frame of `F` bytes (AArch64 `PartialEquivF`):
+    /// a store through a base other than sp misses `[sp, sp + F)`. An assumption of the theorem.
+    pub frame: Option<u64>,
     pub reorders: Vec<String>,
     /// Read by the tests only; the pipeline uses `raw.sums`.
     #[cfg_attr(not(test), allow(dead_code))]

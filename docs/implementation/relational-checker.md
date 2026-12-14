@@ -694,3 +694,44 @@ link register, stack and link alignment.
 
 `checkedCallReturn` runs the callee proof under the loans alone, and resumes the caller at the checked return
 address (`reach_of_call` per ISA).
+
+## 11. Observing a check
+
+Untrusted, for reporting only: nothing here feeds a proof (Stage 2 checks the certificate).
+
+- **The run log.** Every report has `run`: the total wall time, each stage's (`stage 1`, `stage 1
+  check`, `stage 2`, `rust inference`, …, with `at` naming the nested report of an in-place
+  function), the exit reason (`proved`, `rejected at stage 1`, `timeout at stage 1`, `not proved at
+  stage 2 (…)`) and the certificate's size. `--log FILE.jsonl` appends the report as one line.
+- **The first failure as data.** `Gen.checkWithR` (`Checker/Gen/Reason.lean`) runs `checkWith`'s
+  checks in the same order and returns the first failing obligation (segment, the two path ends,
+  what failed, the terms compared, the path's conditions); `checkWithR_isNone`: it is `none`
+  exactly when `checkWith` accepts. The report's `first_failure` is that object, `why` its text.
+- **The check's numbers.** `Gen.Obs.checkStatsR` (`Checker/Gen/Observe.lean`) is `checkWithR`'s
+  traversal timed per segment (left and right exploration, pair checks, path counts, decisions),
+  with a decider wrapper counting and timing every decision, the refutation tier (table, search)
+  apart, the undecided ones, and the slowest ten with their paths: `stage1_stats` in the report.
+
+With a given certificate in native mode, Stage 1 runs this traversal once and prints both:
+AArch64 (untyped, no reorder blocks) and Thumb-2 with `checkStatsR`, RV64 with `checkStatsZ`
+(`checkWithZoneChecks`: the zone's right entry, the unary facts at cuts). A cut whose address is not
+an instruction of its side (a mistyped address, a label read as a number, a function whose
+`.size` is missing) is a `cert-error` before Stage 1, with the side's extent: the explorer would
+otherwise never meet the cut and unroll the loop to its fuel.
+
+With `REL_CERT_EXPLAIN=1` the Rust port's explain runs too, and its decider reports in the same
+schema (`rust_explain.decider`: decisions, refutations, Presburger, memo hits, the slowest ten
+queries); `divergence` names what differs when it and Lean's Stage 1 disagree (the verdict, or the
+first failing segment). `explain` (the re-exploration that names every failing register) runs only
+with `REL_EXPLAIN_FULL=1`. Example: `examples/equivalence/a64/obs_sum.rel` is rejected with its
+reason (cut, register x2, `s + ld(…)` vs `s − ld(…)`) in about 3 s.
+
+**Why Stage 1 was so much slower than Stage 2.** The library is precompiled (`precompileModules`):
+Stage 1's `#eval` calls the checker natively, as Stage 2's `native_decide` does. On nav2's
+`updateWithMax_hoist` (in place) Stage 1's check takes 0.27 s (120 decisions, 94 % of the decider's
+time in the refutation tier) and Stage 2 1.8 s with its compilation. The slow Stage 1 runs came
+from repeated work around the check: Stage 1 ran `check`, on a rejection the logged check again,
+`pathCount` (a third exploration) and `explain`, which re-explores every segment and runs
+`eqUnder` (every split) on each failing register. gdb samples on CMSIS-NN dw3x3 had all of the
+>30 min in `explain`'s `eqUnder → simpP → decArith`, while the compiled check rejects in 70 s
+(mat_mult: 3.6 s against >30 min). Observed Stage 1 runs one traversal and no `explain`.

@@ -129,8 +129,21 @@ pub(crate) fn jump_cases(t: &P, s: &Side) -> Option<Vec<(P, Side)>> {
             &replace_tm(&u, &lit(k), t),
         )?);
     }
-    out.push(jump_leaf(s, none_of(&u, &ks), &drop_eqs(&u, &ks, t))?);
+    out.push(jump_leaf(s, rest_of(&u, &ks), &drop_eqs(&u, &ks, t))?);
     Some(out)
+}
+
+/// `restOf`: the last case's condition, `u` none of `ks`; for a `full` range the one comparison
+/// `u - b > n - 1`.
+fn rest_of(u: &P, ks: &[u64]) -> P {
+    match ks.iter().min() {
+        Some(&b) if full(1, ks) => br(
+            BrOp::Bltu,
+            &lit(ks.len() as u64 - 1),
+            &rop(ROp::Sub, u, &lit(b)),
+        ),
+        _ => none_of(u, ks),
+    }
 }
 
 /// `factOf`: a fact `ld op m (lit x) == lit v` (either order) as `(x, v)`.

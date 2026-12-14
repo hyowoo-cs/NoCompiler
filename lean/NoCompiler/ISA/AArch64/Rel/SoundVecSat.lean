@@ -1,4 +1,5 @@
 import NoCompiler.ISA.AArch64.Rel.SoundVecDot
+import NoCompiler.ISA.AArch64.Rel.SoundVecShift
 import NoCompiler.ISA.AArch64.Rel.SoundFp
 import NoCompiler.ISA.AArch64.Rel.SoundVecInterp
 import NoCompiler.ISA.AArch64.Rel.SoundVecAcross

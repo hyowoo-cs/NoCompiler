@@ -126,7 +126,7 @@ fn ule_t(a: &P, b: &P) -> P {
 }
 
 /// `[a, a + w)` and `[b, b + l)` neither wrap nor overlap (Lean `Gen.disjT`).
-fn disj_t(a: &P, w: u64, b: &P, l: u64) -> P {
+pub(crate) fn disj_t(a: &P, w: u64, b: &P, l: u64) -> P {
     let aw = rop(ROp::Add, a, &lit(w));
     let bl = rop(ROp::Add, b, &lit(l));
     let f = blit(false);
@@ -142,7 +142,7 @@ fn disj_t(a: &P, w: u64, b: &P, l: u64) -> P {
 }
 
 /// A condition joined to every case of a step (Lean `Gen.addFact`).
-fn add_fact(c: &P, r: Res) -> Res {
+pub(crate) fn add_fact(c: &P, r: Res) -> Res {
     let and = |d: &P| crate::search::ite(c, d, &blit(false));
     match r {
         // an assumption (Lean `addFact`, `decCase`): `ite(c, true, false)`, not decided

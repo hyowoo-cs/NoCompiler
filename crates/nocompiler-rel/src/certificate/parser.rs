@@ -570,8 +570,8 @@ pub fn parse_certificate(
                     return Ok(());
                 }
                 "frame" => {
-                    if isa != Target::Aarch64 {
-                        return Err("frame: AArch64 only".into());
+                    if !matches!(isa, Target::Aarch64 | Target::Thumb) {
+                        return Err("frame: AArch64 and Thumb-2 only".into());
                     }
                     let f = num(w.get(1).ok_or("frame F")?)?;
                     if f == 0 || f >= 1 << 32 {

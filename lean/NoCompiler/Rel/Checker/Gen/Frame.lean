@@ -189,8 +189,8 @@ def Mach.framed (M : Mach Img DomT) (sp : Nat) (wr : Img → M.S → Option (Wor
     a store's fact goes on the path (`st`: the instruction at `p` stores; a load's fact would only
     slow every later decision of the segment, and a later reload from the frame needs only the
     stores'). -/
-def Isa.framed (I : Isa Img DomT) (wrT : Img → Word → Side → Option (Tm × Nat))
-    (st : Img → Word → Bool) (F : Nat) : Isa Img DomT :=
+def Isa.framed (I : Isa Img DomT) (wrT : Img → Word → Side → Option (Tm × Nat)) (F : Nat)
+    (st : Img → Word → Bool := fun _ _ => true) : Isa Img DomT :=
   { I with sym := fun c ld p σ =>
       match wrT c p σ with
       | some (a, w) =>
@@ -216,7 +216,7 @@ theorem covers_addFact {M : Mach Img DomT} {ra : Nat} {ρ : Env} {s' : M.S} {c :
 
 /-- **The framed step is sound for the framed machine.** -/
 theorem Sym.framed {M : Mach Img DomT} {I : Isa Img DomT} (hI : Sym M I) (S : FrameSpec M I) (F : Nat) :
-    Sym (M.framed I.sp S.wr F) (I.framed S.wrT S.st F) where
+    Sym (M.framed I.sp S.wr F) (I.framed S.wrT F S.st) where
   ra_lt := hI.ra_lt
   sp_lt := hI.sp_lt
   inDom_iff := hI.inDom_iff

@@ -1,0 +1,7 @@
+# f(n) = n + f(n - 1) calling itself through its stub fs (0x10034): the recursive call is stepped over
+# (`self`), by induction on the nesting depth; the call returning to 0x10024 keeps the 32-byte frame
+# (`frame`, the SelfABI hypothesis). Zone 0: the induction relates whole memories.
+outs x0
+zone 0
+self 0x10034
+frame 0x10024 32

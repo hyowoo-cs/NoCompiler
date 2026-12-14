@@ -140,7 +140,7 @@ fn code_def(name: &str, s: &Side) -> String {
 
 fn header(l: &Side, r: &Side) -> String {
     let mut h = String::from(
-        "import NoCompiler.ISA.AArch64.Rel.Infer\nimport NoCompiler.ISA.AArch64.Rel.Hand\nimport NoCompiler.ISA.AArch64.Rel.SigPre\nimport NoCompiler.ISA.AArch64.Rel.DagRun\nimport NoCompiler.ISA.AArch64.Rel.SameCall\nimport NoCompiler.ISA.AArch64.Typed.Checker.Soundness\nimport NoCompiler.Tactic\n",
+        "import NoCompiler.ISA.AArch64.Rel.Infer\nimport NoCompiler.ISA.AArch64.Rel.Hand\nimport NoCompiler.ISA.AArch64.Rel.SigPre\nimport NoCompiler.ISA.AArch64.Rel.DagRun\nimport NoCompiler.ISA.AArch64.Rel.SameCall\nimport NoCompiler.ISA.AArch64.Rel.SelfCall\nimport NoCompiler.ISA.AArch64.Typed.Checker.Soundness\nimport NoCompiler.Tactic\n",
     );
     h += "set_option maxRecDepth 200000\nset_option maxHeartbeats 0\n";
     if typed(l, r) {
@@ -177,14 +177,45 @@ fn frame_sites(cert: &str) -> Vec<(u64, u64)> {
         .collect()
 }
 
-/// The hypotheses of a same-callee theorem (`CallT cert.same cert.frames T`), for the report.
+/// The hypotheses of a same-callee / self-call theorem (`CallT cert.same cert.frames T`,
+/// `SelfABI`), for the report.
 fn same_hypotheses(cert: &str) -> Vec<Value> {
     let same = same_addrs(cert);
-    if same.is_empty() {
+    let selfs = self_addrs(cert);
+    if same.is_empty() && selfs.is_empty() {
         return Vec::new();
     }
     let es: Vec<String> = same.iter().map(|a| format!("{a:#x}")).collect();
-    let mut hs = vec![json!({
+    let ss: Vec<String> = selfs.iter().map(|a| format!("{a:#x}")).collect();
+    let mut hs = Vec::new();
+    if !selfs.is_empty() {
+        hs.push(json!({
+            "name": "selfCall",
+            "category": "environment",
+            "what": format!(
+                "a call of {} enters the function itself (each file's own definition: the PLT entry \
+                 resolves to it) and returns to x30; the theorem holds for self calls nested to any \
+                 depth n (SelfB n), by induction on n",
+                ss.join(", ")
+            ),
+        }));
+    }
+    let callees: Vec<String> = es.iter().chain(ss.iter()).cloned().collect();
+    if same.is_empty() {
+        for (a, k) in frame_sites(cert) {
+            hs.push(json!({
+                "name": format!("frame@{a:#x}"),
+                "category": "environment",
+                "what": format!(
+                    "SelfABI: a call of {} returning to {a:#x} keeps x19-x29, sp and the caller's \
+                     frame [sp, sp + {k})",
+                    callees.join(", ")
+                ),
+            }));
+        }
+        return hs;
+    }
+    hs.push(json!({
         "name": "sameCallee",
         "category": "environment",
         "what": format!(
@@ -193,15 +224,16 @@ fn same_hypotheses(cert: &str) -> Vec<Value> {
              registers other than x30 and the memory before it (the same function on both sides)",
             es.join(", ")
         ),
-    })];
+    }));
     for (a, k) in frame_sites(cert) {
         hs.push(json!({
             "name": format!("frame@{a:#x}"),
             "category": "environment",
             "what": format!(
-                "CallT.frame: a call of {} returning to {a:#x} keeps x19-x29, sp and the caller's \
-                 frame [sp, sp + {k})",
-                es.join(", ")
+                "CallT.frame{}: a call of {} returning to {a:#x} keeps x19-x29, sp and the \
+                 caller's frame [sp, sp + {k})",
+                if selfs.is_empty() { "" } else { " / SelfABI" },
+                callees.join(", ")
             ),
         }));
     }
@@ -210,10 +242,19 @@ fn same_hypotheses(cert: &str) -> Vec<Value> {
 
 /// The entries of a certificate's `same := [...]` (same-callee calls), if any.
 fn same_addrs(cert: &str) -> Vec<u64> {
-    let Some(i) = cert.find("same := [") else {
+    cert_addrs(cert, "same := [")
+}
+
+/// The entries of a certificate's `self := [...]` (the function's own stub), if any.
+fn self_addrs(cert: &str) -> Vec<u64> {
+    cert_addrs(cert, "self := [")
+}
+
+fn cert_addrs(cert: &str, key: &str) -> Vec<u64> {
+    let Some(i) = cert.find(key) else {
         return Vec::new();
     };
-    let rest = &cert[i + "same := [".len()..];
+    let rest = &cert[i + key.len()..];
     let end = rest.find(']').unwrap_or(rest.len());
     rest[..end]
         .split(',')
@@ -303,6 +344,20 @@ fn prove_cert(
              theorem rel_ok : {chk_v} codeL DL eL codeR DR eR cert{harg} = true := by nocompiler_kernel\n\
              theorem partial_equiv : ISA.AArch64.Rel.PartialEquiv codeL DL eL codeR DR eR {pre_t}\n    \
              (ISA.AArch64.Rel.obsOf cert) := {snd_v} rel_ok tab_ok{hok}\n"
+        );
+    } else if !self_addrs(cert).is_empty() {
+        // self calls: for every callee transformer `T` of the class `CallT`, every entry and
+        // domain of a self call's own run, and every nesting depth `n` (by induction on `n`)
+        thms += &format!(
+            "@[irreducible] def cert : Cert := {cert}\n\n\
+             theorem rel_ok : ISA.AArch64.Rel.checkS codeL DL eL codeR DR eR cert = true := by nocompiler_kernel\n\
+             theorem partial_equiv : ∀ {{T : Arm64.State → Arm64.State}} {{ent : Code → Word}} {{dom : Code → Dom}},\n    \
+             ISA.AArch64.Rel.CallT cert.same cert.frames T → ent codeL = eL → ent codeR = eR →\n    \
+             dom codeL = DL → dom codeR = DR →\n    \
+             (∀ n, ISA.AArch64.Rel.SelfABI (ISA.AArch64.Rel.SelfB cert.same T cert.self ent dom n) cert.self cert.frames) →\n    \
+             ∀ n, ISA.AArch64.Rel.PartialEquivS cert.same T cert.self (ISA.AArch64.Rel.SelfB cert.same T cert.self ent dom n)\n    \
+             codeL DL eL codeR DR eR (ISA.AArch64.Rel.Pre cert) (ISA.AArch64.Rel.obsOf cert) :=\n  \
+             fun hT hL hR hdL hdR habi n => ISA.AArch64.Rel.checkS_sound rel_ok hT hL hR hdL hdR habi n\n"
         );
     } else if !same_addrs(cert).is_empty() {
         // same-callee calls: for every callee transformer `T` of the class `CallT`
@@ -878,11 +933,18 @@ pub fn general(
     // (docs/implementation/relational-checker.md §9): untyped pairs in native mode
     // same-callee calls (`same` lines, Gen/SameCall.lean): the checker `checkC`, the listed
     // entries in both domains (native mode)
-    let same = same_addrs(&make);
-    if !same.is_empty() && o.kernel {
-        return Err("same-callee calls (`same`): native mode only for now".into());
+    // self calls (`self` lines, ISA/AArch64/Rel/SelfCall.lean): the checker `checkS`
+    let selfs = self_addrs(&make);
+    let mut same = same_addrs(&make);
+    if !(same.is_empty() && selfs.is_empty()) && o.kernel {
+        return Err("same-callee and self calls (`same`, `self`): native mode only for now".into());
     }
-    let make = if same.is_empty() {
+    let make = if !selfs.is_empty() {
+        make.replace(
+            "ISA.AArch64.Rel.check codeL",
+            "ISA.AArch64.Rel.checkS codeL",
+        )
+    } else if same.is_empty() {
         make
     } else {
         make.replace(
@@ -890,6 +952,7 @@ pub fn general(
             "ISA.AArch64.Rel.checkC codeL",
         )
     };
+    same.extend(selfs.iter().copied());
     // (with same-callee calls Stage 1 decides with `checkC` alone: the goal-log run is the plain
     // checker, which would run the listed callees' code instead)
     let goal_mode = !typed(l, r) && !o.kernel && same.is_empty();

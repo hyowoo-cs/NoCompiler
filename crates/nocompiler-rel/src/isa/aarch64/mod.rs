@@ -386,6 +386,8 @@ fn prove_cert(
     // the typed checkers discharge (`equiv_of_sigU`)
     // a private frame (`frame F`): `checkF` / `checkHF`, the theorem `PartialEquivF F`
     let (chk_f, snd_f, equiv);
+    // the certificate and the part theorems of a proof in modules (`prove_split`)
+    let mut split: Option<(String, Vec<(String, String)>)> = None;
     let (chk, chk_v, pre_t, snd, snd_v) = if let Some(f) = frame {
         (chk_f, snd_f) = if hand {
             (
@@ -446,23 +448,32 @@ fn prove_cert(
         // a private frame `F` restricts the runs (`frameOk`)
         let fr = frame.map_or("none".to_string(), |f| format!("(some {f})"));
         // one theorem per cut's segment and one for the rest (`checkS_parts`): each is checked on
-        // its own, in parallel (`Elab.async`: the proofs are elaborated as tasks), and a rejection
-        // names its segment
+        // its own and a rejection names its segment; native and untyped, each in its own module,
+        // in parallel (`prove_split`)
         let n = cert.matches("{ pcL := ").count();
-        let mut parts = format!(
-            "set_option Elab.async true\n\
-             theorem rest_ok : ISA.AArch64.Rel.checkSRest {fr} codeL DL eL codeR DR eR cert{harg} = true := by nocompiler_kernel\n\
-             theorem cuts_len : decide (cert.cuts.length ≤ {n}) = true := by nocompiler_kernel\n"
-        );
+        let mut each = vec![(
+            "rest_ok".to_string(),
+            format!(
+                "theorem rest_ok : ISA.AArch64.Rel.checkSRest {fr} codeL DL eL codeR DR eR cert{harg} = true := by nocompiler_kernel\n"
+            ),
+        )];
         let mut arms = String::new();
         for k in 0..n {
-            parts += &format!(
-                "theorem cut_ok_{k} : ISA.AArch64.Rel.checkSCut {fr} codeL DL codeR DR cert {k}{harg} = true := by nocompiler_kernel\n"
-            );
+            each.push((
+                format!("cut_ok_{k}"),
+                format!("theorem cut_ok_{k} : ISA.AArch64.Rel.checkSCut {fr} codeL DL codeR DR cert {k}{harg} = true := by nocompiler_kernel\n"),
+            ));
             arms += &format!("\n  | {k} => cut_ok_{k}");
         }
+        let cert_def = format!("@[irreducible] def cert : Cert := {cert}\n\n");
+        let parts = if !typed(l, r) && std::env::var("REL_SPLIT").map_or(true, |v| v != "0") {
+            split = Some((cert_def, each));
+            String::new()
+        } else {
+            cert_def + &each.into_iter().map(|(_, t)| t).collect::<String>()
+        };
         thms += &format!(
-            "@[irreducible] def cert : Cert := {cert}\n\n{parts}\
+            "{parts}theorem cuts_len : decide (cert.cuts.length ≤ {n}) = true := by nocompiler_kernel\n\
              theorem rel_ok : ISA.AArch64.Rel.checkS {fr} codeL DL eL codeR DR eR cert{harg} = true :=\n  \
              ISA.AArch64.Rel.checkS_parts rest_ok fun i => match i with{arms}\n  \
              | _ + {n} => ISA.AArch64.Rel.checkSCut_past (by have := of_decide_eq_true cuts_len; omega)\n\
@@ -577,14 +588,34 @@ theorem total_equiv_left (T : Typed.TokEnv) (s : Arm64.State) (a : Logic.Val × 
     } else {
         crate::equivalence::TOTAL_EQUIV
     };
-    let module = format!("{head}{thms}\nend RelCheck\n");
     // a native proof's hand-proved goals may use bv_decide
     let policy = if hand && !o.kernel {
         nocompiler_proof::axioms::AxiomPolicy::Native(&["native_decide", "bv_decide"])
     } else {
         crate::equivalence::relational_policy(o.kernel)
     };
-    let p = crate::equivalence::prove_module(&module, theorem, policy, o.kernel, tmp, res)?;
+    let p = match split {
+        Some((cert_def, each)) if !o.kernel => {
+            // the head module: the definitions and the certificate; the others reopen `RelCheck`
+            let prelude = "set_option maxRecDepth 200000\nset_option maxHeartbeats 0\n\
+                           set_option nocompiler.native true\nnamespace RelCheck\n\
+                           open NoCompiler NoCompiler.Rel\n";
+            crate::equivalence::prove_split(
+                &format!("{head}{cert_def}\nend RelCheck\n"),
+                prelude,
+                &each,
+                &thms,
+                theorem,
+                policy,
+                tmp,
+                res,
+            )?
+        }
+        _ => {
+            let module = format!("{head}{thms}\nend RelCheck\n");
+            crate::equivalence::prove_module(&module, theorem, policy, o.kernel, tmp, res)?
+        }
+    };
     let good = p.good;
     let hyps = same_hypotheses(cert);
     if !hyps.is_empty() {

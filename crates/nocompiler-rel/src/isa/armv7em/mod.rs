@@ -316,6 +316,30 @@ pub fn general(
                 }
             }
         };
+        crate::isa::aarch64::search::FRAME
+            .store(frame.unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
+        // `REL_CERT_EXPLAIN=1`: the Rust port's check of the given certificate, with its reasons
+        // (the frame's facts and, framed, the entry facts `withEntry` adds)
+        if std::env::var_os("REL_CERT_EXPLAIN").is_some() {
+            use crate::symbolic::term::{BrOp, Tm, bnot, br, lit, mk};
+            let ule = |a: &crate::symbolic::term::P, b: &crate::symbolic::term::P| {
+                bnot(&br(BrOp::Bltu, b, a))
+            };
+            let pre_p: Vec<_> = if frame.is_some() {
+                (0..15u64)
+                    .map(|r| ule(&mk(Tm::Var(r)), &lit(0xffff_ffff)))
+                    .chain(std::iter::once(ule(&lit(zone), &mk(Tm::Var(13)))))
+                    .collect()
+            } else {
+                vec![]
+            };
+            let e = crate::search::explain_given(search::Thumb::new, l, r, &gv, &[], &pre_p);
+            eprintln!("rust explain: {e}");
+            if std::env::var_os("REL_SEARCH_ONLY").is_some() {
+                std::process::exit(0);
+            }
+            res.insert("rust_explain".into(), e);
+        }
         if let Some(f) = frame {
             res.insert(
                 "assumptions".into(),

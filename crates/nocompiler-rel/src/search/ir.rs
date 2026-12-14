@@ -619,6 +619,31 @@ pub(crate) fn step(
                 let Some(c) = ir.input(1).and_then(|v| st.read(v)) else {
                     return Res::Stuck;
                 };
+                // a skip of the rest of the instruction (an IT-conditional `pop {…, pc}`): the
+                // skip, or the rest of the operations
+                if !last && t == next {
+                    let (c, _) = cond(&c);
+                    let mut a = st.s.clone();
+                    a.pc = Some(next);
+                    let nc = crate::symbolic::term::bnot(&c);
+                    let and =
+                        |d: &P| crate::search::ite(&nc, d, &crate::symbolic::term::blit(false));
+                    let rest = step(lay, &ops[i + 1..], pc, next, &st.s, ra, in_dom, ld_);
+                    return match rest {
+                        Res::Next(b) => Res::Fork(c, a, b),
+                        Res::Fork(d, x, y) => Res::Cases(vec![
+                            (c, a),
+                            (and(&d), x),
+                            (and(&crate::symbolic::term::bnot(&d)), y),
+                        ]),
+                        Res::Cases(bs) => Res::Cases(
+                            std::iter::once((c, a))
+                                .chain(bs.into_iter().map(|(d, x)| (and(&d), x)))
+                                .collect(),
+                        ),
+                        _ => Res::Stuck,
+                    };
+                }
                 if !last || !in_dom(t) {
                     return Res::Stuck;
                 }

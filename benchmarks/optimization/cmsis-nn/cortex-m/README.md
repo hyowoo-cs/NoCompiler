@@ -26,6 +26,28 @@
   - Next: a separation fact for the output pointer against `out_shift`/`out_mult` (or pairing
     paths of identical code by their branch decisions) for mat_mult; for q7 the cut placement above.
 
+## arm_q7_to_q15_with_offset (candidate; proof in progress)
+
+`candidates/q7_to_q15.s`: clang's software-pipelined loop with the byte rotation folded into
+`sxtab16 …, ror #8` and the counter one lower (`subs`/`bne` instead of `subs`, `cmp #1`, `bhi`);
+prologue, frame and tail unchanged. In place: 158 → 144 bytes (rest `udf`).
+
+| loop (4 bytes / iteration) | instructions | llvm-mca Cortex-M7 cycles (body, branch excluded) |
+|---|---|---|
+| original → candidate | 11 → 9 | 9 → 8 |
+
+Differential test: `test/diff_q7.c` (freestanding, qemu-arm) runs the original's bytes (symbol
+`q7_o`) and the candidate (`q7_c`) on 4000 random lengths 0–511, offsets and source alignments and
+compares every output halfword (with guards): equal; the candidate with one `ror #8` dropped
+differs. Build as for mat_mult below.
+
+- Images: original sha256 `53068bf825de510009576cb1869c2272daf5df4165a80395fcabe3bcf9032df5`,
+  patched (`patch_inplace.py`) sha256 `f4847bbe77ec7e7f105faea71d95b16120a7ab78e7805b355da0278b9685a74b`.
+- Proof: `nocompiler equiv prove ORIG.elf:arm_q7_to_q15_with_offset Q7.elf:arm_q7_to_q15_with_offset
+  --in-place --cert certs/q7_to_q15.rel` (branch `rel/thumb-dsp-mul`: `sxtab16 … ror` normaliser
+  rule `hiStrip`). Certificate: frame 20, one loop cut with the stacked lr as a slot and the entry
+  sp's bounds as facts.
+
 ## arm_nn_mat_mult_kernel_s8_s16 (candidate, not yet proved)
 
 `candidates/mat_mult_kernel_s8_s16.s`: the original reassembled byte for byte (1222 bytes), with

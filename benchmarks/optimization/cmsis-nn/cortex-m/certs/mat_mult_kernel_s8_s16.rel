@@ -317,9 +317,10 @@ cut L 0x80109a6 R 0x801099a
   R r11 = v11
   R r12 = v12
   R r14 = v14
-# the requantisation's start, where the column tail and the 2x2 loop's exit meet (r5, rotated
-# on the left only after the loop, is reloaded before it is read)
-cut L 0x801058a R 0x801058a
+# the requantisation, just after its lsls (whose carry reads the old C, havoc at a cut); the
+# column tail and the 2x2 loop's exit meet before it (r5, rotated on the left only after the loop,
+# is reloaded before it is read)
+cut L 0x80105aa R 0x80105aa
   vars v0 v1 v2 v3 v4 v6 v7 v8 v9 v10 v11 v12 v14
   fact sp <=u 4294967295
   fact 88 <=u sp

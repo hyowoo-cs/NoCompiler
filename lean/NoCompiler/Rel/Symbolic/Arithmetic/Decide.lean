@@ -20,11 +20,13 @@ open NoCompiler.Logic
 
 def two64 : Int := 2 ^ 64
 
-/-- The operands of a condition (through disjunctions `ite c true d`). -/
+/-- The operands of a condition (through disjunctions `ite c true d` and conjunctions
+    `ite c false d`, `ite c a false`). -/
 def opsT : Tm → List Tm
   | .br _ x y => [x, y]
   | .ite c (.blit true) d => opsT c ++ opsT d
   | .ite c (.blit false) d => opsT c ++ opsT d
+  | .ite c a (.blit false) => opsT c ++ opsT a
   | .bnot c => opsT c
   | _ => []
 
@@ -99,15 +101,21 @@ def encLit (K : Tables) : Tm × Bool → List Constr
 
 /-- A literal as constraints, disjunctions `ite c true d` included (`c ∨ d`, and its negation
     `¬c ∧ ¬d`), and conjunctions `ite c false d` (`¬c ∧ d`, and its negation `c ∨ ¬d`; a value
-    none of a list, as after a jump table's bound check). -/
+    none of a list, as after a jump table's bound check) and `ite c a false` (`c ∧ a`, as a
+    frame's disjointness fact `Gen.disjT`); an assumption `ite c true false` (`Gen.addFact`) is
+    `c`. -/
 def encF (K : Tables) : Tm → Bool → List Constr
   | .ite c a d, b =>
-    if a = .blit true then
+    if a = .blit true ∧ d = .blit false then encF K c b
+    else if a = .blit true then
       if b then [.or (Constr.all (encF K c true)) (Constr.all (encF K d true))]
       else encF K c false ++ encF K d false
     else if a = .blit false then
       if b then encF K c false ++ encF K d true
       else [.or (Constr.all (encF K c true)) (Constr.all (encF K d false))]
+    else if d = .blit false then
+      if b then encF K c true ++ encF K a true
+      else [.or (Constr.all (encF K c false)) (Constr.all (encF K a false))]
     else []
   | .bnot c, b => encF K c (!b)
   | t, b => encLit K (t, b)
@@ -786,7 +794,9 @@ def decArithCore (ref : List (Tm × Bool) → Bool) (P : Path) (c : Tm) : Option
   -- decides each one against the whole path, so its cost grows with the tree; skip it
   if ((c :: P.map (·.1)).flatMap itesOf).length > iteLimit then plain P c else
   match itePrep (decArith1 ref) P c with
-  | some (P', c') => plain P' c'
+  -- the path's disjunctive literals kept as they are (an assumption such as a frame's
+  -- disjointness fact, whose prepared form the encoding may no longer read)
+  | some (P', c') => plain (P' ++ P.filter isDisj) c'
   | none => plain P c
 
 /-- A path literal that equates a word term with a constant: `a == k`, or its normal form
@@ -1057,9 +1067,17 @@ theorem encF_holds (ρ : Env) {fb : Val} (K : Tables) :
     ∀ (t : Tm) (b : Bool), t.B ρ = b → ∀ p ∈ encF K t b, p.holds (ival ρ K fb) := by
   intro t
   induction t with
-  | ite c a d ic _ id =>
+  | ite c a d ic ia id =>
     intro b hb p hp
     simp only [encF] at hp
+    split at hp
+    · rename_i had; obtain ⟨rfl, rfl⟩ := had
+      have hv : (Tm.ite c (.blit true) (.blit false)).B ρ = c.B ρ := by
+        unfold Tm.B; simp only [Tm.eval]; split
+        · rename_i h; rw [h]; rfl
+        · rename_i h; simp only [Bool.not_eq_true] at h; rw [h]; rfl
+      rw [hv] at hb
+      exact ic b hb p hp
     split at hp
     · rename_i ha; subst ha
       have hv : (Tm.ite c (.blit true) d).B ρ = (c.B ρ || d.B ρ) := by
@@ -1097,7 +1115,26 @@ theorem encF_holds (ρ : Env) {fb : Val} (K : Tables) :
           rcases hp with hp | hp
           · exact ic false hb.1 p hp
           · exact id true hb.2 p hp
-      · simp at hp
+      · split at hp
+        · rename_i _ _ hd; subst hd
+          have hv : (Tm.ite c a (.blit false)).B ρ = (c.B ρ && a.B ρ) := by
+            unfold Tm.B; simp only [Tm.eval]; split
+            · rename_i h; rw [h]; rfl
+            · rename_i h; simp only [Bool.not_eq_true] at h; rw [h]; rfl
+          rw [hv] at hb
+          cases b
+          · simp only [Bool.false_eq_true, ite_false, List.mem_singleton] at hp; subst hp
+            unfold Constr.holds; simp only [Constr.eval, Bool.or_eq_true]
+            cases hc : c.B ρ
+            · exact .inl (Query.all_holds (ic false hc))
+            · rw [hc] at hb; simp only [Bool.true_and] at hb
+              exact .inr (Query.all_holds (ia false hb))
+          · simp only [ite_true, List.mem_append] at hp
+            simp only [Bool.and_eq_true] at hb
+            rcases hp with hp | hp
+            · exact ic true hb.1 p hp
+            · exact ia true hb.2 p hp
+        · simp at hp
   | bnot c ic =>
     intro b hb p hp
     simp only [encF] at hp
@@ -2295,7 +2332,11 @@ theorem decArithCore_sound {ref : List (Tm × Bool) → Bool} (href : RefSound r
       · rename_i P' c' hs
         obtain ⟨hP', hc⟩ := itePrep_sound (decArith1_sound href) hs hP
         rw [← hc]
-        exact hplain ρ P' c' b h hP'
+        refine hplain ρ _ c' b h ?_
+        intro q hq
+        rcases List.mem_append.1 hq with hq | hq
+        · exact hP' q hq
+        · exact hP q (List.mem_filter.1 hq).1
       · exact hplain ρ P c b h hP
 
 theorem eqOf_sound {ρ : Env} {q : Tm × Bool} {e : Tm × Word} (hq : q.1.B ρ = q.2)

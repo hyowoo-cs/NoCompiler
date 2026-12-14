@@ -1050,20 +1050,29 @@ pub fn general(
             )
         } else if !self_addrs(&gv).is_empty() && !stage1_nocheck(o) {
             // one compiled pass over `checkS`'s parts: the rest, then each cut's segment with its
-            // verdict and time (`REL seg I PC OK MS`); no explanation pass
+            // verdict and time (`REL seg I PC OK MS`); no explanation pass. `REL_STAGE1_SEGS=I,J`:
+            // only those segments, observed, and the verdict false (no Stage 2)
+            let (range, only) = match std::env::var("REL_STAGE1_SEGS") {
+                Ok(v) => (format!("[{v}]"), "\n  selfOk := false"),
+                Err(_) => ("List.range X0.cuts.length".to_string(), ""),
+            };
             format!(
                 "let t0 ← IO.monoNanosNow
   let restOk ← IO.lazyPure fun _ => ISA.AArch64.Rel.checkSRest {fr} codeL DL eL codeR DR eR X0
   let t1 ← IO.monoNanosNow
   IO.println s!\"REL seg rest - {{restOk}} {{(t1 - t0) / 1000000}}\"
   let mut selfOk := restOk
-  for i in List.range X0.cuts.length do
+  for i in {range} do
     let s0 ← IO.monoNanosNow
-    let b ← IO.lazyPure fun _ => ISA.AArch64.Rel.checkSCut {fr} codeL DL codeR DR X0 i
+    -- `checkSCut i` with its decider counted and timed (`Obs.statDec`: every decision, the
+    -- table loads' included): `REL segstats`
+    let S ← NoCompiler.Rel.Gen.Obs.Stats.new
+    let b ← IO.lazyPure fun _ => X0.cuts[i]?.all (NoCompiler.Rel.Gen.checkCutC (ISA.AArch64.Rel.isaS X0.same X0.self X0.pre {fr}) (NoCompiler.Rel.Gen.Obs.statDec S (NoCompiler.Rel.decLem X0.lemmas (ISA.AArch64.Rel.decS X0 []))) ISA.AArch64.preservedRegs codeL DL codeR DR X0)
     let s1 ← IO.monoNanosNow
     let pc := (X0.cuts[i]?.map (·.pcL)).getD 0
     IO.println s!\"REL seg {{i}} {{pc.toNat}} {{b}} {{(s1 - s0) / 1000000}}\"
-    selfOk := selfOk && b
+    IO.println s!\"REL segstats {{i}} {{← S.json 400}}\"
+    selfOk := selfOk && b{only}
   let why0 : Option NoCompiler.Rel.Gen.Fail := none"
             )
         } else if observed(o, l, r, &blocks) && !stage1_nocheck(o) {

@@ -212,6 +212,20 @@ pub fn range(text: &str) -> Result<String, String> {
     }
 }
 
+/// `n / d` for decimal naturals of any length (their leading digits and their lengths).
+fn ratio_f64(n: &str, d: &str) -> Option<f64> {
+    let (n, d) = (n.trim(), d.trim());
+    if n.is_empty() || d.is_empty() || !(n.bytes().chain(d.bytes()).all(|b| b.is_ascii_digit())) {
+        return None;
+    }
+    let lead = |x: &str| -> (f64, i32) {
+        let k = x.len().min(17);
+        (x[..k].parse::<f64>().unwrap_or(0.0), (x.len() - k) as i32)
+    };
+    let ((a, ea), (b, eb)) = (lead(n), lead(d));
+    (b != 0.0).then(|| a / b * 10f64.powi(ea - eb))
+}
+
 fn addr(text: &str) -> Result<String, String> {
     let t = crate::certificate::parse_expr(
         text,
@@ -571,10 +585,10 @@ pub fn run(
     // the least bound the check accepts (to within 2^-12, `minEps`): a report, not a proof
     if let Some(b) = crate::equivalence::rel_line(&lr.out, "bound") {
         if let Some((n, d)) = b.trim().split_once('/') {
-            if let (Ok(n), Ok(d)) = (n.parse::<f64>(), d.parse::<f64>()) {
-                res.insert("bound".into(), json!(n / d));
-                res.insert("bound_exact".into(), json!(b.trim()));
+            if let Some(v) = ratio_f64(n, d) {
+                res.insert("bound".into(), json!(v));
             }
+            res.insert("bound_exact".into(), json!(b.trim()));
         }
     }
     if let Some(w) = crate::equivalence::rel_line(&lr.out, "why") {
@@ -653,6 +667,15 @@ mod tests {
         assert_eq!(rat("2^-30").unwrap(), "((2 : Rat) ^ (-30 : Int))");
         assert!(rat("-1").is_err());
         assert!(rat("x").is_err());
+    }
+
+    #[test]
+    fn big_ratio() {
+        let n = format!("5{}", "0".repeat(300));
+        let d = format!("1{}", "0".repeat(316));
+        let v = super::ratio_f64(&n, &d).unwrap();
+        assert!((v - 5e-16).abs() < 1e-30);
+        assert_eq!(super::ratio_f64("3", "4"), Some(0.75));
     }
 
     #[test]

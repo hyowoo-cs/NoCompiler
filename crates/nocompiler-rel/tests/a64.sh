@@ -230,6 +230,15 @@ run accept fp_ret_off.s:axpyrf fp_ret_fast.s:axpyrf --outs "" --fp32 --approx 1e
     --fp-in s0:1 --fp-in s1:1 --fp-in s2:1
 run accept fp_ret_off.s:dotr fp_ret_fast.s:dotr --outs "" --approx 1e-9 --fp-out d0 --fp-trip x2:1000 \
     --fp-array x0:1 --fp-array x1:1
+# the relational bound (fp_rel.s, Rel/Approx/Diff.lean): (a + b) - b against a (monomials merge;
+# bound 5u), (1 - x)*y against y - x*y with x in [0, 1] (intervals: 4u; [-1, 1] gives 6u), a
+# product shared by both sides counted once (5u; 9u counted twice); too small bounds rejected
+run accept fp_rel.s:cancel_l fp_rel.s:cancel_r --outs "" --approx 6e-16 --fp-out d0 --fp-in d0:1 --fp-in d1:1
+run reject fp_rel.s:cancel_l fp_rel.s:cancel_r --outs "" --approx 5e-16 --fp-out d0 --fp-in d0:1 --fp-in d1:1
+run accept fp_rel.s:omx_l fp_rel.s:omx_r --outs "" --approx 5e-16 --fp-out d0 --fp-in d0:0..1 --fp-in d1:1
+run reject fp_rel.s:omx_l fp_rel.s:omx_r --outs "" --approx 5e-16 --fp-out d0 --fp-in d0:1 --fp-in d1:1
+run accept fp_rel.s:shared_l fp_rel.s:shared_r --outs "" --approx 6e-16 --fp-out d0 --fp-in d0:1 --fp-in d1:1 --fp-in d2:1
+run reject fp_rel.s:shared_l fp_rel.s:shared_r --outs "" --approx 5e-16 --fp-out d0 --fp-in d0:1 --fp-in d1:1 --fp-in d2:1
 # vector results (fp_ret.c: float64x2_t lanes from v0..v2, float32x4_t from memory)
 VIN=(--fp-in v0.0:1 --fp-in v0.1:1 --fp-in v1.0:1 --fp-in v1.1:1 --fp-in v2.0:1 --fp-in v2.1:1)
 run accept fp_ret_off.s:mlav fp_ret_fast.s:mlav --outs "" --approx 1e-15 --fp-out v0.0 --fp-out v0.1 "${VIN[@]}"

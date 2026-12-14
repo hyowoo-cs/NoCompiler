@@ -10,6 +10,7 @@ import NoCompiler.Rel.Checker.Gen.Reason
 import NoCompiler.Rel.Checker.Gen.Observe
 import NoCompiler.Rel.Checker.Gen.InferPoints
 import NoCompiler.Rel.Checker.Gen.Sound
+import NoCompiler.Rel.Checker.Gen.Frame
 import NoCompiler.Rel.Checker.Gen.Progress
 import NoCompiler.Rel.Checker.Smt
 import NoCompiler.Rel.Checker.TypeGuided

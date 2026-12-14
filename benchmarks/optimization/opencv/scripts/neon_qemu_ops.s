@@ -34,3 +34,13 @@ sqrshrun2 v0.16b, v0.8h, #7
 uqsub v0.8h, v1.8h, v0.8h
 sminv s0, v1.4s
 umaxv h0, v1.4h
+saddlp v0.8h, v1.16b
+uaddlp v0.4h, v1.8b
+saddlp v0.2s, v1.4h
+uaddlp v0.2d, v1.4s
+sadalp v0.4s, v1.8h
+sadalp v0.4h, v1.8b
+uadalp v0.8h, v1.16b
+sadalp v0.2d, v1.4s
+uadalp v0.1d, v1.2s
+sadalp v0.4s, v0.8h

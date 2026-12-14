@@ -65,6 +65,9 @@ pub(in crate::certificate) struct Cut {
     pub(in crate::certificate) keep_mem_l: bool,
     pub(in crate::certificate) keep_mem_r: bool,
     pub(in crate::certificate) regs: [Vec<(u64, T)>; 2],
+    /// AArch64 vector-register halves bound at the cut (`L v7.d0 = …`): Lean slots from 64 on
+    /// (`Cut.xregsL/xregsR`, `vS j h` = 64 + 17·j + 1 + h, a half in the 64-bit layout).
+    pub(in crate::certificate) xregs: [Vec<(u64, T)>; 2],
     pub(in crate::certificate) free: [Vec<u64>; 2],
     pub(in crate::certificate) slots: [Vec<(T, u64, T)>; 2],
     pub(in crate::certificate) facts: Vec<T>,
@@ -100,6 +103,9 @@ pub(in crate::certificate) const BUF_CV: u64 = 1 << 23;
 /// and its `sum` blocks (`(side, SumSpec)`, side 0 = L).
 pub struct CertText {
     pub cert: String,
+    /// `frame F`: the runs keep a private stack frame of `F` bytes (AArch64 `PartialEquivF`):
+    /// a store through a base other than sp misses `[sp, sp + F)`. An assumption of the theorem.
+    pub frame: Option<u64>,
     pub reorders: Vec<String>,
     /// Read by the tests only; the pipeline uses `raw.sums`.
     #[cfg_attr(not(test), allow(dead_code))]

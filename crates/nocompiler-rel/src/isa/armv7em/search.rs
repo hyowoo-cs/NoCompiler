@@ -63,7 +63,8 @@ fn frame_wr(insn: &Insn, s: &Side) -> Option<(P, u64)> {
         _ => None,
     })?;
     let b = m.base?;
-    if b.num >= 13 {
+    // through sp: none (Lean `frameWrT`); lr is an ordinary base (`strb r1, [lr], #1`)
+    if b.num == 13 || b.num == 15 {
         return None;
     }
     let base = s.get(b.num as usize);

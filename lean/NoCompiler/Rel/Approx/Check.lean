@@ -241,17 +241,50 @@ def ALoop.live (L : ALoop) : Tm := .br .bne (.var L.c) (.lit 0)
 def lanesOf (dbl : Bool) (θ : Nat → Option Tm) (as : List (Nat × Nat)) : Option (List (Tm × Tm)) :=
   as.mapM fun q => (newT dbl θ q).map fun t => (accT q, t)
 
-/-- An iteration's stores in a map loop: one element at each side's output pointer, the right
-    side's value read against the left memory (its loads are of the iteration's elements, which
-    lie outside the elements written so far: `swapM_eq`) and within `ε` of the left's. -/
+/-- The `j`-th element's address from a pointer. -/
+def addrAt (S : AFull) (p : Tm) (j : Nat) : Tm :=
+  if j = 0 then p else .rop .add p (.lit (BitVec.ofNat 64 (S.w * j)))
+
+/-- One side's stores in an iteration of a map loop, in program order: `j` stores of `S.w`
+    bytes over `.mvar m0`, each with the memory before it. -/
+def chain (S : AFull) (m0 : Nat) : Nat → Tm → Option (List (Tm × Tm × Tm))
+  | 0, .mvar m => if m = m0 then some [] else none
+  | j + 1, .st w M a v => if w = S.w then (chain S m0 j M).map (· ++ [(M, a, v)]) else none
+  | _, _ => none
+
+/-- A load inside a stored value, read from the memory before the `l`-th store of its side's
+    chain, of an array's element `i ≥ l` (`ptr` the side's pointer): that element of the left
+    memory at the cut (`elemAt`; the stores before it are of output elements before `i`, the
+    right memory equal to the left there by `MInv`). -/
+def fixLd (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : Cut) (P : Path)
+    (ptr : (Tm × Rat × Tm × Tm) → Tm) (ch : List (Tm × Tm × Tm)) (op : LdOp) (m x : Tm) :
+    Option Tm :=
+  if op == ldOfWidth S.w then
+    match (List.range ch.length).find? (fun l => ch[l]?.map (·.1) == some m) with
+    | some l =>
+      match L.arrs.findSome? (fun q =>
+          ((List.range' l (L.u - l)).find? fun i => eqUnder dec 4 P x (addrAt S (ptr q) i)).map
+            (q, ·)) with
+      | some (q, i) => some (elemAt S C q.2.2.1 i)
+      | none => none
+    | none => none
+  else none
+
+/-- An iteration's stores in a map loop: `u` elements on each side, the `j`-th at the output
+    pointer plus `j` elements; the stored values with their loads of the iteration's elements
+    read as the left memory's at the cut (`fixLd`: through the side's own earlier stores, and on
+    the right through `MInv`), each pair within `ε` (`approxOk`). -/
 def storeOk (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : Cut) (mR : Nat)
     (po : Tm × Tm) (P : Path) (ML MR : Tm) : Bool :=
-  match ML, MR with
-  | .st w1 (.mvar m1) aL vL, .st w2 (.mvar m2) aR vR =>
-    w1 == S.w && w2 == S.w && m1 == C.mem && m2 == mR && eqUnder dec 4 P aL po.1 &&
-      eqUnder dec 4 P aR po.2 &&
-      ldsOnly mR (fun op x => op == ldOfWidth S.w && L.arrs.any fun q => eqUnder dec 4 P x q.2.2.2) vR &&
-      approxOk (loopRng S L C) S.dbl S.eps vL (swapM mR C.mem vR)
+  match chain S C.mem L.u ML, chain S mR L.u MR with
+  | some cl, some cr =>
+    (List.range L.u).all fun j =>
+      match cl[j]?, cr[j]? with
+      | some (_, aL, vL), some (_, aR, vR) =>
+        eqUnder dec 4 P aL (addrAt S po.1 j) && eqUnder dec 4 P aR (addrAt S po.2 j) &&
+          approxOk (loopRng S L C) S.dbl S.eps (ldRw (fixLd dec S L C P (·.2.2.1) cl) vL)
+            (ldRw (fixLd dec S L C P (·.2.2.2) cr) vR)
+      | _, _ => false
   | _, _ => false
 
 /-- A map loop's first arrival: the right memory the entry's, the output pointers its base. -/
@@ -264,15 +297,15 @@ def memInitOk (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : C
       eqUnder dec 4 P (substUsing θ μ po.2) p.1
   | _, _, _ => false
 
-/-- An iteration's memories: unchanged (a reduction), or one element stored on each side
-    (`storeOk`) and the output pointers up by one element (a map loop). -/
+/-- An iteration's memories: unchanged (a reduction), or `u` elements stored on each side
+    (`storeOk`) and the output pointers up by `u` elements (a map loop). -/
 def memStepOk (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : Cut)
     (θ μ : Nat → Option Tm) (base : Tm) (P : Path) : Bool :=
   match S.aout, L.po, C.memRight with
   | none, _, _ => base == .mvar C.mem
   | some _, some po, some mR =>
-    eqUnder dec 4 P (substUsing θ μ po.1) (.rop .add po.1 (.lit (BitVec.ofNat 64 S.w))) &&
-      eqUnder dec 4 P (substUsing θ μ po.2) (.rop .add po.2 (.lit (BitVec.ofNat 64 S.w))) &&
+    eqUnder dec 4 P (substUsing θ μ po.1) (.rop .add po.1 (.lit (BitVec.ofNat 64 (S.w * L.u)))) &&
+      eqUnder dec 4 P (substUsing θ μ po.2) (.rop .add po.2 (.lit (BitVec.ofNat 64 (S.w * L.u)))) &&
       match μ C.mem, μ mR with
       | some ML, some MR => storeOk dec S L C mR po P ML MR
       | _, _ => false
@@ -364,12 +397,12 @@ def outOk (dec : Path → Tm → Option Bool) (X : Cert) (S : AFull) (P : Path) 
     | some L, [C] => pairOut dec S L C P tL tR
     | _, _ => false
 
-/-- A map loop's last iteration: one element left, stored on each side (`storeOk`). -/
+/-- A map loop's last iteration: `u` elements left, stored on each side (`storeOk`). -/
 def lastOk (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : Cut) (P : Path)
     (ML MR : Tm) : Bool :=
   match S.aout, L.po, C.memRight with
   | some _, some po, some mR =>
-    proves dec P L.live && proves dec P (.br .beq (.var L.c) (.lit 1)) &&
+    proves dec P L.live && proves dec P (.br .beq (.var L.c) (.lit (BitVec.ofNat 64 L.u))) &&
       storeOk dec S L C mR po P ML MR
   | _, _, _ => false
 
@@ -402,7 +435,7 @@ def mapStatic (S : AFull) (L : ALoop) (C : Cut) : Bool :=
   | some p =>
     match L.po, C.memRight with
     | some po, some mR =>
-      p.2 == L.n && regOnly p.1 && L.u == 1 && mR != C.mem && mR != 0 && !C.keepMemR &&
+      p.2 == L.n && regOnly p.1 && mR != C.mem && mR != 0 && !C.keepMemR &&
         noHv po.1 && noHv po.2 && decide (S.w * L.N < 2 ^ 64)
     | _, _ => false
 
@@ -490,7 +523,7 @@ theorem loopStatic_parts {S : AFull} {L : ALoop} {C : Cut} (h : loopStatic S L C
 
 theorem mapStatic_parts {S : AFull} {L : ALoop} {C : Cut} (h : mapStatic S L C = true)
     {p : Tm × Tm} (hp : S.aout = some p) :
-    ∃ po mR, L.po = some po ∧ C.memRight = some mR ∧ p.2 = L.n ∧ regOnly p.1 = true ∧ L.u = 1 ∧
+    ∃ po mR, L.po = some po ∧ C.memRight = some mR ∧ p.2 = L.n ∧ regOnly p.1 = true ∧
       mR ≠ C.mem ∧ mR ≠ 0 ∧ C.keepMemR = false ∧ noHv po.1 = true ∧ noHv po.2 = true ∧
       S.w * L.N < 2 ^ 64 := by
   unfold mapStatic at h
@@ -499,8 +532,8 @@ theorem mapStatic_parts {S : AFull} {L : ALoop} {C : Cut} (h : mapStatic S L C =
     simp only [hpo, hmr, Bool.false_eq_true] at h
   simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne, ne_eq, Bool.not_eq_true',
     decide_eq_true_eq] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩ := h
-  exact ⟨po, mR, rfl, rfl, h1, h2, h3, h4, h5, h6, h7, h8, h9⟩
+  obtain ⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩ := h
+  exact ⟨po, mR, rfl, rfl, h1, h2, h4, h5, h6, h7, h8, h9⟩
 
 theorem mapStatic_ne {S : AFull} {L : ALoop} {C : Cut} (h : mapStatic S L C = true) :
     C.memRight ≠ some C.mem ∧ C.memRight ≠ some 0 := by
@@ -510,7 +543,7 @@ theorem mapStatic_ne {S : AFull} {L : ALoop} {C : Cut} (h : mapStatic S L C = tr
     have : C.memRight = none := by simpa using h
     rw [this]; simp
   | some p =>
-    obtain ⟨po, mR, -, hmr, -, -, -, h1, h2, -⟩ := mapStatic_parts h hp
+    obtain ⟨po, mR, -, hmr, -, -, h1, h2, -⟩ := mapStatic_parts h hp
     rw [hmr]; simp [h1, h2]
 
 theorem leafV_var (ρ : Env) (dbl : Bool) (v : Nat) : leafV ρ dbl (.var v) = (valW dbl (ρ.w v)).getD 0 := rfl
@@ -654,7 +687,7 @@ theorem MInv_h {S : AFull} {L : ALoop} {C : Cut} {ρ : Env} (h' : Bool → Nat �
   obtain ⟨h1, h2, h3⟩ := hI h0
   refine ⟨by rw [eR _ hn]; exact h1, fun q hq => ?_, fun p po mR hp hpo hmr => ?_⟩
   · rw [hd, eN _ (hnh q hq).1, eN _ (hnh q hq).2, eR _ (harr q hq)]; exact h2 q hq
-  · obtain ⟨po', mR', hpo', -, -, hp1, -, -, -, -, hn1, hn2, -⟩ := mapStatic_parts hms hp
+  · obtain ⟨po', mR', hpo', -, -, hp1, -, -, -, hn1, hn2, -⟩ := mapStatic_parts hms hp
     rw [hpo] at hpo'; cases hpo'
     rw [hd, eN _ hn1, eN _ hn2, eR _ hp1]
     exact h3 p po mR hp hpo hmr
@@ -784,6 +817,134 @@ theorem lanesOf_spec {θ : Nat → Option Tm} {ρ ρ' : Env} {dbl : Bool} (hu : 
 
 /-- An iteration's stores (`storeOk`): each side's memory with element `K` written, the two values
     finite and within `ε`. -/
+theorem chain_len {S : AFull} {m0 : Nat} :
+    ∀ (j : Nat) (M : Tm) {ch : List (Tm × Tm × Tm)}, chain S m0 j M = some ch → ch.length = j
+  | 0, M, ch, h => by
+    cases M <;> simp only [chain, reduceCtorEq] at h
+    split at h
+    · cases h; rfl
+    · cases h
+  | j + 1, M, ch, h => by
+    cases M <;> simp only [chain, reduceCtorEq] at h
+    rename_i w M a v
+    split at h
+    · cases hc : chain S m0 j M with
+      | none => rw [hc] at h; cases h
+      | some ch' =>
+        rw [hc] at h; simp only [Option.map_some, Option.some.injEq] at h; subst h
+        simp [chain_len j M hc]
+    · cases h
+
+theorem chain_sound {S : AFull} {m0 : Nat} {ρ : Env} {B : Word} {K : Nat} :
+    ∀ (j : Nat) (M : Tm) {ch : List (Tm × Tm × Tm)}, chain S m0 j M = some ch →
+    (∀ l e, ch[l]? = some e → e.2.1.W ρ = B + BitVec.ofNat 64 (S.w * (K + l))) →
+    ch.length = j ∧ M.M ρ = writeN (ρ.m m0) B S.w K (ch.map (·.2.2.W ρ)) ∧
+      ∀ l e, ch[l]? = some e → e.1.M ρ = writeN (ρ.m m0) B S.w K ((ch.take l).map (·.2.2.W ρ))
+  | 0, M, ch, h, _ => by
+    cases M <;> simp only [chain, reduceCtorEq] at h
+    split at h
+    · rename_i hm; subst hm; cases h
+      exact ⟨rfl, rfl, fun l e he => by simp at he⟩
+    · cases h
+  | j + 1, M, ch, h, ha => by
+    cases M <;> simp only [chain, reduceCtorEq] at h
+    rename_i w M a v
+    split at h
+    · rename_i hw; subst hw
+      cases hc : chain S m0 j M with
+      | none => rw [hc] at h; cases h
+      | some ch' =>
+        rw [hc] at h; simp only [Option.map_some, Option.some.injEq] at h; subst h
+        have ha' : ∀ l e, ch'[l]? = some e → e.2.1.W ρ = B + BitVec.ofNat 64 (S.w * (K + l)) :=
+          fun l e he => ha l e (by rw [List.getElem?_append_left (List.getElem?_eq_some_iff.1 he).1]; exact he)
+        obtain ⟨hl, hM, hpre⟩ := chain_sound j M hc ha'
+        have hlast := ha ch'.length (M, a, v) (by simp)
+        refine ⟨by simp [hl], ?_, ?_⟩
+        · show writeLE (M.M ρ) (a.W ρ) (v.W ρ).toNat S.w = _
+          rw [List.map_append, List.map_singleton, writeN_snoc, hM, List.length_map, ← hlast]
+        · intro l e he
+          by_cases hlt : l < ch'.length
+          · rw [List.getElem?_append_left hlt] at he
+            rw [List.take_append_of_le_length (Nat.le_of_lt hlt)]; exact hpre l e he
+          · have hle : ch'.length ≤ l := Nat.le_of_not_lt hlt
+            rw [List.getElem?_append_right hle] at he
+            have h0 : l - ch'.length = 0 := by
+              rcases Nat.lt_or_ge (l - ch'.length) 1 with h | h
+              · omega
+              · simp [List.getElem?_eq_none (show [(M, a, v)].length ≤ l - ch'.length by simp; omega)] at he
+            rw [h0] at he; simp only [List.getElem?_cons_zero, Option.some.injEq] at he; subst he
+            have : l = ch'.length := by omega
+            subst this
+            rw [List.take_left]; exact hM
+    · cases h
+
+theorem elemAt_eval (ρ : Env) (S : AFull) (C : Cut) (p : Tm) (i : Nat) :
+    (elemAt S C p i).eval ρ = .w ((elemAt S C p i).W ρ) := by
+  unfold elemAt ldAt
+  split <;> rw [nf_eval] <;> rfl
+
+theorem addrAt_W (ρ : Env) (S : AFull) (p : Tm) (i : Nat) :
+    (addrAt S p i).W ρ = p.W ρ + BitVec.ofNat 64 (S.w * i) := by
+  unfold addrAt; split
+  · rename_i h; subst h; simp
+  · rfl
+
+/-- A load `fixLd` replaces reads what its replacement reads. -/
+theorem fixLd_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {S : AFull} {L : ALoop}
+    {C : Cut} {P : Path} {ρ : Env} {ptr : (Tm × Rat × Tm × Tm) → Tm} {ch : List (Tm × Tm × Tm)}
+    {m0 : Nat} {B : Word} {K n : Nat} (hP : P.Holds ρ) (hw0 : 0 < S.w) (hn : S.w * n ≤ 2 ^ 64)
+    (hKn : K + L.u ≤ n) (hlen : ch.length = L.u)
+    (hpre : ∀ l e, ch[l]? = some e → e.1.M ρ = writeN (ρ.m m0) B S.w K ((ch.take l).map (·.2.2.W ρ)))
+    (hptr : ∀ q ∈ L.arrs, (ptr q).W ρ = q.1.W ρ + BitVec.ofNat 64 (S.w * K) ∧
+      q.2.2.1.W ρ = q.1.W ρ + BitVec.ofNat 64 (S.w * K))
+    (hdis : ∀ q ∈ L.arrs, disjOk S.w n B (q.1.W ρ))
+    (hbase : ∀ q ∈ L.arrs, ∀ i, i < L.u →
+      readLE (ρ.m m0) (q.1.W ρ + BitVec.ofNat 64 (S.w * (K + i))) S.w =
+        readLE (ρ.m C.mem) (q.1.W ρ + BitVec.ofNat 64 (S.w * (K + i))) S.w) :
+    ∀ op m x t, fixLd dec S L C P ptr ch op m x = some t → t.eval ρ = (Tm.ld op m x).eval ρ := by
+  intro op m x t h
+  unfold fixLd at h
+  split at h
+  · rename_i hop
+    simp only [beq_iff_eq] at hop; subst hop
+    split at h
+    · rename_i l hl
+      have hl' := List.find?_some hl
+      have hlr := List.mem_range.1 (List.mem_of_find?_eq_some hl)
+      split at h
+      · rename_i q i hqi
+        cases h
+        obtain ⟨q', hq', hfs⟩ := List.exists_of_findSome?_eq_some hqi
+        cases hf : (List.range' l (L.u - l)).find? (fun i => eqUnder dec 4 P x (addrAt S (ptr q') i)) with
+        | none => rw [hf] at hfs; cases hfs
+        | some i' =>
+          rw [hf] at hfs; simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at hfs
+          obtain ⟨hq1, hi1⟩ := hfs
+          subst hq1 hi1
+          have hx0 := List.find?_some hf
+          have hx := eqUnder_sound hdec 4 P _ _ hx0 hP
+          have hir := List.mem_range'_1.1 (List.mem_of_find?_eq_some hf)
+          cases he : ch[l]? with
+          | none => rw [he] at hl'; cases hl'
+          | some e =>
+            rw [he] at hl'; simp only [Option.map_some, beq_iff_eq, Option.some.injEq] at hl'
+            subst hl'
+            rw [elemAt_eval, elemAt_W]
+            show V.w _ = V.w (loadVal (ldOfWidth S.w) (e.1.M ρ) (x.W ρ))
+            have hwv : (S.w == 2 || S.w == 4 || S.w == 8) = true := by
+              unfold AFull.w AOut.w; split <;> rfl
+            rw [show loadVal (ldOfWidth S.w) (e.1.M ρ) (x.W ρ) = (Tm.ld (ldOfWidth S.w) e.1 x).W ρ from rfl,
+              ld_width_W ρ _ x hwv, hpre l e he, hx, addrAt_W, (hptr q' hq').1, (hptr q' hq').2,
+              BitVec.add_assoc, ← BitVec.ofNat_add, ← Nat.mul_add]
+            have hlt : (ch.take l).length ≤ i' := by simp; omega
+            rw [readN hw0 hn (by omega) (hdis q' hq') _ _ K (by simp at hlt ⊢; omega),
+              hbase q' hq' i' (by omega)]
+      · cases h
+    · cases h
+  · cases h
+
+/-- The stores of an iteration of a map loop (`storeOk`): `u` elements on each side from the
+    `done`-th, each pair within `ε`. -/
 theorem storeOk_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {S : AFull}
     {L : ALoop} {C : Cut} {mR : Nat} {po : Tm × Tm} {P : Path} {ρ : Env} {ML MR : Tm}
     {p : Tm × Tm} (hs : loopStatic S L C = true) (hI : LInv S L C ρ) (hJ : MInv S L C ρ)
@@ -791,50 +952,101 @@ theorem storeOk_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
     (hp : S.aout = some p) (hpo : L.po = some po) (hmr : C.memRight = some mR)
     (hdis : ∀ q ∈ L.arrs, disjOk S.w (L.n.W ρ).toNat (p.1.W ρ) (q.1.W ρ))
     (hnN : (L.n.W ρ).toNat ≤ L.N) (h : storeOk dec S L C mR po P ML MR = true) :
-    ∃ vL vR : Word,
-      ML.M ρ = writeLE (ρ.m C.mem) (p.1.W ρ + BitVec.ofNat 64 (S.w * L.done ρ)) vL.toNat S.w ∧
-      MR.M ρ = writeLE (ρ.m mR) (p.1.W ρ + BitVec.ofNat 64 (S.w * L.done ρ)) vR.toNat S.w ∧
-      ∃ a b, valW S.dbl vL = some a ∧ valW S.dbl vR = some b ∧ (a - b).abs ≤ S.eps := by
+    ∃ ps : List (Word × Word), ps.length = L.u ∧
+      ML.M ρ = writeN (ρ.m C.mem) (p.1.W ρ) S.w (L.done ρ) (ps.map (·.1)) ∧
+      MR.M ρ = writeN (ρ.m mR) (p.1.W ρ) S.w (L.done ρ) (ps.map (·.2)) ∧
+      ∀ q ∈ ps, ∃ a b, valW S.dbl q.1 = some a ∧ valW S.dbl q.2 = some b ∧ (a - b).abs ≤ S.eps := by
   obtain ⟨-, -, hms, -, -, -, hm, -, hu0, -⟩ := loopStatic_parts hs
-  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, hwN⟩ := mapStatic_parts hms hp
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, hwN⟩ := mapStatic_parts hms hp
   have hcpos : 0 < (ρ.w L.c).toNat := by
     have : (ρ.w L.c).toNat ≠ 0 := fun h0 => hc (BitVec.eq_of_toNat_eq (by simpa using h0))
     omega
+  have hcu := left_ge hI.2.1 hu0 hc
   obtain ⟨hcn, hq, hmap⟩ := hJ hcpos
   obtain ⟨hpo1, hpo2, hmeq, -⟩ := hmap p po mR hp hpo hmr
   have hr := loopRng_ok hI hm hu0 hc h0
   have eqs (x y : Tm) (h : eqUnder dec 4 P x y = true) := eqUnder_sound hdec 4 P x y h hP
   have hwn : S.w * (L.n.W ρ).toNat ≤ 2 ^ 64 :=
     Nat.le_of_lt (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ hnN) hwN)
-  have hK : L.done ρ < (L.n.W ρ).toNat := by unfold ALoop.done; omega
+  have hKu : L.done ρ + L.u ≤ (L.n.W ρ).toNat := by unfold ALoop.done; omega
+  have hw0 : 0 < S.w := by unfold AFull.w AOut.w; split <;> decide
   unfold storeOk at h
   split at h
-  · rename_i w1 m1 aL vL w2 m2 aR vR
-    simp only [Bool.and_eq_true, beq_iff_eq] at h
-    obtain ⟨⟨⟨⟨⟨⟨⟨hw1, hw2⟩, hm1⟩, hm2⟩, haL⟩, haR⟩, hlds⟩, hap⟩ := h
-    subst hw1 hw2 hm1 m2
-    have hwv : (S.w == 2 || S.w == 4 || S.w == 8) = true := by unfold AFull.w AOut.w; split <;> rfl
-    have hg : ∀ op x, (op == ldOfWidth S.w && L.arrs.any fun q => eqUnder dec 4 P x q.2.2.2) = true →
-        loadVal op (ρ.m mR) (x.W ρ) = loadVal op (ρ.m C.mem) (x.W ρ) := by
-      intro op x hx
-      simp only [Bool.and_eq_true, beq_iff_eq, List.any_eq_true] at hx
-      obtain ⟨rfl, q, hqm, hxq⟩ := hx
-      have ex : x.W ρ = q.1.W ρ + BitVec.ofNat 64 (S.w * L.done ρ) := by
-        rw [eqs _ _ hxq]; exact (hq q hqm).2
-      rw [show loadVal (ldOfWidth S.w) (ρ.m mR) (x.W ρ) = (Tm.ld (ldOfWidth S.w) (.mvar mR) x).W ρ from rfl,
-        show loadVal (ldOfWidth S.w) (ρ.m C.mem) (x.W ρ) = (Tm.ld (ldOfWidth S.w) (.mvar C.mem) x).W ρ from rfl,
-        ld_width_W ρ _ x hwv, ld_width_W ρ _ x hwv, ex]
+  · rename_i cl cr hcl hcr
+    simp only [List.all_eq_true, List.mem_range] at h
+    -- the addresses
+    have haddr : ∀ (side : Bool) (ch : List (Tm × Tm × Tm)) (ptr : Tm),
+        ptr.W ρ = p.1.W ρ + BitVec.ofNat 64 (S.w * L.done ρ) →
+        (∀ j, j < L.u → ∀ e, ch[j]? = some e → eqUnder dec 4 P e.2.1 (addrAt S ptr j) = true) →
+        ∀ l e, ch[l]? = some e → l < L.u →
+          e.2.1.W ρ = p.1.W ρ + BitVec.ofNat 64 (S.w * (L.done ρ + l)) := by
+      intro _ ch ptr hptr hch l e he hl
+      rw [eqs _ _ (hch l hl e he), addrAt_W, hptr, BitVec.add_assoc, ← BitVec.ofNat_add, ← Nat.mul_add]
+    have hlL := chain_len _ _ hcl
+    have hlR := chain_len _ _ hcr
+    -- the checks at each element
+    have hj : ∀ j eL eR, cl[j]? = some eL → cr[j]? = some eR →
+        eqUnder dec 4 P eL.2.1 (addrAt S po.1 j) = true ∧ eqUnder dec 4 P eR.2.1 (addrAt S po.2 j) = true ∧
+        approxOk (loopRng S L C) S.dbl S.eps (ldRw (fixLd dec S L C P (·.2.2.1) cl) eL.2.2)
+          (ldRw (fixLd dec S L C P (·.2.2.2) cr) eR.2.2) = true := by
+      intro j eL eR hL hR
+      have hjl : j < L.u := by rw [← hlL]; exact (List.getElem?_eq_some_iff.1 hL).1
+      have := h j hjl
+      rw [hL, hR] at this
+      obtain ⟨_, aL, vL⟩ := eL; obtain ⟨_, aR, vR⟩ := eR
+      simp only [Bool.and_eq_true] at this
+      exact ⟨this.1.1, this.1.2, this.2⟩
+    have hAL : ∀ l e, cl[l]? = some e → e.2.1.W ρ = p.1.W ρ + BitVec.ofNat 64 (S.w * (L.done ρ + l)) := by
+      intro l e he
+      have hl : l < L.u := by rw [← hlL]; exact (List.getElem?_eq_some_iff.1 he).1
+      obtain ⟨eR, heR⟩ : ∃ eR, cr[l]? = some eR :=
+        ⟨_, List.getElem?_eq_getElem (by rw [hlR]; exact hl)⟩
+      exact haddr true cl po.1 hpo1 (fun j _ e' he' => by
+        have hjl : j < L.u := by rw [← hlL]; exact (List.getElem?_eq_some_iff.1 he').1
+        obtain ⟨eR', heR'⟩ : ∃ eR, cr[j]? = some eR :=
+          ⟨_, List.getElem?_eq_getElem (by rw [hlR]; exact hjl)⟩
+        exact (hj j e' eR' he' heR').1) l e he hl
+    have hAR : ∀ l e, cr[l]? = some e → e.2.1.W ρ = p.1.W ρ + BitVec.ofNat 64 (S.w * (L.done ρ + l)) := by
+      intro l e he
+      have hl : l < L.u := by rw [← hlR]; exact (List.getElem?_eq_some_iff.1 he).1
+      exact haddr false cr po.2 hpo2 (fun j _ e' he' => by
+        have hjl : j < L.u := by rw [← hlR]; exact (List.getElem?_eq_some_iff.1 he').1
+        obtain ⟨eL', heL'⟩ : ∃ eL, cl[j]? = some eL :=
+          ⟨_, List.getElem?_eq_getElem (by rw [hlL]; exact hjl)⟩
+        exact (hj j eL' e' heL' he').2.1) l e he hl
+    obtain ⟨-, hML, hpreL⟩ := chain_sound _ _ hcl hAL
+    obtain ⟨-, hMR, hpreR⟩ := chain_sound _ _ hcr hAR
+    -- the loads' rewriting keeps the values
+    have hfL := fixLd_sound (ptr := (·.2.2.1)) hdec hP hw0 hwn hKu hlL hpreL
+      (fun q hqm => ⟨(hq q hqm).1, (hq q hqm).1⟩) hdis (fun _ _ _ _ => rfl)
+    have hfR := fixLd_sound (ptr := (·.2.2.2)) hdec hP hw0 hwn hKu hlR hpreR
+      (fun q hqm => ⟨(hq q hqm).2, (hq q hqm).1⟩) hdis (fun q hqm i hi =>
+        NoCompiler.Machine.readLE_congr fun b hb => (hmeq _ (by
+          unfold inArr
+          have := disj_off (hdis q hqm) (j := L.done ρ + i) (by omega) hb hwn
+          have := Nat.mul_le_mul_left S.w (Nat.le_add_right (L.done ρ) i)
+          omega)).symm)
+    refine ⟨(cl.zip cr).map (fun e => (e.1.2.2.W ρ, e.2.2.2.W ρ)), by simp [hlL, hlR], ?_, ?_, ?_⟩
+    · rw [hML, List.map_map]
       congr 1
-      exact NoCompiler.Machine.readLE_congr fun i hi => (hmeq _ (by
-        unfold inArr; have := disj_off (hdis q hqm) hK hi hwn; omega)).symm
-    have hsw := swapM_eq ρ mR C.mem _ hg vR hlds
-    obtain ⟨a, b, ha, hb, hab⟩ := approxOk_sound hr (hu.1) hu.2.2 hap
-    rw [hsw] at hb
-    refine ⟨vL.W ρ, vR.W ρ, ?_, ?_, a, b, ha, hb, hab⟩
-    · show writeLE (ρ.m C.mem) (aL.W ρ) (vL.W ρ).toNat S.w = _
-      rw [eqs _ _ haL, hpo1]
-    · show writeLE (ρ.m mR) (aR.W ρ) (vR.W ρ).toNat S.w = _
-      rw [eqs _ _ haR, hpo2]
+      rw [show ((fun x : Word × Word => x.1) ∘ fun e : (Tm × Tm × Tm) × (Tm × Tm × Tm) =>
+          (e.1.2.2.W ρ, e.2.2.2.W ρ)) = (fun e => e.2.2.W ρ) ∘ Prod.fst from rfl, ← List.map_map,
+        List.map_fst_zip (by omega)]
+    · rw [hMR, List.map_map]
+      congr 1
+      rw [show ((fun x : Word × Word => x.2) ∘ fun e : (Tm × Tm × Tm) × (Tm × Tm × Tm) =>
+          (e.1.2.2.W ρ, e.2.2.2.W ρ)) = (fun e => e.2.2.W ρ) ∘ Prod.snd from rfl, ← List.map_map,
+        List.map_snd_zip (by omega)]
+    · intro q hqm
+      obtain ⟨e, he, rfl⟩ := List.mem_map.1 hqm
+      obtain ⟨j, hjz⟩ := List.mem_iff_getElem?.1 he
+      rw [List.getElem?_zip_eq_some] at hjz
+      obtain ⟨heL, heR⟩ := hjz
+      obtain ⟨-, -, hap⟩ := hj j e.1 e.2 heL heR
+      obtain ⟨a, b, ha, hb, hab⟩ := approxOk_sound hr (hu.1) hu.2.2 hap
+      rw [ldRw_W ρ _ hfL] at ha
+      rw [ldRw_W ρ _ hfR] at hb
+      exact ⟨a, b, ha, hb, hab⟩
   · cases h
 
 /-- A map loop's last iteration (`lastOk`): the memories equal but for the output array, each of
@@ -849,23 +1061,26 @@ theorem lastOk_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {
       ∀ i, i < (p.2.W ρ).toNat →
         ElemOk S.dbl S.w S.eps (ML.M ρ) (MR.M ρ) (p.1.W ρ + BitVec.ofNat 64 (S.w * i)) := by
   obtain ⟨-, -, hms, -⟩ := loopStatic_parts hs
-  obtain ⟨po, mR, hpo, hmr, hp2, -, -, -, -, -, -, -, hwN⟩ := mapStatic_parts hms hp
+  obtain ⟨po, mR, hpo, hmr, hp2, -, -, -, -, -, -, hwN⟩ := mapStatic_parts hms hp
   simp only [lastOk, hp, hpo, hmr, Bool.and_eq_true] at h
   obtain ⟨⟨hlive, h1⟩, hst⟩ := h
   have hc := live_ne hdec hlive hP
-  have hc1 : ρ.w L.c = 1 := by
+  have hcu : (ρ.w L.c).toNat = L.u := by
     have := proves_sound hdec h1 hP
-    simpa [Tm.B, Tm.eval, evalBr] using this
-  have hcpos : 0 < (ρ.w L.c).toNat := by rw [hc1]; decide
+    have e : ρ.w L.c = BitVec.ofNat 64 L.u := by simpa [Tm.B, Tm.eval, evalBr] using this
+    have hge := left_ge hI.2.1 (loopStatic_parts hs).2.2.2.2.2.2.2.2.1 hc
+    rw [e] at hge ⊢; simp only [BitVec.toNat_ofNat] at hge ⊢
+    have := Nat.mod_le L.u (2 ^ 64); omega
+  have hcpos : 0 < (ρ.w L.c).toNat := by
+    have := (loopStatic_parts hs).2.2.2.2.2.2.2.2.1; omega
   obtain ⟨hcn, -, hmap⟩ := hJ hcpos
   obtain ⟨-, -, hmeq, hpre⟩ := hmap p po mR hp hpo hmr
-  obtain ⟨vL, vR, eL, eR, hv⟩ := storeOk_sound hdec hs hI hJ hu h0 hP hc hp hpo hmr hdis hnN hst
-  have hdn : L.done ρ + 1 = (p.2.W ρ).toNat := by
-    have e1 : (1 : Word).toNat = 1 := rfl
-    rw [hp2]; unfold ALoop.done; rw [hc1] at hcn ⊢; rw [e1] at hcn ⊢; omega
-  have hK : S.w * (L.done ρ + 1) ≤ 2 ^ 64 := by
+  obtain ⟨ps, hlen, eL, eR, hv⟩ := storeOk_sound hdec hs hI hJ hu h0 hP hc hp hpo hmr hdis hnN hst
+  have hdn : L.done ρ + ps.length = (p.2.W ρ).toNat := by
+    rw [hp2, hlen]; unfold ALoop.done; omega
+  have hK : S.w * (L.done ρ + ps.length) ≤ 2 ^ 64 := by
     rw [hdn, hp2]; exact Nat.le_of_lt (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ hnN) hwN)
-  obtain ⟨m1, m2⟩ := prefix_store S.w_cases hK hmeq hpre hv
+  obtain ⟨m1, m2⟩ := prefix_storeN S.w_cases ps hv hK hmeq hpre
   rw [eL, eR, ← hdn]
   exact ⟨m1, m2⟩
 
@@ -995,18 +1210,22 @@ theorem loop_preserve {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
           simp only [memStepOk, hpa, beq_iff_eq] at hmst
           rw [hmv _ _ hμC, hmst]; exact hf
         | some p =>
-          obtain ⟨po, mR, hpo, hmr, -, -, hu1, -, -, -, -, -, hwN⟩ := mapStatic_parts hms hpa
+          obtain ⟨po, mR, hpo, hmr, -, -, -, -, -, -, -, hwN⟩ := mapStatic_parts hms hpa
           simp only [memStepOk, hpa, hpo, hmr, Bool.and_eq_true] at hmst
           obtain ⟨-, hst'⟩ := hmst
           split at hst'
           · rename_i ML MR hML hMR
-            obtain ⟨vL, vR, eL, -, -⟩ :=
+            obtain ⟨ps, hlen, eL, -, -⟩ :=
               storeOk_sound hdec hs hI0 hJ hu h0 hP hc hpa hpo hmr (hdisρ p hpa) hnN hst'
             rw [hmv _ _ hML, eL, hy, addr_step]
             rw [hy, addr_step] at hf
             have hwn : S.w * (L.n.W ρ).toNat ≤ 2 ^ 64 :=
               Nat.le_of_lt (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ hnN) hwN)
-            exact finAt_store hwc hwn (by unfold ALoop.done; omega) (by omega) (hdisρ p hpa q hq) hf
+            obtain ⟨x, hx, hb⟩ := hf
+            refine ⟨x, ?_, hb⟩
+            rw [readN hwc hwn (by unfold ALoop.done; omega) (hdisρ p hpa q hq) _ _ _
+              (by simp only [List.length_map, hlen]; omega)]
+            exact hx
           · cases hst'
       refine ⟨⟨by rw [wc]; omega, by
         rw [wc, htc']; exact Nat.sub_mod_eq_zero_of_mod_eq (by rw [hmod, Nat.mod_self]), ?_⟩,
@@ -1068,30 +1287,31 @@ theorem loop_preserve {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
           show (Tm.rop .add q.2.2.2 (.lit (BitVec.ofNat 64 (S.w * L.u)))).W ρ =
             q.2.2.2.W ρ + BitVec.ofNat 64 (S.w * L.u) from rfl, (hqK q hq).1, (hqK q hq).2, addr_step]
         exact ⟨rfl, rfl⟩
-      · obtain ⟨po', mR', hpo', hmr', -, hp1, hu1, -, -, -, -, -, hwN⟩ := mapStatic_parts hms hp
+      · obtain ⟨po', mR', hpo', hmr', -, hp1, -, -, -, -, -, hwN⟩ := mapStatic_parts hms hp
         rw [hpo] at hpo'; cases hpo'
         rw [hmr] at hmr'; cases hmr'
         simp only [memStepOk, hp, hpo, hmr, Bool.and_eq_true] at hmst
         obtain ⟨⟨h1, h2⟩, hst'⟩ := hmst
         split at hst'
         · rename_i ML MR hML hMR
-          obtain ⟨vL, vR, eL, eR, hv⟩ :=
+          obtain ⟨ps, hlen, eL, eR, hv⟩ :=
             storeOk_sound hdec hs hI0 hJ hu h0 hP hc hp hpo hmr (hdisρ p hp) hnN hst'
           obtain ⟨-, -, hmap⟩ := hJ hcpos
           obtain ⟨hpo1, hpo2, hmeq, hpre'⟩ := hmap p po mR hp hpo hmr
           have hp1' : p.1.W ρ' = p.1.W ρ := by rw [hE' _ hp1, hE _ hp1]
-          have hK : S.w * (L.done ρ + 1) ≤ 2 ^ 64 := by
-            have : L.done ρ + 1 ≤ (L.n.W ρ).toNat := by unfold ALoop.done; omega
+          have hcu := left_ge hI0.2.1 (loopStatic_parts hs).2.2.2.2.2.2.2.2.1 hc
+          have hK : S.w * (L.done ρ + ps.length) ≤ 2 ^ 64 := by
+            have : L.done ρ + ps.length ≤ (L.n.W ρ).toNat := by rw [hlen]; unfold ALoop.done; omega
             exact Nat.le_of_lt (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ (Nat.le_trans this hnN)) hwN)
-          obtain ⟨m1, m2⟩ := prefix_store S.w_cases hK hmeq hpre' hv
-          rw [hdone', hu1, hp1', hmv _ _ hML, hmv _ _ hMR, eL, eR]
+          obtain ⟨m1, m2⟩ := prefix_storeN S.w_cases ps hv hK hmeq hpre'
+          rw [hdone', ← hlen, hp1', hmv _ _ hML, hmv _ _ hMR, eL, eR]
           refine ⟨?_, ?_, m1, m2⟩
-          · rw [← hsub, eqs _ _ h1, show (Tm.rop .add po.1 (.lit (BitVec.ofNat 64 S.w))).W ρ =
-              po.1.W ρ + BitVec.ofNat 64 S.w from rfl, hpo1, BitVec.add_assoc, ← BitVec.ofNat_add,
-              Nat.mul_add, Nat.mul_one]
-          · rw [← hsub, eqs _ _ h2, show (Tm.rop .add po.2 (.lit (BitVec.ofNat 64 S.w))).W ρ =
-              po.2.W ρ + BitVec.ofNat 64 S.w from rfl, hpo2, BitVec.add_assoc, ← BitVec.ofNat_add,
-              Nat.mul_add, Nat.mul_one]
+          · rw [← hsub, eqs _ _ h1, show (Tm.rop .add po.1 (.lit (BitVec.ofNat 64 (S.w * L.u)))).W ρ =
+              po.1.W ρ + BitVec.ofNat 64 (S.w * L.u) from rfl, hpo1, BitVec.add_assoc, ← BitVec.ofNat_add,
+              ← Nat.mul_add, hlen]
+          · rw [← hsub, eqs _ _ h2, show (Tm.rop .add po.2 (.lit (BitVec.ofNat 64 (S.w * L.u)))).W ρ =
+              po.2.W ρ + BitVec.ofNat 64 (S.w * L.u) from rfl, hpo2, BitVec.add_assoc, ← BitVec.ofNat_add,
+              ← Nat.mul_add, hlen]
         · cases hst'
     · cases hst
 

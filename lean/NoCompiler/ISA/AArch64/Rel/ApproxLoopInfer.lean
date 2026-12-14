@@ -113,7 +113,6 @@ def approxLoop (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (S : ASp
       let pr ← some' (regTm C.regsR rb) s!"the cut does not bind x{rb} on the right"
       pure (some (pl, pr))
   let isMap := po.isSome
-  if isMap && (R.lanesL != 1 || R.lanesR != 1) then throw "a map loop has one element per iteration"
   let fresh := fun (used : List Nat) (k : Nat) =>
     (List.range k).foldl (fun (acc : List Nat) _ => acc ++ [freshVar (used ++ acc)]) []
   -- a variable per 64-bit half of the accumulator; binary32 lanes two per half (`accT`)
@@ -142,7 +141,7 @@ def approxLoop (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (S : ASp
     if u = 1 then [] else [.br .beq (.rop .and (.var c) (.lit (BitVec.ofNat 64 (u - 1)))) (.lit 0)]
   let C' : Cut := if isMap then
       { C with memRight := some (C.mem + 1), keepMemR := false, xregsL := C.xregsL ++ keep,
-               xregsR := C.xregsR ++ keep, facts := C.facts ++ [live] }
+               xregsR := C.xregsR ++ keep, facts := C.facts ++ [live] ++ par }
     else { C with
       vars := C.vars ++ as ++ bs, xregsL := xl ++ keep, xregsR := xr ++ keep,
       facts := C.facts ++ [live] ++ par }

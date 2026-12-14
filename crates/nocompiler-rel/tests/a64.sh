@@ -293,6 +293,16 @@ run accept fp_loop_off.s:dotn fp_vloop.s:dotv --outs "" --approx 1e-9 --fp-out x
 run accept fp_loop_off.s:dotnf fp_vloop.s:dotvf --outs "" --fp32 --approx 0.2 --fp-out x0 "${INF[@]}" --fp-trip-multiple 4
 run accept fp_map_off.s:sqadd fp_map_fast.s:sqadd --outs "" --approx 1e-15 --fp-aout x0 "${INF[@]}"
 # a scalar input inside the loop (axpy's a, kept at the cut): within 1e-15, not 1e-17
+# map loops with two elements per iteration (fp_map2.s; the scalar side run twice per segment, its
+# second loads read through its first store): fma3 unrolled by 2 (ldp/stp) and with fmla v.2d,
+# sqadd in place unrolled by 2; the two stores swapped rejected; the trip count must be specified even
+MAP2=(--fp-aout x0 --fp-trip 1000 --fp-elem 1 --fp-trip-multiple 2 --fp-lanes 1:2)
+run accept fp_map_off.s:fma3 fp_map2.s:fma3u --outs "" --approx 1e-15 "${MAP2[@]}"
+run reject fp_map_off.s:fma3 fp_map2.s:fma3u --outs "" --approx 1e-16 "${MAP2[@]}"
+run accept fp_map_off.s:fma3 fp_map2.s:fma3v --outs "" --approx 1e-15 "${MAP2[@]}"
+run accept fp_map_off.s:sqadd fp_map2.s:sqaddu --outs "" --approx 1e-15 "${MAP2[@]}"
+run reject fp_map_off.s:fma3 fp_map2.s:fma3swap --outs "" --approx 1 "${MAP2[@]}"
+run reject fp_map_off.s:fma3 fp_map2.s:fma3u --outs "" --approx 1e-15 --fp-aout x0 --fp-trip 1000 --fp-elem 1 --fp-lanes 1:2
 run accept fp_map_off.s:axpy fp_map_fast.s:axpy --outs "" --approx 1e-15 --fp-aout x0 --fp-in d0:1 "${INF[@]}"
 run reject fp_map_off.s:axpy fp_map_fast.s:axpy --outs "" --approx 1e-17 --fp-aout x0 --fp-in d0:1 "${INF[@]}"
 # vectorized reductions (fp_vloop.c: a .2d accumulator, two elements per iteration, faddp at the end)

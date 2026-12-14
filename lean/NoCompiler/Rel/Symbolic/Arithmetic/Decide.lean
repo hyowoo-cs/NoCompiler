@@ -795,8 +795,13 @@ def decArithCore (ref : List (Tm × Bool) → Bool) (P : Path) (c : Tm) : Option
   if ((c :: P.map (·.1)).flatMap itesOf).length > iteLimit then plain P c else
   match itePrep (decArith1 ref) P c with
   -- the path's disjunctive literals kept as they are (an assumption such as a frame's
-  -- disjointness fact, whose prepared form the encoding may no longer read)
-  | some (P', c') => plain (P' ++ P.filter isDisj) c'
+  -- disjointness fact, whose prepared form the encoding may no longer read), those whose atoms
+  -- all occur in the goal: a frame fact per store (`b + k` against sp) would otherwise join every
+  -- query on `b`, each doubling the cases of an undecided one (q7_to_q15's entry segment: 229 s,
+  -- 90 s without them)
+  | some (P', c') =>
+    let as := litAtoms (litOf c')
+    plain (P' ++ P.filter (fun q => isDisj q && (litAtoms q).all (as.contains ·))) c'
   | none => plain P c
 
 /-- A path literal that equates a word term with a constant: `a == k`, or its normal form

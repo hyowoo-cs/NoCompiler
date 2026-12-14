@@ -162,19 +162,35 @@ REL_STAGE1_NOCHECK=1 nocompiler equiv prove block/blk_l.elf:f block/blk_r.elf:f 
 `proved` (Stage 2 `native_decide`, 1628 s). Axioms: `propext`, `Classical.choice`, `Quot.sound`
 and the `native_decide` auxiliary.
 
-**Not established: the whole function.** [certs/decEq_tags.rel](certs/decEq_tags.rel) covers the
-whole function in place. Its lines:
+**Proved: the whole function, in place.** [certs/decEq_tags.rel](certs/decEq_tags.rel) covers the
+whole function. Its lines:
 
-- the recursive calls as `self 0x888b0`, and the runtime callees as `same`;
+- the recursive calls as `self 0x888b0 reads x0 x1`: a self call's two entries need equal x0, x1
+  (and x30, sp, the callee-saved registers), checked at each call;
+- the runtime callees as `same ADDR reads … results …`: `lean_nat_big_eq` reads x0, x1 and sets
+  x0, `lean_dec_ref_cold` reads x0 and sets nothing, the `ctorIdx` functions read and set x0;
 - the call sites' 96-byte frames;
 - the tables as read-only facts (`pre`);
 - the private frame `frame 96`: a load or store through a base other than sp misses the function's
-  own frame, a hypothesis of the theorem;
+  own frame;
 - 33 cuts: the loop head `0x4a7d8`, the dispatch ends `0x4a978` and `0x4b010`, and the 30 points
   after a call.
 
-Stage 2 proves it one segment at a time (`checkS_parts`), in about 15 min. Proved: the rest (entry
-segment, cut shapes, domains), and the segments from `0x4a7d8` (the tag dispatch, the candidate's
-change), from `0x4b010` (return false) and from `0x4ade0`. The other 30 segments are rejected. Each
-of them reaches a reference-count decrement (`str w8, [x19]` or `[x20]`) before its next cut, so
-the open part is reading the frame back after a store through an object pointer.
+```
+REL_STAGE1_NOCHECK=1 nocompiler equiv prove ORIG/libncself.so deceq_tags.so \
+  --function lp_nocompiler_NoCompiler_Rel_instDecidableEqTm_decEq --in-place \
+  --cert certs/decEq_tags.rel --strategy path
+```
+
+`proved`, partial equivalence. Stage 2 takes 887 s with one module per segment, six at a time
+(`REL_SPLIT_JOBS=6`): 881 s for the segment from the loop head, 185 s for one other, at most 26 s
+for each of the rest. Axioms: `propext`, `Classical.choice`, `Quot.sound` and the `native_decide`
+auxiliaries. The theorem's hypotheses, from the report:
+
+- `selfCall`: `0x888b0` enters the function itself; the theorem holds for nested self calls of any
+  depth, by induction;
+- `sameCallee` and `abi@ADDR`: each runtime callee is the same bytes in both files, and reads and
+  determines only the registers listed;
+- `frame@RET`: each call keeps the callee-saved registers, sp and the caller's frame;
+- `readOnly`: the table bytes keep their values;
+- `frame 96`, as above.

@@ -281,3 +281,37 @@ cut L 0x80109a6 R 0x801099a
   R r11 = v11
   R r12 = v12
   R r14 = v14
+# the requantisation's start, where the column tail and the 2x2 loop's exit meet (r5, rotated
+# on the left only after the loop, is reloaded before it is read)
+cut L 0x801058a R 0x801058a
+  vars v0 v1 v2 v3 v4 v6 v7 v8 v9 v10 v11 v12 v14
+  L sp = sp - 88
+  L r0 = v0
+  L r1 = v1
+  L r2 = v2
+  L r3 = v3
+  L r4 = v4
+  L r6 = v6
+  L r7 = v7
+  L r8 = v8
+  L r9 = v9
+  L r10 = v10
+  L r11 = v11
+  L r12 = v12
+  L r14 = v14
+  L free r5
+  R sp = sp - 88
+  R r0 = v0
+  R r1 = v1
+  R r2 = v2
+  R r3 = v3
+  R r4 = v4
+  R r6 = v6
+  R r7 = v7
+  R r8 = v8
+  R r9 = v9
+  R r10 = v10
+  R r11 = v11
+  R r12 = v12
+  R r14 = v14
+  R free r5

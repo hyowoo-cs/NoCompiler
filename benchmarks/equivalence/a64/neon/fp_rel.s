@@ -42,3 +42,22 @@ shared_r:
 	fmul	d3, d0, d1
 	fmadd	d0, d3, d2, d3
 	ret
+
+	// 1 + x + x*x/2 against 1 + x: different exact values, |difference| = x*x/2 at most
+	// 2^-21 for x in [0, 2^-10] (the algorithmic error, bounded over the leaves' ranges)
+	.globl	taylor_l
+	.p2align	2
+taylor_l:
+	fmov	d1, #1.0
+	fmov	d2, #0.5
+	fmul	d3, d0, d0
+	fmul	d3, d3, d2
+	fadd	d4, d1, d0
+	fadd	d0, d4, d3
+	ret
+	.globl	taylor_r
+	.p2align	2
+taylor_r:
+	fmov	d1, #1.0
+	fadd	d0, d1, d0
+	ret

@@ -349,12 +349,6 @@ def pairNeed (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : Cu
     | _, _, _, _ => none
   else none
 
-/-- The smaller of two optional bounds. -/
-def minO : Option Rat → Option Rat → Option Rat
-  | some a, some b => some (minR a b)
-  | some a, none => some a
-  | none, b => b
-
 /-- The least `ε` `outOk` accepts for an output (a report, not trusted). -/
 def outNeed (dec : Path → Tm → Option Bool) (X : Cert) (S : AFull) (P : Path) (tL tR : Tm) :
     Option Rat :=

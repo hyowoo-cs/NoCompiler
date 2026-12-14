@@ -11,13 +11,15 @@ once, a bound on `|value of a − value of b|`.
 * Exact values are sparse polynomials with rational coefficients (`monosK`), normalized as they
   are built: equal monomials merge, zero coefficients vanish, so `(a + b) − b` and `a` have the
   same exact value, and constants are exact rationals.
+* The exact values may differ (an algorithmic error): their difference is bounded over the
+  leaves' ranges (`algDiff`), 0 when the polynomials cancel.
 * Rounding shared by both sides is counted once: a covered operation that occurs on both sides
   (`common`) is an opaque leaf (`K`), its value the computed one, the same on both sides; only the
-  roundings outside the shared subterms enter the bound. Without that abstraction (`K = []`) the
-  check is the plain one: same exact value, the two sides' errors added.
+  roundings outside the shared subterms enter the bound. The bound is the better of with and
+  without that abstraction (`K = []`).
 
-The bound is `E_a + E_b` where `E` is the propagated rounding error relative to the exact value
-with the opaque leaves `K`: `|v_a − v_b| ≤ |v_a − x_a| + |x_a − x_b| + |x_b − v_b|`, `x_a = x_b`.
+The bound is `E_a + |x_a − x_b| + E_b`, `E` the propagated rounding error relative to the exact
+value `x` with the opaque leaves `K`: `|v_a − v_b| ≤ |v_a − x_a| + |x_a − x_b| + |x_b − v_b|`.
 -/
 namespace NoCompiler.Rel.Approx
 open NoCompiler.Rel NoCompiler.FP Arm64
@@ -584,54 +586,139 @@ theorem monosK_sound (ρ : Env) (dbl : Bool) (K : List Tm) :
     subst h
     rw [rpolyV_leaf]; simp [exK]
 
-/-- Same exact value (with the opaque subterms `K`): the difference's polynomial is 0. -/
-def sameK (dbl : Bool) (K : List Tm) (a b : Tm) : Bool :=
-  match monosK dbl K a, monosK dbl K b with
-  | some pa, some pb => (addAll pa (rneg pb)).isEmpty
-  | _, _ => false
+/-! ## A nonzero difference of the exact values -/
 
-theorem sameK_sound {ρ : Env} {dbl : Bool} {K : List Tm} {a b : Tm} (h : sameK dbl K a b = true) :
-    exK ρ dbl K a = exK ρ dbl K b := by
-  unfold sameK at h
+/-- A leaf of the polynomials (`monosK`): its exact value is its computed one. -/
+def isLeafK (dbl : Bool) (K : List Tm) : Tm → Bool
+  | .uf k a b c =>
+    match opOf k with
+    | some (d, _) => d != dbl || K.contains (.uf k a b c)
+    | none => true
+  | _ => true
+
+theorem isLeafK_ex {ρ : Env} {dbl : Bool} {K : List Tm} (t : Tm)
+    (h : isLeafK dbl K t = true) : exK ρ dbl K t = leafV ρ dbl t := by
+  cases t
+  case uf k a b c =>
+    cases hop : opOf k with
+    | none => simp [exK, hop]
+    | some p =>
+      obtain ⟨d, op⟩ := p
+      simp only [isLeafK, hop] at h
+      by_cases hd : d = dbl
+      · subst hd
+        have hK : K.contains (.uf k a b c) = true := by simpa using h
+        exact exK_opaque hop hK
+      · simp [exK, hop, hd]
+  all_goals rfl
+
+/-- A leaf's range (its computed value's). -/
+def leafRng (rng : List (Tm × Range)) (dbl : Bool) (K : List Tm) (t : Tm) : Option Range :=
+  if isLeafK dbl K t then (inferK rng dbl K t).map (·.1) else none
+
+theorem leafRng_sound {ρ : Env} {dbl : Bool} {K : List Tm} {rng : List (Tm × Range)}
+    (hr : RangesOk ρ dbl rng) (hu : UfOk ρ.u) {t : Tm} {R : Range}
+    (h : leafRng rng dbl K t = some R) : R.Mem (leafV ρ dbl t) := by
+  unfold leafRng at h
+  split at h
+  · rename_i hl
+    cases hi : inferK rng dbl K t with
+    | none => rw [hi] at h; cases h
+    | some b =>
+      rw [hi] at h; cases h
+      obtain ⟨v, -, hm, -, -⟩ := inferK_sound hr hu t hi
+      rw [isLeafK_ex t hl] at hm; exact hm
+  · cases h
+
+/-- The range of a product of leaves. -/
+def prodRng (rng : List (Tm × Range)) (dbl : Bool) (K : List Tm) : List Tm → Option Range
+  | [] => some (.pt 1)
+  | t :: l =>
+    match leafRng rng dbl K t, prodRng rng dbl K l with
+    | some a, some b => some (a.mul b)
+    | _, _ => none
+
+theorem prodRng_sound {ρ : Env} {dbl : Bool} {K : List Tm} {rng : List (Tm × Range)}
+    (hr : RangesOk ρ dbl rng) (hu : UfOk ρ.u) :
+    ∀ (l : List Tm) {R : Range}, prodRng rng dbl K l = some R → R.Mem (prodL ρ dbl l)
+  | [], R, h => by cases h; exact Range.pt_mem 1
+  | t :: l, R, h => by
+    unfold prodRng at h
+    split at h
+    · rename_i a b ha hb
+      cases h
+      exact Range.mul_mem (leafRng_sound hr hu ha) (prodRng_sound hr hu l hb)
+    · cases h
+
+/-- The range of a polynomial's value. -/
+def polyRng (rng : List (Tm × Range)) (dbl : Bool) (K : List Tm) : List RMono → Option Range
+  | [] => some (.pt 0)
+  | m :: p =>
+    match prodRng rng dbl K m.2, polyRng rng dbl K p with
+    | some a, some b => some (((Range.pt m.1).mul a).add b)
+    | _, _ => none
+
+theorem polyRng_sound {ρ : Env} {dbl : Bool} {K : List Tm} {rng : List (Tm × Range)}
+    (hr : RangesOk ρ dbl rng) (hu : UfOk ρ.u) :
+    ∀ (p : List RMono) {R : Range}, polyRng rng dbl K p = some R → R.Mem (rpolyV ρ dbl p)
+  | [], R, h => by cases h; exact Range.pt_mem 0
+  | m :: p, R, h => by
+    unfold polyRng at h
+    split at h
+    · rename_i a b ha hb
+      cases h
+      exact Range.add_mem (Range.mul_mem (Range.pt_mem m.1) (prodRng_sound hr hu m.2 ha))
+        (polyRng_sound hr hu p hb)
+    · cases h
+
+/-- A bound on the difference of the exact values (with the opaque subterms `K`): their
+    polynomials' difference, its range over the leaves' ranges (0 when it cancels). -/
+def algDiff (rng : List (Tm × Range)) (dbl : Bool) (K : List Tm) (a b : Tm) : Option Rat :=
+  match monosK dbl K a, monosK dbl K b with
+  | some pa, some pb => (polyRng rng dbl K (addAll pa (rneg pb))).map (·.mag)
+  | _, _ => none
+
+theorem algDiff_sound {ρ : Env} {dbl : Bool} {K : List Tm} {rng : List (Tm × Range)}
+    (hr : RangesOk ρ dbl rng) (hu : UfOk ρ.u) {a b : Tm} {g : Rat}
+    (h : algDiff rng dbl K a b = some g) : (exK ρ dbl K a - exK ρ dbl K b).abs ≤ g := by
+  unfold algDiff at h
   split at h
   · rename_i pa pb hA hB
-    have e := addAll_sound ρ dbl (rneg pb) pa
-    rw [List.isEmpty_iff.1 h, rneg_sound] at e
-    have e0 : rpolyV ρ dbl [] = 0 := rfl
-    rw [e0] at e
-    rw [← monosK_sound ρ dbl K a hA, ← monosK_sound ρ dbl K b hB]
-    grind
+    cases hR : polyRng rng dbl K (addAll pa (rneg pb)) with
+    | none => rw [hR] at h; cases h
+    | some R =>
+      rw [hR] at h; cases h
+      have hm := Range.abs_le_mag (polyRng_sound hr hu _ hR)
+      rw [addAll_sound, rneg_sound, monosK_sound ρ dbl K a hA, monosK_sound ρ dbl K b hB] at hm
+      rw [Rat.sub_eq_add_neg]; exact hm
   · cases h
 
 /-! ## The difference -/
 
-/-- A bound on the difference of two terms with the opaque subterms `K`: same exact value, the
-    errors relative to it added. -/
+/-- A bound on the difference of two terms with the opaque subterms `K`:
+    `|v_a − v_b| ≤ E_a + |x_a − x_b| + E_b` (the errors relative to the exact values and the
+    exact values' difference, 0 when the polynomials cancel). -/
 def diffK (rng : List (Tm × Range)) (dbl : Bool) (K : List Tm) (a b : Tm) : Option Rat :=
-  if sameK dbl K a b then
-    match inferK rng dbl K a, inferK rng dbl K b with
-    | some A, some B => some (A.2 + B.2)
-    | _, _ => none
-  else none
+  match algDiff rng dbl K a b, inferK rng dbl K a, inferK rng dbl K b with
+  | some g, some A, some B => some (A.2 + g + B.2)
+  | _, _, _ => none
 
 theorem diffK_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Range)} {K : List Tm} {a b : Tm}
     {d : Rat} (hr : RangesOk ρ dbl rng) (hu : UfOk ρ.u) (h : diffK rng dbl K a b = some d) :
     ∃ va vb, valW dbl (a.W ρ) = some va ∧ valW dbl (b.W ρ) = some vb ∧ (va - vb).abs ≤ d := by
   unfold diffK at h
   split at h
-  · rename_i hs
-    split at h
-    · rename_i A B hA hB
-      cases h
-      obtain ⟨va, hva, -, hea, -⟩ := inferK_sound hr hu a hA
-      obtain ⟨vb, hvb, -, heb, -⟩ := inferK_sound hr hu b hB
-      refine ⟨va, vb, hva, hvb, ?_⟩
-      rw [sameK_sound hs] at hea
-      have := abs_sub_tri va (exK ρ dbl K b) vb
-      have e : (exK ρ dbl K b - vb).abs = (vb - exK ρ dbl K b).abs := by
-        rw [show exK ρ dbl K b - vb = -(vb - exK ρ dbl K b) by grind, abs_neg']
-      grind
-    · cases h
+  · rename_i g A B hg hA hB
+    cases h
+    obtain ⟨va, hva, -, hea, -⟩ := inferK_sound hr hu a hA
+    obtain ⟨vb, hvb, -, heb, -⟩ := inferK_sound hr hu b hB
+    have hx := algDiff_sound hr hu hg
+    refine ⟨va, vb, hva, hvb, ?_⟩
+    have t1 := abs_sub_tri va (exK ρ dbl K a) vb
+    have t2 := abs_sub_tri (exK ρ dbl K a) (exK ρ dbl K b) vb
+    have e : (exK ρ dbl K b - vb).abs = (vb - exK ρ dbl K b).abs := by
+      rw [show exK ρ dbl K b - vb = -(vb - exK ρ dbl K b) by grind, abs_neg']
+    grind
   · cases h
 
 /-- The covered operations of the precision among a term's subterms. -/
@@ -648,13 +735,25 @@ def common (dbl : Bool) (a b : Tm) : List Tm :=
   let ob := opsOf dbl b
   (opsOf dbl a).filter ob.contains
 
-/-- A bound on `|value of a − value of b|`, computed once: the shared operations opaque, or, if
-    that fails, none (the plain check). -/
+/-- The smaller of two optional bounds. -/
+def minO : Option Rat → Option Rat → Option Rat
+  | some a, some b => some (minR a b)
+  | some a, none => some a
+  | none, b => b
+
+theorem minO_cases {x y : Option Rat} {d : Rat} (h : minO x y = some d) : x = some d ∨ y = some d := by
+  unfold minO at h
+  split at h
+  · rename_i a b; cases h; unfold minR; split <;> simp
+  · left; exact h
+  · right; exact h
+
+/-- A bound on `|value of a − value of b|`, computed once: the shared operations opaque or not,
+    the better of the two. -/
 def inferDiff (rng : List (Tm × Range)) (dbl : Bool) (a b : Tm) : Option Rat :=
   let K := common dbl a b
-  match diffK rng dbl K a b with
-  | some d => some d
-  | none => if K.isEmpty then none else diffK rng dbl [] a b
+  if K.isEmpty then diffK rng dbl [] a b
+  else minO (diffK rng dbl K a b) (diffK rng dbl [] a b)
 
 theorem inferDiff_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Range)} {a b : Tm} {d : Rat}
     (hr : RangesOk ρ dbl rng) (hu : UfOk ρ.u) (h : inferDiff rng dbl a b = some d) :
@@ -662,11 +761,8 @@ theorem inferDiff_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Range)} {a b 
   unfold inferDiff at h
   simp only at h
   split at h
-  · rename_i d' h'
-    cases h; exact diffK_sound hr hu h'
-  · split at h
-    · cases h
-    · exact diffK_sound hr hu h
+  · exact diffK_sound hr hu h
+  · rcases minO_cases h with h | h <;> exact diffK_sound hr hu h
 
 /-- Both sides finite and within `ε`. -/
 def approxOk (rng : List (Tm × Range)) (dbl : Bool) (ε : Rat) (a b : Tm) : Bool :=

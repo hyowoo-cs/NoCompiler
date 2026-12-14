@@ -669,13 +669,22 @@ theorem low_and (m x y : Word) (hm : m &&& ~~~0xffffffff = 0)
   have e : evalRW .addw x 0 = evalRW .addw y 0 := by simp [evalRW, w32, h]
   rw [e]
 
+theorem lowC_eval (ρ : Env) (l : LinW) :
+    ((lowC l).eval ρ).setWidth 32 = (l.eval ρ).setWidth 32 := by
+  unfold lowC LinW.eval
+  rw [sw32_add, sw32_add]
+  congr 1
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_setWidth, BitVec.toNat_ofNat]
+  omega
+
 theorem maskLow_W (ρ : Env) (a b : Tm) :
     (maskLow a b).1.W ρ &&& (maskLow a b).2.W ρ = a.W ρ &&& b.W ρ := by
   have key : ∀ (m : Word) (y : Tm), m &&& ~~~0xffffffff = 0 →
-      m &&& (strip32 (lin y)).toTm.W ρ = m &&& y.W ρ := by
+      m &&& (lowC (strip32 (lin y))).toTm.W ρ = m &&& y.W ρ := by
     intro m y hm
     apply low_and m _ _ hm
-    rw [LinW.W_toTm, strip32_eval, lin_eval]
+    rw [LinW.W_toTm, lowC_eval, strip32_eval, lin_eval]
   unfold maskLow
   split
   · split

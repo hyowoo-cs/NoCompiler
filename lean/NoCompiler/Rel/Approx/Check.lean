@@ -66,6 +66,9 @@ structure ALoop where
   d0 : Rat := 0
   /-- A map loop (`AFull.aout`): the left and right pointers into the output array at the cut. -/
   po : Option (Tm × Tm) := none
+  /-- The trip count need not be a multiple of `u`: the last `n mod u` elements are left to a
+      remainder (another cut, or the last segment), which stores fewer than `u` (`lastOk`). -/
+  rem : Bool := false
 
 /-- What the specification (`ASpec`) and the checker's form (`AFull`) share: the precision,
     the inputs, the outputs and how far apart they may be. -/
@@ -105,7 +108,7 @@ abbrev AFull.e (S : AFull) : Nat := S.toAOut.e
 /-- A loop's precondition, on the entry valuation: the trip count at most `N` and a multiple of
     `u`, each array's elements finite and bounded (in the entry memory, `m 0`). -/
 def ALoop.PreE (L : ALoop) (dbl : Bool) (w : Nat) (ρ0 : Env) : Prop :=
-  (L.n.W ρ0).toNat ≤ L.N ∧ (L.n.W ρ0).toNat % L.u = 0 ∧
+  (L.n.W ρ0).toNat ≤ L.N ∧ (L.rem = false → (L.n.W ρ0).toNat % L.u = 0) ∧
     ∀ q ∈ L.arrs, ∀ i, i < (L.n.W ρ0).toNat →
       finAt dbl w (ρ0.m 0) (q.1.W ρ0 + BitVec.ofNat 64 (w * i)) q.2.1
 
@@ -250,6 +253,14 @@ def loopRng (S : AFull) (L : ALoop) (C : Cut) : List (Tm × Range) :=
 /-- The counter is not 0 (an iteration is left). -/
 def ALoop.live (L : ALoop) : Tm := .br .bne (.var L.c) (.lit 0)
 
+/-- The remainder `n mod u` (`u` a power of two). -/
+def ALoop.remT (L : ALoop) : Tm := .rop .and L.n (.lit (BitVec.ofNat 64 (L.u - 1)))
+
+/-- An iteration of `u` elements is left: the counter is not the remainder (without a remainder,
+    not 0: `live`). -/
+def remLive (dec : Path → Tm → Option Bool) (L : ALoop) (P : Path) : Bool :=
+  !L.rem || (decide (L.u = 2 ∨ L.u = 4) && proves dec P (.bnot (.br .beq (.var L.c) L.remT)))
+
 /-- Each accumulator's leaf with its next value. -/
 def lanesOf (dbl : Bool) (θ : Nat → Option Tm) (as : List (Nat × Nat)) : Option (List (Tm × Tm)) :=
   as.mapM fun q => (newT dbl θ q).map fun t => (accT q, t)
@@ -345,7 +356,8 @@ def stepOk (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : Cut)
   let R := loopRng S L C
   match θ L.c with
   | some tc =>
-    proves dec P L.live && eqUnder dec 4 P (.rop .add tc (.lit (BitVec.ofNat 64 L.u))) (.var L.c) &&
+    (proves dec P L.live && remLive dec L P) &&
+      eqUnder dec 4 P (.rop .add tc (.lit (BitVec.ofNat 64 L.u))) (.var L.c) &&
       memStepOk dec S L C θ μ base P &&
       (L.arrs.all fun q =>
         eqUnder dec 4 P (substUsing θ μ q.2.2.1)
@@ -393,7 +405,7 @@ def pairF (S : AFull) (L : ALoop) (C : Cut) (tL tR : Tm) : Bool :=
 def pairOut (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : Cut) (P : Path)
     (tL tR : Tm) : Bool :=
   let R := loopRng S L C
-  proves dec P L.live &&
+  (proves dec P L.live && !L.rem) &&
     match restOfL S.dbl (L.as.map accT) tL, restOfL S.dbl (L.bs.map accT) tR, infer R S.dbl tL,
         infer R S.dbl tR with
     | some rL, some rR, some iL, some iR =>
@@ -432,8 +444,10 @@ def lastOk (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : Cut)
     (ML MR : Tm) : Bool :=
   match S.aout, L.po, C.memRight with
   | some _, some po, some mR =>
-    proves dec P L.live && proves dec P (.br .beq (.var L.c) (.lit (BitVec.ofNat 64 L.u))) &&
-      storeOk dec S L C mR po P ML MR
+    proves dec P L.live &&
+      (List.range' 1 L.u).any fun k =>
+        (decide (k < 2 ^ 64) && proves dec P (.br .beq (.var L.c) (.lit (BitVec.ofNat 64 k)))) &&
+          storeOk dec S { L with u := k } C mR po P ML MR
   | _, _, _ => false
 
 /-- The final memories: equal but for the stack zone and the outputs (with an output array, on a
@@ -500,11 +514,18 @@ theorem ld_out_W (ρ : Env) (S : AFull) (Mt A : Tm) :
 
 /-! ### The loop's invariant -/
 
+/-- The counter against the remainder `r = n mod u`: while elements are left, `r ≤ c` and
+    `u ∣ c - r`; without a remainder, `r = 0`. -/
+def ALoop.ModR (L : ALoop) (env : Env) : Prop :=
+  ((env.w L.c).toNat ≠ 0 → (L.n.W env).toNat % L.u ≤ (env.w L.c).toNat ∧
+      ((env.w L.c).toNat - (L.n.W env).toNat % L.u) % L.u = 0) ∧
+    (L.rem = false → (L.n.W env).toNat % L.u = 0)
+
 /-- At the loop's cut, with `c` elements left (`k = N - c` counted): each accumulator finite
     with magnitude at most `k · m`, the sums' difference at most `k · d`; the `c` elements left of
     each array finite and bounded. -/
 def LInv (S : AFull) (L : ALoop) (C : Cut) (env : Env) : Prop :=
-  (env.w L.c).toNat ≤ L.N ∧ (env.w L.c).toNat % L.u = 0 ∧
+  (env.w L.c).toNat ≤ L.N ∧ L.ModR env ∧
     (∀ a ∈ L.as ++ L.bs, ∃ A, valW S.dbl ((accT a).W env) = some A ∧
       A.abs ≤ L.M0 + ((L.N - (env.w L.c).toNat : Nat) : Rat) * L.m) ∧
     (sumV env S.dbl (L.as.map accT) - sumV env S.dbl (L.bs.map accT)).abs ≤
@@ -672,10 +693,10 @@ theorem sumV_vars (ρ ρ' : Env) (dbl : Bool) (l : List (Nat × Nat)) (h : ∀ a
     rw [accT_dep a (h a List.mem_cons_self)]
 
 theorem LInv_entry {S : AFull} {L : ALoop} {C : Cut} (h : loopStatic S L C = true) {ρ0 : Env}
-    (hz : ∀ v, 32 ≤ v → v < 64 → ρ0.w v = 0) : LInv S L C ρ0 := by
+    (hpre : L.PreE S.dbl S.w ρ0) (hz : ∀ v, 32 ≤ v → v < 64 → ρ0.w v = 0) : LInv S L C ρ0 := by
   obtain ⟨-, -, -, -, hc, hab, hm, hd, -⟩ := loopStatic_parts h
   have z : ∀ v, 32 ≤ v ∧ v < 64 → ρ0.w v = 0 := fun v hv => hz v hv.1 hv.2
-  refine ⟨by rw [z _ ⟨hc.1, hc.2.1⟩]; simp, by rw [z _ ⟨hc.1, hc.2.1⟩]; simp,
+  refine ⟨by rw [z _ ⟨hc.1, hc.2.1⟩]; simp, ⟨fun h0 => by rw [z _ ⟨hc.1, hc.2.1⟩] at h0; simp at h0, hpre.2.1⟩,
     fun a ha => ⟨0, by rw [accT_zero a (z _ ⟨(hab a ha).1, (hab a ha).2.1⟩)]; exact valW_zero _,
       Rat.le_trans (by decide) (add_nn L.M0_nonneg (nat_mul_nonneg _ hm))⟩,
     ?_, fun q _ i hi => by rw [z _ ⟨hc.1, hc.2.1⟩] at hi; simp at hi⟩
@@ -685,10 +706,13 @@ theorem LInv_entry {S : AFull} {L : ALoop} {C : Cut} (h : loopStatic S L C = tru
 
 /-- The invariant does not read the start registers (`hv`). -/
 theorem LInv_h {S : AFull} {L : ALoop} {C : Cut} {ρ : Env} (h' : Bool → Nat → Word)
+    (hnr : regOnly L.n = true)
     (hn : ∀ q ∈ L.arrs, noHv q.2.2.1 = true ∧ noHv q.2.2.2 = true) (hI : LInv S L C ρ) :
     LInv S L C { ρ with h := h' } := by
   obtain ⟨h1, h0, h2, h3, h4⟩ := hI
-  refine ⟨h1, h0, fun a ha => by rw [accT_dep (ρ' := { ρ with h := h' }) (ρ := ρ) a rfl]; exact h2 a ha, ?_, fun q hq i hi => ?_⟩
+  have en : L.n.W { ρ with h := h' } = L.n.W ρ :=
+    regOnly_W (ρ := { ρ with h := h' }) (ρ' := ρ) (fun _ _ => rfl) _ hnr
+  refine ⟨h1, by unfold ALoop.ModR; rw [en]; exact h0, fun a ha => by rw [accT_dep (ρ' := { ρ with h := h' }) (ρ := ρ) a rfl]; exact h2 a ha, ?_, fun q hq i hi => ?_⟩
   · rw [sumV_vars ρ { ρ with h := h' } S.dbl L.as (fun _ _ => rfl),
       sumV_vars ρ { ρ with h := h' } S.dbl L.bs (fun _ _ => rfl)]; exact h3
   have e1 : q.2.2.1.W { ρ with h := h' } = q.2.2.1.W ρ := by
@@ -743,18 +767,49 @@ theorem live_ne {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {P : P
   have := proves_sound hdec h hP
   simpa [ALoop.live, Tm.B, Tm.eval, evalBr] using this
 
-/-- An iteration is left: at least `u` elements. -/
-theorem left_ge {L : ALoop} {ρ : Env} (hmod : (ρ.w L.c).toNat % L.u = 0) (hu : 0 < L.u)
-    (hc : ρ.w L.c ≠ 0) : L.u ≤ (ρ.w L.c).toNat := by
-  have : (ρ.w L.c).toNat ≠ 0 := fun h0 => hc (BitVec.eq_of_toNat_eq (by simpa using h0))
-  exact Nat.le_of_dvd (by omega) (Nat.dvd_of_mod_eq_zero hmod)
+/-- An iteration of `u` elements left: `r + u ≤ c`. -/
+theorem left_ge {L : ALoop} {ρ : Env} (hmod : L.ModR ρ) (hu : 0 < L.u) (hc : ρ.w L.c ≠ 0)
+    (hne : (ρ.w L.c).toNat ≠ (L.n.W ρ).toNat % L.u) :
+    (L.n.W ρ).toNat % L.u + L.u ≤ (ρ.w L.c).toNat := by
+  have h0 : (ρ.w L.c).toNat ≠ 0 := fun h0 => hc (BitVec.eq_of_toNat_eq (by simpa using h0))
+  obtain ⟨h1, h2⟩ := hmod.1 h0
+  have : 0 < (ρ.w L.c).toNat - (L.n.W ρ).toNat % L.u := by omega
+  have := Nat.le_of_dvd this (Nat.dvd_of_mod_eq_zero h2)
+  omega
+
+theorem and_mask_mod (n : Word) {u : Nat} (hu : u = 2 ∨ u = 4) :
+    (n &&& BitVec.ofNat 64 (u - 1)).toNat = n.toNat % u := by
+  rcases hu with rfl | rfl
+  · rw [BitVec.toNat_and, show (BitVec.ofNat 64 (2 - 1)).toNat = 2 ^ 1 - 1 by decide,
+      Nat.and_two_pow_sub_one_eq_mod]
+  · rw [BitVec.toNat_and, show (BitVec.ofNat 64 (4 - 1)).toNat = 2 ^ 2 - 1 by decide,
+      Nat.and_two_pow_sub_one_eq_mod]
+
+/-- `remLive`: the counter is not the remainder. -/
+theorem remLive_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {L : ALoop} {P : Path}
+    {ρ : Env} (h : remLive dec L P = true) (hP : P.Holds ρ) (hmod : L.ModR ρ) (hc : ρ.w L.c ≠ 0) :
+    (ρ.w L.c).toNat ≠ (L.n.W ρ).toNat % L.u := by
+  unfold remLive at h
+  cases hr : L.rem
+  · rw [hmod.2 hr]; intro h0; exact hc (BitVec.eq_of_toNat_eq (by simpa using h0))
+  · simp only [hr, Bool.not_true, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq] at h
+    obtain ⟨hu, hp⟩ := h
+    have := proves_sound hdec hp hP
+    have e : ¬ ρ.w L.c = (L.n.W ρ &&& BitVec.ofNat 64 (L.u - 1)) := by
+      intro he
+      simp only [Tm.B, Tm.eval, ALoop.remT, V.B_b, V.W_w] at this
+      rw [show (Tm.eval ρ L.n).W = L.n.W ρ from rfl] at this
+      simp [evalBr, evalR, he] at this
+    intro heq
+    apply e
+    apply BitVec.eq_of_toNat_eq
+    rw [and_mask_mod _ hu]; exact heq
 
 /-- The leaves' ranges hold at the cut while an iteration is left. -/
 theorem loopRng_ok {S : AFull} {L : ALoop} {C : Cut} {ρ : Env} (hI : LInv S L C ρ) (hm : 0 ≤ L.m)
-    (hu : 0 < L.u) (hc : ρ.w L.c ≠ 0) (h0 : RangesOk ρ S.dbl S.rng) :
-    RangesOk ρ S.dbl (loopRng S L C) := by
-  obtain ⟨-, hmod, hacc, -, harr⟩ := hI
-  have hc0 := left_ge hmod hu hc
+    {k : Nat} (hc0 : k ≤ (ρ.w L.c).toNat) (h0 : RangesOk ρ S.dbl S.rng) :
+    RangesOk ρ S.dbl (loopRng S { L with u := k } C) := by
+  obtain ⟨-, -, hacc, -, harr⟩ := hI
   intro p hp
   unfold loopRng at hp
   rw [List.mem_append] at hp
@@ -764,9 +819,11 @@ theorem loopRng_ok {S : AFull} {L : ALoop} {C : Cut} {ρ : Env} (hI : LInv S L C
     List.mem_cons, List.not_mem_nil, or_false] at hp
   rcases hp with (⟨a, ha, rfl⟩ | ⟨b, hb, rfl⟩) | ⟨q, hq, i, hi, rfl | rfl⟩
   · obtain ⟨A, hA, hA'⟩ := hacc a (List.mem_append_left _ ha)
-    exact ⟨A, hA, Range.sym_mem (by have := nat_sub_le_rat L.N (ρ.w L.c).toNat hm; grind)⟩
+    exact ⟨A, hA, Range.sym_mem (by
+      have := nat_sub_le_rat L.N (ρ.w L.c).toNat hm; show A.abs ≤ L.M0 + (L.N : Rat) * L.m; grind)⟩
   · obtain ⟨A, hA, hA'⟩ := hacc b (List.mem_append_right _ hb)
-    exact ⟨A, hA, Range.sym_mem (by have := nat_sub_le_rat L.N (ρ.w L.c).toNat hm; grind)⟩
+    exact ⟨A, hA, Range.sym_mem (by
+      have := nat_sub_le_rat L.N (ρ.w L.c).toNat hm; show A.abs ≤ L.M0 + (L.N : Rat) * L.m; grind)⟩
   · obtain ⟨v, hv, hb⟩ := (harr q hq i (by omega)).1
     exact ⟨v, by show valW S.dbl ((elemAt S C q.2.2.1 i).W ρ) = some v; rw [elemAt_W]; exact hv,
       Range.sym_mem hb⟩
@@ -975,10 +1032,11 @@ theorem fixLd_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {S
 
 /-- The stores of an iteration of a map loop (`storeOk`): `u` elements on each side from the
     `done`-th, each pair within `ε`. -/
-theorem storeOk_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {S : AFull}
+theorem storeOk_core {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {S : AFull}
     {L : ALoop} {C : Cut} {mR : Nat} {po : Tm × Tm} {P : Path} {ρ : Env} {ML MR : Tm}
-    {p : Tm × Tm} (hs : loopStatic S L C = true) (hI : LInv S L C ρ) (hJ : MInv S L C ρ)
-    (hu : UfSpec ρ.u) (h0 : RangesOk ρ S.dbl S.rng) (hP : P.Holds ρ) (hc : ρ.w L.c ≠ 0)
+    {p : Tm × Tm} (hs : loopStatic S L C = true) (hr : RangesOk ρ S.dbl (loopRng S L C))
+    (hJ : MInv S L C ρ) (hcu : L.u ≤ (ρ.w L.c).toNat)
+    (hu : UfSpec ρ.u) (hP : P.Holds ρ) (hc : ρ.w L.c ≠ 0)
     (hp : S.aout = some p) (hpo : L.po = some po) (hmr : C.memRight = some mR)
     (hdis : ∀ q ∈ L.arrs, disjOk S.w (L.n.W ρ).toNat (p.1.W ρ) (q.1.W ρ))
     (hnN : (L.n.W ρ).toNat ≤ L.N) (h : storeOk dec S L C mR po P ML MR = true) :
@@ -991,10 +1049,8 @@ theorem storeOk_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
   have hcpos : 0 < (ρ.w L.c).toNat := by
     have : (ρ.w L.c).toNat ≠ 0 := fun h0 => hc (BitVec.eq_of_toNat_eq (by simpa using h0))
     omega
-  have hcu := left_ge hI.2.1 hu0 hc
   obtain ⟨hcn, hq, hmap⟩ := hJ hcpos
   obtain ⟨hpo1, hpo2, hmeq, -⟩ := hmap p po mR hp hpo hmr
-  have hr := loopRng_ok hI hm hu0 hc h0
   have eqs (x y : Tm) (h : eqUnder dec 4 P x y = true) := eqUnder_sound hdec 4 P x y h hP
   have hwn : S.w * (L.n.W ρ).toNat ≤ 2 ^ 64 :=
     Nat.le_of_lt (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ hnN) hwN)
@@ -1079,6 +1135,28 @@ theorem storeOk_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
       exact ⟨a, b, ha, hb, hab⟩
   · cases h
 
+theorem loopStatic_u {S : AFull} {L : ALoop} {C : Cut} (h : loopStatic S L C = true) {k : Nat}
+    (hk : 0 < k) : loopStatic S { L with u := k } C = true := by
+  simp only [loopStatic, mapStatic, Bool.and_eq_true, decide_eq_true_eq] at h ⊢
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, -⟩, h9⟩, h10⟩, h11⟩ := h
+  exact ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, hk⟩, h9⟩, h10⟩, h11⟩
+
+/-- `k ≤ c` elements stored on each side (`storeOk` of `k` elements). -/
+theorem storeOk_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {S : AFull}
+    {L : ALoop} {C : Cut} {mR : Nat} {po : Tm × Tm} {P : Path} {ρ : Env} {ML MR : Tm}
+    {p : Tm × Tm} (hs : loopStatic S L C = true) (hI : LInv S L C ρ) (hJ : MInv S L C ρ)
+    (hu : UfSpec ρ.u) (h0 : RangesOk ρ S.dbl S.rng) (hP : P.Holds ρ) (hc : ρ.w L.c ≠ 0)
+    {k : Nat} (hk : 0 < k) (hck : k ≤ (ρ.w L.c).toNat)
+    (hp : S.aout = some p) (hpo : L.po = some po) (hmr : C.memRight = some mR)
+    (hdis : ∀ q ∈ L.arrs, disjOk S.w (L.n.W ρ).toNat (p.1.W ρ) (q.1.W ρ))
+    (hnN : (L.n.W ρ).toNat ≤ L.N) (h : storeOk dec S { L with u := k } C mR po P ML MR = true) :
+    ∃ ps : List (Word × Word), ps.length = k ∧
+      ML.M ρ = writeN (ρ.m C.mem) (p.1.W ρ) S.w (L.done ρ) (ps.map (·.1)) ∧
+      MR.M ρ = writeN (ρ.m mR) (p.1.W ρ) S.w (L.done ρ) (ps.map (·.2)) ∧
+      ∀ q ∈ ps, ∃ a b, valW S.dbl q.1 = some a ∧ valW S.dbl q.2 = some b ∧ (a - b).abs ≤ S.eps :=
+  storeOk_core (L := { L with u := k }) hdec (loopStatic_u hs hk)
+    (loopRng_ok hI (loopStatic_parts hs).2.2.2.2.2.2.1 hck h0) hJ hck hu hP hc hp hpo hmr hdis hnN h
+
 /-- A map loop's last iteration (`lastOk`): the memories equal but for the output array, each of
     its elements within `ε`. -/
 theorem lastOk_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {S : AFull}
@@ -1092,20 +1170,19 @@ theorem lastOk_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {
         ElemOk S.dbl S.w S.eps (ML.M ρ) (MR.M ρ) (p.1.W ρ + BitVec.ofNat 64 (S.w * i)) := by
   obtain ⟨-, -, hms, -⟩ := loopStatic_parts hs
   obtain ⟨po, mR, hpo, hmr, hp2, -, -, -, -, -, -, hwN⟩ := mapStatic_parts hms hp
-  simp only [lastOk, hp, hpo, hmr, Bool.and_eq_true] at h
-  obtain ⟨⟨hlive, h1⟩, hst⟩ := h
+  simp only [lastOk, hp, hpo, hmr, Bool.and_eq_true, List.any_eq_true, List.mem_range'_1,
+    decide_eq_true_eq] at h
+  obtain ⟨hlive, k, ⟨hk1, -⟩, ⟨hk64, h1⟩, hst⟩ := h
   have hc := live_ne hdec hlive hP
-  have hcu : (ρ.w L.c).toNat = L.u := by
+  have hcu : (ρ.w L.c).toNat = k := by
     have := proves_sound hdec h1 hP
-    have e : ρ.w L.c = BitVec.ofNat 64 L.u := by simpa [Tm.B, Tm.eval, evalBr] using this
-    have hge := left_ge hI.2.1 (loopStatic_parts hs).2.2.2.2.2.2.2.2.1 hc
-    rw [e] at hge ⊢; simp only [BitVec.toNat_ofNat] at hge ⊢
-    have := Nat.mod_le L.u (2 ^ 64); omega
-  have hcpos : 0 < (ρ.w L.c).toNat := by
-    have := (loopStatic_parts hs).2.2.2.2.2.2.2.2.1; omega
+    have e : ρ.w L.c = BitVec.ofNat 64 k := by simpa [Tm.B, Tm.eval, evalBr] using this
+    rw [e, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk64]
+  have hcpos : 0 < (ρ.w L.c).toNat := by omega
   obtain ⟨hcn, -, hmap⟩ := hJ hcpos
   obtain ⟨-, -, hmeq, hpre⟩ := hmap p po mR hp hpo hmr
-  obtain ⟨ps, hlen, eL, eR, hv⟩ := storeOk_sound hdec hs hI hJ hu h0 hP hc hp hpo hmr hdis hnN hst
+  obtain ⟨ps, hlen, eL, eR, hv⟩ :=
+    storeOk_sound hdec hs hI hJ hu h0 hP hc (by omega) (by omega) hp hpo hmr hdis hnN hst
   have hdn : L.done ρ + ps.length = (p.2.W ρ).toNat := by
     rw [hp2, hlen]; unfold ALoop.done; omega
   have hK : S.w * (L.done ρ + ps.length) ≤ 2 ^ 64 := by
@@ -1167,7 +1244,10 @@ theorem loop_preserve {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
       have hdone : L.done ρ' = 0 := by unfold ALoop.done; rw [wc, hnE']; simp
       have z0 : ∀ x : Word, x + BitVec.ofNat 64 (S.w * L.done ρ') = x := fun x => by
         rw [hdone, Nat.mul_zero]; exact BitVec.add_zero x
-      refine ⟨⟨by rw [wc]; exact hpre.1, by rw [wc]; exact hpre.2.1,
+      refine ⟨⟨by rw [wc]; exact hpre.1, ⟨fun _ => by
+          rw [wc, hnE']
+          exact ⟨Nat.mod_le _ _, Nat.sub_mod_eq_zero_of_mod_eq (Nat.mod_mod _ _).symm⟩,
+        fun hr => by rw [hnE']; exact hpre.2.1 hr⟩,
         fun a ha => ⟨0, by rw [accT_zero a (z a ha)]; exact valW_zero _,
           Rat.le_trans (by decide) (add_nn L.M0_nonneg (nat_mul_nonneg _ hm))⟩, ?_, ?_⟩, fun _ => ⟨by rw [wc, hnE']; exact Nat.le_refl _, ?_, ?_⟩⟩
       · rw [sumV_zero _ _ _ (fun a ha => z a (List.mem_append_left _ ha)),
@@ -1197,7 +1277,7 @@ theorem loop_preserve {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
     split at hst
     · rename_i tc htc
       simp only [Bool.and_eq_true, List.all_eq_true] at hst
-      obtain ⟨⟨⟨⟨hlive, hcdec⟩, hmst⟩, hptr⟩, hacc⟩ := hst
+      obtain ⟨⟨⟨⟨⟨hlive, hrl⟩, hcdec⟩, hmst⟩, hptr⟩, hacc⟩ := hst
       have hc := live_ne hdec hlive hP
       have hcpos : 0 < (ρ.w L.c).toNat := by
         have : (ρ.w L.c).toNat ≠ 0 := fun h0 => hc (BitVec.eq_of_toNat_eq (by simpa using h0))
@@ -1205,7 +1285,8 @@ theorem loop_preserve {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
       have hI0 := hI
       obtain ⟨hcn, hqK, -⟩ := hJ hcpos
       obtain ⟨hcN, hmod, hacc0, hdiff, harrI⟩ := hI
-      have hcu := left_ge hmod hu0 hc
+      have hcu' := left_ge hmod hu0 hc (remLive_sound hdec hrl hP hmod hc)
+      have hcu : L.u ≤ (ρ.w L.c).toNat := by omega
       have hcW : (tc.W ρ).toNat + L.u = (ρ.w L.c).toNat := by
         have e : tc.W ρ + BitVec.ofNat 64 L.u = ρ.w L.c := eqs _ _ hcdec
         have e' := congrArg BitVec.toNat e
@@ -1220,7 +1301,7 @@ theorem loop_preserve {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
         rw [hk1]; push_cast; rfl
       have hdone' : L.done ρ' = L.done ρ + L.u := by
         unfold ALoop.done; rw [wc, hnE', ← hnE, htc']; omega
-      have hR := loopRng_ok hI0 hm hu0 hc h0
+      have hR := loopRng_ok hI0 hm (k := L.u) hcu h0
       -- with an output array: the facts at the cut in the old valuation
       have hdisρ : ∀ p, S.aout = some p → ∀ q ∈ L.arrs,
           disjOk S.w (L.n.W ρ).toNat (p.1.W ρ) (q.1.W ρ) := by
@@ -1246,7 +1327,7 @@ theorem loop_preserve {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
           split at hst'
           · rename_i ML MR hML hMR
             obtain ⟨ps, hlen, eL, -, -⟩ :=
-              storeOk_sound hdec hs hI0 hJ hu h0 hP hc hpa hpo hmr (hdisρ p hpa) hnN hst'
+              storeOk_core hdec hs hR hJ hcu hu hP hc hpa hpo hmr (hdisρ p hpa) hnN hst'
             rw [hmv _ _ hML, eL, hy, addr_step]
             rw [hy, addr_step] at hf
             have hwn : S.w * (L.n.W ρ).toNat ≤ 2 ^ 64 :=
@@ -1257,8 +1338,14 @@ theorem loop_preserve {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
               (by simp only [List.length_map, hlen]; omega)]
             exact hx
           · cases hst'
-      refine ⟨⟨by rw [wc]; omega, by
-        rw [wc, htc']; exact Nat.sub_mod_eq_zero_of_mod_eq (by rw [hmod, Nat.mod_self]), ?_⟩,
+      have hc0' : (ρ.w L.c).toNat ≠ 0 := by omega
+      refine ⟨⟨by rw [wc]; omega, ⟨fun _ => by
+          rw [wc, hnE', ← hnE, htc']
+          refine ⟨by omega, ?_⟩
+          rw [show (ρ.w L.c).toNat - L.u - (L.n.W ρ).toNat % L.u =
+            ((ρ.w L.c).toNat - (L.n.W ρ).toNat % L.u) - L.u by omega]
+          exact Nat.sub_mod_eq_zero_of_mod_eq (by rw [(hmod.1 hc0').2, Nat.mod_self]),
+        fun hr => by rw [hnE', ← hnE]; exact hmod.2 hr⟩, ?_⟩,
         fun _ => ⟨by rw [wc, hnE', ← hnE]; omega, fun q hq => ?_, fun p po mR hp hpo hmr => ?_⟩⟩
       · split at hacc
         · rename_i lA lB hlA hlB
@@ -1329,11 +1416,10 @@ theorem loop_preserve {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
         split at hst'
         · rename_i ML MR hML hMR
           obtain ⟨ps, hlen, eL, eR, hv⟩ :=
-            storeOk_sound hdec hs hI0 hJ hu h0 hP hc hp hpo hmr (hdisρ p hp) hnN hst'
+            storeOk_core hdec hs hR hJ hcu hu hP hc hp hpo hmr (hdisρ p hp) hnN hst'
           obtain ⟨-, -, hmap⟩ := hJ hcpos
           obtain ⟨hpo1, hpo2, hmeq, hpre'⟩ := hmap p po mR hp hpo hmr
           have hp1' : p.1.W ρ' = p.1.W ρ := by rw [hE' _ hp1, hE _ hp1]
-          have hcu := left_ge hI0.2.1 (loopStatic_parts hs).2.2.2.2.2.2.2.2.1 hc
           have hK : S.w * (L.done ρ + ps.length) ≤ 2 ^ 64 := by
             have : L.done ρ + ps.length ≤ (L.n.W ρ).toNat := by rw [hlen]; unfold ALoop.done; omega
             exact Nat.le_of_lt (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ (Nat.le_trans this hnN)) hwN)
@@ -1358,10 +1444,12 @@ theorem pairOut_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
       (vL - vR).abs ≤ S.eps := by
   obtain ⟨-, -, -, -, -, -, hm, hd, hu0, -⟩ := loopStatic_parts hs
   unfold pairOut at h
-  simp only [Bool.and_eq_true] at h
-  obtain ⟨hlive, h⟩ := h
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
+  obtain ⟨⟨hlive, hrem⟩, h⟩ := h
   have hc := live_ne hdec hlive hP
-  have hr := loopRng_ok hI hm hu0 hc h0
+  have hcu := left_ge hI.2.1 hu0 hc (by
+    rw [hI.2.1.2 hrem]; intro h0; exact hc (BitVec.eq_of_toNat_eq (by simpa using h0)))
+  have hr := loopRng_ok hI hm (k := L.u) (by omega) h0
   obtain ⟨-, -, -, hAB, -⟩ := hI
   split at h
   · rename_i rL rR iL iR hrL hrR hiL hiR

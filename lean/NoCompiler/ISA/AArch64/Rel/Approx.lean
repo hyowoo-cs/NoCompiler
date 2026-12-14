@@ -201,7 +201,7 @@ theorem checkWithF_sound {dec : Path → Tm → Option Bool} (hdec : DecSound de
       fun L C hl hx => ?_, fun L C hl hx => ?_⟩
     · obtain ⟨L', hl', hx', hs⟩ := hloop C (by rw [hx]; simp)
       rw [hl] at hl'; cases hl'
-      exact LInv_entry hs (entry_zero s)
+      exact LInv_entry hs (hrng.2.1 L hl) (entry_zero s)
     · obtain ⟨L', hl', hx', hs⟩ := hloop C (by rw [hx]; simp)
       rw [hl] at hl'; cases hl'
       exact MInv_entry hs (entry_zero s)
@@ -255,7 +255,8 @@ theorem checkWithF_sound {dec : Path → Tm → Option Bool} (hdec : DecSound de
       · intro L' C' hl' hx'
         rw [hl] at hl'; cases hl'
         rw [hx] at hx'; cases hx'
-        exact LInv_h _ (loopStatic_parts hs).2.2.2.2.2.2.2.2.2.2.2 hLM'.1
+        exact LInv_h _ (loopStatic_parts hs).2.2.2.2.2.2.2.2.2.1
+          (loopStatic_parts hs).2.2.2.2.2.2.2.2.2.2.2 hLM'.1
       · intro L' C' hl' hx'
         rw [hl] at hl'; cases hl'
         rw [hx] at hx'; cases hx'
@@ -442,6 +443,8 @@ structure AHint where
   d0 : Rat := 0
   /-- A map loop's output pointers at the cut (`ALoop.po`). -/
   po : Option (Tm × Tm) := none
+  /-- The trip count need not be a multiple of `u` (`ALoop.rem`). -/
+  rem : Bool := false
 
 /-- An output's width in bytes. -/
 abbrev ASpec.w (S : ASpec) : Nat := S.toAOut.w
@@ -474,14 +477,15 @@ def ApproxEquiv (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : 
 def ALoopSpec.withHint (sp : ALoopSpec) (h : AHint) : ALoop :=
   { N := sp.N, n := sp.n, arrs := List.zipWith (fun a p => (a.1, a.2, p.1, p.2)) sp.arrs h.ptrs,
     c := h.c, as := h.as, bs := h.bs, u := h.u, m := h.m, d := h.d, m0 := h.m0,
-    d0 := h.d0, po := h.po }
+    d0 := h.d0, po := h.po, rem := h.rem }
 
 /-- The specification with the hints: the loop's elements per iteration must divide the
     specified multiple. -/
 def combine (S : ASpec) (H : Option AHint) : Option AFull :=
   match S.loop, H with
   | none, none => some S.toF
-  | some sp, some h => if sp.mul % h.u == 0 then some { S.toF with loop := some (sp.withHint h) } else none
+  | some sp, some h =>
+    if sp.mul % h.u == 0 || h.rem then some { S.toF with loop := some (sp.withHint h) } else none
   | _, _ => none
 
 theorem mem_zipWith' {α β γ : Type} {f : α → β → γ} :
@@ -509,10 +513,13 @@ theorem combine_pre {S : ASpec} {H : Option AHint} {F : AFull} (hc : combine S H
       · simp only [Option.some.injEq] at hl
         subst hl
         obtain ⟨h1, h2, h3⟩ := h.2.1 sp hs
-        simp only [beq_iff_eq] at hu
-        refine ⟨h1, ?_, fun q hq i hi => ?_⟩
+        simp only [Bool.or_eq_true, beq_iff_eq] at hu
+        refine ⟨h1, fun hr => ?_, fun q hq i hi => ?_⟩
         · show (sp.n.W (entryEnv (M := mach) s)).toNat % hd.u = 0
-          rw [← Nat.mod_mod_of_dvd _ (Nat.dvd_of_mod_eq_zero hu), h2, Nat.zero_mod]
+          have hr' : hd.rem = false := hr
+          rcases hu with hu | hu
+          · rw [← Nat.mod_mod_of_dvd _ (Nat.dvd_of_mod_eq_zero hu), h2, Nat.zero_mod]
+          · rw [hr'] at hu; cases hu
         · obtain ⟨a, ha, b, rfl⟩ := mem_zipWith' hq
           exact h3 a ha i hi
       · simp only [Option.some.injEq] at hl

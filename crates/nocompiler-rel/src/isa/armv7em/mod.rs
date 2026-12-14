@@ -135,8 +135,8 @@ fn prove_cert(
     l: &Side,
     r: &Side,
     cert: &str,
-    frame: Option<u64>,
-    hand: Option<&str>,
+    // `frame F`; the header with the goals proved by hand
+    (frame, hand): (Option<u64>, Option<&str>),
     tmp: &Path,
     res: &mut Map<String, Value>,
 ) -> Result<u8, String> {
@@ -713,5 +713,5 @@ pub fn general(
         }
         return Ok(if ok { 0 } else { 1 });
     }
-    prove_cert(o, l, r, &cert, frame, hand.as_deref(), tmp, res)
+    prove_cert(o, l, r, &cert, (frame, hand.as_deref()), tmp, res)
 }

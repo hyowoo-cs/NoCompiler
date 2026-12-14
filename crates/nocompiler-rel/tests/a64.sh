@@ -305,6 +305,14 @@ run reject fp_map_off.s:fma3 fp_map2.s:fma3swap --outs "" --approx 1 "${MAP2[@]}
 run reject fp_map_off.s:fma3 fp_map2.s:fma3u --outs "" --approx 1e-15 --fp-aout x0 --fp-trip 1000 --fp-elem 1 --fp-lanes 1:2
 run accept fp_map_off.s:axpy fp_map_fast.s:axpy --outs "" --approx 1e-15 --fp-aout x0 --fp-in d0:1 "${INF[@]}"
 run reject fp_map_off.s:axpy fp_map_fast.s:axpy --outs "" --approx 1e-17 --fp-aout x0 --fp-in d0:1 "${INF[@]}"
+# an accumulator update with a factor (fp_damp.s, Horner's rule s = s * x + c[i] with |x| <= 1):
+# fmul; fadd against fmadd within 1e-9 (bound 3.3e-10), not 1e-10; a factor of up to 2 and a
+# different factor (s + c[i]) rejected
+HORN=(--outs "" --fp-out x0 --fp-trip x2:1000 --fp-array x1:1 --fp-acc 1)
+run accept fp_damp.s:horner_l fp_damp.s:horner_r "${HORN[@]}" --fp-in d0:-1..1 --approx 1e-9
+run reject fp_damp.s:horner_l fp_damp.s:horner_r "${HORN[@]}" --fp-in d0:-1..1 --approx 1e-10
+run reject fp_damp.s:horner_l fp_damp.s:horner_r "${HORN[@]}" --fp-in d0:-2..2 --approx 1
+run reject fp_damp.s:horner_l fp_damp.s:horner_w "${HORN[@]}" --fp-in d0:-1..1 --approx 1
 # vectorized reductions (fp_vloop.c: a .2d accumulator, two elements per iteration, faddp at the end)
 # against the scalar loop; n even and <= 1000 assumed
 VDOT=(--fp-out x0 --fp-trip x3:1000 --fp-array x1:1 --fp-array x2:1 --fp-lanes 1:2 --fp-trip-multiple 2)

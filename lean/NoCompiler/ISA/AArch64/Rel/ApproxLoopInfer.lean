@@ -65,10 +65,9 @@ def growth (S : AFull) (L : ALoop) (C : Cut) (θ : Nat → Option Tm) : Option (
   let R := loopRng S L C
   let lA ← lanesOf S.dbl θ L.as
   let lB ← lanesOf S.dbl θ L.bs
-  let (_, gA, eA) ← lanesB R S.dbl lA
-  let (_, gB, eB) ← lanesB R S.dbl lB
+  let (gA, gB, e) ← lanesStep R S.dbl lA lB
   let u : Rat := L.u
-  pure (gA / u, gB / u, (eA + eB) / u)
+  pure (gA / u, gB / u, e / u)
 
 def growths (S : AFull) (L : ALoop) (C : Cut) (ps : List (Nat → Option Tm)) : Option (Rat × Rat) := do
   let gs ← ps.mapM (growth S L C)

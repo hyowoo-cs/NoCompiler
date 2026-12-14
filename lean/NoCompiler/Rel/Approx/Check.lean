@@ -1,5 +1,6 @@
 import NoCompiler.Rel.Approx.Mem
 import NoCompiler.Rel.Approx.Diff
+import NoCompiler.Rel.Approx.Factor
 import NoCompiler.Rel.Checker.Gen.Sound
 
 /-!
@@ -324,8 +325,9 @@ def initOk (dec : Path → Tm → Option Bool) (L : ALoop) (θ μ : Nat → Opti
   | none => false
 
 /-- One iteration from the cut back to it: the counter down by `u` (from a nonzero value), the
-    pointers up by `u` elements, the memory unchanged, each accumulator moved by at most `u · m`
-    and the sums' difference by at most `u · d` (`lanesB_sound`). -/
+    pointers up by `u` elements, the memory unchanged, each accumulator's magnitude up by at most
+    `u · m` and the sums' difference by at most `u · d`: an additive update or one with a factor of
+    magnitude at most 1 (`lanesStep_sound`). -/
 def stepOk (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : Cut)
     (θ μ : Nat → Option Tm) (base : Tm) (P : Path) : Bool :=
   let R := loopRng S L C
@@ -340,11 +342,11 @@ def stepOk (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : Cut)
             (.rop .add q.2.2.2 (.lit (BitVec.ofNat 64 (S.w * L.u))))) &&
       match lanesOf S.dbl θ L.as, lanesOf S.dbl θ L.bs with
       | some lA, some lB =>
-        match lanesB R S.dbl lA, lanesB R S.dbl lB with
-        | some (rA, gA, eA), some (rB, gB, eB) =>
-          rA.isPerm rB && decide (gA ≤ (L.u : Rat) * L.m) && decide (gB ≤ (L.u : Rat) * L.m) &&
-            decide (eA + eB ≤ (L.u : Rat) * L.d)
-        | _, _ => false
+        match lanesStep R S.dbl lA lB with
+        | some (gA, gB, e) =>
+          decide (gA ≤ (L.u : Rat) * L.m) && decide (gB ≤ (L.u : Rat) * L.m) &&
+            decide (e ≤ (L.u : Rat) * L.d)
+        | none => false
       | _, _ => false
   | none => false
 
@@ -358,8 +360,23 @@ def approxCut (dec : Path → Tm → Option Bool) (S : AFull) (C : Cut) (cr : Li
       stepOk dec S L C (pin C cr σL σR) (C.memories σL σR) (C.base σL σR) P
   | none => false
 
+/-- The last iteration's output of a one-lane loop whose update has a factor (`lanesStep`):
+    the accumulators' difference (at most `N · d`) and the step's errors within `ε`. -/
+def pairFNeed (S : AFull) (L : ALoop) (C : Cut) (tL tR : Tm) : Option Rat :=
+  match L.as, L.bs with
+  | [a], [b] =>
+    match lanesStep (loopRng S L C) S.dbl [(accT a, tL)] [(accT b, tR)] with
+    | some (_, _, e) => some ((L.N : Rat) * L.d + e)
+    | none => none
+  | _, _ => none
+
+def pairF (S : AFull) (L : ALoop) (C : Cut) (tL tR : Tm) : Bool :=
+  match pairFNeed S L C tL tR with
+  | some x => decide (x ≤ S.eps)
+  | none => false
+
 /-- An output after the loop: the accumulators' sums' difference (at most `N · d`) and the two
-    inferred errors within `ε`. -/
+    inferred errors within `ε` (or `pairF`). -/
 def pairOut (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : Cut) (P : Path)
     (tL tR : Tm) : Bool :=
   let R := loopRng S L C
@@ -368,7 +385,7 @@ def pairOut (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : Cut
         infer R S.dbl tR with
     | some rL, some rR, some iL, some iR =>
       rL.isPerm rR && decide ((L.N : Rat) * L.d + (iL.2 + iR.2) ≤ S.eps)
-    | _, _, _, _ => false
+    | _, _, _, _ => pairF S L C tL tR
 
 /-- What `pairOut` compares with `ε` (a report, not trusted: `outNeed`). -/
 def pairNeed (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : Cut) (P : Path)
@@ -379,7 +396,7 @@ def pairNeed (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : Cu
         infer R S.dbl tR with
     | some rL, some rR, some iL, some iR =>
       if rL.isPerm rR then some ((L.N : Rat) * L.d + (iL.2 + iR.2)) else none
-    | _, _, _, _ => none
+    | _, _, _, _ => pairFNeed S L C tL tR
   else none
 
 /-- The least `ε` `outOk` accepts for an output (a report, not trusted). -/
@@ -1233,11 +1250,10 @@ theorem loop_preserve {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
       · split at hacc
         · rename_i lA lB hlA hlB
           split at hacc
-          · rename_i rA gA eA rB gB eB hA hB
+          · rename_i gA gB e hS
             simp only [Bool.and_eq_true, decide_eq_true_eq] at hacc
-            obtain ⟨⟨⟨hperm, h1⟩, h2⟩, h3⟩ := hacc
-            obtain ⟨sA1, sA2, -⟩ := lanesB_sound hR (hu.1) lA hA
-            obtain ⟨sB1, sB2, -⟩ := lanesB_sound hR (hu.1) lB hB
+            obtain ⟨⟨h1, h2⟩, h3⟩ := hacc
+            obtain ⟨sA1, sB1, sAB⟩ := lanesStep_sound hR (hu.1) hS
             obtain ⟨lA1, lA2, lA3⟩ := lanesOf_spec (dbl := S.dbl) hu hwv L.as hlA
             obtain ⟨lB1, lB2, lB3⟩ := lanesOf_spec (dbl := S.dbl) hu hwv L.bs hlB
             refine ⟨?_, ?_, ?_⟩
@@ -1246,7 +1262,7 @@ theorem loop_preserve {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
               obtain ⟨A, hA0, hA'⟩ := hacc0 a ha
               have key : ∃ (t : Tm) (g : Rat), valW S.dbl ((accT a).W ρ') =
                     valW S.dbl (t.W ρ) ∧ g ≤ (L.u : Rat) * L.m ∧
-                  ∃ v, valW S.dbl (t.W ρ) = some v ∧ (v - leafV ρ S.dbl (accT a)).abs ≤ g := by
+                  ∃ v, valW S.dbl (t.W ρ) = some v ∧ v.abs ≤ (leafV ρ S.dbl (accT a)).abs + g := by
                 rcases List.mem_append.1 ha with ha' | ha'
                 · obtain ⟨t, ht, hmemt⟩ := lA3 a ha'
                   obtain ⟨v, hv, hb⟩ := sA1 _ hmemt
@@ -1257,14 +1273,9 @@ theorem loop_preserve {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
               obtain ⟨t, g, ht, hg, v, hv, hb⟩ := key
               refine ⟨v, by rw [ht]; exact hv, ?_⟩
               rw [leafV_of hA0] at hb
-              have t1 := abs_sub_tri v A 0
-              rw [show v - 0 = v by grind, show A - 0 = A by grind] at t1
               grind
             · rw [wc, hcast, lA2, lB2]
-              rw [lA1] at sA2
-              rw [lB1, ← polyV_perm ρ S.dbl (List.isPerm_iff.1 hperm)] at sB2
-              have := abs_diff3 (sumV ρ S.dbl (lA.map (·.2))) (sumV ρ S.dbl (lB.map (·.2)))
-                (sumV ρ S.dbl (L.as.map accT)) (sumV ρ S.dbl (L.bs.map accT)) (polyV ρ S.dbl rA)
+              rw [lA1, lB1] at sAB
               grind
             · intro q hq i hi'
               rw [wc] at hi'
@@ -1336,7 +1347,29 @@ theorem pairOut_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
     obtain ⟨vL, vR, hvL, hvR, g⟩ := pairL_sound hr (hu.1) hrL hrR hperm hiL hiR
     have := nat_sub_le_rat L.N (ρ.w L.c).toNat hd
     exact ⟨vL, vR, hvL, hvR, by grind⟩
-  · cases h
+  · unfold pairF at h
+    split at h
+    · rename_i x hx
+      simp only [decide_eq_true_eq] at h
+      unfold pairFNeed at hx
+      split at hx
+      · rename_i a b hA hB
+        split at hx
+        · rename_i gA gB e hS
+          cases hx
+          obtain ⟨sA, sB, sAB⟩ := lanesStep_sound hr (hu.1) hS
+          obtain ⟨vL, hvL, -⟩ := sA _ (List.mem_singleton_self _)
+          obtain ⟨vR, hvR, -⟩ := sB _ (List.mem_singleton_self _)
+          rw [hA, hB] at hAB
+          simp only [List.map_cons, List.map_nil, sumV, List.foldr_cons, List.foldr_nil] at sAB hAB
+          have e1 : leafV ρ S.dbl tL = vL := by simp [leafV, hvL]
+          have e2 : leafV ρ S.dbl tR = vR := by simp [leafV, hvR]
+          rw [e1, e2] at sAB
+          have := nat_sub_le_rat L.N (ρ.w L.c).toNat hd
+          exact ⟨vL, vR, hvL, hvR, by grind⟩
+        · cases hx
+      · cases hx
+    · cases h
 
 end
 

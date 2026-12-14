@@ -1,0 +1,137 @@
+{
+ "title": "instDecidableEqTm.decEq: the constructor test, −19% instructions",
+ "subtitle": "libncself.so (NoCompiler's own checker), AArch64, bytes 0x4a7d8–0x4a978 · proved equivalent in place in Lean",
+ "left": {
+  "head": "original",
+  "sub": "104 instructions · 2 jump tables",
+  "lines": [
+   "0x00 | tbnz w20, #0, 0x1c | a",
+   "0x04 | ldrb w8, [x20, #7] | a",
+   "0x08 | cmp  w8, #15 | a",
+   "0x1c | lsr  x8, x20, #1 | a",
+   "0x2c | adr  x9, #20 | ta",
+   "0x30 | ldrb w10, [x25, x8] | ta*",
+   "0x34 | add  x9, x9, x10, lsl #2 | ta",
+   "0x3c | br   x9 | ta",
+   " | …  16 handlers: mov w8, #2t+1 | dots",
+   "0x128 | mov  w8, #11 | ha",
+   "0x168 | tbnz w19, #0, 0x54 | b",
+   "0x16c | ldrb w9, [x19, #7] | b",
+   "0x54 | lsr  x9, x19, #1 | b",
+   "0x64 | adr  x10, #20 | tb",
+   "0x68 | ldrb w11, [x24, x9] | tb*",
+   "0x6c | add  x10, x10, x11, lsl #2 | tb",
+   "0x74 | br   x10 | tb",
+   " | …  16 handlers: mov w9, #2t+1 | dots",
+   "0x134 | mov  w9, #11 | hb",
+   "0x198 | cmp  x8, x9 | cmp",
+   "0x19c | b.ne <different> | cmp"
+  ]
+ },
+ "right": {
+  "head": "candidate",
+  "sub": "16 instructions · no tables",
+  "lines": [
+   "0x00 | tbnz w20, #0, 1f | a",
+   "0x04 | ldrb w8, [x20, #7] | a",
+   "0x08 | b    2f | a",
+   "0x0c | 1: lsr x8, x20, #1 | a",
+   "0x10 | 2: tbnz w19, #0, 3f | b",
+   "0x14 | ldrb w9, [x19, #7] | b",
+   "0x18 | b    4f | b",
+   "0x1c | 3: lsr x9, x19, #1 | b",
+   "0x20 | 4: mov w10, #16 | clamp",
+   "0x24 | cmp  w8, #15 | clamp",
+   "0x28 | csel w8, w8, w10, ls | clamp",
+   "0x2c | cmp  w9, #15 | clamp",
+   "0x30 | csel w9, w9, w10, ls | clamp",
+   "0x34 | cmp  w8, w9 | cmp",
+   "0x38 | b.ne <different> | cmp",
+   "0x3c | b    <same> | cmp"
+  ]
+ },
+ "steps": [
+  {
+   "caption": "",
+   "ms": 2200
+  },
+  {
+   "caption": "1  read each argument's constructor tag   (example: both tags = 5)",
+   "left": [
+    "a"
+   ],
+   "right": [
+    "a"
+   ],
+   "left_regs": "w8 = 5",
+   "right_regs": "w8 = 5",
+   "ms": 1700
+  },
+  {
+   "caption": "2  original: the tag indexes a 16-entry jump table …",
+   "left": [
+    "ta"
+   ],
+   "left_regs": "w8 = 5   x9 = handler[5]",
+   "right_regs": "w8 = 5",
+   "left_marks": {
+    "ta": "table A (x25)"
+   },
+   "ms": 1900
+  },
+  {
+   "caption": "2  … whose handler writes 2t+1   (33 for a tag above 15)",
+   "left": [
+    "ha"
+   ],
+   "left_regs": "w8 = 11",
+   "right_regs": "w8 = 5",
+   "left_marks": {
+    "ha": "2·5+1"
+   },
+   "ms": 1700
+  },
+  {
+   "caption": "3  the same for the second argument, through table B",
+   "left": [
+    "b",
+    "tb",
+    "hb"
+   ],
+   "right": [
+    "b"
+   ],
+   "left_regs": "w8 = 11   w9 = 11",
+   "right_regs": "w8 = 5   w9 = 5",
+   "left_marks": {
+    "tb": "table B (x24)",
+    "hb": "2·5+1"
+   },
+   "ms": 2100
+  },
+  {
+   "caption": "4  candidate: no table — clamp each tag to 16 above 15",
+   "right": [
+    "clamp"
+   ],
+   "left_regs": "w8 = 11   w9 = 11",
+   "right_regs": "w8 = 5   w9 = 5",
+   "right_marks": {
+    "clamp": "csel, no branch"
+   },
+   "ms": 2000
+  },
+  {
+   "caption": "5  compare: same constructor ⇔ equal values, on both sides",
+   "left": [
+    "cmp"
+   ],
+   "right": [
+    "cmp"
+   ],
+   "left_regs": "11 = 11  → same",
+   "right_regs": "5 = 5  → same",
+   "ms": 3200
+  }
+ ]
+}

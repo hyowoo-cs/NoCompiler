@@ -368,6 +368,9 @@ fn lookup(p: &[(P, bool)], c: &P) -> Option<bool> {
 /// A decision's key: the path (by term) and the goal.
 pub(crate) type DecKey = (Vec<(usize, bool)>, usize);
 
+/// A refutation query's microseconds, result and literals.
+pub(crate) type SlowQuery = (u128, bool, Vec<(P, bool)>);
+
 /// `decInfer` with `REL_SMT`.
 #[derive(Default)]
 pub(crate) struct Dec {
@@ -383,7 +386,7 @@ pub(crate) struct Dec {
     /// Lean `decBytes` on top (the checker with reorder blocks).
     pub(crate) bytes: Cell<bool>,
     /// the slowest refutation queries: microseconds, result, literals (`REL_SEARCH_SLOW` folded in)
-    pub(crate) slow: RefCell<Vec<(u128, bool, Vec<(P, bool)>)>>,
+    pub(crate) slow: RefCell<Vec<SlowQuery>>,
 }
 
 impl Dec {
@@ -448,7 +451,7 @@ impl Dec {
             let mut sl = self.slow.borrow_mut();
             if sl.len() < 10 || sl.last().is_some_and(|e| e.0 < us) {
                 sl.push((us, b, lits.to_vec()));
-                sl.sort_by(|a, b| b.0.cmp(&a.0));
+                sl.sort_by_key(|e| std::cmp::Reverse(e.0));
                 sl.truncate(10);
             }
         }

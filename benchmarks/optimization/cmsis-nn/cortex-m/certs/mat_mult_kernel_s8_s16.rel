@@ -100,13 +100,12 @@ cut L 0x8010888 R 0x8010880
   R free r2 r3 r4 r5 r6
 # the requantisation of the four outputs (each three IT-conditional clamps): a cut after each,
 # so that a segment has a few paths instead of 2^12
-cut L 0x80105f0 R 0x80105f0
-  vars v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v14 out
+cut L 0x80105f6 R 0x80105f6
+  vars v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v14
   fact sp <=u 4294967295
   fact 88 <=u sp
   L sp = sp - 88
   slot L 0xffffffff & (sp - 4) 4 = r14
-  slot L 0xffffffff & (sp - 44) 4 = out
   L r0 = v0
   L r1 = v1
   L r2 = v2
@@ -123,7 +122,6 @@ cut L 0x80105f0 R 0x80105f0
   L r14 = v14
   R sp = sp - 88
   slot R 0xffffffff & (sp - 4) 4 = r14
-  slot R 0xffffffff & (sp - 44) 4 = out
   R r0 = v0
   R r1 = v1
   R r2 = v2
@@ -138,14 +136,12 @@ cut L 0x80105f0 R 0x80105f0
   R r11 = v11
   R r12 = v12
   R r14 = v14
-cut L 0x801064c R 0x801064c
-  vars v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v14 out out2
+cut L 0x8010650 R 0x8010650
+  vars v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v14
   fact sp <=u 4294967295
   fact 88 <=u sp
   L sp = sp - 88
   slot L 0xffffffff & (sp - 4) 4 = r14
-  slot L 0xffffffff & (sp - 44) 4 = out
-  slot L 0xffffffff & (sp - 52) 4 = out2
   L r0 = v0
   L r1 = v1
   L r2 = v2
@@ -162,8 +158,6 @@ cut L 0x801064c R 0x801064c
   L r14 = v14
   R sp = sp - 88
   slot R 0xffffffff & (sp - 4) 4 = r14
-  slot R 0xffffffff & (sp - 44) 4 = out
-  slot R 0xffffffff & (sp - 52) 4 = out2
   R r0 = v0
   R r1 = v1
   R r2 = v2
@@ -179,12 +173,11 @@ cut L 0x801064c R 0x801064c
   R r12 = v12
   R r14 = v14
 cut L 0x80106aa R 0x80106aa
-  vars v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v14 out
+  vars v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v14
   fact sp <=u 4294967295
   fact 88 <=u sp
   L sp = sp - 88
   slot L 0xffffffff & (sp - 4) 4 = r14
-  slot L 0xffffffff & (sp - 44) 4 = out
   L r0 = v0
   L r1 = v1
   L r2 = v2
@@ -201,7 +194,6 @@ cut L 0x80106aa R 0x80106aa
   L r14 = v14
   R sp = sp - 88
   slot R 0xffffffff & (sp - 4) 4 = r14
-  slot R 0xffffffff & (sp - 44) 4 = out
   R r0 = v0
   R r1 = v1
   R r2 = v2
@@ -217,12 +209,11 @@ cut L 0x80106aa R 0x80106aa
   R r12 = v12
   R r14 = v14
 cut L 0x8010704 R 0x8010704
-  vars v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v14 out
+  vars v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v14
   fact sp <=u 4294967295
   fact 88 <=u sp
   L sp = sp - 88
   slot L 0xffffffff & (sp - 4) 4 = r14
-  slot L 0xffffffff & (sp - 44) 4 = out
   L r0 = v0
   L r1 = v1
   L r2 = v2
@@ -239,7 +230,6 @@ cut L 0x8010704 R 0x8010704
   L r14 = v14
   R sp = sp - 88
   slot R 0xffffffff & (sp - 4) 4 = r14
-  slot R 0xffffffff & (sp - 44) 4 = out
   R r0 = v0
   R r1 = v1
   R r2 = v2
@@ -254,14 +244,15 @@ cut L 0x8010704 R 0x8010704
   R r11 = v11
   R r12 = v12
   R r14 = v14
+# (requantisation cuts sit between the reload of a spilled output pointer and the store through it,
+# so the store address is a register variable)
 # the odd channel's two outputs: before their requantisation and between them
 cut L 0x8010934 R 0x8010928
-  vars v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v14 out
+  vars v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v14
   fact sp <=u 4294967295
   fact 88 <=u sp
   L sp = sp - 88
   slot L 0xffffffff & (sp - 4) 4 = r14
-  slot L 0xffffffff & (sp - 44) 4 = out
   L r0 = v0
   L r1 = v1
   L r2 = v2
@@ -278,7 +269,6 @@ cut L 0x8010934 R 0x8010928
   L r14 = v14
   R sp = sp - 88
   slot R 0xffffffff & (sp - 4) 4 = r14
-  slot R 0xffffffff & (sp - 44) 4 = out
   R r0 = v0
   R r1 = v1
   R r2 = v2
@@ -293,13 +283,12 @@ cut L 0x8010934 R 0x8010928
   R r11 = v11
   R r12 = v12
   R r14 = v14
-cut L 0x80109a6 R 0x801099a
-  vars v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v14 out
+cut L 0x80109a2 R 0x8010996
+  vars v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v14
   fact sp <=u 4294967295
   fact 88 <=u sp
   L sp = sp - 88
   slot L 0xffffffff & (sp - 4) 4 = r14
-  slot L 0xffffffff & (sp - 44) 4 = out
   L r0 = v0
   L r1 = v1
   L r2 = v2
@@ -316,7 +305,6 @@ cut L 0x80109a6 R 0x801099a
   L r14 = v14
   R sp = sp - 88
   slot R 0xffffffff & (sp - 4) 4 = r14
-  slot R 0xffffffff & (sp - 44) 4 = out
   R r0 = v0
   R r1 = v1
   R r2 = v2
@@ -335,12 +323,11 @@ cut L 0x80109a6 R 0x801099a
 # column tail and the 2x2 loop's exit meet before it (r5, rotated on the left only after the loop,
 # is reloaded before it is read)
 cut L 0x80105aa R 0x80105aa
-  vars v0 v1 v2 v3 v4 v6 v7 v8 v9 v10 v11 v12 v14 out
+  vars v0 v1 v2 v3 v4 v6 v7 v8 v9 v10 v11 v12 v14
   fact sp <=u 4294967295
   fact 88 <=u sp
   L sp = sp - 88
   slot L 0xffffffff & (sp - 4) 4 = r14
-  slot L 0xffffffff & (sp - 44) 4 = out
   L r0 = v0
   L r1 = v1
   L r2 = v2
@@ -357,7 +344,6 @@ cut L 0x80105aa R 0x80105aa
   L free r5
   R sp = sp - 88
   slot R 0xffffffff & (sp - 4) 4 = r14
-  slot R 0xffffffff & (sp - 44) 4 = out
   R r0 = v0
   R r1 = v1
   R r2 = v2

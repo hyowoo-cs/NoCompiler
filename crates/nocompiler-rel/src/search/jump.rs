@@ -134,15 +134,27 @@ pub(crate) fn jump_cases(t: &P, s: &Side) -> Option<Vec<(P, Side)>> {
 }
 
 /// `restOf`: the last case's condition, `u` none of `ks`; for a `full` range the one comparison
-/// `u - b > n - 1`.
+/// `u - b > n - 1`; with step `w` (2, 4 or 8) that or `u - b` not a multiple of `w`.
 fn rest_of(u: &P, ks: &[u64]) -> P {
-    match ks.iter().min() {
-        Some(&b) if full(1, ks) => br(
-            BrOp::Bltu,
-            &lit(ks.len() as u64 - 1),
-            &rop(ROp::Sub, u, &lit(b)),
-        ),
-        _ => none_of(u, ks),
+    let Some(&b) = ks.iter().min() else {
+        return none_of(u, ks);
+    };
+    let n = ks.len() as u64;
+    let d = rop(ROp::Sub, u, &lit(b));
+    if full(1, ks) {
+        return br(BrOp::Bltu, &lit(n - 1), &d);
+    }
+    match [2u64, 4, 8].into_iter().find(|&w| full(w, ks)) {
+        Some(w) => mk(Tm::Ite(
+            br(BrOp::Bltu, &lit((n - 1) * w), &d),
+            mk(Tm::Blit(true)),
+            mk(Tm::Bnot(br(
+                BrOp::Beq,
+                &rop(ROp::And, &d, &lit(w - 1)),
+                &lit(0),
+            ))),
+        )),
+        None => none_of(u, ks),
     }
 }
 

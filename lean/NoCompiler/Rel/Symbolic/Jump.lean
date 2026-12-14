@@ -90,13 +90,17 @@ def full (w : Nat) : List Word → Bool
         (fun i => (x :: rest).contains (minW x rest + BitVec.ofNat 64 (i * w)))
 
 /-- The condition of a split jump's last case, `u` none of `ks`: for a `full` range of
-    constants the one comparison `u - b > n - 1`, else one disequality per constant (`noneOf`). -/
+    constants the one comparison `u - b > n - 1`; for one with step `w` (2, 4 or 8) that or
+    `u - b` not a multiple of `w`; else one disequality per constant (`noneOf`). -/
 def restOf (u : Tm) (ks : List Word) : Tm :=
   match ks with
   | x :: r =>
-    if full 1 (x :: r) then .br .bltu (.lit (BitVec.ofNat 64 ((x :: r).length - 1)))
-      (.rop .sub u (.lit (minW x r)))
-    else noneOf u (x :: r)
+    let d : Tm := .rop .sub u (.lit (minW x r))
+    if full 1 (x :: r) then .br .bltu (.lit (BitVec.ofNat 64 ((x :: r).length - 1))) d
+    else match [2, 4, 8].find? (fun w => full w (x :: r)) with
+      | some w => .ite (.br .bltu (.lit (BitVec.ofNat 64 (((x :: r).length - 1) * w))) d) (.blit true)
+          (.bnot (.br .beq (.rop .and d (.lit (BitVec.ofNat 64 (w - 1)))) (.lit 0)))
+      | none => noneOf u (x :: r)
   | [] => noneOf u []
 
 /-- A target split by value: one case per constant `u` is compared with, and the rest; `none`
@@ -163,32 +167,93 @@ theorem dropEqs_eval (ρ : Env) {u : Tm} {ks : List Word} (h : ∀ k ∈ ks, u.W
     rw [replaceTm_eval ρ (eval_eqLit_false_add ρ hk), replaceTm_eval ρ (eval_eqLit_false' ρ hk),
       replaceTm_eval ρ (eval_eqLit_false ρ hk)]
 
+theorem mod_of_and {D : Word} {k : Nat} (hk : k ≤ 3)
+    (h : D &&& BitVec.ofNat 64 (2 ^ k - 1) = 0) : D.toNat % 2 ^ k = 0 := by
+  have h2 := congrArg BitVec.toNat h
+  rw [BitVec.toNat_and, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by
+    have : 2 ^ k ≤ 2 ^ 3 := Nat.pow_le_pow_right (by decide) hk
+    omega), Nat.and_two_pow_sub_one_eq_mod] at h2
+  simpa using h2
+
+/-- In a `full` table with step `w`, an offset from the smallest entry within the range and a
+    multiple of `w` gives an entry. -/
+theorem full_mem {w : Nat} {x : Word} {r : List Word} (hf : full w (x :: r) = true) {D : Word}
+    (hle : D.toNat ≤ ((x :: r).length - 1) * w) (hmod : D.toNat % w = 0) :
+    minW x r + D ∈ x :: r := by
+  unfold full at hf
+  simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq,
+    List.all_eq_true, List.mem_range, List.contains_iff_mem] at hf
+  obtain ⟨⟨hw, _⟩, hall⟩ := hf
+  have hwpos : 0 < w := by rcases hw with ((h1 | h1) | h1) | h1 <;> omega
+  have hpos : 0 < (x :: r).length := by simp
+  have hi : D.toNat / w < (x :: r).length := by
+    have := Nat.div_le_div_right (c := w) hle
+    rw [Nat.mul_div_cancel _ hwpos] at this
+    omega
+  have hm := hall _ hi
+  have heq : BitVec.ofNat 64 (D.toNat / w * w) = D := by
+    rw [Nat.div_mul_cancel (Nat.dvd_of_mod_eq_zero hmod)]
+    apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (BitVec.isLt _)]
+  rwa [heq] at hm
+
+theorem full_bound {w : Nat} {xs : List Word} (hf : full w xs = true) : (xs.length - 1) * w < 2 ^ 64 := by
+  match xs, hf with
+  | x :: r, hf =>
+    unfold full at hf
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hf
+    exact hf.1.2
+
+theorem full_pow {w : Nat} {xs : List Word} (hf : full w xs = true) :
+    w = 1 ∨ w = 2 ∨ w = 4 ∨ w = 8 := by
+  match xs, hf with
+  | x :: r, hf =>
+    unfold full at hf
+    simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hf
+    omega
+
 theorem restOf_B (ρ : Env) {u : Tm} {ks : List Word} (h : ∀ k ∈ ks, u.W ρ ≠ k) :
     (restOf u ks).B ρ = true := by
   unfold restOf
   split
   · rename_i x r
+    simp only
+    -- `u` in the range (`¬ (n-1)·w < u - b`) and a multiple of `w` would make it an entry
+    have key : ∀ w, full w (x :: r) = true → (u.W ρ - minW x r).toNat ≤ ((x :: r).length - 1) * w →
+        (u.W ρ - minW x r).toNat % w = 0 → False := fun w hf hle hmod => by
+      have hm := full_mem hf hle hmod
+      rw [BitVec.add_comm, BitVec.sub_add_cancel] at hm
+      exact h _ hm rfl
+    have hult : ∀ w, full w (x :: r) = true →
+        ¬ (BitVec.ofNat 64 (((x :: r).length - 1) * w)).ult (u.W ρ - minW x r) = true →
+        (u.W ρ - minW x r).toNat ≤ ((x :: r).length - 1) * w := fun w hf hc => by
+      rw [Bool.not_eq_true, BitVec.ult, decide_eq_false_iff_not, BitVec.toNat_ofNat,
+        Nat.mod_eq_of_lt (full_bound hf)] at hc
+      omega
     split
     · rename_i hf
-      unfold full at hf
-      simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq,
-        List.all_eq_true, List.mem_range, List.contains_iff_mem, Nat.mul_one] at hf
-      obtain ⟨⟨_, hn⟩, hall⟩ := hf
       show evalBr .bltu (BitVec.ofNat 64 ((x :: r).length - 1)) (u.W ρ - minW x r) = true
       simp only [evalBr]
       refine Classical.byContradiction fun hc => ?_
-      have hle : (u.W ρ - minW x r).toNat ≤ (x :: r).length - 1 := by
-        rw [Bool.not_eq_true, BitVec.ult, decide_eq_false_iff_not, BitVec.toNat_ofNat,
-          Nat.mod_eq_of_lt hn] at hc
-        omega
-      have hpos : 0 < (x :: r).length := by simp
-      have hm := hall (u.W ρ - minW x r).toNat (by omega)
-      have heq : BitVec.ofNat 64 (u.W ρ - minW x r).toNat = u.W ρ - minW x r := by
-        apply BitVec.eq_of_toNat_eq
-        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (BitVec.isLt _)]
-      rw [heq, BitVec.add_comm, BitVec.sub_add_cancel] at hm
-      exact h _ hm rfl
-    · exact (noneOf_B ρ u _).mpr h
+      have := hult 1 hf (by rw [Nat.mul_one]; exact hc)
+      exact key 1 hf this (Nat.mod_one _)
+    · split
+      · rename_i w hw
+        have hf : full w (x :: r) = true := by simpa using List.find?_some hw
+        rw [B_ite]
+        split
+        · rfl
+        · rename_i hc
+          show (!evalBr .beq ((u.W ρ - minW x r) &&& BitVec.ofNat 64 (w - 1)) 0) = true
+          simp only [evalBr, Bool.not_eq_eq_eq_not, Bool.not_true, beq_eq_false_iff_ne, ne_eq]
+          intro hz
+          have hle := hult w hf (by simpa [Tm.B, Tm.eval, evalBr, evalR] using hc)
+          rcases full_pow hf with h1 | h1 | h1 | h1 <;> subst h1
+          · exact key 1 hf hle (Nat.mod_one _)
+          · exact key 2 hf hle (mod_of_and (k := 1) (by decide) hz)
+          · exact key 4 hf hle (mod_of_and (k := 2) (by decide) hz)
+          · exact key 8 hf hle (mod_of_and (k := 3) (by decide) hz)
+      · exact (noneOf_B ρ u _).mpr h
   · exact (noneOf_B ρ u _).mpr h
 
 /-- **The cases cover the jump.** Some case's condition holds, and its side is `σ` at the
@@ -367,14 +432,6 @@ def covers (dec : Path → Tm → Option Bool) (P : Path) (a : Tm) (w : Nat) : L
       dec P (norm (.br .bltu (.lit (BitVec.ofNat 64 ((n - 1) * w))) d)) == some false &&
       (w == 1 || dec P (norm (.br .beq (.rop .and d (.lit (BitVec.ofNat 64 (w - 1)))) (.lit 0)))
         == some true)
-
-theorem mod_of_and {D : Word} {k : Nat} (hk : k ≤ 3)
-    (h : D &&& BitVec.ofNat 64 (2 ^ k - 1) = 0) : D.toNat % 2 ^ k = 0 := by
-  have h2 := congrArg BitVec.toNat h
-  rw [BitVec.toNat_and, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by
-    have : 2 ^ k ≤ 2 ^ 3 := Nat.pow_le_pow_right (by decide) hk
-    omega), Nat.and_two_pow_sub_one_eq_mod] at h2
-  simpa using h2
 
 theorem covers_mem {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {P : Path} {ρ : Env}
     (hP : P.Holds ρ) {a : Tm} {w : Nat} {xs : List Word} (h : covers dec P a w xs = true) :

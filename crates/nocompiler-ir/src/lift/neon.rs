@@ -289,6 +289,40 @@ pub fn lift(mut b: Builder, i: &Insn) -> Lifted {
             }
             b.finish(true)
         }
+        // A shift by the signed low byte of each lane of the third register: left when it is
+        // not negative, else right (`ushl` logical, `sshl` arithmetic). The IR's shifts past
+        // the width give zero, or the sign for `sshl`, as the instruction does.
+        "sshl" | "ushl" => {
+            let (Some((d, count, size)), Some((x, ..)), Some((y, ..))) = (
+                ops.first().and_then(vector),
+                ops.get(1).and_then(vector),
+                ops.get(2).and_then(vector),
+            ) else {
+                return b.unimplemented();
+            };
+            for n in 0..count {
+                let a = lane(x, n, size);
+                let c = lane(y, n, size);
+                let low = b.eval(Op::IntAnd, size, &[c, Varnode::constant(0xff, size)]);
+                let sign = b.eval(Op::IntAnd, size, &[c, Varnode::constant(0x80, size)]);
+                let neg = b.eval(Op::IntNotEqual, 1, &[sign, Varnode::constant(0, size)]);
+                let minus = b.eval(Op::IntNegate, size, &[c]);
+                let right = b.eval(Op::IntAnd, size, &[minus, Varnode::constant(0xff, size)]);
+                let l = b.eval(Op::IntLeft, size, &[a, low]);
+                let shr = if i.mnemonic == "sshl" {
+                    Op::IntSRight
+                } else {
+                    Op::IntRight
+                };
+                let r = b.eval(shr, size, &[a, right]);
+                let v = select(&mut b, neg, r, l, size);
+                b.emit(Op::Copy, Some(lane(d, n, size)), &[v]);
+            }
+            if count * size as u64 == 8 {
+                clear_above(&mut b, d, 8);
+            }
+            b.finish(true)
+        }
         "cmeq" | "cmgt" | "cmge" | "cmhi" | "cmhs" => {
             let (Some((d, count, size)), Some((x, ..)), Some((y, ..))) = (
                 ops.first().and_then(vector),
@@ -650,7 +684,7 @@ pub fn lift(mut b: Builder, i: &Insn) -> Lifted {
             }
             b.finish(true)
         }
-        "shl" | "ushr" | "sshr" | "sli" | "sri" => {
+        "shl" | "ushr" | "sshr" | "usra" | "ssra" | "sli" | "sri" => {
             let (Some((d, count, size)), Some((x, ..)), Some(Operand::Count(n))) = (
                 ops.first().and_then(vector),
                 ops.get(1).and_then(vector),
@@ -665,6 +699,16 @@ pub fn lift(mut b: Builder, i: &Insn) -> Lifted {
                     "shl" => b.eval(Op::IntLeft, size, &[a, amount]),
                     "ushr" => b.eval(Op::IntRight, size, &[a, amount]),
                     "sshr" => b.eval(Op::IntSRight, size, &[a, amount]),
+                    // shift right and accumulate into the destination lane
+                    "usra" | "ssra" => {
+                        let op = if i.mnemonic == "usra" {
+                            Op::IntRight
+                        } else {
+                            Op::IntSRight
+                        };
+                        let sh = b.eval(op, size, &[a, amount]);
+                        b.eval(Op::IntAdd, size, &[lane(d, k, size), sh])
+                    }
                     _ => return b.unimplemented(),
                 };
                 b.emit(Op::Copy, Some(lane(d, k, size)), &[r]);

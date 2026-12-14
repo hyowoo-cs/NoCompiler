@@ -1,7 +1,9 @@
 import NoCompiler.ISA.AArch64.Rel.SoundVecDot
+import NoCompiler.ISA.AArch64.Rel.SoundVecShift
 import NoCompiler.ISA.AArch64.Rel.SoundFp
 import NoCompiler.ISA.AArch64.Rel.SoundVecInterp
 import NoCompiler.ISA.AArch64.Rel.SoundVecAcross
+import NoCompiler.ISA.AArch64.Rel.SoundVecShl
 
 /-!
 Saturating and narrowing vector lanes (VecExec.lean, "Saturating and narrowing lanes"): each lane
@@ -432,28 +434,6 @@ def pairV (acc u : Bool) (e : Nat) (vd vn : BitVec 128) (i : Nat) : Int :=
   if acc then nV true (2 * e) vd i + (nV u e vn (2 * i) + nV u e vn (2 * i + 1))
   else nV u e vn (2 * i) + nV u e vn (2 * i + 1)
 
-theorem add_lmask_left {w : Nat} (hw : w < 128) (x y : BitVec 128) :
-    ((x &&& lmask w) + y) &&& lmask w = (x + y) &&& lmask w := by
-  apply BitVec.eq_of_toNat_eq
-  have hd : 2 ^ w ∣ 2 ^ 128 := Nat.pow_dvd_pow 2 (by omega)
-  simp only [BitVec.toNat_and, lmask_toNat hw, Nat.and_two_pow_sub_one_eq_mod, BitVec.toNat_add]
-  rw [Nat.mod_mod_of_dvd _ hd, Nat.mod_mod_of_dvd _ hd, Nat.mod_add_mod]
-
-theorem add_lmask_right {w : Nat} (hw : w < 128) (x y : BitVec 128) :
-    (x + (y &&& lmask w)) &&& lmask w = (x + y) &&& lmask w := by
-  apply BitVec.eq_of_toNat_eq
-  have hd : 2 ^ w ∣ 2 ^ 128 := Nat.pow_dvd_pow 2 (by omega)
-  simp only [BitVec.toNat_and, lmask_toNat hw, Nat.and_two_pow_sub_one_eq_mod, BitVec.toNat_add]
-  rw [Nat.mod_mod_of_dvd _ hd, Nat.mod_mod_of_dvd _ hd, Nat.add_mod_mod]
-
-/-- An accumulated lane: the sum masked is the integer sum's lane. -/
-theorem acc_lane {w : Nat} (hw : w < 128) (A : BitVec 128) (S : Int) :
-    (A + intToSimdLane w S) &&& ((1#128 <<< w) - 1#128) = intToSimdLane w (simdLaneUInt w A + S) := by
-  show (A + (BitVec.ofInt 128 S &&& lmask w)) &&& lmask w =
-    BitVec.ofInt 128 (Int.ofNat (A &&& lmask w).toNat + S) &&& lmask w
-  rw [add_lmask_right hw, BitVec.ofInt_add, Int.ofNat_eq_natCast, BitVec.ofInt_natCast, BitVec.ofNat_toNat,
-    BitVec.setWidth_eq, add_lmask_left hw]
-
 theorem eval_pairLong (q u : Bool) (size : BitVec 2) (opc : BitVec 5) (vd vn : BitVec 128)
     (hs : size ≠ 3#2) (ho : opc = 0b00010#5 ∨ opc = 0b00110#5) :
     evalSimdTwoRegMiscExt q u size opc vd vn =
@@ -666,6 +646,26 @@ theorem cov_vHalve (C : Ctx ld ρ σ s p) (q u : Bool) (size : BitVec 2) (rm opc
       ← getSimdLane_zext (okE_le he), ← getSimdLane_zext (okE_le he)]
   · cases hv
 
+theorem cov_vShlReg (C : Ctx ld ρ σ s p) (q u : Bool) (size : BitVec 2) (rm opc rn rd : BitVec 5)
+    {σ' : Side} (hv : vShlReg σ q u size rm opc rn rd = some σ') :
+    Cov ρ (exec (.simdThreeSame q u size rm opc rn rd) s) (.next { σ' with pc := some (p + 4) }) := by
+  unfold vShlReg at hv
+  split at hv
+  · rename_i h
+    obtain ⟨rfl, hs⟩ := h
+    cases hv
+    have he := okE_size size
+    have he3 : 8 <<< size.toNat = 8 ∨ 8 <<< size.toNat = 16 ∨ 8 <<< size.toNat = 32 := by
+      rcases bv2_cases size with rfl | rfl | rfl | rfl <;> first | exact absurd rfl hs | decide
+    rw [exec_shl q u size rm rn rd s hs]
+    apply cov_zip C rd he q
+    intro i hi _
+    rw [shlRegT_W, rdL_V C rn he hi, rdL_V C rm he hi, getSimdLane_zext (okE_le he),
+      getSimdLane_zext (okE_le he)]
+    exact shl_lane u he3 _ _ (laneN_lt _ (okE_le he) i) (laneN_lt _ (okE_le he) i)
+  · cases hv
+
+
 /-- The integer three-same operations (`vThreeSameAll`; the floating-point ones first,
     `cov_simdThreeSame`, SoundVecFp.lean). -/
 theorem cov_vThreeSameAll (C : Ctx ld ρ σ s p) (q u : Bool) (size : BitVec 2) (rm : BitVec 5)
@@ -684,7 +684,11 @@ theorem cov_vThreeSameAll (C : Ctx ld ρ σ s p) (q u : Bool) (size : BitVec 2) 
       · rename_i x hx
         cases hv
         exact cov_vSatSame C q u size rm opc rn rd hx
-      · exact cov_vHalve C q u size rm opc rn rd hv
+      · split at hv
+        · rename_i x hx
+          cases hv
+          exact cov_vHalve C q u size rm opc rn rd hx
+        · exact cov_vShlReg C q u size rm opc rn rd hv
   · trivial
 
 theorem bestT_fold (C : Ctx ld ρ σ s p) {op size : Nat} (ho : op < 32) (hs : size < 4) (isMin u : Bool)

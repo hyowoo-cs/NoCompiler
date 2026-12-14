@@ -149,6 +149,34 @@ theorem laneN_ushll {e shl : Nat} (he : okE e = true) (he32 : e ≤ 32) (hsh : s
   simp only [H]
   rw [half_lane he he32 q vn hi']
 
+theorem add_lmask_left {w : Nat} (hw : w < 128) (x y : BitVec 128) :
+    ((x &&& lmask w) + y) &&& lmask w = (x + y) &&& lmask w := by
+  apply BitVec.eq_of_toNat_eq
+  have hd : 2 ^ w ∣ 2 ^ 128 := Nat.pow_dvd_pow 2 (by omega)
+  simp only [BitVec.toNat_and, lmask_toNat hw, Nat.and_two_pow_sub_one_eq_mod, BitVec.toNat_add]
+  rw [Nat.mod_mod_of_dvd _ hd, Nat.mod_mod_of_dvd _ hd, Nat.mod_add_mod]
+
+theorem add_lmask_right {w : Nat} (hw : w < 128) (x y : BitVec 128) :
+    (x + (y &&& lmask w)) &&& lmask w = (x + y) &&& lmask w := by
+  apply BitVec.eq_of_toNat_eq
+  have hd : 2 ^ w ∣ 2 ^ 128 := Nat.pow_dvd_pow 2 (by omega)
+  simp only [BitVec.toNat_and, lmask_toNat hw, Nat.and_two_pow_sub_one_eq_mod, BitVec.toNat_add]
+  rw [Nat.mod_mod_of_dvd _ hd, Nat.mod_mod_of_dvd _ hd, Nat.add_mod_mod]
+
+/-- An accumulated lane: the sum masked is the integer sum's lane. -/
+theorem acc_lane {w : Nat} (hw : w < 128) (A : BitVec 128) (S : Int) :
+    (A + intToSimdLane w S) &&& ((1#128 <<< w) - 1#128) = intToSimdLane w (simdLaneUInt w A + S) := by
+  show (A + (BitVec.ofInt 128 S &&& lmask w)) &&& lmask w =
+    BitVec.ofInt 128 (Int.ofNat (A &&& lmask w).toNat + S) &&& lmask w
+  rw [add_lmask_right hw, BitVec.ofInt_add, Int.ofNat_eq_natCast, BitVec.ofInt_natCast, BitVec.ofNat_toNat,
+    BitVec.setWidth_eq, add_lmask_left hw]
+
+theorem acc_mod {w : Nat} (hw : w < 128) (A : BitVec 128) (S : Int) :
+    (A + intToSimdLane w S).toNat % 2 ^ w = (intToSimdLane w (simdLaneUInt w A + S)).toNat % 2 ^ w := by
+  rw [← acc_lane hw]
+  show _ = ((A + intToSimdLane w S) &&& lmask w).toNat % 2 ^ w
+  rw [BitVec.toNat_and, lmask_toNat hw, Nat.and_two_pow_sub_one_eq_mod, Nat.mod_mod]
+
 section
 variable {ld : LdOp → Tm → Tm → Tm} {ρ : Env} {σ : Side} {s : Arm64.State} {p : Word}
 
@@ -367,6 +395,55 @@ theorem cov_vImmShift (C : Ctx ld ρ σ s p) (q op : Bool) (immh : BitVec 4) (im
       (rdL σ rn.toNat (shE immh immb) (i + if q then 64 / shE immh immb else 0))
     rw [rdL_V C rn he hio, ← hhalf, ← simdLaneSInt_lane he] at h1
     exact h1
+  split at hv
+  · -- usra / ssra
+    rename_i _ _ _ _ _ c; obtain ⟨rfl, c⟩ := c
+    simp only [Option.some.injEq] at hv; subst hv
+    have cc : (!(immh.getLsbD 3 && !q)) = true := by cases q <;> simp_all
+    change Cov ρ (if (!op && 0b00010#5 == 0b01010#5 && !(immh.getLsbD 3 && !q)) = true then _ else
+      if (op && 0b00010#5 == 0b10100#5 && !immh.getLsbD 3) = true then _ else
+      if (op && 0b00010#5 == 0#5 && !(immh.getLsbD 3 && !q)) = true then _ else
+      if (op && (0b00010#5 == 0b01000#5 || 0b00010#5 == 0b01010#5) && !(immh.getLsbD 3 && !q)) = true then _ else
+      applySimdSatResult s rd (evalSimdImmShiftNonZeroExt q op immh immb 0b00010#5 (s.readVReg128 rd)
+        (s.readVReg128 rn)) (evalSimdImmShiftNonZeroExtSatFlags q op immh immb 0b00010#5 (s.readVReg128 rn))) _
+    rw [if_neg (by simp), if_neg (by simp), if_neg (by simp), if_neg (by simp)]
+    have hext : evalSimdImmShiftNonZeroExt q op immh immb 0b00010#5 (s.readVReg128 rd) (s.readVReg128 rn) =
+        .ok (zipSimdLanes q (shE immh immb) (s.readVReg128 rn) (s.readVReg128 rd) fun lane acc =>
+          acc + intToSimdLane (shE immh immb) (aslRShr
+            (if op then simdLaneUInt (shE immh immb) lane else simdLaneSInt (shE immh immb) lane)
+            (2 * shE immh immb - (immh ++ immb).toNat) false)) := by
+      unfold evalSimdImmShiftNonZeroExt
+      rw [if_pos (by simp only [cc, beq_self_eq_true, Bool.or_true, Bool.true_or, Bool.true_and,
+        Bool.and_true])]
+      rfl
+    have hfl : evalSimdImmShiftNonZeroExtSatFlags q op immh immb 0b00010#5 (s.readVReg128 rn) = none := by
+      unfold evalSimdImmShiftNonZeroExtSatFlags; simp
+    simp only [applySimdSatResult, hext, hfl]
+    apply cov_zip C rd he q
+    intro i hi _
+    have hlt128 : shE immh immb < 128 := by have := okE_le he; omega
+    rw [acc_mod hlt128]
+    apply iarg_mskT (okE_le he)
+    refine (iarg_rop (okE_le he) ?_ ?_).1
+    · rw [simdLaneUInt_lane he]
+      exact iarg_zx (by rw [rdL_V C rd he hi])
+    · unfold aslRShr
+      cases op
+      · simp only [Bool.false_eq_true, if_false]
+        rw [if_neg (by simp; omega)]
+        have h1 := iarg_srai (ρ := ρ) (okE_le he) (sxT (shE immh immb) (rdL σ rn.toNat (shE immh immb) i))
+          (2 * shE immh immb - (immh ++ immb).toNat)
+        rw [sxT_W ρ he, BitVec.toInt_signExtend_of_le (okE_le he), rdL_V C rn he hi] at h1
+        rw [simdLaneSInt_lane he]
+        simpa [Nat.shiftLeft_eq] using h1
+      · simp only [if_true]
+        rw [if_neg (by simp; omega)]
+        rw [simdLaneUInt_lane he]
+        simp only [Bool.false_eq_true, ↓reduceIte, Nat.shiftLeft_eq, Nat.one_mul,
+          Int.ofNat_eq_natCast, ← Int.natCast_ediv]
+        have hlt := laneN_lt (s.readVReg128 rn) (okE_le he) i
+        exact iarg_zx (by rw [W_nfSh, evalSh, BitVec.toNat_ushiftRight, rdL_V C rn he hi,
+          Nat.shiftRight_eq_div_pow])
   · cases hv
 
 end

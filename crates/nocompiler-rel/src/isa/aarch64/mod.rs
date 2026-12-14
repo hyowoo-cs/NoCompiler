@@ -1098,12 +1098,13 @@ pub fn general(
         };
         format!(
             "let X0 : Cert := {gv}\n  let X0 := ({prepare}) X0\n  \
-             let log ← NoCompiler.ISA.RV64.Rel.GoalLog.new\n  \
+             {watch}\n  \
              {observe}\n  \
              let ok0 := {chk}\n  \
              let X := if ok0 && {k} then ISA.AArch64.Rel.withTable codeL DL eL codeR DR eR X0 else X0\n  \
              let ok := ok0",
-            k = o.kernel
+            k = o.kernel,
+            watch = goal_watch(o, l, r)
         )
     } else if let Some(cert) = if rust && !typed(l, r) {
         crate::search::ported_search(
@@ -1251,7 +1252,8 @@ pub fn general(
     });
     let logged = o.cert.is_some() && !stage1_nocheck(o) && blocks.is_empty();
     let goal_check = if observed(o, l, r, &blocks) && o.cert.is_some() {
-        "if !ok then
+        "stop.set true
+  if !ok then
     if let some e ← log.last.get then IO.println s!\"REL goal {NoCompiler.ISA.RV64.Rel.litsLean e}\""
             .to_string()
     } else if goal_mode {
@@ -1261,21 +1263,17 @@ pub fn general(
   if !ok then
     if let some e ← log.last.get then IO.println s!\"REL goal {{NoCompiler.ISA.RV64.Rel.litsLean e}}\""
         )
+    } else if o.cert.is_some() {
+        // the certificate's preparation started the watcher (`goal_watch`)
+        "stop.set true".to_string()
     } else {
         "pure ()".to_string()
     };
-    // the log and (`--goal-secs`, default 60; 0: off) the watcher printing each goal still
-    // undecided after that many seconds (`REL slow`)
-    let goal_secs = o.goal_secs.unwrap_or(60);
-    let goal_log = if !goal_mode {
+    // the log and the watcher (`goal_watch`); with a certificate its preparation declares them
+    let goal_log = if !goal_mode || o.cert.is_some() {
         "pure ()".to_string()
-    } else if goal_secs == 0 {
-        "let log ← NoCompiler.ISA.RV64.Rel.GoalLog.new\n  let stop ← IO.mkRef false".to_string()
     } else {
-        format!(
-            "let log ← NoCompiler.ISA.RV64.Rel.GoalLog.new\n  let stop ← IO.mkRef false\n  \
-             let _ ← IO.asTask (NoCompiler.ISA.RV64.Rel.watchGoals log {goal_secs} stop) .dedicated"
-        )
+        goal_watch(o, l, r)
     };
     // the private frame for `explainS`
     let fr = frame.map_or("none".to_string(), |f| format!("(some {f})"));
@@ -1358,7 +1356,13 @@ end RelCheck
                         continue;
                     }
                     let name = format!("slow_{}", goals.len() + slow.len() + 1);
-                    let proof = auto_goal(&name, lits, o.kernel, tmp)?;
+                    let proof = if goals.len() + slow.len() >= SLOW_TRY {
+                        crate::checker::general::GoalProof::Open(vec![format!(
+                            "tactics not tried (past the first {SLOW_TRY} goals)"
+                        )])
+                    } else {
+                        auto_goal(&name, lits, o.kernel, tmp)?
+                    };
                     slow.push(GoalItem {
                         name,
                         lits: lits.to_string(),
@@ -1406,7 +1410,13 @@ end RelCheck
                     continue;
                 }
                 let name = format!("slow_{}", goals.len() + 1);
-                let proof = auto_goal(&name, lits, o.kernel, tmp)?;
+                let proof = if goals.len() >= SLOW_TRY {
+                    crate::checker::general::GoalProof::Open(vec![format!(
+                        "tactics not tried (past the first {SLOW_TRY} goals)"
+                    )])
+                } else {
+                    auto_goal(&name, lits, o.kernel, tmp)?
+                };
                 goals.push(GoalItem {
                     name,
                     lits: lits.to_string(),
@@ -1594,6 +1604,25 @@ fn load_goals_a64(o: &Opts, goal_mode: bool, tmp: &Path) -> Result<Vec<GoalItem>
         return Err("--lemmas on AArch64: goals need an untyped pair in native mode".into());
     }
     load_goals(o, tmp)
+}
+
+/// The slow goals (`--goal-secs`) the tactics are tried on; the others are left open for hand
+/// proofs (a low `--goal-secs` finds many).
+const SLOW_TRY: usize = 20;
+
+/// The goal log and its stop flag, and (`--goal-secs`, default 60; 0: off) the watcher printing
+/// each goal still undecided after that many seconds (`REL slow`); the watcher only where the
+/// goals are logged (untyped, native), whose check sets the flag.
+fn goal_watch(o: &Opts, l: &Side, r: &Side) -> String {
+    let secs = o.goal_secs.unwrap_or(60);
+    if typed(l, r) || o.kernel || secs == 0 {
+        "let log ← NoCompiler.ISA.RV64.Rel.GoalLog.new\n  let stop ← IO.mkRef false".to_string()
+    } else {
+        format!(
+            "let log ← NoCompiler.ISA.RV64.Rel.GoalLog.new\n  let stop ← IO.mkRef false\n  \
+             let _ ← IO.asTask (NoCompiler.ISA.RV64.Rel.watchGoals log {secs} stop) .dedicated"
+        )
+    }
 }
 
 /// A given certificate on an untyped pair in native mode, without reorder blocks: Stage 1 runs

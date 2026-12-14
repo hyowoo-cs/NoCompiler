@@ -50,5 +50,5 @@ fn simd_lifts_agree_with_qemu() {
         assert_eq!(got, expect, "{name} on {}", f[2]);
         cases += 1;
     }
-    assert_eq!(cases, 276);
+    assert_eq!(cases, 342);
 }

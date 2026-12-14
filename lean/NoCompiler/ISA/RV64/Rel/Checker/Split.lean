@@ -21,13 +21,13 @@ open NoCompiler.Rel
     `nocompiler.split` evaluates it to choose between one kernel check and `eqUnder_of_ite`. -/
 def eqUnderDirect (dec : Path → Tm → Option Bool) (P : Path) (a b : Tm) : Bool :=
   norm a == norm b ||
-    let a' := norm (simpP dec P a)
-    let b' := norm (simpP dec P b)
+    let a' := normB (norm (simpP dec P (litsP P a)))
+    let b' := normB (norm (simpP dec P (litsP P b)))
     a' == b' || dec P (norm (.br .beq a' b')) == some true
 
 /-- The condition `eqUnder` splits on. -/
 def eqUnderCond (dec : Path → Tm → Option Bool) (P : Path) (a b : Tm) : Option Tm :=
-  splitCond (norm (simpP dec P a)) (norm (simpP dec P b))
+  splitCond (normB (norm (simpP dec P (litsP P a)))) (normB (norm (simpP dec P (litsP P b))))
 
 /-- `eqUnder` at an `ite`: both sides of its condition. -/
 theorem eqUnder_of_ite {dec : Path → Tm → Option Bool} {n : Nat} {P : Path} {a b c : Tm}

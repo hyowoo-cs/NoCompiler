@@ -58,7 +58,7 @@ fn frame_wr(insn: &Insn, s: &Side) -> Option<(P, u64)> {
     if !insn.mnemonic.starts_with("str") || insn.mnemonic.starts_with("strex") {
         return None;
     }
-    let m = insn.operands().into_iter().find_map(|o| match o {
+    let m = insn.operands().iter().find_map(|o| match o {
         Operand::Mem(m) => Some(m),
         _ => None,
     })?;

@@ -499,11 +499,15 @@ theorem explore_sound {I : Isa Img DomT} (hI : Sym M I) (K : Cfg Img DomT)
           exact ⟨o, ho, hp, v, k, hv, hrunv, by omega, h4.trans pathToEnd⟩
         have hP' : (I.memFacts σ.mem ++ P).Holds ρ := fun q hq =>
           (List.mem_append.1 hq).elim (hI.memFacts_sound ρ σ s hr q) (hP q)
-        have hcov := hI.sound K.c (K.ldf (I.memFacts σ.mem ++ P)) ρ σ s _ pc
-          (fun op m a => hld ρ _ op m a hP') hr hpc
+        have hcov := hI.sound K.c (ldT K (I.memFacts σ.mem ++ P)) ρ σ s _ pc
+          (fun op m a => by
+            unfold ldT
+            cases ht : tableLd K.dec (I.memFacts σ.mem ++ P) op m a with
+            | none => exact hld ρ _ op m a hP'
+            | some t => exact tableLd_eval hdec hP' ht) hr hpc
           hra hu hst
         revert hcov h
-        generalize I.sym K.c (K.ldf (I.memFacts σ.mem ++ P)) pc σ = R
+        generalize I.sym K.c (ldT K (I.memFacts σ.mem ++ P)) pc σ = R
         intro h hcov
         cases R with
         | stuck => cases h

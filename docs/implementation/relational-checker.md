@@ -219,6 +219,11 @@ the table is in a read-only page, so a write to it faults. The explorer adds the
 current memory term to the path that its loads are resolved under (`Isa.memFacts`, Gen). A table
 therefore stays readable after stores through unknown pointers and after calls.
 
+With `frame F` (a private frame, Rel/Checker/Gen/Frame.lean), the self semantics' steps also keep
+it (`frameOk`): a load or store through a base other than sp misses `[sp, sp + F)`. In each nested
+run, sp is that run's own. A function that writes through object pointers (reference counts) and
+then returns through its saved x30 needs this.
+
 References: `checkWithS_sound` (Rel/Checker/Gen/SameCall.lean), `checkS_sound`
 (ISA/AArch64/Rel/SelfCall.lean); examples `self-call` / `self-call-wrong` in examples/samecall/check.sh.
 

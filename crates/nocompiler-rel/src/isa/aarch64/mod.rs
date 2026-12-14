@@ -140,7 +140,7 @@ fn code_def(name: &str, s: &Side) -> String {
 
 fn header(l: &Side, r: &Side) -> String {
     let mut h = String::from(
-        "import NoCompiler.ISA.AArch64.Rel.Infer\nimport NoCompiler.ISA.AArch64.Rel.Hand\nimport NoCompiler.ISA.AArch64.Rel.Frame\nimport NoCompiler.ISA.AArch64.Rel.SigPre\nimport NoCompiler.ISA.AArch64.Rel.DagRun\nimport NoCompiler.ISA.AArch64.Rel.SameCall\nimport NoCompiler.ISA.AArch64.Rel.SelfCall\nimport NoCompiler.ISA.AArch64.Typed.Checker.Soundness\nimport NoCompiler.Tactic\n",
+        "import NoCompiler.ISA.AArch64.Rel.Infer\nimport NoCompiler.ISA.AArch64.Rel.Hand\nimport NoCompiler.ISA.AArch64.Rel.Frame\nimport NoCompiler.ISA.AArch64.Rel.SigPre\nimport NoCompiler.ISA.AArch64.Rel.DagRun\nimport NoCompiler.ISA.AArch64.Rel.SameCall\nimport NoCompiler.ISA.AArch64.Rel.SelfCall\nimport NoCompiler.ISA.AArch64.Rel.SelfExplain\nimport NoCompiler.ISA.AArch64.Typed.Checker.Soundness\nimport NoCompiler.Tactic\n",
     );
     h += "set_option maxRecDepth 200000\nset_option maxHeartbeats 0\n";
     if typed(l, r) {
@@ -1068,6 +1068,8 @@ pub fn general(
              let _ ← IO.asTask (NoCompiler.ISA.RV64.Rel.watchGoals log {goal_secs} stop) .dedicated"
         )
     };
+    // the private frame for `explainS`
+    let fr = frame.map_or("none".to_string(), |f| format!("(some {f})"));
     let mut head = mk_head(&goals)?;
     let mut in_head = goals.len();
     let mut round = 0u32;
@@ -1090,7 +1092,8 @@ pub fn general(
   -- the reasons, with the full decider; under `nosearch` with the check's own (no search, the
   -- goals assumed)
   if !ok then
-    let ex := if X.search then ISA.AArch64.Rel.explain codeL DL eL codeR DR eR X
+    let ex := if !X.self.isEmpty then ISA.AArch64.Rel.explainS {fr} codeL DL eL codeR DR eR X
+      else if X.search then ISA.AArch64.Rel.explain codeL DL eL codeR DR eR X
       else ISA.AArch64.Rel.explainWith (decH hand (refutesT X.table X.search)) codeL DL eL codeR DR eR X
     for l in ex do IO.println s!\"REL why {{l}}\"
 end RelCheck

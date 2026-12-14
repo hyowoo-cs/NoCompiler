@@ -81,13 +81,21 @@ def dropFrame (s : Tm) (F : Nat) : Tm → Tm
   | .st w m b v => if inFrameT s F b w then dropFrame s F m else .st w (dropFrame s F m) b v
   | m => m
 
+/-- The shape of a resolved table read (`tableIte`). -/
+def isTabIte : Tm → Bool
+  | .ite (.br .beq _ (.lit _)) (.lit _) _ => true
+  | _ => false
+
 /-- The load simplifier for a step whose access is `[a, a + w)`: a load inside it reads the
     memory without the frame's stores. -/
 def ldFrame (ld : LdOp → Tm → Tm → Tm) (s a : Tm) (w F : Nat) : LdOp → Tm → Tm → Tm :=
   fun op m x =>
     match ((lin x).sub (lin a)).const? with
     | some j =>
-      if j.toNat + op.width ≤ w ∧ w < 2 ^ 64 ∧ F < 2 ^ 64 then ld op (dropFrame s F m) x
+      if j.toNat + op.width ≤ w ∧ w < 2 ^ 64 ∧ F < 2 ^ 64 then
+        -- a table read the path gives on the memory as it is (read-only facts) stays
+        let r := ld op m x
+        if isTabIte r then r else ld op (dropFrame s F m) x
       else ld op m x
     | none => ld op m x
 
@@ -152,6 +160,9 @@ theorem ldFrame_ok {ld : LdOp → Tm → Tm → Tm} {ρ : Env} {s a : Tm} {w F :
     split
     · rename_i hc
       obtain ⟨hjw, hw, hF⟩ := hc
+      simp only
+      split
+      · exact hld op m x
       rw [hld]
       have hx := lin_dist (ρ := ρ) hj
       simp only [Tm.eval, Tm.eval_M, Tm.eval_W]

@@ -51,8 +51,9 @@ def leOf (b : ByteArray) (i n : Nat) : Nat :=
 termination_by n
 
 /-- Files above this size are embedded as one number (`ofLE`) rather than a byte-array literal, whose
-elaboration takes memory per byte (an 8 MB shared library does not fit in 16 GB). -/
-def elfFileLiteralMax : Nat := 1 <<< 20
+elaboration takes memory per byte (an 8 MB shared library does not fit in 16 GB; a 200 KB Cortex-M
+firmware already took more than 10 GB). -/
+def elfFileLiteralMax : Nat := 1 <<< 16
 
 /-- The bytes of an ELF file, read during elaboration (the kernel then checks the literal). The path
 resolves as in `NoCompiler.Deployment.ELF.resolveFilePath` (absolute; `repo:PATH` from the repository

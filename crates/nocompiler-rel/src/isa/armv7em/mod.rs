@@ -522,12 +522,19 @@ pub fn general(
                IO.println s!\"REL cert {{X.toLean}}\"\n  \
                IO.println \"REL end\"\n  \
                if !ok then\n    \
-                 for l in ISA.Armv7EM.Rel.explain prof codeL DL eL codeR DR eR X do IO.println s!\"REL why {{l}}\"\n\
+                 for l in {explain} do IO.println s!\"REL why {{l}}\"\n\
              end RelCheck\n",
             if o.kernel {
                 "ISA.Armv7EM.Rel.checkV prof codeL DL eL codeR DR eR X"
             } else {
                 "true"
+            },
+            // the reasons on the checker's ISA (with the frame's facts and the entry facts)
+            explain = match frame {
+                Some(f) => format!(
+                    "ISA.Armv7EM.Rel.explainWith ((ISA.Armv7EM.Rel.isa prof).framed ISA.Armv7EM.Rel.frameWrT {f}) codeL DL eL codeR DR eR (ISA.Armv7EM.Rel.withEntry X)"
+                ),
+                None => "ISA.Armv7EM.Rel.explain prof codeL DL eL codeR DR eR X".into(),
             },
         );
         let f1 = tmp.join("Stage1.lean");

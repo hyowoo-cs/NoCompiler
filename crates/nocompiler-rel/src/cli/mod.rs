@@ -603,7 +603,6 @@ pub(crate) fn validate_prove_inputs(o: &equivalence::Opts, target: Target) -> Re
             ),
             (!o.sext.is_empty(), "--sext"),
             (!o.range.is_empty(), "--range"),
-            (o.lemmas.is_some(), "--lemmas"),
             (o.paths, "--paths"),
             (o.no_cap, "--no-cap"),
             (o.entry_zone != 0, "--entry-zone"),

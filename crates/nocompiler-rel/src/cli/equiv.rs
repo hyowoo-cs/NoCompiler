@@ -123,6 +123,10 @@ pub struct EquivArgs {
     /// Write proof artifacts under DIR.
     #[arg(long, value_name = "DIR")]
     keep: Option<String>,
+    /// Append the report (with `run`: the stages' wall times, the exit reason) to FILE as one
+    /// JSON line.
+    #[arg(long, value_name = "FILE.jsonl")]
+    log: Option<String>,
     /// Certificate proposer (default: Rust, with Lean as the fallback when no Rust certificate
     /// checks; `rust`: no fallback; `lean`: the Lean proposer only).
     #[arg(long, value_enum)]
@@ -381,7 +385,11 @@ impl EquivArgs {
             Ok(r) => r,
             Err(e) => return usage(e),
         };
+        let _ = crate::equivalence::observe::START.set(std::time::Instant::now());
         self.settings();
+        if let Some(f) = &self.log {
+            let _ = crate::equivalence::observe::LOG.set(f.clone());
+        }
         match route {
             Route::Functions => self.run_functions(mode),
             Route::Replacement { left, right } => {
@@ -532,6 +540,7 @@ impl EquivArgs {
         // What the statement is about (docs/reference/cli.md, "Equivalence scopes").
         report.insert("scope".into(), json!(Scope::Function.as_str()));
         report.insert("property".into(), json!(Property::Equivalence.as_str()));
+        crate::equivalence::observe::finish(&mut report, code);
         println!("{}", Value::Object(report));
         ExitCode::from(code)
     }

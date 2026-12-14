@@ -164,6 +164,35 @@ condition is decided again with the path's equalities substituted.
 References: `jumpCases_sound` (Rel/Symbolic/Jump.lean), `jumpRes_sound` (AArch64), `decArithWith`; examples
 `a64-switch_{l,r,wrong}` in examples/deployment/check.sh.
 
+### 3.5b Calls of an unchanged function (`same`, `frame`)
+
+`same ADDR` lists a callee that both sides call unchanged. The checker does not execute it:
+
+- An explored path ends at a listed entry, as it does at an exit.
+- Two ends at the same listed entry need these to agree on both sides: every register but `x30`, and
+  the memory. Both return addresses must also be literals.
+- Exploration then continues from the two return addresses with fresh variables. Registers other
+  than `x30` get a shared variable on both sides; `x30`, the flags and the vector registers get each
+  side's own variable; the memory gets a fresh memory variable.
+- `frame RET K` names a call site by its return address. A call returning there also keeps the
+  callee-saved registers (x19–x29, sp) and the caller's frame `[sp, sp + K)` as they were before the
+  call. That is how a caller that saves `x29`/`x30` before the call can return afterwards.
+
+The theorem is stated for every callee transformer `T` of the class `CallT X.same X.frames`, as a hypothesis:
+`∀ T, CallT cert.same cert.frames T → PartialEquivC cert.same T …`. The class requires:
+
+- A call is one step that returns to `x30`.
+- The registers other than `x30` and the memory after the call are a function of the registers
+  other than `x30` and the memory before it (the same function on both sides).
+- At a named call site, the callee keeps x19–x29, sp and `[sp, sp + K)` (`CallT.frame`).
+
+The report lists these as hypotheses (`sameCallee`, `frame@RET`). That the deployed callee is such a
+`T` is not checked: it holds when its bytes are the same in both files, it follows AAPCS64, and it
+does not write the caller's frame.
+
+References: `checkWithC_sound` (Rel/Checker/Gen/SameCall.lean), `checkC_sound`
+(ISA/AArch64/Rel/SameCall.lean); examples/samecall/check.sh.
+
 ### 3.6 Partial and total equivalence
 
 The path checker proves partial equivalence: if both sides finish, they agree.
@@ -665,3 +694,44 @@ link register, stack and link alignment.
 
 `checkedCallReturn` runs the callee proof under the loans alone, and resumes the caller at the checked return
 address (`reach_of_call` per ISA).
+
+## 11. Observing a check
+
+Untrusted, for reporting only: nothing here feeds a proof (Stage 2 checks the certificate).
+
+- **The run log.** Every report has `run`: the total wall time, each stage's (`stage 1`, `stage 1
+  check`, `stage 2`, `rust inference`, …, with `at` naming the nested report of an in-place
+  function), the exit reason (`proved`, `rejected at stage 1`, `timeout at stage 1`, `not proved at
+  stage 2 (…)`) and the certificate's size. `--log FILE.jsonl` appends the report as one line.
+- **The first failure as data.** `Gen.checkWithR` (`Checker/Gen/Reason.lean`) runs `checkWith`'s
+  checks in the same order and returns the first failing obligation (segment, the two path ends,
+  what failed, the terms compared, the path's conditions); `checkWithR_isNone`: it is `none`
+  exactly when `checkWith` accepts. The report's `first_failure` is that object, `why` its text.
+- **The check's numbers.** `Gen.Obs.checkStatsR` (`Checker/Gen/Observe.lean`) is `checkWithR`'s
+  traversal timed per segment (left and right exploration, pair checks, path counts, decisions),
+  with a decider wrapper counting and timing every decision, the refutation tier (table, search)
+  apart, the undecided ones, and the slowest ten with their paths: `stage1_stats` in the report.
+
+With a given certificate in native mode, Stage 1 runs this traversal once and prints both:
+AArch64 (untyped, no reorder blocks) and Thumb-2 with `checkStatsR`, RV64 with `checkStatsZ`
+(`checkWithZoneChecks`: the zone's right entry, the unary facts at cuts). A cut whose address is not
+an instruction of its side (a mistyped address, a label read as a number, a function whose
+`.size` is missing) is a `cert-error` before Stage 1, with the side's extent: the explorer would
+otherwise never meet the cut and unroll the loop to its fuel.
+
+With `REL_CERT_EXPLAIN=1` the Rust port's explain runs too, and its decider reports in the same
+schema (`rust_explain.decider`: decisions, refutations, Presburger, memo hits, the slowest ten
+queries); `divergence` names what differs when it and Lean's Stage 1 disagree (the verdict, or the
+first failing segment). `explain` (the re-exploration that names every failing register) runs only
+with `REL_EXPLAIN_FULL=1`. Example: `examples/equivalence/a64/obs_sum.rel` is rejected with its
+reason (cut, register x2, `s + ld(…)` vs `s − ld(…)`) in about 3 s.
+
+**Why Stage 1 was so much slower than Stage 2.** The library is precompiled (`precompileModules`):
+Stage 1's `#eval` calls the checker natively, as Stage 2's `native_decide` does. On nav2's
+`updateWithMax_hoist` (in place) Stage 1's check takes 0.27 s (120 decisions, 94 % of the decider's
+time in the refutation tier) and Stage 2 1.8 s with its compilation. The slow Stage 1 runs came
+from repeated work around the check: Stage 1 ran `check`, on a rejection the logged check again,
+`pathCount` (a third exploration) and `explain`, which re-explores every segment and runs
+`eqUnder` (every split) on each failing register. gdb samples on CMSIS-NN dw3x3 had all of the
+>30 min in `explain`'s `eqUnder → simpP → decArith`, while the compiled check rejects in 70 s
+(mat_mult: 3.6 s against >30 min). Observed Stage 1 runs one traversal and no `explain`.

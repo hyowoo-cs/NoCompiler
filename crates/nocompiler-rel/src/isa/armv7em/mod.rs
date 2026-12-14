@@ -114,6 +114,7 @@ fn code_def(name: &str, s: &Side) -> String {
 fn header(l: &Side, r: &Side) -> String {
     format!(
         "import NoCompiler.ISA.Armv7EM.Rel.Infer\n\
+         import NoCompiler.Rel.Checker.Gen.Observe\n\
          import NoCompiler.ISA.Armv7EM.Rel.Frame\n\
          import NoCompiler.Tactic\n\
          set_option maxRecDepth 200000\n\
@@ -316,6 +317,13 @@ pub fn general(
                 }
             }
         };
+        // a cut at an address that is not an instruction: never reached (fast `cert-error`)
+        let bad = crate::search::misplaced_cuts(search::Thumb::new, l, r, &gv);
+        if !bad.is_empty() {
+            res.insert("verdict".into(), json!("cert-error"));
+            res.insert("error".into(), json!(bad.join("; ")));
+            return Ok(2);
+        }
         crate::isa::aarch64::search::FRAME
             .store(frame.unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
         // `REL_CERT_EXPLAIN=1`: the Rust port's check of the given certificate, with its reasons
@@ -353,30 +361,37 @@ pub fn general(
         // in the interpreter, slow on a loop with many paths)
         // native mode: the check with the goals proved by hand (`hand`, `--lemmas`), each
         // decision logged (the goal a rejection leaves open, those undecided after `--goal-secs`)
-        let logged = |x: &str| {
-            format!(
-                "NoCompiler.Rel.Gen.checkWith {isa} (NoCompiler.ISA.RV64.Rel.logDec log (decH hand (refutesT ({x}).table ({x}).search))) ISA.Armv7EM.Rel.keepRegs codeL DL (eL.zeroExtend 64) codeR DR (eR.zeroExtend 64) ({x})",
-                isa = match frame {
-                    Some(f) =>
-                        format!("((ISA.Armv7EM.Rel.isa prof).framed ISA.Armv7EM.Rel.frameWrT {f})"),
-                    None => "(ISA.Armv7EM.Rel.isa prof)".into(),
-                }
-            )
-        };
         let chk = if !o.kernel && std::env::var_os("REL_STAGE1_NOCHECK").is_some() {
             "true".to_string()
         } else if o.kernel {
             "ISA.Armv7EM.Rel.check prof codeL DL eL codeR DR eR X0".into()
         } else if frame.is_some() {
-            format!(
-                "(decide (X0.zone < 2 ^ 32) && {})",
-                logged("ISA.Armv7EM.Rel.withEntry X0")
-            )
+            "(decide (X0.zone < 2 ^ 32) && why0.isNone)".to_string()
         } else {
-            logged("X0")
+            "why0.isNone".to_string()
+        };
+        // native mode: `logged`'s check as one timed traversal (`Obs.checkStatsR`), its numbers
+        // and its first failure printed (`REL stats`, `REL fail`)
+        let observe = if o.kernel || std::env::var_os("REL_STAGE1_NOCHECK").is_some() {
+            "let why0 : Option NoCompiler.Rel.Gen.Fail := none".to_string()
+        } else {
+            let (isa, x) = match frame {
+                Some(f) => (
+                    format!("((ISA.Armv7EM.Rel.isa prof).framed ISA.Armv7EM.Rel.frameWrT {f})"),
+                    "(ISA.Armv7EM.Rel.withEntry X0)",
+                ),
+                None => ("(ISA.Armv7EM.Rel.isa prof)".to_string(), "X0"),
+            };
+            format!(
+                "let S ← NoCompiler.Rel.Gen.Obs.Stats.new\n  \
+                 let t0 ← IO.monoNanosNow\n  \
+                 let (segs, why0) ← NoCompiler.Rel.Gen.Obs.checkStatsR {isa} (NoCompiler.Rel.Gen.Obs.statDec S (NoCompiler.ISA.RV64.Rel.logDec log (decH hand (NoCompiler.Rel.Gen.Obs.statRef S (refutesT ({x}).table ({x}).search))))) S ISA.Armv7EM.Rel.keepRegs codeL DL (eL.zeroExtend 64) codeR DR (eR.zeroExtend 64) {x}\n  \
+                 NoCompiler.Rel.Gen.Obs.report S segs why0 ((← IO.monoNanosNow) - t0)"
+            )
         };
         format!(
             "let X0 : Cert := {gv}\n  let X0 := ({prepare}) X0\n  \
+             {observe}\n  \
              let ok0 := {chk}\n  \
              let X := if ok0 && {k} then ISA.Armv7EM.Rel.withTable prof codeL DL eL codeR DR eR X0 else X0\n  \
              let ok := ok0",
@@ -545,7 +560,7 @@ pub fn general(
                IO.println s!\"REL verdict {{ok && {}}}\"\n  \
                IO.println s!\"REL cert {{X.toLean}}\"\n  \
                IO.println \"REL end\"\n  \
-               if !ok then\n    \
+               if !ok && {explain_on} then\n    \
                  for l in {explain} do IO.println s!\"REL why {{l}}\"\n\
              end RelCheck\n",
             if o.kernel {
@@ -553,6 +568,10 @@ pub fn general(
             } else {
                 "true"
             },
+            // the full re-exploration of the reasons: only without the first failure as data (a
+            // given certificate in native mode prints it), or on request (`REL_EXPLAIN_FULL=1`)
+            explain_on =
+                o.kernel || o.cert.is_none() || std::env::var_os("REL_EXPLAIN_FULL").is_some(),
             // the reasons on the checker's ISA (with the frame's facts and the entry facts)
             explain = match frame {
                 Some(f) => format!(
@@ -710,12 +729,18 @@ pub fn general(
         json!(if ok { "accept" } else { "reject" }),
     );
     res.insert("nodes".into(), json!(cert.matches("pcL :=").count()));
-    let why: Vec<String> = lr
+    let mut why: Vec<String> = lr
         .out
         .lines()
         .filter_map(|x| x.strip_prefix("REL why "))
         .map(|w| crate::certificate::explain_text(nocompiler_typed::target::Target::Thumb, w))
         .collect();
+    crate::equivalence::observe::stage1(
+        &lr.out,
+        res,
+        &mut why,
+        nocompiler_typed::target::Target::Thumb,
+    );
     res.insert("why".into(), json!(why));
     let cert_lean = tmp.join("cert.lean");
     std::fs::write(&cert_lean, format!("{cert}\n")).map_err(|e| e.to_string())?;

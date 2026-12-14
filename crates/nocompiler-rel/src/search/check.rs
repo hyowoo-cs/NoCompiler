@@ -1148,7 +1148,10 @@ impl Pair<'_> {
             let nm = if i == usize::MAX {
                 "entry".to_string()
             } else {
-                format!("cut {}", i)
+                // (named by its left address, as Lean's `checkWithR`)
+                x.cuts
+                    .get(i)
+                    .map_or(format!("cut {i}"), |c| format!("cut {:#x}", c.pc_l))
             };
             if let Some(w) = self.explain_from(dec, x, &nm, &sl, &sr, &p) {
                 return Some(w);

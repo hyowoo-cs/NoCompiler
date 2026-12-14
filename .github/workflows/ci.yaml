@@ -680,6 +680,9 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install Rust frontend and integration-test dependencies
         run: |
+          # the runner image's packages.microsoft.com source is not needed here and its 403 / unsigned
+          # InRelease fails apt-get update (exit 100)
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*
           sudo apt-get update -q
           sudo apt-get install -y --no-install-recommends clang jq lld llvm python3 ripgrep z3
           rustup toolchain install nightly-2026-09-17 --component rustc-dev,llvm-tools --target riscv64imac-unknown-none-elf,aarch64-unknown-none-softfloat,thumbv7em-none-eabihf
@@ -733,6 +736,9 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install Rust frontend and integration-test dependencies
         run: |
+          # the runner image's packages.microsoft.com source is not needed here and its 403 / unsigned
+          # InRelease fails apt-get update (exit 100)
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*
           sudo apt-get update -q
           sudo apt-get install -y --no-install-recommends clang jq lld llvm python3 ripgrep z3
           rustup toolchain install nightly-2026-09-17 --component rustc-dev,llvm-tools --target riscv64imac-unknown-none-elf,aarch64-unknown-none-softfloat,thumbv7em-none-eabihf

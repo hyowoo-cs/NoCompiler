@@ -20,6 +20,9 @@ pub(crate) struct Cut {
     pub slots_l: Vec<(P, u64, P)>,
     pub slots_r: Vec<(P, u64, P)>,
     pub base_r: bool,
+    /// AArch64 vector-register halves, per side: the 8 byte slots of a half and its term (the
+    /// byte bindings are in `regs_l`/`regs_r`; a half's variable is pinned to the bytes' word)
+    pub halves: [Vec<([usize; 8], P)>; 2],
 }
 
 impl Cut {
@@ -37,6 +40,7 @@ impl Cut {
             slots_l: vec![],
             slots_r: vec![],
             base_r: false,
+            halves: [vec![], vec![]],
         }
     }
 }
@@ -218,25 +222,109 @@ pub(crate) fn resolve_p(dec: &Dec, p: &[(P, bool)], op: LdOp, m: &P, a: &P) -> P
 }
 
 /// `andP`.
+/// `hiB`: an upper bound on a word term's bits (`t < 2 ^ hiB t`).
+fn hi_b(t: &P) -> u64 {
+    use crate::symbolic::term::LdOp;
+    match &**t {
+        Tm::Lit(c) => {
+            if *c == 0 {
+                1
+            } else {
+                64 - u64::from(c.leading_zeros())
+            }
+        }
+        Tm::Rop(ROp::And, a, b) => hi_b(a).min(hi_b(b)),
+        Tm::Rop(ROp::Or, a, b) => hi_b(a).max(hi_b(b)),
+        Tm::Rop(ROp::Add, a, b) => hi_b(a).max(hi_b(b)).saturating_add(1),
+        // a power of two: exactly its bits below (Lean `hiB`'s `.rop .mul (.lit c) a`)
+        Tm::Rop(ROp::Mul, c, a) if matches!(**c, Tm::Lit(_)) => {
+            let Tm::Lit(c) = **c else { unreachable!() };
+            let l = if c == 0 {
+                0
+            } else {
+                63 - u64::from(c.leading_zeros())
+            };
+            let bits = if c != 0 && c.is_power_of_two() {
+                l
+            } else {
+                l + 1
+            };
+            bits.saturating_add(hi_b(a))
+        }
+        Tm::Rop(ROp::Mul, a, b) => hi_b(a).saturating_add(hi_b(b)),
+        Tm::Sh(ShOp::Srli, a, k) => hi_b(a).saturating_sub(*k),
+        Tm::Sh(ShOp::Slli, a, k) => hi_b(a).saturating_add(*k),
+        Tm::Ld(LdOp::Lbu, ..) => 8,
+        Tm::Ld(LdOp::Lhu, ..) => 16,
+        Tm::Ld(LdOp::Lwu, ..) => 32,
+        _ => 64,
+    }
+}
+
+/// `keepsB`: `a`'s bits all lie in the constant `c`.
+fn keeps_b(a: &P, c: u64) -> bool {
+    let n = hi_b(a);
+    n < 64 && ((1u64 << n) - 1) & !c == 0
+}
+
+/// `loB`: guaranteed zero low bits of a word term.
+fn lo_b(t: &P) -> u64 {
+    match &**t {
+        Tm::Rop(ROp::Mul, c, _) if matches!(**c, Tm::Lit(_)) => {
+            let Tm::Lit(c) = **c else { unreachable!() };
+            if c != 0 && c.is_power_of_two() {
+                u64::from(c.trailing_zeros())
+            } else {
+                0
+            }
+        }
+        Tm::Sh(ShOp::Slli, _, k) => *k,
+        Tm::Rop(ROp::And, a, b) => lo_b(a).max(lo_b(b)),
+        Tm::Rop(ROp::Or, a, b) => lo_b(a).min(lo_b(b)),
+        _ => 0,
+    }
+}
+
+/// `c < 2 ^ n`.
+fn below(c: u64, n: u64) -> bool {
+    n >= 64 || c < (1u64 << n)
+}
+
+/// `dropHigh`: the `or` operands above the constant `c` dropped.
+fn drop_high(c: u64, t: &P) -> P {
+    match &**t {
+        Tm::Rop(ROp::Or, x, y) => {
+            if below(c, lo_b(y)) {
+                drop_high(c, x)
+            } else if below(c, lo_b(x)) {
+                drop_high(c, y)
+            } else {
+                t.clone()
+            }
+        }
+        _ => t.clone(),
+    }
+}
+
+/// `andLit`.
+fn and_lit(dec: &Dec, p: &[(P, bool)], a: &P, c: u64, swap: bool) -> P {
+    let a = drop_high(c, a);
+    if a.is_w()
+        && (keeps_b(&a, c)
+            || dec.dec(p, &br(BrOp::Beq, &rop(ROp::And, &a, &lit(!c)), &lit(0))) == Some(true))
+    {
+        a
+    } else if swap {
+        rop(ROp::And, &lit(c), &a)
+    } else {
+        rop(ROp::And, &a, &lit(c))
+    }
+}
+
 fn and_p(dec: &Dec, p: &[(P, bool)], a: &P, b: &P) -> P {
-    let keeps = |x: &P, c: u64| {
-        x.is_w() && dec.dec(p, &br(BrOp::Beq, &rop(ROp::And, x, &lit(!c)), &lit(0))) == Some(true)
-    };
     match (&**a, &**b) {
-        (_, Tm::Lit(c)) => {
-            if keeps(a, *c) {
-                a.clone()
-            } else {
-                rop(ROp::And, a, b)
-            }
-        }
-        (Tm::Lit(c), _) => {
-            if keeps(b, *c) {
-                b.clone()
-            } else {
-                rop(ROp::And, a, b)
-            }
-        }
+        (_, Tm::Lit(c)) => and_lit(dec, p, a, *c, false),
+        (Tm::Lit(c), _) => and_lit(dec, p, b, *c, true),
         _ => rop(ROp::And, a, b),
     }
 }
@@ -289,6 +377,167 @@ fn ite_cond(t: &P) -> Option<P> {
     }
 }
 
+/// Lean `pathLits`: `(t, c)` for a condition `lin e == 0` on the path whose sum is the one atom
+/// `t` with coefficient 1 (`t = c`).
+fn path_lits(p: &[(P, bool)]) -> Vec<(P, u64)> {
+    p.iter()
+        .filter_map(|(q, b)| match &**q {
+            Tm::Br(BrOp::Beq, e, z) if *b && z.as_lit() == Some(0) => {
+                let l = crate::symbolic::arithmetic::norm::lin(e);
+                match l.ts.as_slice() {
+                    [(1, t)] => Some((t.clone(), l.c.wrapping_neg())),
+                    _ => None,
+                }
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// Lean `litSubst`: each word subterm the list fixes replaced by its constant (memoized over the
+/// shared term).
+fn lit_subst(l: &[(P, u64)], t: &P, memo: &mut HashMap<*const Tm, P>) -> P {
+    if let Some(r) = memo.get(&Rc::as_ptr(t)) {
+        return r.clone();
+    }
+    let r = if let Some((_, c)) = l.iter().find(|(k, _)| Rc::ptr_eq(k, t) && t.is_w()) {
+        lit(*c)
+    } else {
+        let mut s = |x: &P| lit_subst(l, x, memo);
+        match &**t {
+            Tm::Rop(o, a, b) => rop(*o, &s(a), &s(b)),
+            Tm::Rwop(o, a, b) => rwop(*o, &s(a), &s(b)),
+            Tm::Uop(o, a) => mk(Tm::Uop(*o, s(a))),
+            Tm::Sh(o, a, n) => sh(*o, &s(a), *n),
+            Tm::Shw(o, a, n) => mk(Tm::Shw(*o, s(a), *n)),
+            Tm::Ld(o, m, a) => {
+                let m = s(m);
+                ld(*o, &m, &s(a))
+            }
+            Tm::Ite(c, a, b) => {
+                let c = s(c);
+                let a = s(a);
+                ite(&c, &a, &s(b))
+            }
+            Tm::Br(o, a, b) => {
+                let a = s(a);
+                br(*o, &a, &s(b))
+            }
+            Tm::Bnot(c) => bnot(&s(c)),
+            Tm::B2w(c) => b2w(&s(c)),
+            Tm::St(w, m, a, v) => {
+                let m = s(m);
+                let a = s(a);
+                st(*w, &m, &a, &s(v))
+            }
+            _ => t.clone(),
+        }
+    };
+    memo.insert(Rc::as_ptr(t), r.clone());
+    r
+}
+
+/// Lean `litsP`: `litSubst` with the path's constants.
+fn lits_p(p: &[(P, bool)], t: &P) -> P {
+    let l = path_lits(p);
+    if l.is_empty() {
+        t.clone()
+    } else {
+        lit_subst(&l, t, &mut HashMap::new())
+    }
+}
+
+/// Lean `lo32`: the low 32 bits of a word term as those of `lwu(m, p) << s`: `(s, m, p)`.
+fn lo32(t: &P) -> Option<(u64, P, P)> {
+    use crate::symbolic::term::{LdOp, RWOp};
+    match &**t {
+        Tm::Ld(LdOp::Lwu, m, p) => Some((0, m.clone(), p.clone())),
+        Tm::Rop(ROp::Mul, c, x) if matches!(**c, Tm::Lit(_)) => {
+            let Tm::Lit(c) = **c else { unreachable!() };
+            if c != 0 && c.is_power_of_two() {
+                lo32(x).map(|(s, m, p)| (s + u64::from(c.trailing_zeros()), m, p))
+            } else {
+                None
+            }
+        }
+        Tm::Rop(ROp::And, c, x) if matches!(**c, Tm::Lit(_)) => {
+            (c.as_lit() == Some(0xffff_ffff)).then(|| lo32(x)).flatten()
+        }
+        Tm::Rop(ROp::And, x, c) if matches!(**c, Tm::Lit(_)) => {
+            (c.as_lit() == Some(0xffff_ffff)).then(|| lo32(x)).flatten()
+        }
+        Tm::Rop(ROp::Or, x, y) => {
+            if 32 <= lo_b(y) {
+                lo32(x)
+            } else if 32 <= lo_b(x) {
+                lo32(y)
+            } else {
+                None
+            }
+        }
+        Tm::Rwop(RWOp::Addw, x, c) if matches!(**c, Tm::Lit(_)) => {
+            (c.as_lit() == Some(0)).then(|| lo32(x)).flatten()
+        }
+        Tm::Sh(ShOp::Srli, o, 32) => match &**o {
+            Tm::Rop(ROp::Or, x, my) => match &**my {
+                Tm::Rop(ROp::Mul, c, y) if c.as_lit() == Some(0x1_0000_0000) && hi_b(x) <= 32 => {
+                    lo32(y)
+                }
+                _ => None,
+            },
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Lean `sextB`: `srai(addw(t, 0), 24)` with the low 32 bits of `t` those of
+/// `lwu(m, p) << 8 (3 - k)` is `lb(m, p + k)`; bottom up (memoized over the shared term).
+fn sext_b(t: &P, memo: &mut HashMap<*const Tm, P>) -> P {
+    use crate::symbolic::term::{LdOp, RWOp};
+    if let Some(r) = memo.get(&Rc::as_ptr(t)) {
+        return r.clone();
+    }
+    let r = match &**t {
+        Tm::Sh(ShOp::Srai, a, n) => {
+            let a = sext_b(a, memo);
+            let rw = if *n == 24 {
+                match &*a {
+                    Tm::Rwop(RWOp::Addw, x, z) if z.as_lit() == Some(0) => match lo32(x) {
+                        Some((s, m, p)) if matches!(s, 0 | 8 | 16 | 24) => {
+                            Some(ld(LdOp::Lb, &m, &rop(ROp::Add, &p, &lit(3 - s / 8))))
+                        }
+                        _ => None,
+                    },
+                    _ => None,
+                }
+            } else {
+                None
+            };
+            rw.unwrap_or_else(|| sh(ShOp::Srai, &a, *n))
+        }
+        Tm::Rop(o, a, b) => rop(*o, &sext_b(a, memo), &sext_b(b, memo)),
+        Tm::Rwop(o, a, b) => rwop(*o, &sext_b(a, memo), &sext_b(b, memo)),
+        Tm::Uop(o, a) => mk(Tm::Uop(*o, sext_b(a, memo))),
+        Tm::Sh(o, a, n) => sh(*o, &sext_b(a, memo), *n),
+        Tm::Shw(o, a, n) => mk(Tm::Shw(*o, sext_b(a, memo), *n)),
+        Tm::Ite(c, a, b) => ite(c, &sext_b(a, memo), &sext_b(b, memo)),
+        _ => t.clone(),
+    };
+    memo.insert(Rc::as_ptr(t), r.clone());
+    r
+}
+
+/// Lean `normB`: the normal form with `sextB`, normalized again when it changed something.
+fn norm_b(t: &P) -> P {
+    let t2 = sext_b(t, &mut HashMap::new());
+    if Rc::ptr_eq(&t2, t) {
+        t.clone()
+    } else {
+        norm(&t2)
+    }
+}
+
 /// `eqUnder`.
 pub(crate) fn eq_under(dec: &Dec, n: usize, p: &[(P, bool)], a: &P, b: &P) -> bool {
     if n == 0 {
@@ -297,8 +546,8 @@ pub(crate) fn eq_under(dec: &Dec, n: usize, p: &[(P, bool)], a: &P, b: &P) -> bo
     if Rc::ptr_eq(&norm(a), &norm(b)) {
         return true;
     }
-    let a2 = norm(&simp_p(dec, p, a));
-    let b2 = norm(&simp_p(dec, p, b));
+    let a2 = norm_b(&norm(&simp_p(dec, p, &lits_p(p, a))));
+    let b2 = norm_b(&norm(&simp_p(dec, p, &lits_p(p, b))));
     if Rc::ptr_eq(&a2, &b2) || dec.dec(p, &br(BrOp::Beq, &a2, &b2)) == Some(true) {
         return true;
     }
@@ -376,6 +625,16 @@ pub(crate) fn mem_eq(
                     &nf(&ld(ld_of_width(*w), mr, a)),
                 ))
             || (0..*w).all(|i| eq(&byte_at(ml, a, i), &byte_at(mr, a, i)))
+            || {
+                trace(|| {
+                    format!(
+                        "mem_eq: differ at {a:?} ({w} bytes): {:?} vs {:?}",
+                        nf(&ld(ld_of_width(*w), ml, a)),
+                        nf(&ld(ld_of_width(*w), mr, a))
+                    )
+                });
+                false
+            }
     })
 }
 
@@ -444,7 +703,7 @@ pub(crate) fn explore(
         };
         match k.isa.sym(pc, &s, &ldf, &|a| k.exits.contains(&a)) {
             Res::Stuck => {
-                trace(|| format!("explore: stuck at {pc:#x}"));
+                trace(|| format!("explore: stuck at {pc:#x} (x30 {:?})", s.get(30)));
                 return None;
             }
             Res::Dead => return Some(vec![]),
@@ -452,7 +711,11 @@ pub(crate) fn explore(
             Res::Cases(bs) => {
                 let mut out = Vec::new();
                 for (c, side) in bs {
-                    let p2 = match dec.dec(&p, &c) {
+                    // `decCase`: an assumption `ite(c, true, false)` goes on the path undecided
+                    let assumed = matches!(&*c, Tm::Ite(_, t, f)
+                        if matches!(**t, Tm::Blit(true)) && matches!(**f, Tm::Blit(false)));
+                    let d = if assumed { None } else { dec.dec(&p, &c) };
+                    let p2 = match d {
                         Some(false) => continue,
                         Some(true) => p.clone(),
                         None => {
@@ -666,6 +929,17 @@ pub(crate) fn pin(c: &Cut, sl: &Side, sr: &Side) -> HashMap<u64, P> {
             Some(sl.get(q.0))
         } else if let Some(q) = c.regs_r.iter().find(|q| Rc::ptr_eq(&q.1, &vt)) {
             Some(sr.get(q.0))
+        } else if let Some((h, st)) = [(&c.halves[0], sl), (&c.halves[1], sr)]
+            .into_iter()
+            .find_map(|(hs, st)| Some((hs.iter().find(|h| Rc::ptr_eq(&h.1, &vt))?, st)))
+        {
+            // the half's word from its 8 bytes
+            let mut w = rop(ROp::And, &st.get(h.0[0]), &lit(0xff));
+            for (k, &b) in h.0.iter().enumerate().skip(1) {
+                let byte = rop(ROp::And, &st.get(b), &lit(0xff));
+                w = rop(ROp::Or, &w, &sh(ShOp::Slli, &byte, 8 * k as u64));
+            }
+            Some(nf(&w))
         } else if let Some(s) = c.slots_l.iter().find(|s| Rc::ptr_eq(&s.2, &vt)) {
             Some(nf(&ld(ld_of_width(s.1), &sl.mem, &s.0)))
         } else {

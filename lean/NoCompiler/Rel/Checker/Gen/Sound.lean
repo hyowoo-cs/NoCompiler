@@ -420,6 +420,13 @@ theorem forkPath_holds {ρ : Env} {P : Path} (hP : P.Holds ρ)
     cases b <;> cases (litOf c).1.B ρ <;> cases (litOf c).2 <;> decide
   · exact hP q hq
 
+theorem decCase_sound {K : Cfg Img DomT} (hdec : DecSound K.dec) {ρ : Env} {P : Path} {c : Tm}
+    {b : Bool} (h : decCase K P c = some b) (hP : P.Holds ρ) : c.B ρ = b := by
+  unfold decCase at h
+  split at h
+  · cases h
+  · exact hdec ρ P _ b h hP
+
 /-- A case whose condition holds and whose side represents the successor is explored. -/
 theorem arriveCases_sound {ra : Nat} {K : Cfg Img DomT} {ρ : Env} {sf : M.S}
     {k : List (Word × Nat) → Side → Path → Option (List (Side × Path))}
@@ -439,7 +446,7 @@ theorem arriveCases_sound {ra : Nat} {K : Cfg Img DomT} {ρ : Env} {sf : M.S}
     split at h
     · rename_i hd
       rcases List.mem_cons.1 hb with rfl | hb
-      · rw [hdec ρ P _ false hd hP] at hc; cases hc
+      · rw [decCase_sound hdec hd hP] at hc; cases hc
       · exact ih h hb hc hr hP hrun
     · split at h
       · rename_i a b' ha hb'

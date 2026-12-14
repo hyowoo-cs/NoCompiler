@@ -289,6 +289,40 @@ pub fn lift(mut b: Builder, i: &Insn) -> Lifted {
             }
             b.finish(true)
         }
+        // A shift by the signed low byte of each lane of the third register: left when it is
+        // not negative, else right (`ushl` logical, `sshl` arithmetic). The IR's shifts past
+        // the width give zero, or the sign for `sshl`, as the instruction does.
+        "sshl" | "ushl" => {
+            let (Some((d, count, size)), Some((x, ..)), Some((y, ..))) = (
+                ops.first().and_then(vector),
+                ops.get(1).and_then(vector),
+                ops.get(2).and_then(vector),
+            ) else {
+                return b.unimplemented();
+            };
+            for n in 0..count {
+                let a = lane(x, n, size);
+                let c = lane(y, n, size);
+                let low = b.eval(Op::IntAnd, size, &[c, Varnode::constant(0xff, size)]);
+                let sign = b.eval(Op::IntAnd, size, &[c, Varnode::constant(0x80, size)]);
+                let neg = b.eval(Op::IntNotEqual, 1, &[sign, Varnode::constant(0, size)]);
+                let minus = b.eval(Op::IntNegate, size, &[c]);
+                let right = b.eval(Op::IntAnd, size, &[minus, Varnode::constant(0xff, size)]);
+                let l = b.eval(Op::IntLeft, size, &[a, low]);
+                let shr = if i.mnemonic == "sshl" {
+                    Op::IntSRight
+                } else {
+                    Op::IntRight
+                };
+                let r = b.eval(shr, size, &[a, right]);
+                let v = select(&mut b, neg, r, l, size);
+                b.emit(Op::Copy, Some(lane(d, n, size)), &[v]);
+            }
+            if count * size as u64 == 8 {
+                clear_above(&mut b, d, 8);
+            }
+            b.finish(true)
+        }
         "cmeq" | "cmgt" | "cmge" | "cmhi" | "cmhs" => {
             let (Some((d, count, size)), Some((x, ..)), Some((y, ..))) = (
                 ops.first().and_then(vector),
@@ -650,7 +684,7 @@ pub fn lift(mut b: Builder, i: &Insn) -> Lifted {
             }
             b.finish(true)
         }
-        "shl" | "ushr" | "sshr" | "sli" | "sri" => {
+        "shl" | "ushr" | "sshr" | "usra" | "ssra" | "sli" | "sri" => {
             let (Some((d, count, size)), Some((x, ..)), Some(Operand::Count(n))) = (
                 ops.first().and_then(vector),
                 ops.get(1).and_then(vector),
@@ -665,6 +699,16 @@ pub fn lift(mut b: Builder, i: &Insn) -> Lifted {
                     "shl" => b.eval(Op::IntLeft, size, &[a, amount]),
                     "ushr" => b.eval(Op::IntRight, size, &[a, amount]),
                     "sshr" => b.eval(Op::IntSRight, size, &[a, amount]),
+                    // shift right and accumulate into the destination lane
+                    "usra" | "ssra" => {
+                        let op = if i.mnemonic == "usra" {
+                            Op::IntRight
+                        } else {
+                            Op::IntSRight
+                        };
+                        let sh = b.eval(op, size, &[a, amount]);
+                        b.eval(Op::IntAdd, size, &[lane(d, k, size), sh])
+                    }
                     _ => return b.unimplemented(),
                 };
                 b.emit(Op::Copy, Some(lane(d, k, size)), &[r]);
@@ -710,6 +754,7 @@ pub fn lift(mut b: Builder, i: &Insn) -> Lifted {
         | "saddw" | "saddw2" | "uaddw" | "uaddw2" | "ssubw" | "ssubw2" | "usubw" | "usubw2"
         | "smull" | "smull2" | "umull" | "umull2" | "smlal" | "smlal2" | "umlal" | "umlal2"
         | "smlsl" | "smlsl2" | "umlsl" | "umlsl2" => widening(b, i),
+        "saddlp" | "uaddlp" | "sadalp" | "uadalp" => pairwise(b, i),
         "sshll" | "sshll2" | "ushll" | "ushll2" | "sxtl" | "sxtl2" | "uxtl" | "uxtl2" => {
             let (Some((d, count, wide)), Some((x, _, size))) =
                 (ops.first().and_then(vector), ops.get(1).and_then(vector))
@@ -889,6 +934,39 @@ fn saturating(mut b: Builder, i: &Insn) -> Lifted {
 /// The lengthening arithmetic: lanes of the low (the `2` forms: high) half extended to twice
 /// their size, added, subtracted or multiplied (and accumulated); the `w` forms take a wide
 /// first operand.
+/// The pairwise long adds: result lane `n` is narrow lanes `2n` and `2n + 1` extended and added,
+/// plus the destination's lane `n` for `sadalp`/`uadalp`; a 64-bit result clears the upper half.
+fn pairwise(mut b: Builder, i: &Insn) -> Lifted {
+    let ops = i.operands();
+    let (Some((d, count, wide)), Some((x, _, size))) =
+        (ops.first().and_then(vector), ops.get(1).and_then(vector))
+    else {
+        return b.unimplemented();
+    };
+    if wide != size * 2 || wide > 8 {
+        return b.unimplemented();
+    }
+    let ext = if i.mnemonic.starts_with('s') {
+        Op::IntSExt
+    } else {
+        Op::IntZExt
+    };
+    // Going up: the write of lane `n` covers narrow lanes `2n` and `2n + 1`, both already read.
+    for n in 0..count {
+        let a = b.eval(ext, wide, &[lane(x, 2 * n, size)]);
+        let c = b.eval(ext, wide, &[lane(x, 2 * n + 1, size)]);
+        let mut r = b.eval(Op::IntAdd, wide, &[a, c]);
+        if i.mnemonic.ends_with("alp") {
+            r = b.eval(Op::IntAdd, wide, &[lane(d, n, wide), r]);
+        }
+        b.emit(Op::Copy, Some(lane(d, n, wide)), &[r]);
+    }
+    if count * wide as u64 == 8 {
+        clear_above(&mut b, d, 8);
+    }
+    b.finish(true)
+}
+
 fn widening(mut b: Builder, i: &Insn) -> Lifted {
     let ops = i.operands();
     let (Some((d, count, wide)), Some((x, _, xs)), Some((y, _, size))) = (

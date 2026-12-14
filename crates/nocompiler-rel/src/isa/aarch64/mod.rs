@@ -140,7 +140,7 @@ fn code_def(name: &str, s: &Side) -> String {
 
 fn header(l: &Side, r: &Side) -> String {
     let mut h = String::from(
-        "import NoCompiler.ISA.AArch64.Rel.Infer\nimport NoCompiler.ISA.AArch64.Rel.Hand\nimport NoCompiler.ISA.AArch64.Rel.SigPre\nimport NoCompiler.ISA.AArch64.Rel.DagRun\nimport NoCompiler.ISA.AArch64.Typed.Checker.Soundness\nimport NoCompiler.Tactic\n",
+        "import NoCompiler.ISA.AArch64.Rel.Infer\nimport NoCompiler.ISA.AArch64.Rel.Hand\nimport NoCompiler.ISA.AArch64.Rel.Frame\nimport NoCompiler.ISA.AArch64.Rel.SigPre\nimport NoCompiler.ISA.AArch64.Rel.DagRun\nimport NoCompiler.ISA.AArch64.Typed.Checker.Soundness\nimport NoCompiler.Tactic\n",
     );
     h += "set_option maxRecDepth 200000\nset_option maxHeartbeats 0\n";
     if typed(l, r) {
@@ -170,6 +170,7 @@ fn prove_cert(
     uni: bool,
     head: &str,
     hand: bool,
+    frame: Option<u64>,
     tmp: &Path,
     res: &mut Map<String, Value>,
 ) -> Result<u8, String> {
@@ -188,7 +189,22 @@ fn prove_cert(
     };
     // with unary facts at the cuts (typed leaf pairs): `checkU`, whose entry condition `PreU`
     // the typed checkers discharge (`equiv_of_sigU`)
-    let (chk, chk_v, pre_t, snd, snd_v) = if uni {
+    // a private frame (`frame F`): `checkF` / `checkHF`, the theorem `PartialEquivF F`
+    let (chk_f, snd_f, equiv);
+    let (chk, chk_v, pre_t, snd, snd_v) = if let Some(f) = frame {
+        (chk_f, snd_f) = if hand {
+            (
+                format!("ISA.AArch64.Rel.checkHF {f}"),
+                "ISA.AArch64.Rel.checkHF_sound",
+            )
+        } else {
+            (
+                format!("ISA.AArch64.Rel.checkF {f}"),
+                "ISA.AArch64.Rel.checkF_sound",
+            )
+        };
+        (chk_f.as_str(), "", "(ISA.AArch64.Rel.Pre cert)", snd_f, "")
+    } else if uni {
         (
             "ISA.AArch64.Rel.checkU",
             "ISA.AArch64.Rel.checkUV",
@@ -212,6 +228,10 @@ fn prove_cert(
             "ISA.AArch64.Rel.check_sound",
             "ISA.AArch64.Rel.checkV_sound",
         )
+    };
+    equiv = match frame {
+        Some(f) => format!("ISA.AArch64.Rel.PartialEquivF {f}"),
+        None => "ISA.AArch64.Rel.PartialEquiv".to_string(),
     };
     if o.kernel {
         let (main, ents) = crate::equivalence::split_table(cert)?;
@@ -238,7 +258,7 @@ fn prove_cert(
         thms += &format!(
             "@[irreducible] def cert : Cert := {cert}\n\n\
              theorem rel_ok : {chk} codeL DL eL codeR DR eR cert{harg} = true := by nocompiler_kernel\n\
-             theorem partial_equiv : ISA.AArch64.Rel.PartialEquiv codeL DL eL codeR DR eR {pre_t}\n    \
+             theorem partial_equiv : {equiv} codeL DL eL codeR DR eR {pre_t}\n    \
              (ISA.AArch64.Rel.obsOf cert) := {snd} rel_ok{hok}\n"
         );
     }
@@ -616,6 +636,9 @@ pub fn general(
     let prepare_once = format!(
         "fun (X : Cert) => {{ X with outs := (X.outs ++ {outs_lean}).eraseDups, pre := (X.pre ++ {pre}).eraseDups, cuts := X.cuts.map fun (C : Cut) => {{ C with facts := ({cut_facts} ++ C.facts).eraseDups }} }}"
     );
+    // `frame F` in a given certificate: the theorem `PartialEquivF F` (`checkF`), its assumption
+    // listed in the report
+    let mut frame: Option<u64> = None;
     let make = if let Some(cf) = &o.cert {
         let text = std::fs::read_to_string(cf)
             .map_err(|e| format!("{cf}: {e}"))?
@@ -649,6 +672,15 @@ pub fn general(
                         );
                         return Ok(2);
                     }
+                    if c.frame.is_some() && (o.kernel || typed(l, r) || !c.reorders.is_empty()) {
+                        res.insert("verdict".into(), json!("cert-error"));
+                        res.insert(
+                            "error".into(),
+                            json!("AArch64: `frame` needs an untyped pair in native mode, no reorder blocks"),
+                        );
+                        return Ok(2);
+                    }
+                    frame = c.frame;
                     blocks = c.reorders;
                     c.cert
                 }
@@ -659,6 +691,15 @@ pub fn general(
                 }
             }
         };
+        search::FRAME.store(frame.unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
+        if let Some(f) = frame {
+            res.insert(
+                "assumptions".into(),
+                json!([format!(
+                    "frame {f}: a load or store (ldr/str/ldp/stp, general or SIMD) through a base other than sp misses [sp, sp + {f}) (the function's own frame after its prologue)"
+                )]),
+            );
+        }
         if std::env::var_os("REL_CERT_EXPLAIN").is_some() {
             let pre_p = lean_pre_t.clone().unwrap_or_default();
             let e = crate::search::explain_given(search::A64::new, l, r, &gv, &blocks, &pre_p);
@@ -672,11 +713,21 @@ pub fn general(
         // certificate; stage 2's `native_decide` (compiled) is the check. Stage 1 runs the checker in
         // the interpreter, which a large certificate (reorder blocks, `decBytes`) makes slow.
         let chk = if stage1_nocheck(o) {
-            "true"
+            "true".to_string()
+        } else if !typed(l, r) && !o.kernel && blocks.is_empty() {
+            // goal mode: the logged check (`--goal-secs` watches it)
+            format!(
+                "NoCompiler.Rel.Gen.checkWith ({isa}) (NoCompiler.ISA.RV64.Rel.logDec log (decH hand (refutesT X0.table X0.search))) ISA.AArch64.Rel.keep codeL DL eL codeR DR eR X0",
+                isa = frame.map_or("ISA.AArch64.Rel.isa".to_string(), |f| format!(
+                    "ISA.AArch64.Rel.isa.framed ISA.AArch64.Rel.frameWrT ISA.AArch64.Rel.frameStT {f}"
+                ))
+            )
+        } else if let Some(f) = frame {
+            format!("ISA.AArch64.Rel.checkF {f} codeL DL eL codeR DR eR X0")
         } else if blocks.is_empty() {
-            "ISA.AArch64.Rel.check codeL DL eL codeR DR eR X0"
+            "ISA.AArch64.Rel.check codeL DL eL codeR DR eR X0".to_string()
         } else {
-            "ISA.AArch64.Rel.checkB codeL DL eL codeR DR eR X0 blocks"
+            "ISA.AArch64.Rel.checkB codeL DL eL codeR DR eR X0 blocks".to_string()
         };
         format!(
             "let X0 : Cert := {gv}\n  let X0 := ({prepare}) X0\n  \
@@ -799,13 +850,34 @@ pub fn general(
             goals_head(&base, goals)
         }
     };
+    let isa_t = frame.map_or("ISA.AArch64.Rel.isa".to_string(), |f| {
+        format!(
+            "(ISA.AArch64.Rel.isa.framed ISA.AArch64.Rel.frameWrT ISA.AArch64.Rel.frameStT {f})"
+        )
+    });
+    let logged = o.cert.is_some() && !stage1_nocheck(o) && blocks.is_empty();
     let goal_check = if goal_mode {
-        "let log ← NoCompiler.ISA.RV64.Rel.GoalLog.new
-  let ok := ok || NoCompiler.Rel.Gen.checkWith ISA.AArch64.Rel.isa (NoCompiler.ISA.RV64.Rel.logDec log (decH hand (refutesT X.table X.search))) ISA.AArch64.Rel.keep codeL DL eL codeR DR eR X
+        format!(
+            "stop.set true
+  let ok := ok || (!{logged} && NoCompiler.Rel.Gen.checkWith {isa_t} (NoCompiler.ISA.RV64.Rel.logDec log (decH hand (refutesT X.table X.search))) ISA.AArch64.Rel.keep codeL DL eL codeR DR eR X)
   if !ok then
-    if let some e ← log.last.get then IO.println s!\"REL goal {NoCompiler.ISA.RV64.Rel.litsLean e}\""
+    if let some e ← log.last.get then IO.println s!\"REL goal {{NoCompiler.ISA.RV64.Rel.litsLean e}}\""
+        )
     } else {
-        "pure ()"
+        "pure ()".to_string()
+    };
+    // the log and (`--goal-secs`, default 60; 0: off) the watcher printing each goal still
+    // undecided after that many seconds (`REL slow`)
+    let goal_secs = o.goal_secs.unwrap_or(60);
+    let goal_log = if !goal_mode {
+        "pure ()".to_string()
+    } else if goal_secs == 0 {
+        "let log ← NoCompiler.ISA.RV64.Rel.GoalLog.new\n  let stop ← IO.mkRef false".to_string()
+    } else {
+        format!(
+            "let log ← NoCompiler.ISA.RV64.Rel.GoalLog.new\n  let stop ← IO.mkRef false\n  \
+             let _ ← IO.asTask (NoCompiler.ISA.RV64.Rel.watchGoals log {goal_secs} stop) .dedicated"
+        )
     };
     let mut head = mk_head(&goals)?;
     let mut in_head = goals.len();
@@ -815,6 +887,7 @@ pub fn general(
             "import NoCompiler.ISA.RV64.Rel.Certificate.Infer\n{}
 #eval show IO Unit from do
   let start ← IO.monoNanosNow
+  {goal_log}
   {make}
   {fit}
   {goal_check}
@@ -857,15 +930,51 @@ end RelCheck
                 "pure ()"
             },
         );
-        let Some((lr, ok)) = crate::equivalence::search_module(
-            &tmp.join("Stage1.lean"),
-            &stage1,
-            "infer_seconds",
-            res,
-        )?
-        else {
+        let f1 = tmp.join("Stage1.lean");
+        std::fs::write(&f1, &stage1).map_err(|e| e.to_string())?;
+        let lr = crate::equivalence::run_lean(&f1, true, None);
+        res.insert("infer_seconds".into(), json!(lr.secs));
+        let Some(verdict) = crate::equivalence::rel_line(&lr.out, "verdict") else {
+            res.insert("verdict".into(), json!("lean-error"));
+            res.insert(
+                "error".into(),
+                json!(crate::equivalence::lean_diagnostic(&lr.out)),
+            );
+            // a run stopped (time or memory) still leaves the goals it reported as slow
+            let mut slow = Vec::new();
+            for line in lr.out.lines() {
+                if let Some((secs, lits)) = line
+                    .strip_prefix("REL slow ")
+                    .and_then(|x| x.split_once(' '))
+                {
+                    if goals.iter().chain(&slow).any(|x: &GoalItem| x.lits == lits) {
+                        continue;
+                    }
+                    let name = format!("slow_{}", goals.len() + slow.len() + 1);
+                    let proof = if goals.len() + slow.len() >= SLOW_TRY {
+                        crate::checker::general::GoalProof::Open(vec![format!(
+                            "tactics not tried (past the first {SLOW_TRY} goals)"
+                        )])
+                    } else {
+                        auto_goal(&name, lits, o.kernel, tmp)?
+                    };
+                    slow.push(GoalItem {
+                        name,
+                        lits: lits.to_string(),
+                        proof,
+                        found: Some(format!("undecided after {secs} s")),
+                    });
+                }
+            }
+            if !slow.is_empty() {
+                goals.extend(slow);
+                let (lem, slots) = write_goal_files(o.lemmas.as_deref(), &goals, tmp)?;
+                res.insert("goals_file".into(), json!(lem.to_string_lossy()));
+                res.insert("lemma_slots".into(), json!(slots.to_string_lossy()));
+            }
             return Ok(2);
         };
+        let ok = verdict.trim() == "true";
         if let Some(ns) =
             crate::equivalence::rel_line(&lr.out, "search_ns").and_then(|s| s.parse::<u64>().ok())
         {
@@ -884,6 +993,31 @@ end RelCheck
                 )),
             );
                 return Ok(2);
+            }
+        }
+        // each goal undecided after `--goal-secs` (`REL slow SECS LITS`)
+        for line in lr.out.lines() {
+            if let Some((secs, lits)) = line
+                .strip_prefix("REL slow ")
+                .and_then(|x| x.split_once(' '))
+            {
+                if goals.iter().any(|x| x.lits == lits) {
+                    continue;
+                }
+                let name = format!("slow_{}", goals.len() + 1);
+                let proof = if goals.len() >= SLOW_TRY {
+                    crate::checker::general::GoalProof::Open(vec![format!(
+                        "tactics not tried (past the first {SLOW_TRY} goals)"
+                    )])
+                } else {
+                    auto_goal(&name, lits, o.kernel, tmp)?
+                };
+                goals.push(GoalItem {
+                    name,
+                    lits: lits.to_string(),
+                    proof,
+                    found: Some(format!("undecided after {secs} s")),
+                });
             }
         }
         // the goal the rejection left open, tried with the tactics; checked again with it while
@@ -1036,6 +1170,7 @@ end RelCheck
         uni > 0,
         &head,
         in_head > 0,
+        frame,
         tmp,
         res,
     )
@@ -1058,6 +1193,10 @@ fn load_goals_a64(o: &Opts, goal_mode: bool, tmp: &Path) -> Result<Vec<GoalItem>
     }
     load_goals(o, tmp)
 }
+
+/// The slow goals (`--goal-secs`) the tactics are tried on; the others are left open for hand
+/// proofs (a low `--goal-secs` finds many).
+const SLOW_TRY: usize = 20;
 
 /// `REL_STAGE1_NOCHECK=1` with a given certificate in native mode: stage 1 does not check it.
 fn stage1_nocheck(o: &Opts) -> bool {

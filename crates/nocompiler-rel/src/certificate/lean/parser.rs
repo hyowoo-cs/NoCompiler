@@ -367,6 +367,33 @@ pub(crate) fn search_cut_of_lval(
     };
     y.regs_l = regs("regsL")?;
     y.regs_r = regs("regsR")?;
+    // AArch64 vector-register halves (Lean slot `vS j h`): the port keeps a vector register as
+    // its 16 bytes, so a half binds its 8 byte slots to the term's bytes
+    for (side, key) in [(0, "xregsL"), (1, "xregsR")] {
+        for (slot, t) in regs(key)? {
+            let (j, h) = ((slot - 65) / 17, (slot - 65) % 17);
+            if j >= 32 || h >= 2 {
+                return Err(format!("{key}: {slot} is not a vector-register half"));
+            }
+            let bytes: [usize; 8] =
+                std::array::from_fn(|k| crate::isa::aarch64::search::vec_byte_slot(j, 8 * h + k));
+            for (k, &b) in bytes.iter().enumerate() {
+                use crate::symbolic::term::{ROp, ShOp, lit, rop, sh};
+                let byte = if k == 0 {
+                    t.clone()
+                } else {
+                    sh(ShOp::Srli, &t, 8 * k as u64)
+                };
+                let out = if side == 0 {
+                    &mut y.regs_l
+                } else {
+                    &mut y.regs_r
+                };
+                out.push((b, rop(ROp::And, &byte, &lit(0xff))));
+            }
+            y.halves[side].push((bytes, t));
+        }
+    }
     y.facts = terms(cut.get("facts"))?;
     let slots = |key: &str| -> Result<Vec<_>, String> {
         cut.get(key)

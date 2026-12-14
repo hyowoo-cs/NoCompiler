@@ -384,6 +384,19 @@ pub(in crate::certificate) fn side_ix(h: &str) -> usize {
     usize::from(h == "R")
 }
 
+/// An AArch64 vector register's 64-bit half named at a cut, `vJ.d0` or `vJ.d1` (`J` < 32): its
+/// Lean slot `vS J h` = 64 + 17·J + 1 + h (`Cut.xregsL/xregsR`; `Isa.xget` admits it when the
+/// register is in the 64-bit layout at the segment's end, `atCut` putting a `.4s`/`.2s` one there).
+fn vector_half(isa: Target, name: &str) -> Option<u64> {
+    if isa != Target::Aarch64 {
+        return None;
+    }
+    let (j, h) = name.strip_prefix('v')?.split_once(".d")?;
+    let j = j.parse::<u64>().ok().filter(|j| *j < 32)?;
+    let h = h.parse::<u64>().ok().filter(|h| *h < 2)?;
+    Some(64 + 17 * j + 1 + h)
+}
+
 /// The entry facts of `sep A, LA, B, LB`: `[A, A+LA)` and `[B, B+LB)` neither wrap nor overlap.
 /// Both no-wrap conditions are needed (the checker's disjointness query, `disjP` in
 /// `Rel/Certificate.lean`, asks that the accessed range's last byte does not wrap either). They
@@ -505,6 +518,7 @@ pub fn parse_certificate(
     // `nosearch`: refutations not in the table fail at once (the undecided conditions become
     // residual goals for hand proofs instead of a long search)
     let mut nosearch = false;
+    let mut frame: Option<u64> = None;
     let mut pre: Vec<T> = Vec::new();
     let mut lemmas: Vec<(String, Vec<T>)> = Vec::new();
     let mut calls: Vec<u64> = Vec::new();
@@ -553,6 +567,17 @@ pub fn parse_certificate(
                 }
                 "nosearch" => {
                     nosearch = true;
+                    return Ok(());
+                }
+                "frame" => {
+                    if isa != Target::Aarch64 {
+                        return Err("frame: AArch64 only".into());
+                    }
+                    let f = num(w.get(1).ok_or("frame F")?)?;
+                    if f == 0 || f >= 1 << 32 {
+                        return Err("frame F: 0 < F < 2^32".into());
+                    }
+                    frame = Some(f as u64);
                     return Ok(());
                 }
                 "pre" => {
@@ -1133,6 +1158,10 @@ pub fn parse_certificate(
                 }
                 "L" | "R" => {
                     let (r, e) = rest.split_once('=').ok_or("REG = EXPR")?;
+                    if let Some(slot) = vector_half(isa, r.trim()) {
+                        cut.xregs[side_ix(head)].push((slot, expr(e, &names)?));
+                        return Ok(());
+                    }
                     let r = isa
                         .regidx(r.trim())
                         .ok_or(format!("unknown register {}", r.trim()))?;
@@ -1219,6 +1248,12 @@ pub fn parse_certificate(
                 .map(|(r, e)| format!("(({r} : Reg), ({} : Tm))", lean(e)))
                 .collect())
         };
+        let xregs = |s: usize| {
+            lst(c.xregs[s]
+                .iter()
+                .map(|(r, e)| format!("({r}, ({} : Tm))", lean(e)))
+                .collect())
+        };
         let slots = |s: usize| {
             lst(c.slots[s]
                 .iter()
@@ -1227,7 +1262,7 @@ pub fn parse_certificate(
         };
         format!(
             "{{ pcL := 0x{:x}#64, pcR := 0x{:x}#64, kL := {}, kR := {}, vars := {}, mem := {}, {}{}{}regsL := {}, regsR := {}, \
-             facts := {}, slotsL := {}, slotsR := {}, baseR := {}, baseC := {}, retL := {}, stepL := {}, stepR := {}, \
+             xregsL := {}, xregsR := {}, facts := {}, slotsL := {}, slotsR := {}, baseR := {}, baseC := {}, retL := {}, stepL := {}, stepR := {}, \
              carry := {}, uniL := {}, uniR := {} }}",
             c.pc_l,
             c.pc_r,
@@ -1250,6 +1285,8 @@ pub fn parse_certificate(
             },
             regs(0),
             regs(1),
+            xregs(0),
+            xregs(1),
             lst(c
                 .facts
                 .iter()
@@ -1599,6 +1636,7 @@ pub fn parse_certificate(
         .map(|sb| Ok((sb.side, sum_lean(sb, &pre)?)))
         .collect::<Result<Vec<_>, String>>()?;
     Ok(CertText {
+        frame,
         cert: format!(
             "{{ outs := {}, zone := {zone}, {entry}pre := {}, cuts := {} }}",
             lst(outs.iter().map(|o| o.to_string()).collect()),

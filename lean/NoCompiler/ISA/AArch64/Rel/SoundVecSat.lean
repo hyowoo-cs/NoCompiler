@@ -2,6 +2,7 @@ import NoCompiler.ISA.AArch64.Rel.SoundVecDot
 import NoCompiler.ISA.AArch64.Rel.SoundFp
 import NoCompiler.ISA.AArch64.Rel.SoundVecInterp
 import NoCompiler.ISA.AArch64.Rel.SoundVecAcross
+import NoCompiler.ISA.AArch64.Rel.SoundVecShl
 
 /-!
 Saturating and narrowing vector lanes (VecExec.lean, "Saturating and narrowing lanes"): each lane
@@ -386,40 +387,134 @@ theorem vlane_hg (C : Ctx ld ρ σ s p) {op size : Nat} (sh : Nat) (ho : op < 32
   rw [vlaneT_W C sh ho hs, ht, Tm.W_lit, ← hG]
   rfl
 
+theorem cov_vTwoMisc (C : Ctx ld ρ σ s p) (q u : Bool) (size : BitVec 2) (opc rn rd : BitVec 5)
+    {σ' : Side} (hv : vTwoMisc σ q u size opc rn rd = some σ') :
+    Cov ρ (exec (.simdTwoRegMisc q u size opc rn rd) s) (.next { σ' with pc := some (p + 4) }) := by
+  unfold vTwoMisc at hv
+  split at hv
+  · cases hv
+  rename_i hs
+  have he := narrowE_size hs
+  have hsz : size.toNat < 4 := size.isLt
+  by_cases ho : opc = 0b10010#5 ∨ opc = 0b10100#5
+  · rw [exec_twoMisc0 q u size opc rn rd s ho, eval_twoMisc q u size opc _ _ hs ho]
+    rcases ho with rfl | rfl
+    · cases u
+      · simp only [if_true, Bool.false_eq_true, ite_false, Option.some.injEq] at hv
+        subst hv
+        apply cov_narrow C q he rn rd _ _ ?_ _
+        intro t W ht
+        rw [mskT_W ρ (by rcases he with h | h | h <;> omega) t, ht]
+        simp only [miscG, if_true, Bool.not_false, ite_true]
+        rw [zext_toNat_mod]
+      · simp only [if_true, ite_true, Option.some.injEq] at hv
+        subst hv
+        exact cov_narrow C q he rn rd _ _ (vlane_hg C 0 (by decide) hsz _ fun A => by simp [vlaneR, miscG]) _
+    · simp (config := { decide := true }) only [if_true, if_false, Option.some.injEq] at hv
+      subst hv
+      cases u
+      · exact cov_narrow C q he rn rd _ _ (vlane_hg C 0 (by decide) hsz _ fun A => by simp [vlaneR, miscG]) _
+      · exact cov_narrow C q he rn rd _ _ (vlane_hg C 0 (by decide) hsz _ fun A => by simp [vlaneR, miscG]) _
+  · simp only [not_or] at ho
+    simp only [ho.1, ho.2, if_false] at hv
+    cases hv
+
+theorem cov_sat_ok {V : BitVec 128} {r : Res} (rd : BitVec 5)
+    (h : Cov ρ ((s.writeVReg128 rd V).advancePC) r) (F : Option (BitVec 32)) :
+    Cov ρ (applySimdSatResult s rd (.ok V) F) r := by
+  cases F
+  · exact h
+  · exact h
+
+/-! ## Pairwise long adds: `saddlp`, `uaddlp`, `sadalp`, `uadalp` -/
+
+/-- Upstream's result lane `i`: `vn`'s lanes `2i` and `2i+1` summed, plus `vd`'s lane when `acc`. -/
+def pairV (acc u : Bool) (e : Nat) (vd vn : BitVec 128) (i : Nat) : Int :=
+  if acc then nV true (2 * e) vd i + (nV u e vn (2 * i) + nV u e vn (2 * i + 1))
+  else nV u e vn (2 * i) + nV u e vn (2 * i + 1)
+
+theorem eval_pairLong (q u : Bool) (size : BitVec 2) (opc : BitVec 5) (vd vn : BitVec 128)
+    (hs : size ≠ 3#2) (ho : opc = 0b00010#5 ∨ opc = 0b00110#5) :
+    evalSimdTwoRegMiscExt q u size opc vd vn =
+      .ok ((List.range ((if q then 128 else 64) / (2 * (8 <<< size.toNat)))).foldl (fun acc i => acc |||
+        (intToSimdLane (2 * (8 <<< size.toNat)) (pairV (decide (opc = 0b00110#5)) u (8 <<< size.toNat) vd vn i)
+          <<< (i * (2 * (8 <<< size.toNat))))) 0#128) := by
+  have hw : 2 * (8 <<< size.toNat) < 128 := by
+    rcases bv2_cases size with rfl | rfl | rfl | rfl <;> simp_all
+  have h1 : (!u && opc == 0b00001#5 && size == 0b00#2) = false := by rcases ho with rfl | rfl <;> simp
+  have h2 : ((opc == 0b00010#5 || opc == 0b00110#5) && size != 0b11#2) = true := by
+    rcases ho with rfl | rfl <;> simp [hs]
+  simp only [evalSimdTwoRegMiscExt, h1, h2, Bool.false_eq_true, if_false, if_true]
+  congr 1
+  congr 1
+  funext acc i
+  congr 1
+  congr 1
+  rcases ho with rfl | rfl
+  · cases u <;> simp (config := { decide := true }) only [pairV, nV, ite_true, ite_false]
+  · cases u <;> simp (config := { decide := true }) only [pairV, nV, ite_true, ite_false] <;>
+      exact acc_lane hw _ _
+
+theorem cov_vPairLong (C : Ctx ld ρ σ s p) (q u : Bool) (size : BitVec 2) (opc rn rd : BitVec 5)
+    {σ' : Side} (hv : vPairLong σ q u size opc rn rd = some σ') :
+    Cov ρ (exec (.simdTwoRegMisc q u size opc rn rd) s) (.next { σ' with pc := some (p + 4) }) := by
+  unfold vPairLong at hv
+  split at hv
+  · cases hv
+  rename_i hc
+  have hs : size ≠ 3#2 := fun h => hc (.inl h)
+  have ho : opc = 0b00010#5 ∨ opc = 0b00110#5 := Classical.byContradiction fun h => hc (.inr h)
+  simp only [Option.some.injEq] at hv
+  subst hv
+  have hex : exec (.simdTwoRegMisc q u size opc rn rd) s =
+      applySimdSatResult s rd (evalSimdTwoRegMiscExt q u size opc (s.readVReg128 rd) (s.readVReg128 rn))
+        (evalSimdTwoRegMiscExtSatFlags q u size opc (s.readVReg128 rd) (s.readVReg128 rn)) := by
+    rcases ho with rfl | rfl <;> cases u <;> rfl
+  rw [hex, eval_pairLong q u size opc _ _ hs ho]
+  apply cov_sat_ok
+  have he := okE_size size
+  have he3 : 8 <<< size.toNat ≤ 32 := by
+    rcases bv2_cases size with rfl | rfl | rfl | rfl <;> simp_all
+  generalize hE : 8 <<< size.toNat = e at he he3
+  rw [fold_pack]
+  have hw : okE (2 * e) = true := by
+    rcases okE_cases he with rfl | rfl | rfl | rfl <;> first | decide | omega
+  refine cov_wrV C rd hw ?_
+  intro i hi
+  have hn := nlanes_le hw q
+  rw [lowQ_W, laneN_pack (okE_pos hw) (okE_le hw) _ hn]
+  have h0 : 2 * i < 128 / e := by rcases okE_cases he with rfl | rfl | rfl | rfl <;> simp at hi ⊢ <;> omega
+  have h1 : 2 * i + 1 < 128 / e := by
+    rcases okE_cases he with rfl | rfl | rfl | rfl <;> simp at hi ⊢ <;> omega
+  by_cases hl : i < (if q then 128 else 64) / (2 * e)
+  · have hq : (q || decide (i < 64 / (2 * e))) = true := by cases q <;> simp_all
+    rw [if_pos hl, if_pos hq]
+    apply iarg_mskT (okE_le hw)
+    have hA := iarg_lane C rn u he (okE_le hw) h0 (v := s.readVReg128 rn) rfl
+    have hB := iarg_lane C rn u he (okE_le hw) h1 (v := s.readVReg128 rn) rfl
+    have hS := (iarg_rop (okE_le hw) hA hB).1
+    by_cases hacc : opc = 0b00110#5
+    · have hD := iarg_lane C rd true hw (okE_le hw) hi (v := s.readVReg128 rd) rfl
+      rw [if_pos rfl] at hD
+      simp only [hacc, if_true, decide_true, pairV]
+      exact (iarg_rop (okE_le hw) hD hS).1
+    · simp only [hacc, if_false, decide_false, pairV, Bool.false_eq_true]
+      exact hS
+  · have hq : (q || decide (i < 64 / (2 * e))) = false := by cases q <;> simp_all
+    rw [if_neg hl, if_neg (by simp [hq])]
+
 theorem cov_simdTwoRegMisc (C : Ctx ld ρ σ s p) (q u : Bool) (size : BitVec 2) (opc rn rd : BitVec 5) :
     Cov ρ (exec (.simdTwoRegMisc q u size opc rn rd) s)
       (step1 ld p (.simdTwoRegMisc q u size opc rn rd) σ) := by
   simp only [step1]
   split
   · rename_i σ' hv
-    unfold vTwoMisc at hv
+    unfold vTwoMiscAll at hv
     split at hv
-    · cases hv
-    rename_i hs
-    have he := narrowE_size hs
-    have hsz : size.toNat < 4 := size.isLt
-    by_cases ho : opc = 0b10010#5 ∨ opc = 0b10100#5
-    · rw [exec_twoMisc0 q u size opc rn rd s ho, eval_twoMisc q u size opc _ _ hs ho]
-      rcases ho with rfl | rfl
-      · cases u
-        · simp only [if_true, Bool.false_eq_true, ite_false, Option.some.injEq] at hv
-          subst hv
-          apply cov_narrow C q he rn rd _ _ ?_ _
-          intro t W ht
-          rw [mskT_W ρ (by rcases he with h | h | h <;> omega) t, ht]
-          simp only [miscG, if_true, Bool.not_false, ite_true]
-          rw [zext_toNat_mod]
-        · simp only [if_true, ite_true, Option.some.injEq] at hv
-          subst hv
-          exact cov_narrow C q he rn rd _ _ (vlane_hg C 0 (by decide) hsz _ fun A => by simp [vlaneR, miscG]) _
-      · simp (config := { decide := true }) only [if_true, if_false, Option.some.injEq] at hv
-        subst hv
-        cases u
-        · exact cov_narrow C q he rn rd _ _ (vlane_hg C 0 (by decide) hsz _ fun A => by simp [vlaneR, miscG]) _
-        · exact cov_narrow C q he rn rd _ _ (vlane_hg C 0 (by decide) hsz _ fun A => by simp [vlaneR, miscG]) _
-    · simp only [not_or] at ho
-      simp only [ho.1, ho.2, if_false] at hv
+    · rename_i x hx
       cases hv
+      exact cov_vTwoMisc C q u size opc rn rd hx
+    · exact cov_vPairLong C q u size opc rn rd hv
   · trivial
 
 theorem narrowShOp_lt (op : Bool) (opc : BitVec 5) : narrowShOp op opc < 32 := by
@@ -473,13 +568,6 @@ theorem cov_simdImmShift (C : Ctx ld ρ σ s p) (q op : Bool) (immh : BitVec 4) 
       exact cov_vImmShift C q op immh immb opc rn rd hx
     · exact cov_vNarrowShift C q op immh immb opc rn rd hv
   · trivial
-
-theorem cov_sat_ok {V : BitVec 128} {r : Res} (rd : BitVec 5)
-    (h : Cov ρ ((s.writeVReg128 rd V).advancePC) r) (F : Option (BitVec 32)) :
-    Cov ρ (applySimdSatResult s rd (.ok V) F) r := by
-  cases F
-  · exact h
-  · exact h
 
 theorem cov_vSatSame (C : Ctx ld ρ σ s p) (q u : Bool) (size : BitVec 2) (rm opc rn rd : BitVec 5)
     {σ' : Side} (hv : vSatSame σ q u size rm opc rn rd = some σ') :
@@ -557,6 +645,26 @@ theorem cov_vHalve (C : Ctx ld ρ σ s p) (q u : Bool) (size : BitVec 2) (rm opc
       ← getSimdLane_zext (okE_le he), ← getSimdLane_zext (okE_le he)]
   · cases hv
 
+theorem cov_vShlReg (C : Ctx ld ρ σ s p) (q u : Bool) (size : BitVec 2) (rm opc rn rd : BitVec 5)
+    {σ' : Side} (hv : vShlReg σ q u size rm opc rn rd = some σ') :
+    Cov ρ (exec (.simdThreeSame q u size rm opc rn rd) s) (.next { σ' with pc := some (p + 4) }) := by
+  unfold vShlReg at hv
+  split at hv
+  · rename_i h
+    obtain ⟨rfl, hs⟩ := h
+    cases hv
+    have he := okE_size size
+    have he3 : 8 <<< size.toNat = 8 ∨ 8 <<< size.toNat = 16 ∨ 8 <<< size.toNat = 32 := by
+      rcases bv2_cases size with rfl | rfl | rfl | rfl <;> first | exact absurd rfl hs | decide
+    rw [exec_shl q u size rm rn rd s hs]
+    apply cov_zip C rd he q
+    intro i hi _
+    rw [shlRegT_W, rdL_V C rn he hi, rdL_V C rm he hi, getSimdLane_zext (okE_le he),
+      getSimdLane_zext (okE_le he)]
+    exact shl_lane u he3 _ _ (laneN_lt _ (okE_le he) i) (laneN_lt _ (okE_le he) i)
+  · cases hv
+
+
 /-- The integer three-same operations (`vThreeSameAll`; the floating-point ones first,
     `cov_simdThreeSame`, SoundVecFp.lean). -/
 theorem cov_vThreeSameAll (C : Ctx ld ρ σ s p) (q u : Bool) (size : BitVec 2) (rm : BitVec 5)
@@ -575,7 +683,11 @@ theorem cov_vThreeSameAll (C : Ctx ld ρ σ s p) (q u : Bool) (size : BitVec 2) 
       · rename_i x hx
         cases hv
         exact cov_vSatSame C q u size rm opc rn rd hx
-      · exact cov_vHalve C q u size rm opc rn rd hv
+      · split at hv
+        · rename_i x hx
+          cases hv
+          exact cov_vHalve C q u size rm opc rn rd hx
+        · exact cov_vShlReg C q u size rm opc rn rd hv
   · trivial
 
 theorem bestT_fold (C : Ctx ld ρ σ s p) {op size : Nat} (ho : op < 32) (hs : size < 4) (isMin u : Bool)

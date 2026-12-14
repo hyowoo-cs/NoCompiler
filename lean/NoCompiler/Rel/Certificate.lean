@@ -332,18 +332,58 @@ def resolveP (dec : Path → Tm → Option Bool) (P : Path) (op : LdOp) : Tm →
   -- a table the path gives (`tableLd`: a jump table's entries, from the precondition)
   | m, a => (tableLd dec P op m a).getD (nf (.ld op m a))
 
+/-- An upper bound on a word term's bits, from its form: `t.W ρ < 2 ^ hiB t` (`hiB_lt`). -/
+def hiB : Tm → Nat
+  | .lit c => c.toNat.log2 + 1
+  | .rop .and a b => min (hiB a) (hiB b)
+  | .rop .or a b => max (hiB a) (hiB b)
+  | .rop .add a b => max (hiB a) (hiB b) + 1
+  | .rop .mul (.lit c) a =>
+    (if c.toNat = 2 ^ c.toNat.log2 then c.toNat.log2 else c.toNat.log2 + 1) + hiB a
+  | .rop .mul a b => hiB a + hiB b
+  | .sh .srli a k => hiB a - k
+  | .sh .slli a k => hiB a + k
+  | .ld .lbu _ _ => 8
+  | .ld .lhu _ _ => 16
+  | .ld .lwu _ _ => 32
+  | _ => 64
+
+/-- `a`'s bits all lie in the constant `c` (a mask that keeps a byte assembled from bytes). -/
+def keepsB (a : Tm) (c : Word) : Bool :=
+  decide (hiB a < 64) && (BitVec.ofNat 64 (2 ^ hiB a - 1) &&& ~~~c) == 0
+
+/-- Guaranteed zero low bits of a word term (`loB_bit`). -/
+def loB : Tm → Nat
+  | .rop .mul (.lit c) _ => if c.toNat = 2 ^ c.toNat.log2 then c.toNat.log2 else 0
+  | .sh .slli _ k => k
+  | .rop .and a b => max (loB a) (loB b)
+  | .rop .or a b => min (loB a) (loB b)
+  | _ => 0
+
+/-- `t &&& c` with the `or` operands that lie above the constant `c` dropped. -/
+def dropHigh (c : Word) : Tm → Tm
+  | .rop .or x y =>
+    if c.toNat < 2 ^ loB y then dropHigh c x
+    else if c.toNat < 2 ^ loB x then dropHigh c y
+    else .rop .or x y
+  | t => t
+
+/-- `a & c` for a constant `c`: `or` operands above `c` dropped (`dropHigh`), then the mask
+    dropped when `a` has no bit outside `c` (`keepsB`, or the path shows it). -/
+def andLit (dec : Path → Tm → Option Bool) (P : Path) (a : Tm) (c : Word) (swap : Bool) : Tm :=
+  let a := dropHigh c a
+  if a.isW && (keepsB a c || dec P (norm (.br .beq (.rop .and a (.lit (~~~c))) (.lit 0))) == some true)
+  then a
+  else if swap then .rop .and (.lit c) a else .rop .and a (.lit c)
+
 /-- `a & b`, dropped to `a` when the path shows `a` has no bit outside the constant `b` (a mask
     that keeps what is there, e.g. rounding an aligned pointer down). -/
 def andP (dec : Path → Tm → Option Bool) (P : Path) (a b : Tm) : Tm :=
   match b with
-  | .lit c =>
-    if a.isW && dec P (norm (.br .beq (.rop .and a (.lit (~~~c))) (.lit 0))) == some true then a
-    else .rop .and a b
+  | .lit c => andLit dec P a c false
   | _ =>
     match a with
-    | .lit c =>
-      if b.isW && dec P (norm (.br .beq (.rop .and b (.lit (~~~c))) (.lit 0))) == some true then b
-      else .rop .and a b
+    | .lit c => andLit dec P b c true
     | _ => .rop .and a b
 
 /-- Resolve the conditionals whose condition the path decides, and loads through stores the path
@@ -399,6 +439,89 @@ def iteOccUpTo (k : Nat) : Tm → Nat → Nat
 def splitCond (a b : Tm) : Option Tm :=
   if iteOccUpTo 128 b (iteOccUpTo 128 a 0) > 128 then none else iteCond a <|> iteCond b
 
+/-- The constants the path fixes: `(t, c)` for a condition `lin e = 0` on it whose sum is the one
+    atom `t` with coefficient 1 (`t = c`, `pathLits_sound`). -/
+def pathLits (P : Path) : List (Tm × Word) :=
+  P.filterMap fun q =>
+    match q with
+    | (.br .beq e (.lit z), true) =>
+      if z = 0 then
+        match lin e with
+        | ⟨c, [(k, t)]⟩ => if k = 1 then some (t, -c) else none
+        | _ => none
+      else none
+    | _ => none
+
+/-- `t` with each word subterm the list fixes replaced by its constant. -/
+def litSubst (L : List (Tm × Word)) (t : Tm) : Tm :=
+  match L.find? (fun q => q.1 == t && t.isW) with
+  | some q => .lit q.2
+  | none =>
+    match t with
+    | .rop op a b => .rop op (litSubst L a) (litSubst L b)
+    | .rwop op a b => .rwop op (litSubst L a) (litSubst L b)
+    | .uop op a => .uop op (litSubst L a)
+    | .sh op a n => .sh op (litSubst L a) n
+    | .shw op a n => .shw op (litSubst L a) n
+    | .ld op m a => .ld op (litSubst L m) (litSubst L a)
+    | .ite c a b => .ite (litSubst L c) (litSubst L a) (litSubst L b)
+    | .br op a b => .br op (litSubst L a) (litSubst L b)
+    | .bnot c => .bnot (litSubst L c)
+    | .b2w c => .b2w (litSubst L c)
+    | .st w m a v => .st w (litSubst L m) (litSubst L a) (litSubst L v)
+    | t => t
+
+/-- `litSubst` with the path's constants (`t` itself when it fixes none). -/
+def litsP (P : Path) (t : Tm) : Tm :=
+  let L := pathLits P
+  if L.isEmpty then t else litSubst L t
+
+/-- The low 32 bits of a word term as those of `lwu(m, p) <<< s`: `(s, m, p)` (`lo32_bit`). Sees
+    through a mask `0xffffffff`, a product with a power of two, an `or` with a part of zero low 32
+    bits (`loB`), `addw _ 0`, and the high half `srli _ 32` of a join `x ||| 2^32 * y` (`hiB x ≤ 32`). -/
+def lo32 : Tm → Option (Nat × Tm × Tm)
+  | .ld .lwu m p => some (0, m, p)
+  | .rop .mul (.lit c) t =>
+    if c.toNat = 2 ^ c.toNat.log2 then (lo32 t).map fun q => (q.1 + c.toNat.log2, q.2) else none
+  | .rop .and (.lit c) t => if c = 0xffffffff then lo32 t else none
+  | .rop .and t (.lit c) => if c = 0xffffffff then lo32 t else none
+  | .rop .or x y => if 32 ≤ loB y then lo32 x else if 32 ≤ loB x then lo32 y else none
+  | .rwop .addw t (.lit c) => if c = 0 then lo32 t else none
+  | .sh .srli (.rop .or x (.rop .mul (.lit c) y)) k =>
+    if k = 32 && c = 0x100000000 && hiB x ≤ 32 then lo32 y else none
+  | _ => none
+
+/-- A sign-extended byte of a loaded word as the byte's load: `srai(addw(t, 0), 24)` with the low
+    32 bits of `t` those of `lwu(m, p) <<< 8 (3 - k)` is `lb(m, p + k)` (a vector lane's byte,
+    widened by shifts, e.g. `ushl` then `sshr #24`) (`sextB_W`). Bottom up over the term. -/
+def sextB : Tm → Tm
+  | .sh .srai a n =>
+    let a := sextB a
+    let keep := Tm.sh .srai a n
+    if n = 24 then
+      match a with
+      | .rwop .addw t (.lit c) =>
+        if c = 0 then
+          match lo32 t with
+          | some (s, m, p) =>
+            if s = 0 ∨ s = 8 ∨ s = 16 ∨ s = 24 then
+              .ld .lb m (.rop .add p (.lit (BitVec.ofNat 64 (3 - s / 8))))
+            else keep
+          | none => keep
+        else keep
+      | _ => keep
+    else keep
+  | .rop op a b => .rop op (sextB a) (sextB b)
+  | .rwop op a b => .rwop op (sextB a) (sextB b)
+  | .uop op a => .uop op (sextB a)
+  | .sh op a n => .sh op (sextB a) n
+  | .shw op a n => .shw op (sextB a) n
+  | .ite c a b => .ite c (sextB a) (sextB b)
+  | t => t
+
+/-- The normal form with `sextB`, normalized again when it changed something. -/
+def normB (t : Tm) : Tm := let t' := sextB t; if t' == t then t else norm t'
+
 /-- Two words are equal under the path: equal normal forms once the conditionals the path decides
     are resolved, or an equality the decision procedure proves, or both by cases on the condition
     of a remaining conditional (`n` levels). -/
@@ -406,8 +529,8 @@ def eqUnder (dec : Path → Tm → Option Bool) : Nat → Path → Tm → Tm →
   | 0, _, _, _ => false
   | n + 1, P, a, b =>
     norm a == norm b ||
-    let a' := norm (simpP dec P a)
-    let b' := norm (simpP dec P b)
+    let a' := normB (norm (simpP dec P (litsP P a)))
+    let b' := normB (norm (simpP dec P (litsP P b)))
     a' == b' || dec P (norm (.br .beq a' b')) == some true ||
       match splitCond a' b' with
       | some c =>

@@ -215,6 +215,8 @@ impl ExportArgs {
                 cert: None,
                 lemmas: None,
                 strategy: None,
+                goal_secs: None,
+                goal_rounds: 0,
                 opts: r,
             }
             .run();

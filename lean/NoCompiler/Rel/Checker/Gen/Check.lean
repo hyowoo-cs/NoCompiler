@@ -121,6 +121,12 @@ def arrive {Img DomT : Type} (K : Cfg Img DomT)
 /-- The most path ends one exploration may return (more: rejected, instead of exponential work). -/
 def pathCap : Nat := 4096
 
+/-- A case's condition as the checker decides it: an assumption `.ite c true false` (an
+    instruction set's fact about the run, `Gen.addFact`) goes on the path undecided (`none`). -/
+def decCase {Img DomT : Type} (K : Cfg Img DomT) (P : Path) : Tm → Option Bool
+  | .ite _ (.blit true) (.blit false) => none
+  | c => K.dec P c
+
 /-- The cases of an indirect jump (`Res.cases`): each case the path does not rule out, after
     the step, with its condition on the path. -/
 def arriveCases {Img DomT : Type} (K : Cfg Img DomT)
@@ -128,7 +134,7 @@ def arriveCases {Img DomT : Type} (K : Cfg Img DomT)
     (cnt : List (Word × Nat)) (P : Path) : List (Tm × Side) → Option (List (Side × Path))
   | [] => some []
   | (c, σ) :: bs =>
-    match K.dec P c with
+    match decCase K P c with
     | some false => arriveCases K k cnt P bs
     | some true =>
       match arrive K k cnt σ P, arriveCases K k cnt P bs with

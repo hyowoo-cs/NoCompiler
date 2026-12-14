@@ -8,6 +8,7 @@ zone 88
 frame 88
 cut L 0x8010724 R 0x8010724
   vars v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v14
+  L sp = sp - 88
   L r0 = v0
   L r1 = v1
   L r2 = v2
@@ -22,6 +23,7 @@ cut L 0x8010724 R 0x8010724
   L r11 = v11
   L r12 = v12
   L r14 = v14
+  R sp = sp - 88
   R r0 = v0
   R r1 = v1
   R r2 = v2
@@ -38,6 +40,7 @@ cut L 0x8010724 R 0x8010724
   R r14 = v14
 cut L 0x8010770 R 0x8010770
   vars v0 v1 v2 v8 v9 v10 v11 v12 v14
+  L sp = sp - 88
   L r0 = v0
   L r1 = v1
   L r2 = v2
@@ -48,6 +51,7 @@ cut L 0x8010770 R 0x8010770
   L r12 = v12
   L r14 = v14
   L free r3 r4 r5 r6 r7
+  R sp = sp - 88
   R r0 = v0
   R r1 = v1
   R r2 = v2
@@ -60,6 +64,7 @@ cut L 0x8010770 R 0x8010770
   R free r3 r4 r5 r6 r7
 cut L 0x8010888 R 0x8010880
   vars v0 v1 v7 v8 v9 v10 v11 v12 v14
+  L sp = sp - 88
   L r0 = v0
   L r1 = v1
   L r7 = v7
@@ -70,6 +75,7 @@ cut L 0x8010888 R 0x8010880
   L r12 = v12
   L r14 = v14
   L free r2 r3 r4 r5 r6
+  R sp = sp - 88
   R r0 = v0
   R r1 = v1
   R r7 = v7
@@ -84,6 +90,7 @@ cut L 0x8010888 R 0x8010880
 # so that a segment has a few paths instead of 2^12
 cut L 0x80105f0 R 0x80105f0
   vars v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v14
+  L sp = sp - 88
   L r0 = v0
   L r1 = v1
   L r2 = v2
@@ -98,6 +105,7 @@ cut L 0x80105f0 R 0x80105f0
   L r11 = v11
   L r12 = v12
   L r14 = v14
+  R sp = sp - 88
   R r0 = v0
   R r1 = v1
   R r2 = v2
@@ -114,6 +122,7 @@ cut L 0x80105f0 R 0x80105f0
   R r14 = v14
 cut L 0x801064c R 0x801064c
   vars v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v14
+  L sp = sp - 88
   L r0 = v0
   L r1 = v1
   L r2 = v2
@@ -128,6 +137,7 @@ cut L 0x801064c R 0x801064c
   L r11 = v11
   L r12 = v12
   L r14 = v14
+  R sp = sp - 88
   R r0 = v0
   R r1 = v1
   R r2 = v2
@@ -144,6 +154,7 @@ cut L 0x801064c R 0x801064c
   R r14 = v14
 cut L 0x80106aa R 0x80106aa
   vars v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v14
+  L sp = sp - 88
   L r0 = v0
   L r1 = v1
   L r2 = v2
@@ -158,6 +169,7 @@ cut L 0x80106aa R 0x80106aa
   L r11 = v11
   L r12 = v12
   L r14 = v14
+  R sp = sp - 88
   R r0 = v0
   R r1 = v1
   R r2 = v2
@@ -174,6 +186,7 @@ cut L 0x80106aa R 0x80106aa
   R r14 = v14
 cut L 0x8010704 R 0x8010704
   vars v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v14
+  L sp = sp - 88
   L r0 = v0
   L r1 = v1
   L r2 = v2
@@ -188,6 +201,72 @@ cut L 0x8010704 R 0x8010704
   L r11 = v11
   L r12 = v12
   L r14 = v14
+  R sp = sp - 88
+  R r0 = v0
+  R r1 = v1
+  R r2 = v2
+  R r3 = v3
+  R r4 = v4
+  R r5 = v5
+  R r6 = v6
+  R r7 = v7
+  R r8 = v8
+  R r9 = v9
+  R r10 = v10
+  R r11 = v11
+  R r12 = v12
+  R r14 = v14
+# the odd channel's two outputs: before their requantisation and between them
+cut L 0x8010934 R 0x8010928
+  vars v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v14
+  L sp = sp - 88
+  L r0 = v0
+  L r1 = v1
+  L r2 = v2
+  L r3 = v3
+  L r4 = v4
+  L r5 = v5
+  L r6 = v6
+  L r7 = v7
+  L r8 = v8
+  L r9 = v9
+  L r10 = v10
+  L r11 = v11
+  L r12 = v12
+  L r14 = v14
+  R sp = sp - 88
+  R r0 = v0
+  R r1 = v1
+  R r2 = v2
+  R r3 = v3
+  R r4 = v4
+  R r5 = v5
+  R r6 = v6
+  R r7 = v7
+  R r8 = v8
+  R r9 = v9
+  R r10 = v10
+  R r11 = v11
+  R r12 = v12
+  R r14 = v14
+cut L 0x80109a6 R 0x801099a
+  vars v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v14
+  L sp = sp - 88
+  L r0 = v0
+  L r1 = v1
+  L r2 = v2
+  L r3 = v3
+  L r4 = v4
+  L r5 = v5
+  L r6 = v6
+  L r7 = v7
+  L r8 = v8
+  L r9 = v9
+  L r10 = v10
+  L r11 = v11
+  L r12 = v12
+  L r14 = v14
+  R sp = sp - 88
   R r0 = v0
   R r1 = v1
   R r2 = v2

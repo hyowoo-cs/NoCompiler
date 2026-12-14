@@ -125,7 +125,7 @@ def isaS0 (es ss : List Word) : NoCompiler.Rel.Gen.Isa :=
 /-- With the private frame's facts at the loads and stores through a base other than sp. -/
 def isaF0 (es ss : List Word) : Option Nat → NoCompiler.Rel.Gen.Isa
   | none => isaS0 es ss
-  | some f => (isaS0 es ss).framed frameWrT f
+  | some f => (isaS0 es ss).framed frameWrT f frameStore
 
 /-- With the read-only bytes as facts about every state's memory. -/
 def isaS (es ss : List Word) (ps : List Tm) (F : Option Nat) : NoCompiler.Rel.Gen.Isa :=
@@ -182,7 +182,7 @@ theorem sym_soundF0 (es : List Word) (T : Arm64.State → Arm64.State) (ss : Lis
   | none => sym_soundB es ss _ fun _ _ _ h => stepS0_cases h.1
   | some f => NoCompiler.Rel.Gen.Sym.framed
       (sym_soundB es ss (StepS0 es T ss ps B) fun _ _ _ h => stepS0_cases h)
-      (frameSpecS es T ss ps B) f
+      (frameSpecS es T ss ps B) f frameStore
 
 theorem sym_soundS (es : List Word) (T : Arm64.State → Arm64.State) (ss : List Word)
     (ps : List Tm) (F : Option Nat) (B : Code → Arm64.State → Arm64.State → Prop) :

@@ -32,6 +32,12 @@ def frameSt : Arm64.Instr → Option (AddrMode × Nat)
   | .stpSimd sz _ _ addr | .ldpSimd sz _ _ addr => some (addr, 2 * sz.bytes)
   | _ => none
 
+/-- Whether the instruction at `p` is a store (`frameSt`'s writing half). -/
+def frameStore (c : Code) (p : Word) : Bool :=
+  match instrAt c p with
+  | some (.str ..) | some (.stp ..) | some (.strSimd ..) | some (.stpSimd ..) => true
+  | _ => false
+
 /-- The bytes the instruction at `s.pc` loads or stores through a base other than sp. -/
 def frameWr (c : Code) (s : Arm64.State) : Option (Word × Nat) :=
   match instrAt c s.pc with

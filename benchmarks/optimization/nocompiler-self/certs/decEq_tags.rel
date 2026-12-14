@@ -69,101 +69,53 @@ frame 0x4b090 96
 frame 0x4b0a8 96
 frame 0x4b0c0 96
 pre lbu(M0, 0x1588e) == 0x4a
-pre lb(M0, 0x1588e) == 0x4a
 pre lbu(M0, 0x1588f) == 0x0
-pre lb(M0, 0x1588f) == 0x0
 pre lbu(M0, 0x15890) == 0x26
-pre lb(M0, 0x15890) == 0x26
 pre lbu(M0, 0x15891) == 0x30
-pre lb(M0, 0x15891) == 0x30
 pre lbu(M0, 0x15892) == 0x17
-pre lb(M0, 0x15892) == 0x17
 pre lbu(M0, 0x15893) == 0x3a
-pre lb(M0, 0x15893) == 0x3a
 pre lbu(M0, 0x15894) == 0x44
-pre lb(M0, 0x15894) == 0x44
 pre lbu(M0, 0x15895) == 0x35
-pre lb(M0, 0x15895) == 0x35
 pre lbu(M0, 0x15896) == 0x52
-pre lb(M0, 0x15896) == 0x52
 pre lbu(M0, 0x15897) == 0x21
-pre lb(M0, 0x15897) == 0x21
 pre lbu(M0, 0x15898) == 0x49
-pre lb(M0, 0x15898) == 0x49
 pre lbu(M0, 0x15899) == 0x12
-pre lb(M0, 0x15899) == 0x12
 pre lbu(M0, 0x1589a) == 0x1c
-pre lb(M0, 0x1589a) == 0x1c
 pre lbu(M0, 0x1589b) == 0x3f
-pre lb(M0, 0x1589b) == 0x3f
 pre lbu(M0, 0x1589c) == 0x3
-pre lb(M0, 0x1589c) == 0x3
 pre lbu(M0, 0x1589d) == 0x2b
-pre lb(M0, 0x1589d) == 0x2b
 pre lbu(M0, 0x1589e) == 0x48
-pre lb(M0, 0x1589e) == 0x48
 pre lbu(M0, 0x1589f) == 0x0
-pre lb(M0, 0x1589f) == 0x0
 pre lbu(M0, 0x158a0) == 0x1b
-pre lb(M0, 0x158a0) == 0x1b
 pre lbu(M0, 0x158a1) == 0x25
-pre lb(M0, 0x158a1) == 0x25
 pre lbu(M0, 0x158a2) == 0xc
-pre lb(M0, 0x158a2) == 0xc
 pre lbu(M0, 0x158a3) == 0x2f
-pre lb(M0, 0x158a3) == 0x2f
 pre lbu(M0, 0x158a4) == 0x39
-pre lb(M0, 0x158a4) == 0x39
 pre lbu(M0, 0x158a5) == 0x2a
-pre lb(M0, 0x158a5) == 0x2a
 pre lbu(M0, 0x158a6) == 0x47
-pre lb(M0, 0x158a6) == 0x47
 pre lbu(M0, 0x158a7) == 0x16
-pre lb(M0, 0x158a7) == 0x16
 pre lbu(M0, 0x158a8) == 0x42
-pre lb(M0, 0x158a8) == 0x42
 pre lbu(M0, 0x158a9) == 0x7
-pre lb(M0, 0x158a9) == 0x7
 pre lbu(M0, 0x158aa) == 0x11
-pre lb(M0, 0x158aa) == 0x11
 pre lbu(M0, 0x158ab) == 0x34
-pre lb(M0, 0x158ab) == 0x34
 pre lbu(M0, 0x158ac) == 0x2
-pre lb(M0, 0x158ac) == 0x2
 pre lbu(M0, 0x158ad) == 0x20
-pre lb(M0, 0x158ad) == 0x20
 pre lhu(M0, 0x158ae) == 0x18a
-pre lh(M0, 0x158ae) == 0x18a
 pre lhu(M0, 0x158b0) == 0x192
-pre lh(M0, 0x158b0) == 0x192
 pre lhu(M0, 0x158b2) == 0x3e
-pre lh(M0, 0x158b2) == 0x3e
 pre lhu(M0, 0x158b4) == 0x93
-pre lh(M0, 0x158b4) == 0x93
 pre lhu(M0, 0x158b6) == 0x21
-pre lh(M0, 0x158b6) == 0x21
 pre lhu(M0, 0x158b8) == 0x167
-pre lh(M0, 0x158b8) == 0x167
 pre lhu(M0, 0x158ba) == 0x146
-pre lh(M0, 0x158ba) == 0x146
 pre lhu(M0, 0x158bc) == 0x60
-pre lh(M0, 0x158bc) == 0x60
 pre lhu(M0, 0x158be) == 0x10
-pre lh(M0, 0x158be) == 0x10
 pre lhu(M0, 0x158c0) == 0x0
-pre lh(M0, 0x158c0) == 0x0
 pre lhu(M0, 0x158c2) == 0x140
-pre lh(M0, 0x158c2) == 0x140
 pre lhu(M0, 0x158c4) == 0xb5
-pre lh(M0, 0x158c4) == 0xb5
 pre lhu(M0, 0x158c6) == 0x0
-pre lh(M0, 0x158c6) == 0x0
 pre lhu(M0, 0x158c8) == 0x3
-pre lh(M0, 0x158c8) == 0x3
 pre lhu(M0, 0x158ca) == 0x192
-pre lh(M0, 0x158ca) == 0x192
 pre lhu(M0, 0x158cc) == 0x82
-pre lh(M0, 0x158cc) == 0x82
 frame 96
 
 cut L 0x4a7d8 R 0x4a7d8
@@ -218,3 +170,1657 @@ cut L 0x4a7d8 R 0x4a7d8
   slot R sp - 8 8 = x19
   L free x0 x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
   R free x0 x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+
+# After each call whose return site is a `mov` (30 of them): a cut at the next instruction, both sides
+# in the same state (x0, x19-x22, x26-x28 equal, x23-x25 the table bases, the frame as at the loop head),
+# so that a chain of calls is a chain of segments.
+
+cut L 0x4aa40 R 0x4aa40
+  vars r a b c d e f g
+  L x0 = r
+  L x19 = a
+  L x20 = b
+  L x21 = c
+  L x22 = d
+  L x26 = e
+  L x27 = f
+  L x28 = g
+  L x23 = 0x158ae
+  L x24 = 0x1589e
+  L x25 = 0x1588e
+  L sp = sp - 96
+  L x29 = sp - 96
+  R x0 = r
+  R x19 = a
+  R x20 = b
+  R x21 = c
+  R x22 = d
+  R x26 = e
+  R x27 = f
+  R x28 = g
+  R x23 = 0x158ae
+  R x24 = 0x1589e
+  R x25 = 0x1588e
+  R sp = sp - 96
+  R x29 = sp - 96
+  slot L sp - 96 8 = x29
+  slot L sp - 88 8 = x30
+  slot L sp - 80 8 = x28
+  slot L sp - 72 8 = x27
+  slot L sp - 64 8 = x26
+  slot L sp - 56 8 = x25
+  slot L sp - 48 8 = x24
+  slot L sp - 40 8 = x23
+  slot L sp - 32 8 = x22
+  slot L sp - 24 8 = x21
+  slot L sp - 16 8 = x20
+  slot L sp - 8 8 = x19
+  slot R sp - 96 8 = x29
+  slot R sp - 88 8 = x30
+  slot R sp - 80 8 = x28
+  slot R sp - 72 8 = x27
+  slot R sp - 64 8 = x26
+  slot R sp - 56 8 = x25
+  slot R sp - 48 8 = x24
+  slot R sp - 40 8 = x23
+  slot R sp - 32 8 = x22
+  slot R sp - 24 8 = x21
+  slot R sp - 16 8 = x20
+  slot R sp - 8 8 = x19
+  L free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+  R free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+
+cut L 0x4aa4c R 0x4aa4c
+  vars r a b c d e f g
+  L x0 = r
+  L x19 = a
+  L x20 = b
+  L x21 = c
+  L x22 = d
+  L x26 = e
+  L x27 = f
+  L x28 = g
+  L x23 = 0x158ae
+  L x24 = 0x1589e
+  L x25 = 0x1588e
+  L sp = sp - 96
+  L x29 = sp - 96
+  R x0 = r
+  R x19 = a
+  R x20 = b
+  R x21 = c
+  R x22 = d
+  R x26 = e
+  R x27 = f
+  R x28 = g
+  R x23 = 0x158ae
+  R x24 = 0x1589e
+  R x25 = 0x1588e
+  R sp = sp - 96
+  R x29 = sp - 96
+  slot L sp - 96 8 = x29
+  slot L sp - 88 8 = x30
+  slot L sp - 80 8 = x28
+  slot L sp - 72 8 = x27
+  slot L sp - 64 8 = x26
+  slot L sp - 56 8 = x25
+  slot L sp - 48 8 = x24
+  slot L sp - 40 8 = x23
+  slot L sp - 32 8 = x22
+  slot L sp - 24 8 = x21
+  slot L sp - 16 8 = x20
+  slot L sp - 8 8 = x19
+  slot R sp - 96 8 = x29
+  slot R sp - 88 8 = x30
+  slot R sp - 80 8 = x28
+  slot R sp - 72 8 = x27
+  slot R sp - 64 8 = x26
+  slot R sp - 56 8 = x25
+  slot R sp - 48 8 = x24
+  slot R sp - 40 8 = x23
+  slot R sp - 32 8 = x22
+  slot R sp - 24 8 = x21
+  slot R sp - 16 8 = x20
+  slot R sp - 8 8 = x19
+  L free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+  R free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+
+cut L 0x4aab4 R 0x4aab4
+  vars r a b c d e f g
+  L x0 = r
+  L x19 = a
+  L x20 = b
+  L x21 = c
+  L x22 = d
+  L x26 = e
+  L x27 = f
+  L x28 = g
+  L x23 = 0x158ae
+  L x24 = 0x1589e
+  L x25 = 0x1588e
+  L sp = sp - 96
+  L x29 = sp - 96
+  R x0 = r
+  R x19 = a
+  R x20 = b
+  R x21 = c
+  R x22 = d
+  R x26 = e
+  R x27 = f
+  R x28 = g
+  R x23 = 0x158ae
+  R x24 = 0x1589e
+  R x25 = 0x1588e
+  R sp = sp - 96
+  R x29 = sp - 96
+  slot L sp - 96 8 = x29
+  slot L sp - 88 8 = x30
+  slot L sp - 80 8 = x28
+  slot L sp - 72 8 = x27
+  slot L sp - 64 8 = x26
+  slot L sp - 56 8 = x25
+  slot L sp - 48 8 = x24
+  slot L sp - 40 8 = x23
+  slot L sp - 32 8 = x22
+  slot L sp - 24 8 = x21
+  slot L sp - 16 8 = x20
+  slot L sp - 8 8 = x19
+  slot R sp - 96 8 = x29
+  slot R sp - 88 8 = x30
+  slot R sp - 80 8 = x28
+  slot R sp - 72 8 = x27
+  slot R sp - 64 8 = x26
+  slot R sp - 56 8 = x25
+  slot R sp - 48 8 = x24
+  slot R sp - 40 8 = x23
+  slot R sp - 32 8 = x22
+  slot R sp - 24 8 = x21
+  slot R sp - 16 8 = x20
+  slot R sp - 8 8 = x19
+  L free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+  R free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+
+cut L 0x4aac0 R 0x4aac0
+  vars r a b c d e f g
+  L x0 = r
+  L x19 = a
+  L x20 = b
+  L x21 = c
+  L x22 = d
+  L x26 = e
+  L x27 = f
+  L x28 = g
+  L x23 = 0x158ae
+  L x24 = 0x1589e
+  L x25 = 0x1588e
+  L sp = sp - 96
+  L x29 = sp - 96
+  R x0 = r
+  R x19 = a
+  R x20 = b
+  R x21 = c
+  R x22 = d
+  R x26 = e
+  R x27 = f
+  R x28 = g
+  R x23 = 0x158ae
+  R x24 = 0x1589e
+  R x25 = 0x1588e
+  R sp = sp - 96
+  R x29 = sp - 96
+  slot L sp - 96 8 = x29
+  slot L sp - 88 8 = x30
+  slot L sp - 80 8 = x28
+  slot L sp - 72 8 = x27
+  slot L sp - 64 8 = x26
+  slot L sp - 56 8 = x25
+  slot L sp - 48 8 = x24
+  slot L sp - 40 8 = x23
+  slot L sp - 32 8 = x22
+  slot L sp - 24 8 = x21
+  slot L sp - 16 8 = x20
+  slot L sp - 8 8 = x19
+  slot R sp - 96 8 = x29
+  slot R sp - 88 8 = x30
+  slot R sp - 80 8 = x28
+  slot R sp - 72 8 = x27
+  slot R sp - 64 8 = x26
+  slot R sp - 56 8 = x25
+  slot R sp - 48 8 = x24
+  slot R sp - 40 8 = x23
+  slot R sp - 32 8 = x22
+  slot R sp - 24 8 = x21
+  slot R sp - 16 8 = x20
+  slot R sp - 8 8 = x19
+  L free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+  R free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+
+cut L 0x4ab3c R 0x4ab3c
+  vars r a b c d e f g
+  L x0 = r
+  L x19 = a
+  L x20 = b
+  L x21 = c
+  L x22 = d
+  L x26 = e
+  L x27 = f
+  L x28 = g
+  L x23 = 0x158ae
+  L x24 = 0x1589e
+  L x25 = 0x1588e
+  L sp = sp - 96
+  L x29 = sp - 96
+  R x0 = r
+  R x19 = a
+  R x20 = b
+  R x21 = c
+  R x22 = d
+  R x26 = e
+  R x27 = f
+  R x28 = g
+  R x23 = 0x158ae
+  R x24 = 0x1589e
+  R x25 = 0x1588e
+  R sp = sp - 96
+  R x29 = sp - 96
+  slot L sp - 96 8 = x29
+  slot L sp - 88 8 = x30
+  slot L sp - 80 8 = x28
+  slot L sp - 72 8 = x27
+  slot L sp - 64 8 = x26
+  slot L sp - 56 8 = x25
+  slot L sp - 48 8 = x24
+  slot L sp - 40 8 = x23
+  slot L sp - 32 8 = x22
+  slot L sp - 24 8 = x21
+  slot L sp - 16 8 = x20
+  slot L sp - 8 8 = x19
+  slot R sp - 96 8 = x29
+  slot R sp - 88 8 = x30
+  slot R sp - 80 8 = x28
+  slot R sp - 72 8 = x27
+  slot R sp - 64 8 = x26
+  slot R sp - 56 8 = x25
+  slot R sp - 48 8 = x24
+  slot R sp - 40 8 = x23
+  slot R sp - 32 8 = x22
+  slot R sp - 24 8 = x21
+  slot R sp - 16 8 = x20
+  slot R sp - 8 8 = x19
+  L free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+  R free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+
+cut L 0x4ab48 R 0x4ab48
+  vars r a b c d e f g
+  L x0 = r
+  L x19 = a
+  L x20 = b
+  L x21 = c
+  L x22 = d
+  L x26 = e
+  L x27 = f
+  L x28 = g
+  L x23 = 0x158ae
+  L x24 = 0x1589e
+  L x25 = 0x1588e
+  L sp = sp - 96
+  L x29 = sp - 96
+  R x0 = r
+  R x19 = a
+  R x20 = b
+  R x21 = c
+  R x22 = d
+  R x26 = e
+  R x27 = f
+  R x28 = g
+  R x23 = 0x158ae
+  R x24 = 0x1589e
+  R x25 = 0x1588e
+  R sp = sp - 96
+  R x29 = sp - 96
+  slot L sp - 96 8 = x29
+  slot L sp - 88 8 = x30
+  slot L sp - 80 8 = x28
+  slot L sp - 72 8 = x27
+  slot L sp - 64 8 = x26
+  slot L sp - 56 8 = x25
+  slot L sp - 48 8 = x24
+  slot L sp - 40 8 = x23
+  slot L sp - 32 8 = x22
+  slot L sp - 24 8 = x21
+  slot L sp - 16 8 = x20
+  slot L sp - 8 8 = x19
+  slot R sp - 96 8 = x29
+  slot R sp - 88 8 = x30
+  slot R sp - 80 8 = x28
+  slot R sp - 72 8 = x27
+  slot R sp - 64 8 = x26
+  slot R sp - 56 8 = x25
+  slot R sp - 48 8 = x24
+  slot R sp - 40 8 = x23
+  slot R sp - 32 8 = x22
+  slot R sp - 24 8 = x21
+  slot R sp - 16 8 = x20
+  slot R sp - 8 8 = x19
+  L free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+  R free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+
+cut L 0x4ac08 R 0x4ac08
+  vars r a b c d e f g
+  L x0 = r
+  L x19 = a
+  L x20 = b
+  L x21 = c
+  L x22 = d
+  L x26 = e
+  L x27 = f
+  L x28 = g
+  L x23 = 0x158ae
+  L x24 = 0x1589e
+  L x25 = 0x1588e
+  L sp = sp - 96
+  L x29 = sp - 96
+  R x0 = r
+  R x19 = a
+  R x20 = b
+  R x21 = c
+  R x22 = d
+  R x26 = e
+  R x27 = f
+  R x28 = g
+  R x23 = 0x158ae
+  R x24 = 0x1589e
+  R x25 = 0x1588e
+  R sp = sp - 96
+  R x29 = sp - 96
+  slot L sp - 96 8 = x29
+  slot L sp - 88 8 = x30
+  slot L sp - 80 8 = x28
+  slot L sp - 72 8 = x27
+  slot L sp - 64 8 = x26
+  slot L sp - 56 8 = x25
+  slot L sp - 48 8 = x24
+  slot L sp - 40 8 = x23
+  slot L sp - 32 8 = x22
+  slot L sp - 24 8 = x21
+  slot L sp - 16 8 = x20
+  slot L sp - 8 8 = x19
+  slot R sp - 96 8 = x29
+  slot R sp - 88 8 = x30
+  slot R sp - 80 8 = x28
+  slot R sp - 72 8 = x27
+  slot R sp - 64 8 = x26
+  slot R sp - 56 8 = x25
+  slot R sp - 48 8 = x24
+  slot R sp - 40 8 = x23
+  slot R sp - 32 8 = x22
+  slot R sp - 24 8 = x21
+  slot R sp - 16 8 = x20
+  slot R sp - 8 8 = x19
+  L free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+  R free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+
+cut L 0x4ac14 R 0x4ac14
+  vars r a b c d e f g
+  L x0 = r
+  L x19 = a
+  L x20 = b
+  L x21 = c
+  L x22 = d
+  L x26 = e
+  L x27 = f
+  L x28 = g
+  L x23 = 0x158ae
+  L x24 = 0x1589e
+  L x25 = 0x1588e
+  L sp = sp - 96
+  L x29 = sp - 96
+  R x0 = r
+  R x19 = a
+  R x20 = b
+  R x21 = c
+  R x22 = d
+  R x26 = e
+  R x27 = f
+  R x28 = g
+  R x23 = 0x158ae
+  R x24 = 0x1589e
+  R x25 = 0x1588e
+  R sp = sp - 96
+  R x29 = sp - 96
+  slot L sp - 96 8 = x29
+  slot L sp - 88 8 = x30
+  slot L sp - 80 8 = x28
+  slot L sp - 72 8 = x27
+  slot L sp - 64 8 = x26
+  slot L sp - 56 8 = x25
+  slot L sp - 48 8 = x24
+  slot L sp - 40 8 = x23
+  slot L sp - 32 8 = x22
+  slot L sp - 24 8 = x21
+  slot L sp - 16 8 = x20
+  slot L sp - 8 8 = x19
+  slot R sp - 96 8 = x29
+  slot R sp - 88 8 = x30
+  slot R sp - 80 8 = x28
+  slot R sp - 72 8 = x27
+  slot R sp - 64 8 = x26
+  slot R sp - 56 8 = x25
+  slot R sp - 48 8 = x24
+  slot R sp - 40 8 = x23
+  slot R sp - 32 8 = x22
+  slot R sp - 24 8 = x21
+  slot R sp - 16 8 = x20
+  slot R sp - 8 8 = x19
+  L free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+  R free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+
+cut L 0x4ac90 R 0x4ac90
+  vars r a b c d e f g
+  L x0 = r
+  L x19 = a
+  L x20 = b
+  L x21 = c
+  L x22 = d
+  L x26 = e
+  L x27 = f
+  L x28 = g
+  L x23 = 0x158ae
+  L x24 = 0x1589e
+  L x25 = 0x1588e
+  L sp = sp - 96
+  L x29 = sp - 96
+  R x0 = r
+  R x19 = a
+  R x20 = b
+  R x21 = c
+  R x22 = d
+  R x26 = e
+  R x27 = f
+  R x28 = g
+  R x23 = 0x158ae
+  R x24 = 0x1589e
+  R x25 = 0x1588e
+  R sp = sp - 96
+  R x29 = sp - 96
+  slot L sp - 96 8 = x29
+  slot L sp - 88 8 = x30
+  slot L sp - 80 8 = x28
+  slot L sp - 72 8 = x27
+  slot L sp - 64 8 = x26
+  slot L sp - 56 8 = x25
+  slot L sp - 48 8 = x24
+  slot L sp - 40 8 = x23
+  slot L sp - 32 8 = x22
+  slot L sp - 24 8 = x21
+  slot L sp - 16 8 = x20
+  slot L sp - 8 8 = x19
+  slot R sp - 96 8 = x29
+  slot R sp - 88 8 = x30
+  slot R sp - 80 8 = x28
+  slot R sp - 72 8 = x27
+  slot R sp - 64 8 = x26
+  slot R sp - 56 8 = x25
+  slot R sp - 48 8 = x24
+  slot R sp - 40 8 = x23
+  slot R sp - 32 8 = x22
+  slot R sp - 24 8 = x21
+  slot R sp - 16 8 = x20
+  slot R sp - 8 8 = x19
+  L free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+  R free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+
+cut L 0x4ac9c R 0x4ac9c
+  vars r a b c d e f g
+  L x0 = r
+  L x19 = a
+  L x20 = b
+  L x21 = c
+  L x22 = d
+  L x26 = e
+  L x27 = f
+  L x28 = g
+  L x23 = 0x158ae
+  L x24 = 0x1589e
+  L x25 = 0x1588e
+  L sp = sp - 96
+  L x29 = sp - 96
+  R x0 = r
+  R x19 = a
+  R x20 = b
+  R x21 = c
+  R x22 = d
+  R x26 = e
+  R x27 = f
+  R x28 = g
+  R x23 = 0x158ae
+  R x24 = 0x1589e
+  R x25 = 0x1588e
+  R sp = sp - 96
+  R x29 = sp - 96
+  slot L sp - 96 8 = x29
+  slot L sp - 88 8 = x30
+  slot L sp - 80 8 = x28
+  slot L sp - 72 8 = x27
+  slot L sp - 64 8 = x26
+  slot L sp - 56 8 = x25
+  slot L sp - 48 8 = x24
+  slot L sp - 40 8 = x23
+  slot L sp - 32 8 = x22
+  slot L sp - 24 8 = x21
+  slot L sp - 16 8 = x20
+  slot L sp - 8 8 = x19
+  slot R sp - 96 8 = x29
+  slot R sp - 88 8 = x30
+  slot R sp - 80 8 = x28
+  slot R sp - 72 8 = x27
+  slot R sp - 64 8 = x26
+  slot R sp - 56 8 = x25
+  slot R sp - 48 8 = x24
+  slot R sp - 40 8 = x23
+  slot R sp - 32 8 = x22
+  slot R sp - 24 8 = x21
+  slot R sp - 16 8 = x20
+  slot R sp - 8 8 = x19
+  L free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+  R free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+
+cut L 0x4ad18 R 0x4ad18
+  vars r a b c d e f g
+  L x0 = r
+  L x19 = a
+  L x20 = b
+  L x21 = c
+  L x22 = d
+  L x26 = e
+  L x27 = f
+  L x28 = g
+  L x23 = 0x158ae
+  L x24 = 0x1589e
+  L x25 = 0x1588e
+  L sp = sp - 96
+  L x29 = sp - 96
+  R x0 = r
+  R x19 = a
+  R x20 = b
+  R x21 = c
+  R x22 = d
+  R x26 = e
+  R x27 = f
+  R x28 = g
+  R x23 = 0x158ae
+  R x24 = 0x1589e
+  R x25 = 0x1588e
+  R sp = sp - 96
+  R x29 = sp - 96
+  slot L sp - 96 8 = x29
+  slot L sp - 88 8 = x30
+  slot L sp - 80 8 = x28
+  slot L sp - 72 8 = x27
+  slot L sp - 64 8 = x26
+  slot L sp - 56 8 = x25
+  slot L sp - 48 8 = x24
+  slot L sp - 40 8 = x23
+  slot L sp - 32 8 = x22
+  slot L sp - 24 8 = x21
+  slot L sp - 16 8 = x20
+  slot L sp - 8 8 = x19
+  slot R sp - 96 8 = x29
+  slot R sp - 88 8 = x30
+  slot R sp - 80 8 = x28
+  slot R sp - 72 8 = x27
+  slot R sp - 64 8 = x26
+  slot R sp - 56 8 = x25
+  slot R sp - 48 8 = x24
+  slot R sp - 40 8 = x23
+  slot R sp - 32 8 = x22
+  slot R sp - 24 8 = x21
+  slot R sp - 16 8 = x20
+  slot R sp - 8 8 = x19
+  L free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+  R free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+
+cut L 0x4ad7c R 0x4ad7c
+  vars r a b c d e f g
+  L x0 = r
+  L x19 = a
+  L x20 = b
+  L x21 = c
+  L x22 = d
+  L x26 = e
+  L x27 = f
+  L x28 = g
+  L x23 = 0x158ae
+  L x24 = 0x1589e
+  L x25 = 0x1588e
+  L sp = sp - 96
+  L x29 = sp - 96
+  R x0 = r
+  R x19 = a
+  R x20 = b
+  R x21 = c
+  R x22 = d
+  R x26 = e
+  R x27 = f
+  R x28 = g
+  R x23 = 0x158ae
+  R x24 = 0x1589e
+  R x25 = 0x1588e
+  R sp = sp - 96
+  R x29 = sp - 96
+  slot L sp - 96 8 = x29
+  slot L sp - 88 8 = x30
+  slot L sp - 80 8 = x28
+  slot L sp - 72 8 = x27
+  slot L sp - 64 8 = x26
+  slot L sp - 56 8 = x25
+  slot L sp - 48 8 = x24
+  slot L sp - 40 8 = x23
+  slot L sp - 32 8 = x22
+  slot L sp - 24 8 = x21
+  slot L sp - 16 8 = x20
+  slot L sp - 8 8 = x19
+  slot R sp - 96 8 = x29
+  slot R sp - 88 8 = x30
+  slot R sp - 80 8 = x28
+  slot R sp - 72 8 = x27
+  slot R sp - 64 8 = x26
+  slot R sp - 56 8 = x25
+  slot R sp - 48 8 = x24
+  slot R sp - 40 8 = x23
+  slot R sp - 32 8 = x22
+  slot R sp - 24 8 = x21
+  slot R sp - 16 8 = x20
+  slot R sp - 8 8 = x19
+  L free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+  R free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+
+cut L 0x4adc8 R 0x4adc8
+  vars r a b c d e f g
+  L x0 = r
+  L x19 = a
+  L x20 = b
+  L x21 = c
+  L x22 = d
+  L x26 = e
+  L x27 = f
+  L x28 = g
+  L x23 = 0x158ae
+  L x24 = 0x1589e
+  L x25 = 0x1588e
+  L sp = sp - 96
+  L x29 = sp - 96
+  R x0 = r
+  R x19 = a
+  R x20 = b
+  R x21 = c
+  R x22 = d
+  R x26 = e
+  R x27 = f
+  R x28 = g
+  R x23 = 0x158ae
+  R x24 = 0x1589e
+  R x25 = 0x1588e
+  R sp = sp - 96
+  R x29 = sp - 96
+  slot L sp - 96 8 = x29
+  slot L sp - 88 8 = x30
+  slot L sp - 80 8 = x28
+  slot L sp - 72 8 = x27
+  slot L sp - 64 8 = x26
+  slot L sp - 56 8 = x25
+  slot L sp - 48 8 = x24
+  slot L sp - 40 8 = x23
+  slot L sp - 32 8 = x22
+  slot L sp - 24 8 = x21
+  slot L sp - 16 8 = x20
+  slot L sp - 8 8 = x19
+  slot R sp - 96 8 = x29
+  slot R sp - 88 8 = x30
+  slot R sp - 80 8 = x28
+  slot R sp - 72 8 = x27
+  slot R sp - 64 8 = x26
+  slot R sp - 56 8 = x25
+  slot R sp - 48 8 = x24
+  slot R sp - 40 8 = x23
+  slot R sp - 32 8 = x22
+  slot R sp - 24 8 = x21
+  slot R sp - 16 8 = x20
+  slot R sp - 8 8 = x19
+  L free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+  R free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+
+cut L 0x4ade0 R 0x4ade0
+  vars r a b c d e f g
+  L x0 = r
+  L x19 = a
+  L x20 = b
+  L x21 = c
+  L x22 = d
+  L x26 = e
+  L x27 = f
+  L x28 = g
+  L x23 = 0x158ae
+  L x24 = 0x1589e
+  L x25 = 0x1588e
+  L sp = sp - 96
+  L x29 = sp - 96
+  R x0 = r
+  R x19 = a
+  R x20 = b
+  R x21 = c
+  R x22 = d
+  R x26 = e
+  R x27 = f
+  R x28 = g
+  R x23 = 0x158ae
+  R x24 = 0x1589e
+  R x25 = 0x1588e
+  R sp = sp - 96
+  R x29 = sp - 96
+  slot L sp - 96 8 = x29
+  slot L sp - 88 8 = x30
+  slot L sp - 80 8 = x28
+  slot L sp - 72 8 = x27
+  slot L sp - 64 8 = x26
+  slot L sp - 56 8 = x25
+  slot L sp - 48 8 = x24
+  slot L sp - 40 8 = x23
+  slot L sp - 32 8 = x22
+  slot L sp - 24 8 = x21
+  slot L sp - 16 8 = x20
+  slot L sp - 8 8 = x19
+  slot R sp - 96 8 = x29
+  slot R sp - 88 8 = x30
+  slot R sp - 80 8 = x28
+  slot R sp - 72 8 = x27
+  slot R sp - 64 8 = x26
+  slot R sp - 56 8 = x25
+  slot R sp - 48 8 = x24
+  slot R sp - 40 8 = x23
+  slot R sp - 32 8 = x22
+  slot R sp - 24 8 = x21
+  slot R sp - 16 8 = x20
+  slot R sp - 8 8 = x19
+  L free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+  R free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+
+cut L 0x4adf8 R 0x4adf8
+  vars r a b c d e f g
+  L x0 = r
+  L x19 = a
+  L x20 = b
+  L x21 = c
+  L x22 = d
+  L x26 = e
+  L x27 = f
+  L x28 = g
+  L x23 = 0x158ae
+  L x24 = 0x1589e
+  L x25 = 0x1588e
+  L sp = sp - 96
+  L x29 = sp - 96
+  R x0 = r
+  R x19 = a
+  R x20 = b
+  R x21 = c
+  R x22 = d
+  R x26 = e
+  R x27 = f
+  R x28 = g
+  R x23 = 0x158ae
+  R x24 = 0x1589e
+  R x25 = 0x1588e
+  R sp = sp - 96
+  R x29 = sp - 96
+  slot L sp - 96 8 = x29
+  slot L sp - 88 8 = x30
+  slot L sp - 80 8 = x28
+  slot L sp - 72 8 = x27
+  slot L sp - 64 8 = x26
+  slot L sp - 56 8 = x25
+  slot L sp - 48 8 = x24
+  slot L sp - 40 8 = x23
+  slot L sp - 32 8 = x22
+  slot L sp - 24 8 = x21
+  slot L sp - 16 8 = x20
+  slot L sp - 8 8 = x19
+  slot R sp - 96 8 = x29
+  slot R sp - 88 8 = x30
+  slot R sp - 80 8 = x28
+  slot R sp - 72 8 = x27
+  slot R sp - 64 8 = x26
+  slot R sp - 56 8 = x25
+  slot R sp - 48 8 = x24
+  slot R sp - 40 8 = x23
+  slot R sp - 32 8 = x22
+  slot R sp - 24 8 = x21
+  slot R sp - 16 8 = x20
+  slot R sp - 8 8 = x19
+  L free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+  R free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+
+cut L 0x4ae10 R 0x4ae10
+  vars r a b c d e f g
+  L x0 = r
+  L x19 = a
+  L x20 = b
+  L x21 = c
+  L x22 = d
+  L x26 = e
+  L x27 = f
+  L x28 = g
+  L x23 = 0x158ae
+  L x24 = 0x1589e
+  L x25 = 0x1588e
+  L sp = sp - 96
+  L x29 = sp - 96
+  R x0 = r
+  R x19 = a
+  R x20 = b
+  R x21 = c
+  R x22 = d
+  R x26 = e
+  R x27 = f
+  R x28 = g
+  R x23 = 0x158ae
+  R x24 = 0x1589e
+  R x25 = 0x1588e
+  R sp = sp - 96
+  R x29 = sp - 96
+  slot L sp - 96 8 = x29
+  slot L sp - 88 8 = x30
+  slot L sp - 80 8 = x28
+  slot L sp - 72 8 = x27
+  slot L sp - 64 8 = x26
+  slot L sp - 56 8 = x25
+  slot L sp - 48 8 = x24
+  slot L sp - 40 8 = x23
+  slot L sp - 32 8 = x22
+  slot L sp - 24 8 = x21
+  slot L sp - 16 8 = x20
+  slot L sp - 8 8 = x19
+  slot R sp - 96 8 = x29
+  slot R sp - 88 8 = x30
+  slot R sp - 80 8 = x28
+  slot R sp - 72 8 = x27
+  slot R sp - 64 8 = x26
+  slot R sp - 56 8 = x25
+  slot R sp - 48 8 = x24
+  slot R sp - 40 8 = x23
+  slot R sp - 32 8 = x22
+  slot R sp - 24 8 = x21
+  slot R sp - 16 8 = x20
+  slot R sp - 8 8 = x19
+  L free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+  R free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+
+cut L 0x4ae28 R 0x4ae28
+  vars r a b c d e f g
+  L x0 = r
+  L x19 = a
+  L x20 = b
+  L x21 = c
+  L x22 = d
+  L x26 = e
+  L x27 = f
+  L x28 = g
+  L x23 = 0x158ae
+  L x24 = 0x1589e
+  L x25 = 0x1588e
+  L sp = sp - 96
+  L x29 = sp - 96
+  R x0 = r
+  R x19 = a
+  R x20 = b
+  R x21 = c
+  R x22 = d
+  R x26 = e
+  R x27 = f
+  R x28 = g
+  R x23 = 0x158ae
+  R x24 = 0x1589e
+  R x25 = 0x1588e
+  R sp = sp - 96
+  R x29 = sp - 96
+  slot L sp - 96 8 = x29
+  slot L sp - 88 8 = x30
+  slot L sp - 80 8 = x28
+  slot L sp - 72 8 = x27
+  slot L sp - 64 8 = x26
+  slot L sp - 56 8 = x25
+  slot L sp - 48 8 = x24
+  slot L sp - 40 8 = x23
+  slot L sp - 32 8 = x22
+  slot L sp - 24 8 = x21
+  slot L sp - 16 8 = x20
+  slot L sp - 8 8 = x19
+  slot R sp - 96 8 = x29
+  slot R sp - 88 8 = x30
+  slot R sp - 80 8 = x28
+  slot R sp - 72 8 = x27
+  slot R sp - 64 8 = x26
+  slot R sp - 56 8 = x25
+  slot R sp - 48 8 = x24
+  slot R sp - 40 8 = x23
+  slot R sp - 32 8 = x22
+  slot R sp - 24 8 = x21
+  slot R sp - 16 8 = x20
+  slot R sp - 8 8 = x19
+  L free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+  R free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+
+cut L 0x4ae40 R 0x4ae40
+  vars r a b c d e f g
+  L x0 = r
+  L x19 = a
+  L x20 = b
+  L x21 = c
+  L x22 = d
+  L x26 = e
+  L x27 = f
+  L x28 = g
+  L x23 = 0x158ae
+  L x24 = 0x1589e
+  L x25 = 0x1588e
+  L sp = sp - 96
+  L x29 = sp - 96
+  R x0 = r
+  R x19 = a
+  R x20 = b
+  R x21 = c
+  R x22 = d
+  R x26 = e
+  R x27 = f
+  R x28 = g
+  R x23 = 0x158ae
+  R x24 = 0x1589e
+  R x25 = 0x1588e
+  R sp = sp - 96
+  R x29 = sp - 96
+  slot L sp - 96 8 = x29
+  slot L sp - 88 8 = x30
+  slot L sp - 80 8 = x28
+  slot L sp - 72 8 = x27
+  slot L sp - 64 8 = x26
+  slot L sp - 56 8 = x25
+  slot L sp - 48 8 = x24
+  slot L sp - 40 8 = x23
+  slot L sp - 32 8 = x22
+  slot L sp - 24 8 = x21
+  slot L sp - 16 8 = x20
+  slot L sp - 8 8 = x19
+  slot R sp - 96 8 = x29
+  slot R sp - 88 8 = x30
+  slot R sp - 80 8 = x28
+  slot R sp - 72 8 = x27
+  slot R sp - 64 8 = x26
+  slot R sp - 56 8 = x25
+  slot R sp - 48 8 = x24
+  slot R sp - 40 8 = x23
+  slot R sp - 32 8 = x22
+  slot R sp - 24 8 = x21
+  slot R sp - 16 8 = x20
+  slot R sp - 8 8 = x19
+  L free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+  R free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+
+cut L 0x4ae58 R 0x4ae58
+  vars r a b c d e f g
+  L x0 = r
+  L x19 = a
+  L x20 = b
+  L x21 = c
+  L x22 = d
+  L x26 = e
+  L x27 = f
+  L x28 = g
+  L x23 = 0x158ae
+  L x24 = 0x1589e
+  L x25 = 0x1588e
+  L sp = sp - 96
+  L x29 = sp - 96
+  R x0 = r
+  R x19 = a
+  R x20 = b
+  R x21 = c
+  R x22 = d
+  R x26 = e
+  R x27 = f
+  R x28 = g
+  R x23 = 0x158ae
+  R x24 = 0x1589e
+  R x25 = 0x1588e
+  R sp = sp - 96
+  R x29 = sp - 96
+  slot L sp - 96 8 = x29
+  slot L sp - 88 8 = x30
+  slot L sp - 80 8 = x28
+  slot L sp - 72 8 = x27
+  slot L sp - 64 8 = x26
+  slot L sp - 56 8 = x25
+  slot L sp - 48 8 = x24
+  slot L sp - 40 8 = x23
+  slot L sp - 32 8 = x22
+  slot L sp - 24 8 = x21
+  slot L sp - 16 8 = x20
+  slot L sp - 8 8 = x19
+  slot R sp - 96 8 = x29
+  slot R sp - 88 8 = x30
+  slot R sp - 80 8 = x28
+  slot R sp - 72 8 = x27
+  slot R sp - 64 8 = x26
+  slot R sp - 56 8 = x25
+  slot R sp - 48 8 = x24
+  slot R sp - 40 8 = x23
+  slot R sp - 32 8 = x22
+  slot R sp - 24 8 = x21
+  slot R sp - 16 8 = x20
+  slot R sp - 8 8 = x19
+  L free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+  R free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+
+cut L 0x4ae70 R 0x4ae70
+  vars r a b c d e f g
+  L x0 = r
+  L x19 = a
+  L x20 = b
+  L x21 = c
+  L x22 = d
+  L x26 = e
+  L x27 = f
+  L x28 = g
+  L x23 = 0x158ae
+  L x24 = 0x1589e
+  L x25 = 0x1588e
+  L sp = sp - 96
+  L x29 = sp - 96
+  R x0 = r
+  R x19 = a
+  R x20 = b
+  R x21 = c
+  R x22 = d
+  R x26 = e
+  R x27 = f
+  R x28 = g
+  R x23 = 0x158ae
+  R x24 = 0x1589e
+  R x25 = 0x1588e
+  R sp = sp - 96
+  R x29 = sp - 96
+  slot L sp - 96 8 = x29
+  slot L sp - 88 8 = x30
+  slot L sp - 80 8 = x28
+  slot L sp - 72 8 = x27
+  slot L sp - 64 8 = x26
+  slot L sp - 56 8 = x25
+  slot L sp - 48 8 = x24
+  slot L sp - 40 8 = x23
+  slot L sp - 32 8 = x22
+  slot L sp - 24 8 = x21
+  slot L sp - 16 8 = x20
+  slot L sp - 8 8 = x19
+  slot R sp - 96 8 = x29
+  slot R sp - 88 8 = x30
+  slot R sp - 80 8 = x28
+  slot R sp - 72 8 = x27
+  slot R sp - 64 8 = x26
+  slot R sp - 56 8 = x25
+  slot R sp - 48 8 = x24
+  slot R sp - 40 8 = x23
+  slot R sp - 32 8 = x22
+  slot R sp - 24 8 = x21
+  slot R sp - 16 8 = x20
+  slot R sp - 8 8 = x19
+  L free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+  R free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+
+cut L 0x4ae88 R 0x4ae88
+  vars r a b c d e f g
+  L x0 = r
+  L x19 = a
+  L x20 = b
+  L x21 = c
+  L x22 = d
+  L x26 = e
+  L x27 = f
+  L x28 = g
+  L x23 = 0x158ae
+  L x24 = 0x1589e
+  L x25 = 0x1588e
+  L sp = sp - 96
+  L x29 = sp - 96
+  R x0 = r
+  R x19 = a
+  R x20 = b
+  R x21 = c
+  R x22 = d
+  R x26 = e
+  R x27 = f
+  R x28 = g
+  R x23 = 0x158ae
+  R x24 = 0x1589e
+  R x25 = 0x1588e
+  R sp = sp - 96
+  R x29 = sp - 96
+  slot L sp - 96 8 = x29
+  slot L sp - 88 8 = x30
+  slot L sp - 80 8 = x28
+  slot L sp - 72 8 = x27
+  slot L sp - 64 8 = x26
+  slot L sp - 56 8 = x25
+  slot L sp - 48 8 = x24
+  slot L sp - 40 8 = x23
+  slot L sp - 32 8 = x22
+  slot L sp - 24 8 = x21
+  slot L sp - 16 8 = x20
+  slot L sp - 8 8 = x19
+  slot R sp - 96 8 = x29
+  slot R sp - 88 8 = x30
+  slot R sp - 80 8 = x28
+  slot R sp - 72 8 = x27
+  slot R sp - 64 8 = x26
+  slot R sp - 56 8 = x25
+  slot R sp - 48 8 = x24
+  slot R sp - 40 8 = x23
+  slot R sp - 32 8 = x22
+  slot R sp - 24 8 = x21
+  slot R sp - 16 8 = x20
+  slot R sp - 8 8 = x19
+  L free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+  R free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+
+cut L 0x4aea0 R 0x4aea0
+  vars r a b c d e f g
+  L x0 = r
+  L x19 = a
+  L x20 = b
+  L x21 = c
+  L x22 = d
+  L x26 = e
+  L x27 = f
+  L x28 = g
+  L x23 = 0x158ae
+  L x24 = 0x1589e
+  L x25 = 0x1588e
+  L sp = sp - 96
+  L x29 = sp - 96
+  R x0 = r
+  R x19 = a
+  R x20 = b
+  R x21 = c
+  R x22 = d
+  R x26 = e
+  R x27 = f
+  R x28 = g
+  R x23 = 0x158ae
+  R x24 = 0x1589e
+  R x25 = 0x1588e
+  R sp = sp - 96
+  R x29 = sp - 96
+  slot L sp - 96 8 = x29
+  slot L sp - 88 8 = x30
+  slot L sp - 80 8 = x28
+  slot L sp - 72 8 = x27
+  slot L sp - 64 8 = x26
+  slot L sp - 56 8 = x25
+  slot L sp - 48 8 = x24
+  slot L sp - 40 8 = x23
+  slot L sp - 32 8 = x22
+  slot L sp - 24 8 = x21
+  slot L sp - 16 8 = x20
+  slot L sp - 8 8 = x19
+  slot R sp - 96 8 = x29
+  slot R sp - 88 8 = x30
+  slot R sp - 80 8 = x28
+  slot R sp - 72 8 = x27
+  slot R sp - 64 8 = x26
+  slot R sp - 56 8 = x25
+  slot R sp - 48 8 = x24
+  slot R sp - 40 8 = x23
+  slot R sp - 32 8 = x22
+  slot R sp - 24 8 = x21
+  slot R sp - 16 8 = x20
+  slot R sp - 8 8 = x19
+  L free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+  R free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+
+cut L 0x4aed4 R 0x4aed4
+  vars r a b c d e f g
+  L x0 = r
+  L x19 = a
+  L x20 = b
+  L x21 = c
+  L x22 = d
+  L x26 = e
+  L x27 = f
+  L x28 = g
+  L x23 = 0x158ae
+  L x24 = 0x1589e
+  L x25 = 0x1588e
+  L sp = sp - 96
+  L x29 = sp - 96
+  R x0 = r
+  R x19 = a
+  R x20 = b
+  R x21 = c
+  R x22 = d
+  R x26 = e
+  R x27 = f
+  R x28 = g
+  R x23 = 0x158ae
+  R x24 = 0x1589e
+  R x25 = 0x1588e
+  R sp = sp - 96
+  R x29 = sp - 96
+  slot L sp - 96 8 = x29
+  slot L sp - 88 8 = x30
+  slot L sp - 80 8 = x28
+  slot L sp - 72 8 = x27
+  slot L sp - 64 8 = x26
+  slot L sp - 56 8 = x25
+  slot L sp - 48 8 = x24
+  slot L sp - 40 8 = x23
+  slot L sp - 32 8 = x22
+  slot L sp - 24 8 = x21
+  slot L sp - 16 8 = x20
+  slot L sp - 8 8 = x19
+  slot R sp - 96 8 = x29
+  slot R sp - 88 8 = x30
+  slot R sp - 80 8 = x28
+  slot R sp - 72 8 = x27
+  slot R sp - 64 8 = x26
+  slot R sp - 56 8 = x25
+  slot R sp - 48 8 = x24
+  slot R sp - 40 8 = x23
+  slot R sp - 32 8 = x22
+  slot R sp - 24 8 = x21
+  slot R sp - 16 8 = x20
+  slot R sp - 8 8 = x19
+  L free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+  R free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+
+cut L 0x4aee0 R 0x4aee0
+  vars r a b c d e f g
+  L x0 = r
+  L x19 = a
+  L x20 = b
+  L x21 = c
+  L x22 = d
+  L x26 = e
+  L x27 = f
+  L x28 = g
+  L x23 = 0x158ae
+  L x24 = 0x1589e
+  L x25 = 0x1588e
+  L sp = sp - 96
+  L x29 = sp - 96
+  R x0 = r
+  R x19 = a
+  R x20 = b
+  R x21 = c
+  R x22 = d
+  R x26 = e
+  R x27 = f
+  R x28 = g
+  R x23 = 0x158ae
+  R x24 = 0x1589e
+  R x25 = 0x1588e
+  R sp = sp - 96
+  R x29 = sp - 96
+  slot L sp - 96 8 = x29
+  slot L sp - 88 8 = x30
+  slot L sp - 80 8 = x28
+  slot L sp - 72 8 = x27
+  slot L sp - 64 8 = x26
+  slot L sp - 56 8 = x25
+  slot L sp - 48 8 = x24
+  slot L sp - 40 8 = x23
+  slot L sp - 32 8 = x22
+  slot L sp - 24 8 = x21
+  slot L sp - 16 8 = x20
+  slot L sp - 8 8 = x19
+  slot R sp - 96 8 = x29
+  slot R sp - 88 8 = x30
+  slot R sp - 80 8 = x28
+  slot R sp - 72 8 = x27
+  slot R sp - 64 8 = x26
+  slot R sp - 56 8 = x25
+  slot R sp - 48 8 = x24
+  slot R sp - 40 8 = x23
+  slot R sp - 32 8 = x22
+  slot R sp - 24 8 = x21
+  slot R sp - 16 8 = x20
+  slot R sp - 8 8 = x19
+  L free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+  R free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+
+cut L 0x4af58 R 0x4af58
+  vars r a b c d e f g
+  L x0 = r
+  L x19 = a
+  L x20 = b
+  L x21 = c
+  L x22 = d
+  L x26 = e
+  L x27 = f
+  L x28 = g
+  L x23 = 0x158ae
+  L x24 = 0x1589e
+  L x25 = 0x1588e
+  L sp = sp - 96
+  L x29 = sp - 96
+  R x0 = r
+  R x19 = a
+  R x20 = b
+  R x21 = c
+  R x22 = d
+  R x26 = e
+  R x27 = f
+  R x28 = g
+  R x23 = 0x158ae
+  R x24 = 0x1589e
+  R x25 = 0x1588e
+  R sp = sp - 96
+  R x29 = sp - 96
+  slot L sp - 96 8 = x29
+  slot L sp - 88 8 = x30
+  slot L sp - 80 8 = x28
+  slot L sp - 72 8 = x27
+  slot L sp - 64 8 = x26
+  slot L sp - 56 8 = x25
+  slot L sp - 48 8 = x24
+  slot L sp - 40 8 = x23
+  slot L sp - 32 8 = x22
+  slot L sp - 24 8 = x21
+  slot L sp - 16 8 = x20
+  slot L sp - 8 8 = x19
+  slot R sp - 96 8 = x29
+  slot R sp - 88 8 = x30
+  slot R sp - 80 8 = x28
+  slot R sp - 72 8 = x27
+  slot R sp - 64 8 = x26
+  slot R sp - 56 8 = x25
+  slot R sp - 48 8 = x24
+  slot R sp - 40 8 = x23
+  slot R sp - 32 8 = x22
+  slot R sp - 24 8 = x21
+  slot R sp - 16 8 = x20
+  slot R sp - 8 8 = x19
+  L free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+  R free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+
+cut L 0x4af64 R 0x4af64
+  vars r a b c d e f g
+  L x0 = r
+  L x19 = a
+  L x20 = b
+  L x21 = c
+  L x22 = d
+  L x26 = e
+  L x27 = f
+  L x28 = g
+  L x23 = 0x158ae
+  L x24 = 0x1589e
+  L x25 = 0x1588e
+  L sp = sp - 96
+  L x29 = sp - 96
+  R x0 = r
+  R x19 = a
+  R x20 = b
+  R x21 = c
+  R x22 = d
+  R x26 = e
+  R x27 = f
+  R x28 = g
+  R x23 = 0x158ae
+  R x24 = 0x1589e
+  R x25 = 0x1588e
+  R sp = sp - 96
+  R x29 = sp - 96
+  slot L sp - 96 8 = x29
+  slot L sp - 88 8 = x30
+  slot L sp - 80 8 = x28
+  slot L sp - 72 8 = x27
+  slot L sp - 64 8 = x26
+  slot L sp - 56 8 = x25
+  slot L sp - 48 8 = x24
+  slot L sp - 40 8 = x23
+  slot L sp - 32 8 = x22
+  slot L sp - 24 8 = x21
+  slot L sp - 16 8 = x20
+  slot L sp - 8 8 = x19
+  slot R sp - 96 8 = x29
+  slot R sp - 88 8 = x30
+  slot R sp - 80 8 = x28
+  slot R sp - 72 8 = x27
+  slot R sp - 64 8 = x26
+  slot R sp - 56 8 = x25
+  slot R sp - 48 8 = x24
+  slot R sp - 40 8 = x23
+  slot R sp - 32 8 = x22
+  slot R sp - 24 8 = x21
+  slot R sp - 16 8 = x20
+  slot R sp - 8 8 = x19
+  L free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+  R free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+
+cut L 0x4b07c R 0x4b07c
+  vars r a b c d e f g
+  L x0 = r
+  L x19 = a
+  L x20 = b
+  L x21 = c
+  L x22 = d
+  L x26 = e
+  L x27 = f
+  L x28 = g
+  L x23 = 0x158ae
+  L x24 = 0x1589e
+  L x25 = 0x1588e
+  L sp = sp - 96
+  L x29 = sp - 96
+  R x0 = r
+  R x19 = a
+  R x20 = b
+  R x21 = c
+  R x22 = d
+  R x26 = e
+  R x27 = f
+  R x28 = g
+  R x23 = 0x158ae
+  R x24 = 0x1589e
+  R x25 = 0x1588e
+  R sp = sp - 96
+  R x29 = sp - 96
+  slot L sp - 96 8 = x29
+  slot L sp - 88 8 = x30
+  slot L sp - 80 8 = x28
+  slot L sp - 72 8 = x27
+  slot L sp - 64 8 = x26
+  slot L sp - 56 8 = x25
+  slot L sp - 48 8 = x24
+  slot L sp - 40 8 = x23
+  slot L sp - 32 8 = x22
+  slot L sp - 24 8 = x21
+  slot L sp - 16 8 = x20
+  slot L sp - 8 8 = x19
+  slot R sp - 96 8 = x29
+  slot R sp - 88 8 = x30
+  slot R sp - 80 8 = x28
+  slot R sp - 72 8 = x27
+  slot R sp - 64 8 = x26
+  slot R sp - 56 8 = x25
+  slot R sp - 48 8 = x24
+  slot R sp - 40 8 = x23
+  slot R sp - 32 8 = x22
+  slot R sp - 24 8 = x21
+  slot R sp - 16 8 = x20
+  slot R sp - 8 8 = x19
+  L free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+  R free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+
+cut L 0x4b094 R 0x4b094
+  vars r a b c d e f g
+  L x0 = r
+  L x19 = a
+  L x20 = b
+  L x21 = c
+  L x22 = d
+  L x26 = e
+  L x27 = f
+  L x28 = g
+  L x23 = 0x158ae
+  L x24 = 0x1589e
+  L x25 = 0x1588e
+  L sp = sp - 96
+  L x29 = sp - 96
+  R x0 = r
+  R x19 = a
+  R x20 = b
+  R x21 = c
+  R x22 = d
+  R x26 = e
+  R x27 = f
+  R x28 = g
+  R x23 = 0x158ae
+  R x24 = 0x1589e
+  R x25 = 0x1588e
+  R sp = sp - 96
+  R x29 = sp - 96
+  slot L sp - 96 8 = x29
+  slot L sp - 88 8 = x30
+  slot L sp - 80 8 = x28
+  slot L sp - 72 8 = x27
+  slot L sp - 64 8 = x26
+  slot L sp - 56 8 = x25
+  slot L sp - 48 8 = x24
+  slot L sp - 40 8 = x23
+  slot L sp - 32 8 = x22
+  slot L sp - 24 8 = x21
+  slot L sp - 16 8 = x20
+  slot L sp - 8 8 = x19
+  slot R sp - 96 8 = x29
+  slot R sp - 88 8 = x30
+  slot R sp - 80 8 = x28
+  slot R sp - 72 8 = x27
+  slot R sp - 64 8 = x26
+  slot R sp - 56 8 = x25
+  slot R sp - 48 8 = x24
+  slot R sp - 40 8 = x23
+  slot R sp - 32 8 = x22
+  slot R sp - 24 8 = x21
+  slot R sp - 16 8 = x20
+  slot R sp - 8 8 = x19
+  L free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+  R free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+
+cut L 0x4b0ac R 0x4b0ac
+  vars r a b c d e f g
+  L x0 = r
+  L x19 = a
+  L x20 = b
+  L x21 = c
+  L x22 = d
+  L x26 = e
+  L x27 = f
+  L x28 = g
+  L x23 = 0x158ae
+  L x24 = 0x1589e
+  L x25 = 0x1588e
+  L sp = sp - 96
+  L x29 = sp - 96
+  R x0 = r
+  R x19 = a
+  R x20 = b
+  R x21 = c
+  R x22 = d
+  R x26 = e
+  R x27 = f
+  R x28 = g
+  R x23 = 0x158ae
+  R x24 = 0x1589e
+  R x25 = 0x1588e
+  R sp = sp - 96
+  R x29 = sp - 96
+  slot L sp - 96 8 = x29
+  slot L sp - 88 8 = x30
+  slot L sp - 80 8 = x28
+  slot L sp - 72 8 = x27
+  slot L sp - 64 8 = x26
+  slot L sp - 56 8 = x25
+  slot L sp - 48 8 = x24
+  slot L sp - 40 8 = x23
+  slot L sp - 32 8 = x22
+  slot L sp - 24 8 = x21
+  slot L sp - 16 8 = x20
+  slot L sp - 8 8 = x19
+  slot R sp - 96 8 = x29
+  slot R sp - 88 8 = x30
+  slot R sp - 80 8 = x28
+  slot R sp - 72 8 = x27
+  slot R sp - 64 8 = x26
+  slot R sp - 56 8 = x25
+  slot R sp - 48 8 = x24
+  slot R sp - 40 8 = x23
+  slot R sp - 32 8 = x22
+  slot R sp - 24 8 = x21
+  slot R sp - 16 8 = x20
+  slot R sp - 8 8 = x19
+  L free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+  R free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+
+cut L 0x4b0c4 R 0x4b0c4
+  vars r a b c d e f g
+  L x0 = r
+  L x19 = a
+  L x20 = b
+  L x21 = c
+  L x22 = d
+  L x26 = e
+  L x27 = f
+  L x28 = g
+  L x23 = 0x158ae
+  L x24 = 0x1589e
+  L x25 = 0x1588e
+  L sp = sp - 96
+  L x29 = sp - 96
+  R x0 = r
+  R x19 = a
+  R x20 = b
+  R x21 = c
+  R x22 = d
+  R x26 = e
+  R x27 = f
+  R x28 = g
+  R x23 = 0x158ae
+  R x24 = 0x1589e
+  R x25 = 0x1588e
+  R sp = sp - 96
+  R x29 = sp - 96
+  slot L sp - 96 8 = x29
+  slot L sp - 88 8 = x30
+  slot L sp - 80 8 = x28
+  slot L sp - 72 8 = x27
+  slot L sp - 64 8 = x26
+  slot L sp - 56 8 = x25
+  slot L sp - 48 8 = x24
+  slot L sp - 40 8 = x23
+  slot L sp - 32 8 = x22
+  slot L sp - 24 8 = x21
+  slot L sp - 16 8 = x20
+  slot L sp - 8 8 = x19
+  slot R sp - 96 8 = x29
+  slot R sp - 88 8 = x30
+  slot R sp - 80 8 = x28
+  slot R sp - 72 8 = x27
+  slot R sp - 64 8 = x26
+  slot R sp - 56 8 = x25
+  slot R sp - 48 8 = x24
+  slot R sp - 40 8 = x23
+  slot R sp - 32 8 = x22
+  slot R sp - 24 8 = x21
+  slot R sp - 16 8 = x20
+  slot R sp - 8 8 = x19
+  L free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+  R free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30

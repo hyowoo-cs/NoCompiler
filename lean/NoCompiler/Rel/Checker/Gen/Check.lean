@@ -101,10 +101,10 @@ structure Cfg (Img DomT : Type) where
   /-- Call contracts (`CallC`): a call of a listed entry is one step by its contract. -/
   ccs : List CallC := []
 
-/-- The explorer's load simplifier under `P`: a table read the path gives (`tableLd`, on the load's
-    own memory term: the facts `Isa.memFacts` states about the current memory), else `ldf`. -/
-def ldT {Img DomT : Type} (K : Cfg Img DomT) (P : Path) : LdOp → Tm → Tm → Tm :=
-  fun op m a => (tableLd K.dec P op m a).getD (K.ldf P op m a)
+/-- The explorer's load simplifier under `P`: a table read the facts `Fs` give (`tableLdF`, on the
+    load's own memory term: `Isa.memFacts` of the current memory), else `ldf`. -/
+def ldT {Img DomT : Type} (K : Cfg Img DomT) (Fs P : Path) : LdOp → Tm → Tm → Tm :=
+  fun op m a => if Fs.isEmpty then K.ldf P op m a else (tableLdF K.dec P Fs op m a).getD (K.ldf P op m a)
 
 /-- Shared schedule for discovery and replay. The caller handles arrivals
     that end the segment and arrivals that must still take a step. -/
@@ -238,7 +238,7 @@ def explore (K : Cfg Img DomT) : Nat → List (Word × Nat) → Side → Path �
         match callAt I K fuel pc σ P with
         | some σ' => arrive K (explore K fuel) cnt σ' P
         | none =>
-        match I.sym K.c (ldT K (I.memFacts σ.mem ++ P)) pc σ with
+        match I.sym K.c (ldT K (I.memFacts σ.mem) P) pc σ with
         | .stuck => none
         | .dead => some []
         | .next σ' => arrive K (explore K fuel) cnt σ' P

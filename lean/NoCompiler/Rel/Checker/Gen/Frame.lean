@@ -194,12 +194,16 @@ def Mach.framed (M : Mach Img DomT) (sp : Nat) (wr : Img → M.S → Option (Wor
   { M with step := fun c s s' => M.step c s s' ∧ ∀ a w, wr c s = some (a, w) → Disj a w (M.reg s sp) F }
 
 /-- The symbolic step with the frame's fact at those writes. -/
-def Isa.framed (I : Isa Img DomT) (wrT : Img → Word → Side → Option (Tm × Nat)) (F : Nat) :
-    Isa Img DomT :=
+def Isa.framed (I : Isa Img DomT) (wrT : Img → Word → Side → Option (Tm × Nat)) (F : Nat)
+    (fact : Img → Word → Bool := fun _ _ => true) : Isa Img DomT :=
   { I with sym := fun c ld p σ =>
       match wrT c p σ with
       | some (a, w) =>
-        addFact (disjT a w (get σ I.sp) F) (I.sym c (ldFrame ld (get σ I.sp) a w F) p σ)
+        -- the access's disjointness as a path fact only where `fact` asks for it (a store, which
+        -- later reads of the frame are resolved past); a load needs it only for its own read
+        if fact c p then
+          addFact (disjT a w (get σ I.sp) F) (I.sym c (ldFrame ld (get σ I.sp) a w F) p σ)
+        else I.sym c (ldFrame ld (get σ I.sp) a w F) p σ
       | none => I.sym c ld p σ }
 
 theorem covers_addFact {M : Mach Img DomT} {ra : Nat} {ρ : Env} {s' : M.S} {c : Tm} {r : Res}
@@ -218,8 +222,9 @@ theorem covers_addFact {M : Mach Img DomT} {ra : Nat} {ρ : Env} {s' : M.S} {c :
     exact ⟨_, List.mem_map_of_mem hb, by rw [B_ite, hc, hbc]; rfl, hr⟩
 
 /-- **The framed step is sound for the framed machine.** -/
-theorem Sym.framed {M : Mach Img DomT} {I : Isa Img DomT} (hI : Sym M I) (S : FrameSpec M I) (F : Nat) :
-    Sym (M.framed I.sp S.wr F) (I.framed S.wrT F) where
+theorem Sym.framed {M : Mach Img DomT} {I : Isa Img DomT} (hI : Sym M I) (S : FrameSpec M I) (F : Nat)
+    (fact : Img → Word → Bool := fun _ _ => true) :
+    Sym (M.framed I.sp S.wr F) (I.framed S.wrT F fact) where
   ra_lt := hI.ra_lt
   sp_lt := hI.sp_lt
   inDom_iff := hI.inDom_iff
@@ -228,7 +233,9 @@ theorem Sym.framed {M : Mach Img DomT} {I : Isa Img DomT} (hI : Sym M I) (S : Fr
     intro c ld ρ σ s s' p hld hr hp hret hu hstep
     show Covers M I.ra ρ s' (match S.wrT c p σ with
       | some (a, w) =>
-        addFact (disjT a w (get σ I.sp) F) (I.sym c (ldFrame ld (get σ I.sp) a w F) p σ)
+        if fact c p then
+          addFact (disjT a w (get σ I.sp) F) (I.sym c (ldFrame ld (get σ I.sp) a w F) p σ)
+        else I.sym c (ldFrame ld (get σ I.sp) a w F) p σ
       | none => I.sym c ld p σ)
     cases hw : S.wrT c p σ with
     | none => exact hI.sound c ld ρ σ s s' p hld hr hp hret hu hstep.1
@@ -237,6 +244,9 @@ theorem Sym.framed {M : Mach Img DomT} {I : Isa Img DomT} (hI : Sym M I) (S : Fr
       have hd := hstep.2 _ _ (S.wrT_sound c p σ s ρ a w hw hr hp)
       have hsp : (get σ I.sp).W ρ = M.reg s I.sp := Rep.get hr hI.sp_lt
       rw [← hsp] at hd
+      simp only
+      split
+      case isFalse => exact hI.sound c _ ρ σ s s' p (ldFrame_ok hld hd) hr hp hret hu hstep.1
       apply covers_addFact _
         (hI.sound c _ ρ σ s s' p (ldFrame_ok hld hd) hr hp hret hu hstep.1)
       rw [disjT_B]

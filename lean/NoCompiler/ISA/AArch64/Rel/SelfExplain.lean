@@ -54,7 +54,7 @@ partial def exploreWhy (I : NoCompiler.Rel.Gen.Isa) (K : NoCompiler.Rel.Gen.Cfg 
         match r with
         | .ok a => if a.length ≤ NoCompiler.Rel.Gen.pathCap then .ok a else .error s!"more than pathCap ends (at {showPc (some pc)})"
         | e => e
-      match I.sym K.c (NoCompiler.Rel.Gen.ldT K (I.memFacts σ.mem ++ P)) pc σ with
+      match I.sym K.c (NoCompiler.Rel.Gen.ldT K (I.memFacts σ.mem) P) pc σ with
       | .stuck =>
         let t (r : Nat) := (tmLean (norm (NoCompiler.Rel.Gen.get σ r))).take 700
         .error s!"stuck at {showPc (some pc)}; x9 {t 9}; x10 {t 10}; path {P.length} facts: {(listLean (fun (q : Tm × Bool) => s!"{tmLean q.1}={q.2}") (P.take 4)).take 900}"

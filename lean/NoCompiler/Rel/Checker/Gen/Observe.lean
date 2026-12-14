@@ -57,11 +57,40 @@ structure Stats where
   refNs : IO.Ref Nat
   /-- the slowest decisions: nanoseconds, result, condition and path -/
   slow : IO.Ref (Array (Nat × Option Bool × Tm × Path))
+  /-- per condition shape (`shape`): decisions, nanoseconds, undecided -/
+  kinds : IO.Ref (List (String × Nat × Nat × Nat))
   keep : Nat
 
 def Stats.new (keep : Nat := 10) : IO Stats := do
   pure { calls := ← IO.mkRef 0, ns := ← IO.mkRef 0, undecided := ← IO.mkRef 0,
-         refCalls := ← IO.mkRef 0, refNs := ← IO.mkRef 0, slow := ← IO.mkRef #[], keep }
+         refCalls := ← IO.mkRef 0, refNs := ← IO.mkRef 0, slow := ← IO.mkRef #[],
+         kinds := ← IO.mkRef [], keep }
+
+/-- Whether a term has an `ite` within a few levels. -/
+def hasIte : Nat → Tm → Bool
+  | 0, _ => false
+  | _ + 1, .ite .. => true
+  | n + 1, .rop _ a b | n + 1, .rwop _ a b | n + 1, .br _ a b => hasIte n a || hasIte n b
+  | n + 1, .uop _ a | n + 1, .sh _ a _ | n + 1, .shw _ a _ | n + 1, .b2w a | n + 1, .bnot a =>
+    hasIte n a
+  | n + 1, .ld _ _ a => hasIte n a
+  | _, _ => false
+
+/-- The length of a chain `ite c₁ (blit _) (ite c₂ (blit _) …)`. -/
+def iteChain : Tm → Nat
+  | .ite _ (.blit _) b => iteChain b + 1
+  | .ite _ _ b => iteChain b + 1
+  | _ => 0
+
+/-- A condition's shape, for the decider's numbers by kind: a Boolean `ite` chain (a table
+    load's index test, `noneOf`) by its length, a comparison by its operator (`+ite`: over an
+    `ite`), a negation by its argument's shape. -/
+def shape : Tm → String
+  | .ite c a b => s!"ite-chain {iteChain (.ite c a b)}"
+  | .br op a b => s!"br {reprStr op}{if hasIte 6 a || hasIte 6 b then " +ite" else ""}"
+  | .bnot c => s!"not ({shape c})"
+  | .blit _ => "lit"
+  | _ => "other"
 
 /-- `f x`, with an argument from the clock so the call stays after it. -/
 @[noinline] def callAt {α β : Type} (f : α → β) (x : α) (_ : Nat) : β := f x
@@ -75,6 +104,12 @@ def Stats.new (keep : Nat := 10) : IO Stats := do
   S.calls.modify (· + 1)
   S.ns.modify (· + d)
   if r.isNone then S.undecided.modify (· + 1)
+  let k := shape c
+  let u := if r.isNone then 1 else 0
+  S.kinds.modify fun ks =>
+    match ks.find? (·.1 == k) with
+    | some _ => ks.map fun e => if e.1 == k then (k, e.2.1 + 1, e.2.2.1 + d, e.2.2.2 + u) else e
+    | none => (k, 1, d, u) :: ks
   let sl ← S.slow.get
   if sl.size < S.keep || sl.any (fun e => e.1 < d) then
     let sl := (sl.push (d, r, c, P)).qsort (fun a b => a.1 > b.1)
@@ -103,9 +138,12 @@ def Stats.json (S : Stats) (cap : Nat := 2000) : IO String := do
   let slow := sl.toList.map fun (d, r, c, P) =>
     "{" ++ s!"\"ns\":{d},\"result\":{match r with | some b => toString b | none => "null"}," ++
       s!"\"cond\":{jtm cap c},\"path_len\":{P.length},\"path\":{jpath cap 50 P}" ++ "}"
+  let ks := (← S.kinds.get).toArray.qsort (fun a b => a.2.2.1 > b.2.2.1)
+  let kinds := ks.toList.map fun (k, n, t, u) =>
+    "{" ++ s!"\"kind\":{jstr k},\"decisions\":{n},\"ns\":{t},\"undecided\":{u}" ++ "}"
   pure ("{" ++ s!"\"decisions\":{← S.calls.get},\"decide_ns\":{← S.ns.get}," ++
     s!"\"undecided\":{← S.undecided.get},\"refute_calls\":{← S.refCalls.get}," ++
-    s!"\"refute_ns\":{← S.refNs.get},\"slowest\":{jlist slow}" ++ "}")
+    s!"\"refute_ns\":{← S.refNs.get},\"kinds\":{jlist kinds},\"slowest\":{jlist slow}" ++ "}")
 
 /-! ## The traversal, timed -/
 

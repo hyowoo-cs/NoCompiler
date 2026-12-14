@@ -7,13 +7,11 @@ zone 88
 # push {r4-r11, lr} (36 bytes) + sub sp, #52: the function's own 88-byte frame
 frame 88
 cut L 0x8010724 R 0x8010724
-  vars v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v14 out out2
+  vars v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v14
   fact sp <=u 4294967295
   fact 88 <=u sp
   L sp = sp - 88
   slot L 0xffffffff & (sp - 4) 4 = r14
-  slot L 0xffffffff & (sp - 44) 4 = out
-  slot L 0xffffffff & (sp - 52) 4 = out2
   L r0 = v0
   L r1 = v1
   L r2 = v2
@@ -30,8 +28,6 @@ cut L 0x8010724 R 0x8010724
   L r14 = v14
   R sp = sp - 88
   slot R 0xffffffff & (sp - 4) 4 = r14
-  slot R 0xffffffff & (sp - 44) 4 = out
-  slot R 0xffffffff & (sp - 52) 4 = out2
   R r0 = v0
   R r1 = v1
   R r2 = v2
@@ -47,13 +43,11 @@ cut L 0x8010724 R 0x8010724
   R r12 = v12
   R r14 = v14
 cut L 0x8010770 R 0x8010770
-  vars v0 v1 v2 v8 v9 v10 v11 v12 v14 out out2
+  vars v0 v1 v2 v8 v9 v10 v11 v12 v14
   fact sp <=u 4294967295
   fact 88 <=u sp
   L sp = sp - 88
   slot L 0xffffffff & (sp - 4) 4 = r14
-  slot L 0xffffffff & (sp - 44) 4 = out
-  slot L 0xffffffff & (sp - 52) 4 = out2
   L r0 = v0
   L r1 = v1
   L r2 = v2
@@ -66,8 +60,6 @@ cut L 0x8010770 R 0x8010770
   L free r3 r4 r5 r6 r7
   R sp = sp - 88
   slot R 0xffffffff & (sp - 4) 4 = r14
-  slot R 0xffffffff & (sp - 44) 4 = out
-  slot R 0xffffffff & (sp - 52) 4 = out2
   R r0 = v0
   R r1 = v1
   R r2 = v2
@@ -79,13 +71,11 @@ cut L 0x8010770 R 0x8010770
   R r14 = v14
   R free r3 r4 r5 r6 r7
 cut L 0x8010888 R 0x8010880
-  vars v0 v1 v7 v8 v9 v10 v11 v12 v14 out out2
+  vars v0 v1 v7 v8 v9 v10 v11 v12 v14
   fact sp <=u 4294967295
   fact 88 <=u sp
   L sp = sp - 88
   slot L 0xffffffff & (sp - 4) 4 = r14
-  slot L 0xffffffff & (sp - 44) 4 = out
-  slot L 0xffffffff & (sp - 52) 4 = out2
   L r0 = v0
   L r1 = v1
   L r7 = v7
@@ -98,8 +88,6 @@ cut L 0x8010888 R 0x8010880
   L free r2 r3 r4 r5 r6
   R sp = sp - 88
   slot R 0xffffffff & (sp - 4) 4 = r14
-  slot R 0xffffffff & (sp - 44) 4 = out
-  slot R 0xffffffff & (sp - 52) 4 = out2
   R r0 = v0
   R r1 = v1
   R r7 = v7

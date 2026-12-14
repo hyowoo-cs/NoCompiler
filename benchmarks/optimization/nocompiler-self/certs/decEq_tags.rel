@@ -1,7 +1,11 @@
 # lp_nocompiler_NoCompiler_Rel_instDecidableEqTm_decEq (libncself.so 0x4a79c), original vs candidates/decEq_tags.s.
 # The recursive calls go through the function's own PLT entry (`self`, induction on the nesting depth);
 # lean_dec_ref_cold, lean_nat_big_eq and the ctorIdx functions are called unchanged (`same`); every call
-# site keeps the 96-byte frame (`frame`). The three jump tables' bytes are entry facts (`pre`).
+# site keeps the 96-byte frame (`frame RET 96`). The three jump tables' bytes are read-only entry facts
+# (`pre`). `frame 96`: loads and stores through a base other than sp (the objects' fields and reference
+# counts) miss the function's own frame [sp, sp + 96). One cut at the loop head 0x4a7d8 (the tail calls
+# on the last field): x19-x22, x26-x28 equal, the table bases x23-x25, sp and x29 96 below the entry,
+# the twelve saved registers in the frame's slots.
 outs x0
 zone 0
 self 0x888b0
@@ -160,3 +164,57 @@ pre lhu(M0, 0x158ca) == 0x192
 pre lh(M0, 0x158ca) == 0x192
 pre lhu(M0, 0x158cc) == 0x82
 pre lh(M0, 0x158cc) == 0x82
+frame 96
+
+cut L 0x4a7d8 R 0x4a7d8
+  vars a b c d e f g
+  L x19 = a
+  L x20 = b
+  L x21 = c
+  L x22 = d
+  L x26 = e
+  L x27 = f
+  L x28 = g
+  L x23 = 0x158ae
+  L x24 = 0x1589e
+  L x25 = 0x1588e
+  L sp = sp - 96
+  L x29 = sp - 96
+  R x19 = a
+  R x20 = b
+  R x21 = c
+  R x22 = d
+  R x26 = e
+  R x27 = f
+  R x28 = g
+  R x23 = 0x158ae
+  R x24 = 0x1589e
+  R x25 = 0x1588e
+  R sp = sp - 96
+  R x29 = sp - 96
+  slot L sp - 96 8 = x29
+  slot L sp - 88 8 = x30
+  slot L sp - 80 8 = x28
+  slot L sp - 72 8 = x27
+  slot L sp - 64 8 = x26
+  slot L sp - 56 8 = x25
+  slot L sp - 48 8 = x24
+  slot L sp - 40 8 = x23
+  slot L sp - 32 8 = x22
+  slot L sp - 24 8 = x21
+  slot L sp - 16 8 = x20
+  slot L sp - 8 8 = x19
+  slot R sp - 96 8 = x29
+  slot R sp - 88 8 = x30
+  slot R sp - 80 8 = x28
+  slot R sp - 72 8 = x27
+  slot R sp - 64 8 = x26
+  slot R sp - 56 8 = x25
+  slot R sp - 48 8 = x24
+  slot R sp - 40 8 = x23
+  slot R sp - 32 8 = x22
+  slot R sp - 24 8 = x21
+  slot R sp - 16 8 = x20
+  slot R sp - 8 8 = x19
+  L free x0 x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+  R free x0 x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30

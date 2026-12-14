@@ -233,6 +233,7 @@ theorem Sym.framed {M : Mach Img DomT} {I : Isa Img DomT} (hI : Sym M I) (S : Fr
   calls_ok := hI.calls_ok
   xget_sound := hI.xget_sound
   atCut_sound := hI.atCut_sound
+  memFacts_sound := hI.memFacts_sound
 
 end
 

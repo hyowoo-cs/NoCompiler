@@ -374,16 +374,18 @@ fn prove_cert(
         );
     } else if !self_addrs(cert).is_empty() {
         // self calls: for every callee transformer `T` of the class `CallT`, every entry and
-        // domain of a self call's own run, and every nesting depth `n` (by induction on `n`)
+        // domain of a self call's own run, and every nesting depth `n` (by induction on `n`);
+        // a private frame `F` restricts the runs (`frameOk`)
+        let fr = frame.map_or("none".to_string(), |f| format!("(some {f})"));
         thms += &format!(
             "@[irreducible] def cert : Cert := {cert}\n\n\
-             theorem rel_ok : ISA.AArch64.Rel.checkS codeL DL eL codeR DR eR cert = true := by nocompiler_kernel\n\
+             theorem rel_ok : ISA.AArch64.Rel.checkS {fr} codeL DL eL codeR DR eR cert = true := by nocompiler_kernel\n\
              theorem partial_equiv : ∀ {{T : Arm64.State → Arm64.State}} {{ent : Code → Word}} {{dom : Code → Dom}},\n    \
              ISA.AArch64.Rel.CallT cert.same cert.frames T → ent codeL = eL → ent codeR = eR →\n    \
              dom codeL = DL → dom codeR = DR →\n    \
-             (∀ n, ISA.AArch64.Rel.SelfABI (ISA.AArch64.Rel.SelfB cert.same T cert.self cert.pre ent dom n) cert.self cert.frames) →\n    \
-             ∀ n, ISA.AArch64.Rel.PartialEquivS cert.same T cert.self cert.pre\n    \
-             (ISA.AArch64.Rel.SelfB cert.same T cert.self cert.pre ent dom n)\n    \
+             (∀ n, ISA.AArch64.Rel.SelfABI (ISA.AArch64.Rel.SelfB cert.same T cert.self cert.pre {fr} ent dom n) cert.self cert.frames) →\n    \
+             ∀ n, ISA.AArch64.Rel.PartialEquivS cert.same T cert.self cert.pre {fr}\n    \
+             (ISA.AArch64.Rel.SelfB cert.same T cert.self cert.pre {fr} ent dom n)\n    \
              codeL DL eL codeR DR eR (ISA.AArch64.Rel.Pre cert) (ISA.AArch64.Rel.obsOf cert) :=\n  \
              fun hT hL hR hdL hdR habi n => ISA.AArch64.Rel.checkS_sound rel_ok hT hL hR hdL hdR habi n\n"
         );
@@ -868,8 +870,14 @@ pub fn general(
         // `REL_STAGE1_NOCHECK=1` (native mode): stage 1 only prepares and prints the given
         // certificate; stage 2's `native_decide` (compiled) is the check. Stage 1 runs the checker in
         // the interpreter, which a large certificate (reorder blocks, `decBytes`) makes slow.
+        let fr = frame.map_or("none".to_string(), |f| format!("(some {f})"));
         let chk = if stage1_nocheck(o) {
             "true".to_string()
+        } else if !self_addrs(&gv).is_empty() {
+            // self calls: `checkS` (with the private frame, if any)
+            format!("ISA.AArch64.Rel.checkS {fr} codeL DL eL codeR DR eR X0")
+        } else if !same_addrs(&gv).is_empty() {
+            "ISA.AArch64.Rel.checkC codeL DL eL codeR DR eR X0".to_string()
         } else if !typed(l, r) && !o.kernel && blocks.is_empty() {
             // goal mode: the logged check (`--goal-secs` watches it)
             format!(
@@ -1001,7 +1009,10 @@ pub fn general(
     let make = if !selfs.is_empty() {
         make.replace(
             "ISA.AArch64.Rel.check codeL",
-            "ISA.AArch64.Rel.checkS codeL",
+            &format!(
+                "ISA.AArch64.Rel.checkS {} codeL",
+                frame.map_or("none".to_string(), |f| format!("(some {f})"))
+            ),
         )
     } else if same.is_empty() {
         make

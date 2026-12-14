@@ -1,0 +1,15 @@
+# obs_sum_l ~ obs_sum_r: rejected (the right side subtracts); its first failure prints in seconds:
+#   nocompiler equiv check obs_sum_l.s:sum obs_sum_r.s:sum --target aarch64 --cert obs_sum.rel --log run.jsonl
+# the loops correspond at their heads: same remaining count k, same pointer, same sum s
+cut L .Lloop R .Lloop
+  vars k s
+  L x0 = x0 + 8*x1 - 8*k
+  L x1 = k
+  L x2 = s
+  L free x3
+  R x0 = x0 + 8*x1 - 8*k
+  R x1 = k
+  R x2 = s
+  R free x3
+  fact k != 0
+  fact k <=u x1

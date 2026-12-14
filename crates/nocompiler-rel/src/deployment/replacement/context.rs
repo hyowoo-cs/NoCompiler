@@ -864,6 +864,7 @@ impl VerifyArgs {
 /// Print a replacement report (JSON on stdout, the status on stderr) and exit with its code.
 fn finish((mut res, code): (serde_json::Map<String, Value>, u8)) -> std::process::ExitCode {
     res.insert("schema_version".into(), json!(1));
+    crate::equivalence::observe::finish(&mut res, code);
     eprintln!("{}", res["status"].as_str().unwrap_or_default());
     println!("{}", Value::Object(res));
     std::process::ExitCode::from(code)

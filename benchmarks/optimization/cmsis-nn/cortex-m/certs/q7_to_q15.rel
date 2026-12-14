@@ -6,14 +6,8 @@
 # The original counts r4 = c − j + 1 down to 1, the candidate r4 = c − j down to 0.
 outs
 zone 24
-# Thumb registers are 32-bit (the masked addresses then simplify); the buffers miss the frame
-pre r0 <u 0x100000000
-pre r1 <u 0x100000000
-pre r2 <u 0x100000000
-pre r13 <u 0x100000000
-pre 24 <=u r13
-sep r0, r2, r13 - 24, 24
-sep r1, 2*r2, r13 - 24, 24
+# push {r4-r7, lr}: the function's own 20-byte frame, which no store through src/dst reaches
+frame 20
 cut L 0x801a440 R 0x801a438
   vars j c p q o
   L r0 = r0 + 4*j - 4

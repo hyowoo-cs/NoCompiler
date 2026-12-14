@@ -111,6 +111,10 @@ structure Cert where
       callee-saved registers and the caller's frame `[sp, sp + K)` (a hypothesis of the theorem,
       `SameCalls.frame`). -/
   frames : List (Word × Nat) := []
+  /-- Entries of the function itself (its own PLT stub, Gen/SameCall.lean): a call there is one
+      step whose results the theorem relates by induction on the nesting depth (`zone` 0, no
+      `pre`; ISA/AArch64/Rel/SelfCall.lean). -/
+  self : List Word := []
   deriving Repr
 
 def entrySide (e : Word) : Side := ⟨some e, fun r => .var r, .mvar 0⟩

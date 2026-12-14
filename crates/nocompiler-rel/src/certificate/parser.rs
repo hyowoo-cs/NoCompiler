@@ -513,6 +513,7 @@ pub fn parse_certificate(
     let mut contract_names: Vec<(usize, String)> = Vec::new();
     let mut exits: Vec<u64> = Vec::new();
     let mut same: Vec<u64> = Vec::new();
+    let mut selfs: Vec<u64> = Vec::new();
     let mut frames: Vec<(u64, u64)> = Vec::new();
     let mut cuts: Vec<Cut> = Vec::new();
     let mut reorders: Vec<Reorder> = Vec::new();
@@ -692,6 +693,21 @@ pub fn parse_certificate(
                     };
                     if !same.contains(&a) {
                         same.push(a);
+                    }
+                    return Ok(());
+                }
+                // `self ADDR|LABEL`: the function's own entry stub (its PLT entry): a recursive
+                // call, stepped over by induction (Gen/SameCall.lean, AArch64 Rel/SelfCall.lean)
+                "self" => {
+                    if w.len() != 2 {
+                        return Err("self <addr|label>".into());
+                    }
+                    let a = match resolve_point(w[1], labels_l) {
+                        Ok(a) => a,
+                        Err(e) => resolve_point(w[1], labels_r).map_err(|_| e)?,
+                    };
+                    if !selfs.contains(&a) {
+                        selfs.push(a);
                     }
                     return Ok(());
                 }
@@ -1354,6 +1370,12 @@ pub fn parse_certificate(
     } else {
         let es: Vec<String> = same.iter().map(|a| format!("0x{a:x}#64")).collect();
         format!("{entry}same := {}, ", lst(es))
+    };
+    let entry = if selfs.is_empty() {
+        entry
+    } else {
+        let es: Vec<String> = selfs.iter().map(|a| format!("0x{a:x}#64")).collect();
+        format!("{entry}self := {}, ", lst(es))
     };
     let entry = if frames.is_empty() {
         entry

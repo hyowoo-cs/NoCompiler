@@ -1,0 +1,35 @@
+# arm_q7_to_q15_with_offset (clang -O3, Cortex-M7) ~ candidates/q7_to_q15.s, written by hand
+# (the Rust Thumb inference finds no loop-cut alignment here); the Lean checker decides it.
+#
+# Both loops are pipelined the same way: at the head j ≥ 1 groups of 4 bytes are loaded, j − 1
+# are stored, and the pending group is packed in r5 (low pair) and lr (high pair) on both sides.
+# The original counts r4 = c − j + 1 down to 1, the candidate r4 = c − j down to 0.
+outs
+zone 24
+# Thumb registers are 32-bit (the masked addresses then simplify); the buffers miss the frame
+pre r0 <u 0x100000000
+pre r1 <u 0x100000000
+pre r2 <u 0x100000000
+pre r13 <u 0x100000000
+pre 24 <=u r13
+sep r0, r2, r13 - 24, 24
+sep r1, 2*r2, r13 - 24, 24
+cut L 0x801a440 R 0x801a438
+  vars j c p q o
+  L r0 = r0 + 4*j - 4
+  L r1 = r1 + 8*j - 16
+  L r4 = c - j + 1
+  L r5 = p
+  L r14 = q
+  L r12 = o
+  L free r6 r7
+  R r0 = r0 + 4*j - 4
+  R r1 = r1 + 8*j - 16
+  R r4 = c - j
+  R r5 = p
+  R r14 = q
+  R r12 = o
+  R free r6 r7
+  fact 1 <=u j
+  fact j + 1 <=u c
+  fact c <=u 536870912

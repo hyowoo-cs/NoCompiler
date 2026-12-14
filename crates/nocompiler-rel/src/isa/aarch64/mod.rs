@@ -659,6 +659,13 @@ pub fn general(
                 }
             }
         };
+        // a cut at an address that is not an instruction: never reached (fast `cert-error`)
+        let bad = crate::search::misplaced_cuts(search::A64::new, l, r, &gv);
+        if !bad.is_empty() {
+            res.insert("verdict".into(), json!("cert-error"));
+            res.insert("error".into(), json!(bad.join("; ")));
+            return Ok(2);
+        }
         if std::env::var_os("REL_CERT_EXPLAIN").is_some() {
             let pre_p = lean_pre_t.clone().unwrap_or_default();
             let e = crate::search::explain_given(search::A64::new, l, r, &gv, &blocks, &pre_p);

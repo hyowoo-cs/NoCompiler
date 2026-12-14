@@ -681,6 +681,54 @@ pub(crate) fn ported_search<I: Isa>(
     out.cert
 }
 
+/// The cuts of a given certificate (its Lean text) whose address is not an instruction of its
+/// side: such a cut is never reached, and the exploration runs to its fuel (a fast reason for
+/// what is otherwise a long Stage 1). Empty when the text does not parse or a cut is `retL`.
+/// A side's instructions, in words: `N instructions in [a, b]`.
+fn extent(pcs: &[u64]) -> String {
+    match (pcs.iter().min(), pcs.iter().max()) {
+        (Some(a), Some(b)) => format!("{} instructions in [{a:#x}, {b:#x}]", pcs.len()),
+        _ => "no instructions".into(),
+    }
+}
+
+pub(crate) fn misplaced_cuts<I: Isa>(
+    new: fn(&Func) -> Result<I, String>,
+    l: &Func,
+    r: &Func,
+    text: &str,
+) -> Vec<String> {
+    if text.contains("retL := true") {
+        return vec![];
+    }
+    let (Ok(sl), Ok(sr), Ok(x)) = (
+        new(l),
+        new(r),
+        crate::certificate::search_cert_of_lean(text),
+    ) else {
+        return vec![];
+    };
+    let mut out = vec![];
+    for c in &x.cuts {
+        if !sl.in_dom(c.pc_l) {
+            out.push(format!(
+                "cut at {:#x}: not an instruction of the left side ({})",
+                c.pc_l,
+                extent(&sl.pcs())
+            ));
+        }
+        if !sr.in_dom(c.pc_r) {
+            out.push(format!(
+                "cut at {:#x} (right {:#x}): not an instruction of the right side ({})",
+                c.pc_l,
+                c.pc_r,
+                extent(&sr.pcs())
+            ));
+        }
+    }
+    out
+}
+
 /// `REL_CERT_EXPLAIN`: the port's own check of a given certificate (its Lean text) with Rust's
 /// decisions, and the first failing pair of path ends (diagnosis only; Lean's check decides).
 pub(crate) fn explain_given<I: Isa>(

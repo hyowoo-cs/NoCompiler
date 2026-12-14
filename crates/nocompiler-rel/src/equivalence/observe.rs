@@ -20,6 +20,47 @@ pub(crate) fn stage1(out: &str, res: &mut Map<String, Value>, why: &mut Vec<Stri
         why.insert(0, fail_text(&f, isa));
         res.insert("first_failure".into(), f);
     }
+    if let Some(d) = divergence(
+        res,
+        line("REL fail ").is_none() && line("REL stats ").is_some(),
+    ) {
+        res.insert("divergence".into(), d);
+    }
+}
+
+/// The Rust explain (`REL_CERT_EXPLAIN`, `rust_explain`) against Lean's Stage 1: `None` when they
+/// agree (both accept, or both reject in the same segment), else what differs.
+fn divergence(res: &Map<String, Value>, lean_ok: bool) -> Option<Value> {
+    let rust = res.get("rust_explain")?;
+    let rust_ok = rust.get("accepts")?.as_bool()?;
+    let seg = |v: Option<&Value>| {
+        v.and_then(|f| f.get("seg"))
+            .and_then(Value::as_str)
+            .map(|s| {
+                s.trim_start_matches("cut ")
+                    .trim_start_matches("0x")
+                    .trim_start_matches('0')
+                    .to_string()
+            })
+    };
+    let rust_seg = seg(rust.get("first_failure"));
+    let lean_seg = seg(res.get("first_failure"));
+    if rust_ok == lean_ok && (lean_ok || rust_seg == lean_seg) {
+        return None;
+    }
+    Some(json!({
+        "rust_accepts": rust_ok,
+        "lean_accepts": lean_ok,
+        "rust_first_failure": rust.get("first_failure"),
+        "lean_first_failure": res.get("first_failure").map(|f| json!({
+            "seg": f.get("seg"), "pcL": f.get("pcL"), "pcR": f.get("pcR"), "what": f.get("what")
+        })),
+        "note": if rust_ok != lean_ok {
+            "the Rust port and the Lean checker disagree on the certificate"
+        } else {
+            "both reject, at different segments"
+        },
+    }))
 }
 
 /// A failure in words: segment, path ends, what, the terms compared.

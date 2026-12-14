@@ -547,18 +547,23 @@ def isFrameFact (q : Tm × Bool) : Bool :=
   | .ite (.bnot (.br .bltu _ _)) (.ite (.bnot (.br .bltu _ _)) _ (.blit false)) (.blit false) => q.2
   | _ => false
 
+/-- The relevant literals with the frame facts apart: they are not bridges of the closure (each
+    joins a store's base to sp, and would bring every literal on sp to every goal on the base). -/
+def relF (P : Path) (l : Tm × Bool) : Path :=
+  relevant (P.filter (!isFrameFact ·)) l ++ P.filter isFrameFact
+
 /-- The hypotheses a goal is refuted with: the literals relevant through the operands' atoms;
     with atoms the extended query has facts about (relevance does not follow their operands),
     the whole path too. -/
 def hypLists (P : Path) (l : Tm × Bool) : List Path :=
-  let R := relevant P l
+  let R := relF P l
   let Rs := if needX [l] && R.length < P.length then [R, P] else [R]
   -- a frame's disjointness fact (`Gen.disjT`, one per store, on every path) only for a goal that
   -- names all its atoms (the store's base and sp), and the relevant literals without the
   -- disjunctive ones tried first: each disjunction multiplies the cases of a refutation, and most
   -- goals do not need them (q7_to_q15's Stage 1, the same queries: 92 s in the entry segment and
-  -- over 1500 s in all with the facts in every refutation; 51 s and 586 s with this, 37 s and 440 s
-  -- before the facts were on the path)
+  -- over 1500 s in all with the facts in every refutation; 50 s and 508 s with this and `relF`,
+  -- 37 s and 440 s before the facts were on the path)
   let as := litAtoms l
   let keep := fun q => !isFrameFact q || (litAtoms q).all (as.contains ·)
   let Rs := Rs.map (·.filter keep)
@@ -1865,24 +1870,29 @@ theorem relevant_sub (P : Path) (g : Tm × Bool) : ∀ q ∈ relevant P g, q ∈
   intro q hq; exact (List.mem_filter.1 hq).1
 
 theorem hypLists_sub (P : Path) (l : Tm × Bool) : ∀ R ∈ hypLists P l, ∀ q ∈ R, q ∈ P := by
-  have base : ∀ R ∈ (if needX [l] && (relevant P l).length < P.length then
-      [relevant P l, P] else [relevant P l]), ∀ q ∈ R, q ∈ P := by
+  have relF_sub : ∀ q ∈ relF P l, q ∈ P := by
+    intro q hq
+    rcases List.mem_append.1 hq with hq | hq
+    · exact (List.mem_filter.1 (relevant_sub _ _ q hq)).1
+    · exact (List.mem_filter.1 hq).1
+  have base : ∀ R ∈ (if needX [l] && (relF P l).length < P.length then
+      [relF P l, P] else [relF P l]), ∀ q ∈ R, q ∈ P := by
     intro R hR q hq
     split at hR
     · simp only [List.mem_cons, List.not_mem_nil, or_false] at hR
       rcases hR with rfl | rfl
-      · exact relevant_sub _ _ q hq
+      · exact relF_sub q hq
       · exact hq
     · simp only [List.mem_singleton] at hR; subst hR
-      exact relevant_sub _ _ q hq
+      exact relF_sub q hq
   intro R hR q hq
   unfold hypLists at hR
   simp only at hR
-  by_cases hd : (relevant P l).any (fun q => isDisj q &&
+  by_cases hd : (relF P l).any (fun q => isDisj q &&
       (!isFrameFact q || (litAtoms q).all ((litAtoms l).contains ·))) = true
   · rw [if_pos hd] at hR
     rcases List.mem_cons.1 hR with rfl | hR
-    · exact relevant_sub _ _ q (List.mem_filter.1 hq).1
+    · exact relF_sub q (List.mem_filter.1 hq).1
     · obtain ⟨R0, hR0, rfl⟩ := List.mem_map.1 hR
       exact base R0 hR0 q (List.mem_filter.1 hq).1
   · rw [if_neg hd] at hR

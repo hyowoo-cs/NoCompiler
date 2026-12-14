@@ -676,7 +676,7 @@ theorem lowC_eval (ρ : Env) (l : LinW) :
   congr 1
   apply BitVec.eq_of_toNat_eq
   simp only [BitVec.toNat_setWidth, BitVec.toNat_ofNat]
-  omega
+  split <;> omega
 
 theorem maskLow_W (ρ : Env) (a b : Tm) :
     (maskLow a b).1.W ρ &&& (maskLow a b).2.W ρ = a.W ρ &&& b.W ρ := by

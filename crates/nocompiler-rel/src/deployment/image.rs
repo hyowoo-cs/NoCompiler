@@ -1109,10 +1109,12 @@ pub fn verify(
                 .then(|| dir.to_path_buf()),
             ..Default::default()
         };
+        // the module re-checks the Stage 2 theorem: with native proofs, `lake lean` (the
+        // imports' compiled code loaded, as Stage 2), not `lake env lean` (the checker interpreted)
         let run = lean_runtime::run_with(
             &equivalence::lean_dir(),
             &out,
-            Mode::Env,
+            if o.kernel { Mode::Env } else { Mode::Build },
             Limits {
                 wall_secs: Some(3600),
                 memory: Some("8G"),

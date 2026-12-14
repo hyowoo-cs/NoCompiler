@@ -292,9 +292,12 @@ def hiStrip (l : LinW) : LinW :=
       ((if t.1.toNat % 4294967296 == 0 then low32 t.2 else LinW.atom t.2).smul t.1)) (.lit l.c)
   else l
 
-/-- The constant of a linear form reduced modulo `2^32` (the same low 32 bits): under a low-word
-    mask, `sp - 44` and `sp + 0xffffffd4` (Thumb's 32-bit `sub sp` then `+ 44`) are one term. -/
-def lowC (l : LinW) : LinW := ⟨BitVec.ofNat 64 (l.c.toNat % 4294967296), l.ts⟩
+/-- The constant of a linear form as its low 32 bits sign-extended (the same low 32 bits, the
+    representative nearest zero): under a low-word mask, `sp - 44` and `sp + 0xffffffd4` (Thumb's
+    32-bit `sub sp` then `+ 44`) are one term, and a small negative constant keeps its form. -/
+def lowC (l : LinW) : LinW :=
+  let k := l.c.toNat % 4294967296
+  ⟨BitVec.ofNat 64 (if k < 2147483648 then k else k + 18446744069414584320), l.ts⟩
 
 /-- The operands of an `and` with a mask within the low word: the other operand only matters in
     its low 32 bits, so its atoms' own 32-bit masks and extensions go (`((a & 0xffffffff) + b) &

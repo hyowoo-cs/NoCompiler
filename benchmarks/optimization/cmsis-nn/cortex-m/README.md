@@ -6,23 +6,20 @@
   `53068bf825de510009576cb1869c2272daf5df4165a80395fcabe3bcf9032df5`.
 - Candidates are written in place (`scripts/patch_inplace.py`) and proved with
   `nocompiler equiv prove ORIG.elf:F PATCHED.elf:F --in-place --cert certs/F.rel`.
-- Status (2026-12-14 19:00; stopped; neither kernel proved end to end):
-  - `arm_q7_to_q15_with_offset`: candidate 9 instead of 11 instructions per 4 bytes,
-    `certs/q7_to_q15.rel` (frame 20; a loop cut and a tail cut; the saved lr as a slot so the final
-    `pop {…, pc}` returns). Stage 1 and Stage 2 were accepted (entry 3 paths, loop 2, tail 5; axioms
-    `propext`, `Classical.choice`, `Quot.sound`, `native_decide`). The deployment binding then ran
-    out of memory without a message: the 200 KB firmware embedded as a byte-array literal took
-    more than 10 GB (fix: `elf_file` above 64 KB as one number, branch `rel/thumb-elf-literal`).
-    Proof state (19:00, branch `k/q7-good`, commit 52985e57 = 9bc0deb7, the checker before #281,
-    with `elf_file` above 64 KB as one number cherry-picked): Stage 1 (entry, loop and tail
-    segments) and Stage 2 accepted (18:04–18:19); the in-place binding module (Deployed.lean:
-    the ELF files parse, the code images are bound to them, same bytes outside the function) did
-    not finish (run stopped by its 3000 s limit at 18:54) (single core at 100%, 1.8 GB; with the byte-array literal it had run out of
-    memory at > 10 GB). Not proved end to end: no deployed theorem.
-    On main after #281 the same Stage 1 does not finish in 1500 s (entry segment 229 s for the
-    same decisions instead of 38 s; the loop segment does not finish); the tip of #281's branch
-    (566d1ef2) is already slow, the tree before it (9bc0deb7) is not; the commit within #281 is not
-    isolated.
+- Status (2026-12-14 20:16):
+  - `arm_q7_to_q15_with_offset`: proved (L2, in place): `status: proved`, exit code 0, theorem
+    `RelCheck.deployed_equiv` (both ELF files parse, their code images are bound to the files'
+    executable bytes, and the two functions are equivalent) and `RelCheck.in_place` (outside
+    [0x801a410, 0x801a4ae) the two images have the same bytes, permissions and headers). Axioms:
+    `propext`, `Classical.choice`, `Quot.sound` and `native_decide` (rel_ok, parsedL/R,
+    boundL/R). Assumptions: frame 20 (a store through a base other than sp misses the function's
+    own 20-byte frame) and the binding hypotheses (each file's executable bytes in memory at their
+    link-time addresses). Stage 1 441 s, Stage 2 437 s, binding 435 s, total 1313 s.
+    Checker: nocompiler `k/q7-good` at 4d8b837a (9bc0deb7, the checker before #281, with the
+    `elf_file` 64 KB literal (52985e57) and the binding-module change (4d8b837a: Deployed.lean
+    through `lake lean`, the compiled checker, as Stage 2) cherry-picked; both also on
+    `rel/thumb-elf-literal`). On main after #281 Stage 1 for this certificate does not finish
+    in 1500 s (not investigated further).
   - `arm_nn_mat_mult_kernel_s8_s16`: stopped (not proved). The Rust port of the checker accepts
     `certs/mat_mult_kernel_s8_s16.rel` (10 cuts, all segments). In Lean the entry, row-loop, 2x2
     and 1x2 loop segments passed; the gaps found:
@@ -38,7 +35,7 @@
       port accepts it; the Lean run was stopped before a result.
     - the carry of `lsls` at a cut is havoc (cut 0x801058a moved to 0x80105aa).
 
-## arm_q7_to_q15_with_offset (candidate; proof in progress)
+## arm_q7_to_q15_with_offset (proved)
 
 `candidates/q7_to_q15.s`: clang's software-pipelined loop with the byte rotation folded into
 `sxtab16 …, ror #8` and the counter one lower (`subs`/`bne` instead of `subs`, `cmp #1`, `bhi`);

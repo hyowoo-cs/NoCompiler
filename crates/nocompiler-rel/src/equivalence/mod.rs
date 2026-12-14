@@ -21,6 +21,7 @@
 #![allow(unused_imports)]
 
 pub mod export;
+pub mod observe;
 pub mod options;
 pub mod prove;
 pub mod sides;

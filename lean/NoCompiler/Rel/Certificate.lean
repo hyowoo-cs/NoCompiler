@@ -583,12 +583,14 @@ def eqUnder (dec : Path → Tm → Option Bool) : Nat → Path → Tm → Tm →
     norm a == norm b ||
     -- first the terms as they are (a path fact such as an input read names the path's variables,
     -- which `litsP` would replace by their constants), then with the path's constants substituted
+    -- both forms built before the decider is asked, so its last query is a comparison of the
+    -- two words (what a goal log keeps), not a side query of `simpP`
     let a0 := norm (simpP dec P a)
     let b0 := norm (simpP dec P b)
-    a0 == b0 || dec P (norm (.br .beq a0 b0)) == some true ||
     let a' := normB (norm (simpP dec P (litsP P a)))
     let b' := normB (norm (simpP dec P (litsP P b)))
-    a' == b' || ((a' != a0 || b' != b0) && dec P (norm (.br .beq a' b')) == some true) ||
+    a0 == b0 || a' == b' || dec P (norm (.br .beq a0 b0)) == some true ||
+    ((a' != a0 || b' != b0) && dec P (norm (.br .beq a' b')) == some true) ||
       match splitCond a' b' with
       | some c =>
         let l := litOf (norm c)

@@ -651,14 +651,17 @@ pub(crate) fn eq_under(dec: &Dec, n: usize, p: &[(P, bool)], a: &P, b: &P) -> bo
     }
     // first the terms as they are (a path fact names the path's variables), then with the path's
     // constants substituted (Lean `eqUnder`)
+    // both forms built before the decider is asked (Lean `eqUnder`: its last query is the
+    // comparison a goal log keeps)
     let a0 = norm(&simp_p(dec, p, a));
     let b0 = norm(&simp_p(dec, p, b));
-    if Rc::ptr_eq(&a0, &b0) || dec.dec(p, &br(BrOp::Beq, &a0, &b0)) == Some(true) {
+    if Rc::ptr_eq(&a0, &b0) {
         return true;
     }
     let a2 = norm_b(&norm(&simp_p(dec, p, &lits_p(p, a))));
     let b2 = norm_b(&norm(&simp_p(dec, p, &lits_p(p, b))));
     if Rc::ptr_eq(&a2, &b2)
+        || dec.dec(p, &br(BrOp::Beq, &a0, &b0)) == Some(true)
         || ((!Rc::ptr_eq(&a2, &a0) || !Rc::ptr_eq(&b2, &b0))
             && dec.dec(p, &br(BrOp::Beq, &a2, &b2)) == Some(true))
     {

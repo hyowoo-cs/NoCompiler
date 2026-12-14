@@ -634,6 +634,28 @@ theorem fpSqrt_near (fmt : FpFormat) (hF : FmtOk fmt) (a : BitVec fmt.width) {x 
     refine ⟨0, by rw [ha, hxv], 0, 0, Rat.le_refl, ?_, ?_, ?_, ?_, ?_⟩ <;>
       first | (rw [hxv]; grind) | grind | exact near_zero fmt
 
+/-! ## Conversion between formats -/
+
+theorem fpConvert_near (src dst : FpFormat) (hD : FmtOk dst) (x : BitVec src.width) {v : Rat}
+    (hx : fpVal src x = some v) (hmax : v.abs ≤ maxFin dst) :
+    ∃ r, fpVal dst (fpConvert src dst .RNE x).1 = some r ∧
+      (r - v).abs ≤ uR dst * v.abs + etaR dst := by
+  unfold fpConvert
+  have hs := unpackRaw_sign src x
+  rcases hR : src.unpackRaw x.toNat with ⟨sg, ex, fr⟩
+  rw [hR] at hs
+  dsimp only at hs ⊢
+  subst hs
+  rcases fpVal_some src x hx with ⟨sig, e, hA, hv, -, -, -⟩ | ⟨hA, hv⟩
+  · rw [hA]
+    dsimp only
+    exact roundDyadic_near' dst hD x.msb sig e false 0 Rat.le_refl (by decide) (fun _ => rfl)
+      (fun h => by cases h) v (by rw [hv, Rat.add_zero, Rat.mul_assoc]) hmax
+  · rw [hA]
+    dsimp only
+    refine ⟨0, fpVal_zero dst hD _, ?_⟩
+    subst hv; exact near_zero dst
+
 /-! ## The bit-level class tests on finite operands -/
 
 theorem unpackRaw_spec (fmt : FpFormat) (raw : Nat) :

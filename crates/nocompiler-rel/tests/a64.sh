@@ -265,6 +265,12 @@ run reject fp_rel.s:divf_l fp_rel.s:divf_r --outs "" --approx 1.9e-15 --fp-out d
 run accept fp_rel.s:sqrtf_l fp_rel.s:sqrtf_r --outs "" --approx 1.2e-15 --fp-out d0 --fp-in d0:0.5..1 --fp-in d1:0.5..1 --fp-in d2:1..4
 run reject fp_rel.s:sqrtf_l fp_rel.s:sqrtf_r --outs "" --approx 1.1e-15 --fp-out d0 --fp-in d0:0.5..1 --fp-in d1:0.5..1 --fp-in d2:1..4
 run reject fp_rel.s:sqrtf_l fp_rel.s:sqrtf_r --outs "" --approx 1 --fp-out d0 --fp-in d0:1 --fp-in d1:1 --fp-in d2:1..4
+# FCVT, mixed precision (the analysis changes precision at each conversion; the conversions round):
+# a*b + c in double against the inputs converted to single, fma in single, converted back (5u_s,
+# 2.98e-7); a range overflowing single is rejected
+run accept fp_rel.s:mixf_l fp_rel.s:mixf_r --outs "" --approx 3e-7 --fp-out d0 --fp-in d0:1 --fp-in d1:1 --fp-in d2:1
+run reject fp_rel.s:mixf_l fp_rel.s:mixf_r --outs "" --approx 2.9e-7 --fp-out d0 --fp-in d0:1 --fp-in d1:1 --fp-in d2:1
+run reject fp_rel.s:mixf_l fp_rel.s:mixf_r --outs "" --approx 1 --fp-out d0 --fp-in d0:1e40 --fp-in d1:1 --fp-in d2:1
 # vector results (fp_ret.c: float64x2_t lanes from v0..v2, float32x4_t from memory)
 VIN=(--fp-in v0.0:1 --fp-in v0.1:1 --fp-in v1.0:1 --fp-in v1.1:1 --fp-in v2.0:1 --fp-in v2.1:1)
 run accept fp_ret_off.s:mlav fp_ret_fast.s:mlav --outs "" --approx 1e-15 --fp-out v0.0 --fp-out v0.1 "${VIN[@]}"

@@ -148,3 +148,21 @@ sqrtf_r:
 	fmadd	d3, d0, d1, d2
 	fsqrt	d0, d3
 	ret
+
+	// FCVT, mixed precision: a*b + c in double against the inputs converted to single, fma in
+	// single, the result converted back (the conversions' and the single roundings' errors)
+	.globl	mixf_l
+	.p2align	2
+mixf_l:
+	fmul	d3, d0, d1
+	fadd	d0, d3, d2
+	ret
+	.globl	mixf_r
+	.p2align	2
+mixf_r:
+	fcvt	s0, d0
+	fcvt	s1, d1
+	fcvt	s2, d2
+	fmadd	s3, s0, s1, s2
+	fcvt	d0, s3
+	ret

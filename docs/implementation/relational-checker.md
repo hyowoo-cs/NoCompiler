@@ -176,7 +176,10 @@ References: `jumpCases_sound` (Rel/Symbolic/Jump.lean), `jumpRes_sound` (AArch64
   side's own variable; the memory gets a fresh memory variable.
 - `frame RET K` names a call site by its return address. A call returning there also keeps the
   callee-saved registers (x19–x29, sp) and the caller's frame `[sp, sp + K)` as they were before the
-  call. That is how a caller that saves `x29`/`x30` before the call can return afterwards.
+  call. That is how a caller that saves `x29`/`x30` before the call can return afterwards. The frame
+  words are read from the memory before the call under the path (`resolveP`), so a word resolves past
+  a store the path's facts place outside the frame (a reference count written through a pointer, with
+  `frame F`).
 
 The theorem is stated for every callee transformer `T` of the class `CallT X.same X.frames`, as a hypothesis:
 `∀ T, CallT cert.same cert.frames T → PartialEquivC cert.same T …`. The class requires:

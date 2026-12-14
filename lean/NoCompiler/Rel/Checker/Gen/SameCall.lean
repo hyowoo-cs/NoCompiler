@@ -45,13 +45,13 @@ def bnd : Tm → Nat
   | .uop _ x | .sh _ x _ | .shw _ x _ | .b2w x | .bnot x => bnd x
   | .uf _ x y z | .ite x y z | .st _ x y z => max (bnd x) (max (bnd y) (bnd z))
 
-/-- The memory after a call: the caller's `n` frame words from `sp` (as the memory `m` before the
-    call has them, normalised: a load resolves through a store to the stored term as it is) over
-    the unknown memory `mvar mf`. -/
-def frameMem (sp m : Tm) (mf : Nat) : Nat → Tm
+/-- The memory after a call: the caller's `n` frame words from `sp` (each read by `rd` from the
+    memory before the call: `resolveP` under the path, so that a word resolves past the stores the
+    path's facts put outside the frame) over the unknown memory `mvar mf`. -/
+def frameMem (rd : Tm → Tm) (sp : Tm) (mf : Nat) : Nat → Tm
   | 0 => .mvar mf
-  | n + 1 => .st 8 (frameMem sp m mf n) (.rop .add sp (.lit (BitVec.ofNat 64 (8 * n))))
-      (norm (.ld .ld m (.rop .add sp (.lit (BitVec.ofNat 64 (8 * n))))))
+  | n + 1 => .st 8 (frameMem rd sp mf n) (.rop .add sp (.lit (BitVec.ofNat 64 (8 * n))))
+      (rd (.rop .add sp (.lit (BitVec.ofNat 64 (8 * n)))))
 
 /-- The frame size of the named call site returning to `p` (`Cert.frames`). -/
 def frameOf (X : Cert) (p : Word) : Option Nat := (X.frames.find? (·.1 == p)).map (·.2)
@@ -61,13 +61,13 @@ def frameOf (X : Cert) (p : Word) : Option Nat := (X.frames.find? (·.1 == p)).m
     registers but `ra` that the call's results share (`sh`) the shared variables `b + 2r`; `ra`, the
     unshared registers and the further slots (flags, vector registers) the side's own
     `b + 2r + side`; the rest of the memory the variable `mvar b`. -/
-def afterCall (keep : List Reg) (sh : Nat → Bool) (ra sp : Nat) (σ : Side) (side b : Nat) (p : Word)
-    (K : Option Nat) : Side :=
+def afterCall (rd : Tm → Tm) (keep : List Reg) (sh : Nat → Bool) (ra sp : Nat) (σ : Side)
+    (side b : Nat) (p : Word) (K : Option Nat) : Side :=
   { pc := some p
     regs := fun r =>
       if r < 32 ∧ K.isSome = true ∧ keep.any (·.val == r) = true then σ.regs r
       else if r < 32 ∧ r ≠ ra ∧ sh r = true then .var (b + 2 * r) else .var (b + 2 * r + side)
-    mem := frameMem (σ.regs sp) σ.mem b ((K.getD 0) / 8) }
+    mem := frameMem rd (σ.regs sp) b ((K.getD 0) / 8) }
 
 /-- The terms the sides keep across a call. -/
 def callTerms (keep : List Reg) (sp : Nat) (σL σR : Side) (P : Path) : List Tm :=
@@ -119,10 +119,10 @@ def callNext (keep : List Reg) (X : Cert) (σL σR : Side) (P : Path) : Option (
         memEq I (eqUnder dec 4 P) none σL.mem σR.mem &&
         (callTerms keep I.sp σL σR P).all (below (callBound keep I.sp σL σR P)) &&
         decide ((frameOf X rL).getD 0 < 2 ^ 32) && decide ((frameOf X rR).getD 0 < 2 ^ 32) then
-      some (afterCall keep (callShared X pL) I.ra I.sp σL 0 (callBound keep I.sp σL σR P) rL
-          (frameOf X rL),
-        afterCall keep (callShared X pL) I.ra I.sp σR 1 (callBound keep I.sp σL σR P) rR
-          (frameOf X rR))
+      some (afterCall (resolveP dec P .ld σL.mem) keep (callShared X pL) I.ra I.sp σL 0
+          (callBound keep I.sp σL σR P) rL (frameOf X rL),
+        afterCall (resolveP dec P .ld σR.mem) keep (callShared X pL) I.ra I.sp σR 1
+          (callBound keep I.sp σL σR P) rR (frameOf X rR))
     else none
   | _, _, _, _ => none
 
@@ -298,18 +298,19 @@ variable {I : Isa Img DomT} {dec : Path → Tm → Option Bool} {keep : List Reg
 private theorem lit_W (ρ : Env) (w : Word) : (Tm.lit w).W ρ = w := by
   simp [Tm.W, Tm.eval]
 
-theorem frameMem_M {sp m : Tm} {b K : Nat} {ρ : Env} {Mw mu : Mem} {s : Word}
+theorem frameMem_M {rd : Tm → Tm} {sp m : Tm} {b K : Nat} {ρ : Env} {Mw mu : Mem} {s : Word}
+    (hrd : ∀ a, (rd a).W ρ = (Tm.ld .ld m a).W ρ)
     (hsp : sp.W ρ = s) (hm : m.M ρ = mu) (hmf : ρ.m b = Mw) (hK : K < 2 ^ 32)
     (hfr : ∀ x : Word, (x - s).toNat < K → Mw x = mu x) :
-    ∀ n, 8 * n ≤ K → (frameMem sp m b n).M ρ = Mw
+    ∀ n, 8 * n ≤ K → (frameMem rd sp b n).M ρ = Mw
   | 0, _ => by simp [frameMem, Tm.M, Tm.eval, hmf]
   | n + 1, hn => by
-    have ih := frameMem_M hsp hm hmf hK hfr n (by omega)
+    have ih := frameMem_M hrd hsp hm hmf hK hfr n (by omega)
     funext x
-    show writeLE ((frameMem sp m b n).M ρ) (sp.W ρ + BitVec.ofNat 64 (8 * n))
-      ((norm (.ld .ld m (.rop .add sp (.lit (BitVec.ofNat 64 (8 * n)))))).W ρ).toNat 8 x = Mw x
-    rw [norm_W]
-    show writeLE ((frameMem sp m b n).M ρ) (sp.W ρ + BitVec.ofNat 64 (8 * n))
+    show writeLE ((frameMem rd sp b n).M ρ) (sp.W ρ + BitVec.ofNat 64 (8 * n))
+      ((rd (.rop .add sp (.lit (BitVec.ofNat 64 (8 * n))))).W ρ).toNat 8 x = Mw x
+    rw [hrd]
+    show writeLE ((frameMem rd sp b n).M ρ) (sp.W ρ + BitVec.ofNat 64 (8 * n))
       (read64 (m.M ρ) (sp.W ρ + BitVec.ofNat 64 (8 * n))).toNat 8 x = Mw x
     rw [ih, hsp, hm]
     have hv : (read64 mu (s + BitVec.ofNat 64 (8 * n))).toNat =
@@ -335,7 +336,7 @@ theorem postW_lt {b i : Nat} {f : Nat → Nat → Word} {w0 : Nat → Word} (h :
     postW b f w0 i = w0 i := by
   unfold postW; rw [if_neg (by omega)]
 
-theorem afterCall_rep {keep : List Reg} {sh : Nat → Bool} {ra sp : Nat} {σ : Side} {side b : Nat}
+theorem afterCall_rep {rd : Tm → Tm} {keep : List Reg} {sh : Nat → Bool} {ra sp : Nat} {σ : Side} {side b : Nat}
     {p : Word}
     {K : Option Nat} {ρ ρc : Env} {u w : M.S}
     (hrep : Rep M ra ρ σ u) (hpc : M.pc w = p) (hlive : M.live w) (hxi : M.xinit w)
@@ -346,8 +347,8 @@ theorem afterCall_rep {keep : List Reg} {sh : Nat → Bool} {ra sp : Nat} {σ : 
     (hx : ∀ r, 64 ≤ r → ρc.w (b + 2 * r + side) = M.xw w r)
     (hkeep : K.isSome = true → ∀ r ∈ keep, M.reg w r.val = M.reg u r.val)
     (hbk : K.isSome = true → ∀ r ∈ keep, below b (σ.regs r.val) = true)
-    (hmem : M.mem w = (frameMem (σ.regs sp) σ.mem b ((K.getD 0) / 8)).M ρc) :
-    Rep M ra ρc (afterCall keep sh ra sp σ side b p K) w := by
+    (hmem : M.mem w = (frameMem rd (σ.regs sp) b ((K.getD 0) / 8)).M ρc) :
+    Rep M ra ρc (afterCall rd keep sh ra sp σ side b p K) w := by
   refine ⟨?_, hlive, ?_, ?_, hmem, ?_⟩
   · show M.pc w = p; exact hpc
   · intro r hr
@@ -366,13 +367,13 @@ theorem afterCall_rep {keep : List Reg} {sh : Nat → Bool} {ra sp : Nat} {σ : 
       · rename_i _ h2
         simp only [Tm.W, Tm.eval, V.W_w]; rw [hown r hr (fun h => h2 ⟨hr, h⟩)]
   · intro k _ hk
-    have e : get (afterCall keep sh ra sp σ side b p K) (32 + k) = .var (b + 2 * (32 + k) + side) := by
+    have e : get (afterCall rd keep sh ra sp σ side b p K) (32 + k) = .var (b + 2 * (32 + k) + side) := by
       simp only [get, afterCall]
       rw [if_neg (fun h => by have := h.1; omega), if_neg (fun h => by have := h.1; omega)]
     rw [e] at hk; simp [Tm.isB] at hk
   · apply M.xrep_init ρc _ w hxi
     intro r hr
-    have e : (afterCall keep sh ra sp σ side b p K).regs r = .var (b + 2 * r + side) := by
+    have e : (afterCall rd keep sh ra sp σ side b p K).regs r = .var (b + 2 * r + side) := by
       simp only [afterCall]
       rw [if_neg (fun h => by have := h.1; omega), if_neg (fun h => by have := h.1; omega)]
     rw [e]; exact ⟨(fun _ h => by cases h), by simp only [Tm.W, Tm.eval, V.W_w]; exact hx r hr⟩
@@ -557,10 +558,20 @@ theorem segC_sound (hI : Sym M I) (hdec : DecSound dec) {left right : Side}
                 · show (σ.regs I.sp).W ρc = _
                   unfold Tm.W; rw [hts' _ h1]; exact (hr.get hI.sp_lt)
                 · unfold Tm.M; rw [hts' _ h2]; exact hr.2.2.2.2.1.symm
+              -- the path holds after the call too (its terms are below `b`), so the frame words
+              -- read by `resolveP` are the memory's
+              have hPc : oR.2.Holds ρc := fun q hq => by
+                rw [Tm.B, hts' q.1 (by
+                  simp only [callTerms, List.mem_cons, List.mem_append, List.mem_map]
+                  exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ⟨q, hq, rfl⟩))))), ← Tm.B]
+                exact hPR q hq
+              have hrdc : ∀ m a, (resolveP dec oR.2 .ld m a).W ρc = (Tm.ld .ld m a).W ρc :=
+                fun m a => by unfold Tm.W; rw [resolveP_eval hdec hPc .ld m a]
               have mL := mk oL.1 u'L hrepL (by simp [callTerms]) (by simp [callTerms])
               have mR := mk oR.1 u'R hrepR (by simp [callTerms]) (by simp [callTerms])
               have hrepL' : Rep M I.ra ρc
-                  (afterCall keep (callShared X pL) I.ra I.sp oL.1 0 b rL (frameOf X rL)) wL :=
+                  (afterCall (resolveP dec oR.2 .ld oL.1.mem) keep (callShared X pL) I.ra I.sp oL.1 0 b
+                    rL (frameOf X rL)) wL :=
                 afterCall_rep hrepL (by rw [hpwL, raL]) hlwL hxwL hw hm' rfl rfl
                   (fun r hr _ _ => by rw [pw0]; simp [f, hr])
                   (fun r hr _ => by rw [pw _ 0 (by omega)]; simp [f, hr])
@@ -569,9 +580,10 @@ theorem segC_sound (hI : Sym M I) (hdec : DecSound dec) {left right : Side}
                   (fun _ r hr => hts _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
                     (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_append_left _
                       (List.mem_append_left _ (List.mem_map.2 ⟨r, hr, rfl⟩))))))))
-                  (frameMem_M mL.1 mL.2 (if_pos rfl) hKL hfL _ (by omega)).symm
+                  (frameMem_M (hrdc oL.1.mem) mL.1 mL.2 (if_pos rfl) hKL hfL _ (by omega)).symm
               have hrepR' : Rep M I.ra ρc
-                  (afterCall keep (callShared X pL) I.ra I.sp oR.1 1 b rR (frameOf X rR)) wR :=
+                  (afterCall (resolveP dec oR.2 .ld oR.1.mem) keep (callShared X pL) I.ra I.sp oR.1 1 b
+                    rR (frameOf X rR)) wR :=
                 afterCall_rep hrepR (by rw [hpwR, raR]) hlwR hxwR hw hm' rfl rfl
                   (fun r hr hne hs => by rw [pw0]; simp [f, hr]; exact hout r hr hne hs)
                   (fun r hr _ => by rw [pw _ 1 (by omega)]; simp [f, hr])
@@ -582,7 +594,7 @@ theorem segC_sound (hI : Sym M I) (hdec : DecSound dec) {left right : Side}
                       (List.mem_append_right _ (List.mem_map.2 ⟨r, hr, rfl⟩))))))))
                   (by
                     rw [← hmw]
-                    exact (frameMem_M mR.1 mR.2 (if_pos rfl) hKR
+                    exact (frameMem_M (hrdc oR.1.mem) mR.1 mR.2 (if_pos rfl) hKR
                       (fun x hx => by rw [hmw]; exact hfR x hx) _ (by omega)).symm)
               have hctxc : Ctx I ρc s0 DL DR X.entryMemR rightMem := by
                 have e1 : ρc.w I.ra = ρ.w I.ra := hw _ (by have := hI.ra_lt; omega)

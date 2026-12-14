@@ -3,7 +3,7 @@
 //! candidates. Lean's own check of the chosen certificate is the authority.
 
 use super::*;
-use crate::symbolic::arithmetic::norm::{nf, nf_not, norm};
+use crate::symbolic::arithmetic::norm::{nf, nf_not};
 
 /// A cut point pair with its invariant (the fields of Lean's `Cut` the search fills).
 #[derive(Clone, Debug)]
@@ -575,6 +575,11 @@ pub(crate) fn explore(
         };
         match k.isa.sym(pc, &s, &ldf, &|a| k.exits.contains(&a)) {
             Res::Stuck => {
+                if std::env::var("REL_SEARCH_TRACE").as_deref() == Ok("2") {
+                    for (c, b) in &p {
+                        eprintln!("  path {b}: {}", tm_lean(c));
+                    }
+                }
                 trace(|| {
                     let regs: Vec<String> = [0usize, 1, 29, 30, 31]
                         .into_iter()
@@ -1045,12 +1050,13 @@ impl Pair<'_> {
                     }
                 })
                 .collect();
-            // the caller's frame words over the unknown memory (Lean `frameMem`)
+            // the caller's frame words, read under the path, over the unknown memory (Lean
+            // `frameMem` with `resolveP`)
             let spv = s.get(sp);
             let mut m = mvar(base);
             for i in 0..k.unwrap_or(0) / 8 {
                 let at = rop(ROp::Add, &spv, &lit(8 * i));
-                m = st(8, &m, &at, &norm(&ld(LdOp::Ld, &s.mem, &at)));
+                m = st(8, &m, &at, &resolve_p(dec, p, LdOp::Ld, &s.mem, &at));
             }
             Side {
                 pc: Some(ret),
@@ -1114,7 +1120,16 @@ impl Pair<'_> {
     /// Every segment's first failing pair of path ends, in words (`REL_EXPLAIN_ALL`).
     pub fn explain_all(&self, dec: &Dec, x: &Cert) -> Vec<String> {
         let mut out = Vec::new();
+        // `REL_EXPLAIN_SEG=I,J`: only those cuts' segments
+        let only: Option<Vec<usize>> = std::env::var("REL_EXPLAIN_SEG")
+            .ok()
+            .map(|v| v.split(',').filter_map(|t| t.trim().parse().ok()).collect());
         for (sl, sr, p, i) in self.starts(x) {
+            if let Some(o) = &only
+                && !o.contains(&i)
+            {
+                continue;
+            }
             let nm = if i == usize::MAX {
                 "entry".to_string()
             } else {
@@ -1221,4 +1236,23 @@ fn wf(c: &Cut) -> bool {
 #[allow(dead_code)]
 fn _unused(c: &P) -> P {
     nf_not(c)
+}
+
+#[cfg(test)]
+mod sep_tests {
+    use super::*;
+
+    /// The private frame's fact with sp written as `sp - 96` covers a slot load at `sp + (-96)`
+    /// past a 4-byte store through a heap pointer.
+    #[test]
+    fn sep_covers_sub_form() {
+        let sp = rop(ROp::Sub, &var(31), &lit(0x60));
+        let a = var(416);
+        let fact = crate::isa::aarch64::search::disj_t(&a, 4, &sp, 0x60);
+        let load = rop(ROp::Add, &var(31), &lit(0u64.wrapping_sub(96)));
+        assert!(sep_of(&fact).is_some(), "shape");
+        assert!(sep_region(&load, 8, &sp, 0x60), "load region");
+        assert!(sep_region(&a, 4, &a, 4), "store region");
+        assert!(sep_covers(&[(fact, true)], &load, 8, &a, 4));
+    }
 }

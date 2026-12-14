@@ -30,6 +30,7 @@ def ratLean (q : Rat) : String := s!"(({q.num} : Rat) / {q.den})"
 def AHint.toLean (H : AHint) : String :=
   "{ ptrs := " ++ listLean (fun (q : Tm × Tm) => s!"({tmLean q.1}, {tmLean q.2})") H.ptrs ++
   s!", c := {H.c}, as := {H.as}, bs := {H.bs}, u := {H.u}, m := {ratLean H.m}, d := {ratLean H.d}" ++
+  s!", m0 := {ratLean H.m0}, d0 := {ratLean H.d0}" ++
   (match H.po with
    | some (pl, pr) => s!", po := some ({tmLean pl}, {tmLean pr})"
    | none => "") ++ " }"
@@ -59,19 +60,18 @@ def stepPins (X : Cert) (C : Cut) (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) 
       fun e => pin C C.carry e.1 e.2.1
   | none => []
 
-/-- One iteration's growths at one end, per element: each side's accumulators', the sums'
-    difference's. -/
+/-- One iteration's growths at one end: the factor's bound, the lanes' growth, the sums'
+    difference's (`lanesStep`). -/
 def growth (S : AFull) (L : ALoop) (C : Cut) (θ : Nat → Option Tm) : Option (Rat × Rat × Rat) := do
   let R := loopRng S L C
   let lA ← lanesOf S.dbl θ L.as
   let lB ← lanesOf S.dbl θ L.bs
-  let (gA, gB, e) ← lanesStep R S.dbl lA lB
-  let u : Rat := L.u
-  pure (gA / u, gB / u, e / u)
+  let (A, gA, gB, e) ← lanesStep R S.dbl lA lB
+  pure (A, max gA gB, e)
 
-def growths (S : AFull) (L : ALoop) (C : Cut) (ps : List (Nat → Option Tm)) : Option (Rat × Rat) := do
+def growths (S : AFull) (L : ALoop) (C : Cut) (ps : List (Nat → Option Tm)) : Option (Rat × Rat × Rat) := do
   let gs ← ps.mapM (growth S L C)
-  pure (gs.foldl (fun acc g => (max acc.1 (max g.1 g.2.1), max acc.2 g.2.2)) (0, 0))
+  pure (gs.foldl (fun acc g => (max acc.1 g.1, max acc.2.1 g.2.1, max acc.2.2 g.2.2)) (0, 0, 0))
 
 /-- The exact inference's cut at the loop's head on each side (the back edge's target: a
     segment from it runs a whole iteration, the comparison and the branch included), with its
@@ -151,16 +151,31 @@ def approxLoop (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (S : ASp
   let F := S.toF
   let ps := stepPins X' C' cL DL cR DR
   if ps.isEmpty then throw "no segment from the cut back to it"
-  -- the accumulators' growth: a fixpoint from below, then a margin
-  let mut m : Rat := 0
-  for _ in [0:12] do
-    let g ← some' (growths F { L0 with m := m } C' ps)
-      "an iteration's accumulator is not the previous one plus terms over the elements"
-    if g.1 ≤ m then break
-    m := g.1
-  let m' := m * (1 + 1 / 1024)
-  let g ← some' (growths F { L0 with m := m' } C' ps) "no growth bound"
-  pure (X', { H0 with m := m', d := g.2 })
+  let msg := "an iteration's accumulator is not the previous one plus terms over the elements (or that times a factor of at most 1)"
+  let g0 ← some' (growths F L0 C' ps) msg
+  let uR : Rat := u
+  if g0.1 < 1 && 1 / (1 - g0.1) ≤ (sp.N : Rat) / uR then
+    -- a factor below 1: constant bounds, `M0 = g / (1 - A)` (a fixpoint from below, then a
+    -- margin) and `D0 = e / (1 - A)`
+    let mut m0 : Rat := 0
+    for _ in [0:12] do
+      let g ← some' (growths F { L0 with m0 := m0 } C' ps) msg
+      let m1 := g.2.1 / (1 - g.1)
+      if m1 ≤ m0 then break
+      m0 := m1
+    let m0' := m0 * (1 + 1 / 1024)
+    let g ← some' (growths F { L0 with m0 := m0' } C' ps) "no growth bound"
+    pure (X', { H0 with m0 := m0', d0 := g.2.2 / (1 - g.1) })
+  else
+    -- the accumulators' growth per element: a fixpoint from below, then a margin
+    let mut m : Rat := 0
+    for _ in [0:12] do
+      let g ← some' (growths F { L0 with m := m } C' ps) msg
+      if g.2.1 / uR ≤ m then break
+      m := g.2.1 / uR
+    let m' := m * (1 + 1 / 1024)
+    let g ← some' (growths F { L0 with m := m' } C' ps) "no growth bound"
+    pure (X', { H0 with m := m', d := g.2.2 / uR })
 
 /-! ## Refutation tables for the kernel, from the approximate checker's own queries -/
 

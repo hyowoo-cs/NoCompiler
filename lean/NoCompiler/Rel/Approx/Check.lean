@@ -61,6 +61,9 @@ structure ALoop where
   /-- Per element: the growth of each accumulator's magnitude and of the sums' difference. -/
   m : Rat
   d : Rat
+  /-- Their constant parts (an update with a factor below 1 keeps them: `lanesStep`). -/
+  m0 : Rat := 0
+  d0 : Rat := 0
   /-- A map loop (`AFull.aout`): the left and right pointers into the output array at the cut. -/
   po : Option (Tm × Tm) := none
 
@@ -227,11 +230,20 @@ def newT (dbl : Bool) (θ : Nat → Option Tm) (q : Nat × Nat) : Option Tm :=
     if q.2 = 1 then some x else if q.2 = 2 && small32 x then some y else none
   | _ => none
 
+/-- The constant parts, nonnegative. -/
+def ALoop.M0 (L : ALoop) : Rat := maxR 0 L.m0
+def ALoop.D0 (L : ALoop) : Rat := maxR 0 L.d0
+
+theorem ALoop.M0_nonneg (L : ALoop) : 0 ≤ L.M0 := le_maxR_l _ _
+theorem ALoop.D0_nonneg (L : ALoop) : 0 ≤ L.D0 := le_maxR_l _ _
+
+theorem add_nn {a b : Rat} (ha : 0 ≤ a) (hb : 0 ≤ b) : 0 ≤ a + b := by grind
+
 /-- The leaves of a segment from the loop's cut, with their bounds: the accumulators (at most
-    `N · m`), an iteration's elements, the inputs (kept by the cut, `cutFixed`). -/
+    `M0 + N · m`), an iteration's elements, the inputs (kept by the cut, `cutFixed`). -/
 def loopRng (S : AFull) (L : ALoop) (C : Cut) : List (Tm × Range) :=
-  L.as.map (fun a => (accT a, .sym ((L.N : Rat) * L.m))) ++
-    L.bs.map (fun b => (accT b, .sym ((L.N : Rat) * L.m))) ++
+  L.as.map (fun a => (accT a, .sym (L.M0 + (L.N : Rat) * L.m))) ++
+    L.bs.map (fun b => (accT b, .sym (L.M0 + (L.N : Rat) * L.m))) ++
     L.arrs.flatMap (fun q => (List.range L.u).flatMap fun i =>
       [(elemAt S C q.2.2.1 i, .sym q.2.1), (elemAt S C q.2.2.2 i, .sym q.2.1)]) ++ S.rng
 
@@ -343,9 +355,10 @@ def stepOk (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : Cut)
       match lanesOf S.dbl θ L.as, lanesOf S.dbl θ L.bs with
       | some lA, some lB =>
         match lanesStep R S.dbl lA lB with
-        | some (gA, gB, e) =>
-          decide (gA ≤ (L.u : Rat) * L.m) && decide (gB ≤ (L.u : Rat) * L.m) &&
-            decide (e ≤ (L.u : Rat) * L.d)
+        | some (A, gA, gB, e) =>
+          decide (A * L.M0 + gA ≤ L.M0 + (L.u : Rat) * L.m) &&
+            decide (A * L.M0 + gB ≤ L.M0 + (L.u : Rat) * L.m) &&
+            decide (A * L.D0 + e ≤ L.D0 + (L.u : Rat) * L.d)
         | none => false
       | _, _ => false
   | none => false
@@ -366,7 +379,7 @@ def pairFNeed (S : AFull) (L : ALoop) (C : Cut) (tL tR : Tm) : Option Rat :=
   match L.as, L.bs with
   | [a], [b] =>
     match lanesStep (loopRng S L C) S.dbl [(accT a, tL)] [(accT b, tR)] with
-    | some (_, _, e) => some ((L.N : Rat) * L.d + e)
+    | some (_, _, _, e) => some (L.D0 + (L.N : Rat) * L.d + e)
     | none => none
   | _, _ => none
 
@@ -384,7 +397,7 @@ def pairOut (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : Cut
     match restOfL S.dbl (L.as.map accT) tL, restOfL S.dbl (L.bs.map accT) tR, infer R S.dbl tL,
         infer R S.dbl tR with
     | some rL, some rR, some iL, some iR =>
-      rL.isPerm rR && decide ((L.N : Rat) * L.d + (iL.2 + iR.2) ≤ S.eps)
+      rL.isPerm rR && decide (L.D0 + (L.N : Rat) * L.d + (iL.2 + iR.2) ≤ S.eps)
     | _, _, _, _ => pairF S L C tL tR
 
 /-- What `pairOut` compares with `ε` (a report, not trusted: `outNeed`). -/
@@ -395,7 +408,7 @@ def pairNeed (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : Cu
     match restOfL S.dbl (L.as.map accT) tL, restOfL S.dbl (L.bs.map accT) tR, infer R S.dbl tL,
         infer R S.dbl tR with
     | some rL, some rR, some iL, some iR =>
-      if rL.isPerm rR then some ((L.N : Rat) * L.d + (iL.2 + iR.2)) else none
+      if rL.isPerm rR then some (L.D0 + (L.N : Rat) * L.d + (iL.2 + iR.2)) else none
     | _, _, _, _ => pairFNeed S L C tL tR
   else none
 
@@ -493,9 +506,9 @@ theorem ld_out_W (ρ : Env) (S : AFull) (Mt A : Tm) :
 def LInv (S : AFull) (L : ALoop) (C : Cut) (env : Env) : Prop :=
   (env.w L.c).toNat ≤ L.N ∧ (env.w L.c).toNat % L.u = 0 ∧
     (∀ a ∈ L.as ++ L.bs, ∃ A, valW S.dbl ((accT a).W env) = some A ∧
-      A.abs ≤ ((L.N - (env.w L.c).toNat : Nat) : Rat) * L.m) ∧
+      A.abs ≤ L.M0 + ((L.N - (env.w L.c).toNat : Nat) : Rat) * L.m) ∧
     (sumV env S.dbl (L.as.map accT) - sumV env S.dbl (L.bs.map accT)).abs ≤
-      ((L.N - (env.w L.c).toNat : Nat) : Rat) * L.d ∧
+      L.D0 + ((L.N - (env.w L.c).toNat : Nat) : Rat) * L.d ∧
     ∀ q ∈ L.arrs, ∀ i, i < (env.w L.c).toNat →
       finAt S.dbl S.w (env.m C.mem) (q.2.2.1.W env + BitVec.ofNat 64 (S.w * i)) q.2.1 ∧
       finAt S.dbl S.w (env.m C.mem) (q.2.2.2.W env + BitVec.ofNat 64 (S.w * i)) q.2.1
@@ -664,11 +677,11 @@ theorem LInv_entry {S : AFull} {L : ALoop} {C : Cut} (h : loopStatic S L C = tru
   have z : ∀ v, 32 ≤ v ∧ v < 64 → ρ0.w v = 0 := fun v hv => hz v hv.1 hv.2
   refine ⟨by rw [z _ ⟨hc.1, hc.2.1⟩]; simp, by rw [z _ ⟨hc.1, hc.2.1⟩]; simp,
     fun a ha => ⟨0, by rw [accT_zero a (z _ ⟨(hab a ha).1, (hab a ha).2.1⟩)]; exact valW_zero _,
-      Rat.le_trans (by decide) (nat_mul_nonneg _ hm)⟩,
+      Rat.le_trans (by decide) (add_nn L.M0_nonneg (nat_mul_nonneg _ hm))⟩,
     ?_, fun q _ i hi => by rw [z _ ⟨hc.1, hc.2.1⟩] at hi; simp at hi⟩
   rw [sumV_zero _ _ _ (fun a ha => z _ ⟨(hab a (List.mem_append_left _ ha)).1, (hab a (List.mem_append_left _ ha)).2.1⟩),
     sumV_zero _ _ _ (fun a ha => z _ ⟨(hab a (List.mem_append_right _ ha)).1, (hab a (List.mem_append_right _ ha)).2.1⟩)]
-  exact Rat.le_trans (show ((0:Rat) - 0).abs ≤ 0 by rw [Rat.sub_self]; decide) (nat_mul_nonneg _ hd)
+  exact Rat.le_trans (show ((0:Rat) - 0).abs ≤ 0 by rw [Rat.sub_self]; decide) (add_nn L.D0_nonneg (nat_mul_nonneg _ hd))
 
 /-- The invariant does not read the start registers (`hv`). -/
 theorem LInv_h {S : AFull} {L : ALoop} {C : Cut} {ρ : Env} (h' : Bool → Nat → Word)
@@ -751,9 +764,9 @@ theorem loopRng_ok {S : AFull} {L : ALoop} {C : Cut} {ρ : Env} (hI : LInv S L C
     List.mem_cons, List.not_mem_nil, or_false] at hp
   rcases hp with (⟨a, ha, rfl⟩ | ⟨b, hb, rfl⟩) | ⟨q, hq, i, hi, rfl | rfl⟩
   · obtain ⟨A, hA, hA'⟩ := hacc a (List.mem_append_left _ ha)
-    exact ⟨A, hA, Range.sym_mem (Rat.le_trans hA' (nat_sub_le_rat _ _ hm))⟩
+    exact ⟨A, hA, Range.sym_mem (by have := nat_sub_le_rat L.N (ρ.w L.c).toNat hm; grind)⟩
   · obtain ⟨A, hA, hA'⟩ := hacc b (List.mem_append_right _ hb)
-    exact ⟨A, hA, Range.sym_mem (Rat.le_trans hA' (nat_sub_le_rat _ _ hm))⟩
+    exact ⟨A, hA, Range.sym_mem (by have := nat_sub_le_rat L.N (ρ.w L.c).toNat hm; grind)⟩
   · obtain ⟨v, hv, hb⟩ := (harr q hq i (by omega)).1
     exact ⟨v, by show valW S.dbl ((elemAt S C q.2.2.1 i).W ρ) = some v; rw [elemAt_W]; exact hv,
       Range.sym_mem hb⟩
@@ -1156,10 +1169,10 @@ theorem loop_preserve {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
         rw [hdone, Nat.mul_zero]; exact BitVec.add_zero x
       refine ⟨⟨by rw [wc]; exact hpre.1, by rw [wc]; exact hpre.2.1,
         fun a ha => ⟨0, by rw [accT_zero a (z a ha)]; exact valW_zero _,
-          Rat.le_trans (by decide) (nat_mul_nonneg _ hm)⟩, ?_, ?_⟩, fun _ => ⟨by rw [wc, hnE']; exact Nat.le_refl _, ?_, ?_⟩⟩
+          Rat.le_trans (by decide) (add_nn L.M0_nonneg (nat_mul_nonneg _ hm))⟩, ?_, ?_⟩, fun _ => ⟨by rw [wc, hnE']; exact Nat.le_refl _, ?_, ?_⟩⟩
       · rw [sumV_zero _ _ _ (fun a ha => z a (List.mem_append_left _ ha)),
           sumV_zero _ _ _ (fun a ha => z a (List.mem_append_right _ ha))]
-        exact Rat.le_trans (show ((0:Rat) - 0).abs ≤ 0 by rw [Rat.sub_self]; decide) (nat_mul_nonneg _ hd)
+        exact Rat.le_trans (show ((0:Rat) - 0).abs ≤ 0 by rw [Rat.sub_self]; decide) (add_nn L.D0_nonneg (nat_mul_nonneg _ hd))
       · intro q hq i hi'
         rw [wc] at hi'
         have hq' := hptr q hq
@@ -1250,19 +1263,21 @@ theorem loop_preserve {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
       · split at hacc
         · rename_i lA lB hlA hlB
           split at hacc
-          · rename_i gA gB e hS
+          · rename_i Af gA gB e hS
             simp only [Bool.and_eq_true, decide_eq_true_eq] at hacc
             obtain ⟨⟨h1, h2⟩, h3⟩ := hacc
-            obtain ⟨sA1, sB1, sAB⟩ := lanesStep_sound hR (hu.1) hS
+            obtain ⟨hA0, hA1, sA1, sB1, sAB⟩ := lanesStep_sound hR (hu.1) hS
+            have hk0 := nat_mul_nonneg (L.N - (ρ.w L.c).toNat) hm
+            have hkd := nat_mul_nonneg (L.N - (ρ.w L.c).toNat) hd
             obtain ⟨lA1, lA2, lA3⟩ := lanesOf_spec (dbl := S.dbl) hu hwv L.as hlA
             obtain ⟨lB1, lB2, lB3⟩ := lanesOf_spec (dbl := S.dbl) hu hwv L.bs hlB
             refine ⟨?_, ?_, ?_⟩
             · intro a ha
               rw [wc, hcast]
-              obtain ⟨A, hA0, hA'⟩ := hacc0 a ha
+              obtain ⟨A, hA0', hA'⟩ := hacc0 a ha
               have key : ∃ (t : Tm) (g : Rat), valW S.dbl ((accT a).W ρ') =
-                    valW S.dbl (t.W ρ) ∧ g ≤ (L.u : Rat) * L.m ∧
-                  ∃ v, valW S.dbl (t.W ρ) = some v ∧ v.abs ≤ (leafV ρ S.dbl (accT a)).abs + g := by
+                    valW S.dbl (t.W ρ) ∧ Af * L.M0 + g ≤ L.M0 + (L.u : Rat) * L.m ∧
+                  ∃ v, valW S.dbl (t.W ρ) = some v ∧ v.abs ≤ Af * (leafV ρ S.dbl (accT a)).abs + g := by
                 rcases List.mem_append.1 ha with ha' | ha'
                 · obtain ⟨t, ht, hmemt⟩ := lA3 a ha'
                   obtain ⟨v, hv, hb⟩ := sA1 _ hmemt
@@ -1272,10 +1287,18 @@ theorem loop_preserve {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
                   exact ⟨t, gB, ht, h2, v, hv, hb⟩
               obtain ⟨t, g, ht, hg, v, hv, hb⟩ := key
               refine ⟨v, by rw [ht]; exact hv, ?_⟩
-              rw [leafV_of hA0] at hb
+              rw [leafV_of hA0'] at hb
+              have m1 := Rat.mul_le_mul_of_nonneg_left hA' hA0
+              have m2 := Rat.mul_le_mul_of_nonneg_right hA1 hk0
+              rw [Rat.mul_add] at m1
+              rw [Rat.one_mul] at m2
               grind
             · rw [wc, hcast, lA2, lB2]
               rw [lA1, lB1] at sAB
+              have m1 := Rat.mul_le_mul_of_nonneg_left hdiff hA0
+              have m2 := Rat.mul_le_mul_of_nonneg_right hA1 hkd
+              rw [Rat.mul_add] at m1
+              rw [Rat.one_mul] at m2
               grind
             · intro q hq i hi'
               rw [wc] at hi'
@@ -1355,9 +1378,9 @@ theorem pairOut_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
       split at hx
       · rename_i a b hA hB
         split at hx
-        · rename_i gA gB e hS
+        · rename_i Af gA gB e hS
           cases hx
-          obtain ⟨sA, sB, sAB⟩ := lanesStep_sound hr (hu.1) hS
+          obtain ⟨hA0, hA1, sA, sB, sAB⟩ := lanesStep_sound hr (hu.1) hS
           obtain ⟨vL, hvL, -⟩ := sA _ (List.mem_singleton_self _)
           obtain ⟨vR, hvR, -⟩ := sB _ (List.mem_singleton_self _)
           rw [hA, hB] at hAB
@@ -1366,6 +1389,10 @@ theorem pairOut_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
           have e2 : leafV ρ S.dbl tR = vR := by simp [leafV, hvR]
           rw [e1, e2] at sAB
           have := nat_sub_le_rat L.N (ρ.w L.c).toNat hd
+          have m1 := Rat.mul_le_mul_of_nonneg_left hAB hA0
+          have m2 := Rat.mul_le_mul_of_nonneg_right hA1
+            (add_nn L.D0_nonneg (nat_mul_nonneg (L.N - (ρ.w L.c).toNat) hd))
+          rw [Rat.one_mul] at m2
           exact ⟨vL, vR, hvL, hvR, by grind⟩
         · cases hx
       · cases hx

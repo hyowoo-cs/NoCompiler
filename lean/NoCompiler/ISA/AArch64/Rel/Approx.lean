@@ -438,6 +438,8 @@ structure AHint where
   u : Nat := 1
   m : Rat
   d : Rat
+  m0 : Rat := 0
+  d0 : Rat := 0
   /-- A map loop's output pointers at the cut (`ALoop.po`). -/
   po : Option (Tm × Tm) := none
 
@@ -471,7 +473,8 @@ def ApproxEquiv (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : 
 /-- The checker's loop: the specification's trip count and arrays with the hints. -/
 def ALoopSpec.withHint (sp : ALoopSpec) (h : AHint) : ALoop :=
   { N := sp.N, n := sp.n, arrs := List.zipWith (fun a p => (a.1, a.2, p.1, p.2)) sp.arrs h.ptrs,
-    c := h.c, as := h.as, bs := h.bs, u := h.u, m := h.m, d := h.d, po := h.po }
+    c := h.c, as := h.as, bs := h.bs, u := h.u, m := h.m, d := h.d, m0 := h.m0,
+    d0 := h.d0, po := h.po }
 
 /-- The specification with the hints: the loop's elements per iteration must divide the
     specified multiple. -/

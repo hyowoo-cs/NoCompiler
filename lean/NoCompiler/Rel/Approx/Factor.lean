@@ -4,11 +4,11 @@ import NoCompiler.Rel.Approx.Infer
 # An accumulator's update with a factor (error recurrence)
 
 An iteration's next accumulator `t`, exactly `α · a + r` with `a` the accumulator: the polynomial
-`α` the same for every lane and on both sides, `|α| ≤ 1` over the ranges (a damped recurrence:
-Horner's rule with `|x| ≤ 1`, exponential smoothing). Then each lane's magnitude grows by at most
-`|r| + e` and the sums' difference `Δ` by at most the two sides' rounding errors:
-`|Δ'| ≤ |α| |Δ| + e_A + e_B ≤ |Δ| + e_A + e_B` (`E_{k+1} ≤ α E_k + β` with `α ≤ 1`), so the loop's
-linear invariant (`LInv`: `|Δ| ≤ k · d`) is kept as for an additive update (`α = 1`, `lanesB`).
+`α` the same for every lane and on both sides, `|α| ≤ A ≤ 1` over the ranges (Horner's rule with
+`|x| ≤ 1`, exponential smoothing). Then each lane's magnitude is at most `A |a| + |r| + e` and the
+sums' difference `Δ` at most `A |Δ| + e_A + e_B`: the recurrence `E_{k+1} ≤ A E_k + β`. The loop's
+invariant (`LInv`: `|Δ| ≤ D0 + k · d`) is kept when `A · D0 + β ≤ D0 + u · d`: linear growth
+(`A = 1`, as an additive update, `lanesB`) or a constant bound `D0 = β / (1 - A)` (`A < 1`).
 `lanesStep` takes either form and states what both give.
 -/
 namespace NoCompiler.Rel.Approx
@@ -62,9 +62,9 @@ def lanesF (rng : List (Tm × Range)) (dbl : Bool) (F : List Mono) :
     else none
 
 theorem lanesF_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Range)} (hr : RangesOk ρ dbl rng)
-    (hu : UfOk ρ.u) {F : List Mono} (hF : (polyV ρ dbl F).abs ≤ 1) :
+    (hu : UfOk ρ.u) {F : List Mono} {A : Rat} (hF : (polyV ρ dbl F).abs ≤ A) :
     ∀ (l : List (Tm × Tm)) {rs : List Mono} {g es : Rat}, lanesF rng dbl F l = some (rs, g, es) →
-      (∀ p ∈ l, ∃ v, valW dbl (p.2.W ρ) = some v ∧ v.abs ≤ (leafV ρ dbl p.1).abs + g) ∧
+      (∀ p ∈ l, ∃ v, valW dbl (p.2.W ρ) = some v ∧ v.abs ≤ A * (leafV ρ dbl p.1).abs + g) ∧
       (sumV ρ dbl (l.map (·.2)) - (polyV ρ dbl F * sumV ρ dbl (l.map (·.1)) + polyV ρ dbl rs)).abs
         ≤ es ∧ 0 ≤ g
   | [], rs, g, es, h => by
@@ -90,11 +90,11 @@ theorem lanesF_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Range)} (hr : Ra
         rw [factorOf_sound a t, hfv] at he
         have hxb := polyB_sound hr _ hx
         have hlv : leafV ρ dbl t = v := by simp [leafV, hv]
-        have hgrow : v.abs ≤ (leafV ρ dbl a).abs + (x + i.2) := by
+        have hgrow : v.abs ≤ A * (leafV ρ dbl a).abs + (x + i.2) := by
           have h1 := abs_add_le (v - (leafV ρ dbl a * polyV ρ dbl F + polyV ρ dbl (factorOf dbl a t).2))
             (leafV ρ dbl a * polyV ρ dbl F + polyV ρ dbl (factorOf dbl a t).2)
           have h2 := abs_add_le (leafV ρ dbl a * polyV ρ dbl F) (polyV ρ dbl (factorOf dbl a t).2)
-          have h3 : (leafV ρ dbl a * polyV ρ dbl F).abs ≤ (leafV ρ dbl a).abs := by
+          have h3 : (leafV ρ dbl a * polyV ρ dbl F).abs ≤ A * (leafV ρ dbl a).abs := by
             rw [abs_mul']
             have := mul_le_mul_l hF (abs_nonneg' (leafV ρ dbl a))
             grind
@@ -123,46 +123,47 @@ def factorHead (dbl : Bool) : List (Tm × Tm) → Option (List Mono)
   | (a, t) :: _ => some (factorOf dbl a t).1
   | [] => none
 
-/-- One iteration of both sides' lanes: each lane's magnitude grows by at most `gA` / `gB`, the
-    sums' difference by at most `e`. Additive (`lanesB`, the rests the same) or with a factor of
-    magnitude at most 1 (`lanesF`, the factor and the rests the same). -/
+/-- One iteration of both sides' lanes: each lane's magnitude at most `A` times the previous
+    one's plus `gA` / `gB`, the sums' difference at most `A` times the previous one's plus `e`
+    (`0 ≤ A ≤ 1`). Additive (`lanesB`, the rests the same, `A = 1`) or with a factor (`lanesF`, the
+    factor and the rests the same, `A` the factor's bound). -/
 def lanesStep (rng : List (Tm × Range)) (dbl : Bool) (lA lB : List (Tm × Tm)) :
-    Option (Rat × Rat × Rat) :=
+    Option (Rat × Rat × Rat × Rat) :=
   match lanesB rng dbl lA, lanesB rng dbl lB with
   | some (rA, gA, eA), some (rB, gB, eB) =>
-    if rA.isPerm rB then some (gA, gB, eA + eB) else none
+    if rA.isPerm rB then some (1, gA, gB, eA + eB) else none
   | _, _ =>
     match factorHead dbl lA with
     | some F =>
       match polyB rng F, lanesF rng dbl F lA, lanesF rng dbl F lB with
       | some A, some (rA, gA, eA), some (rB, gB, eB) =>
-        if decide (A ≤ 1) && rA.isPerm rB then some (gA, gB, eA + eB) else none
+        if decide (0 ≤ A ∧ A ≤ 1) && rA.isPerm rB then some (A, gA, gB, eA + eB) else none
       | _, _, _ => none
     | none => none
 
-theorem abs_mix (vA vB oA oB f r : Rat) (hf : f.abs ≤ 1) :
-    (vA - vB).abs ≤ (oA - oB).abs + ((vA - (f * oA + r)).abs + (vB - (f * oB + r)).abs) := by
+theorem abs_mix (vA vB oA oB f r A : Rat) (hf : f.abs ≤ A) :
+    (vA - vB).abs ≤ A * (oA - oB).abs + ((vA - (f * oA + r)).abs + (vB - (f * oB + r)).abs) := by
   have e : vA - vB = (vA - (f * oA + r)) - (vB - (f * oB + r)) + f * (oA - oB) := by grind
   rw [e]
   have t1 := abs_add_le ((vA - (f * oA + r)) - (vB - (f * oB + r))) (f * (oA - oB))
   have t2 := abs_add_le (vA - (f * oA + r)) (-(vB - (f * oB + r)))
   rw [abs_neg', ← Rat.sub_eq_add_neg] at t2
-  have t3 : (f * (oA - oB)).abs ≤ (oA - oB).abs := by
+  have t3 : (f * (oA - oB)).abs ≤ A * (oA - oB).abs := by
     rw [abs_mul']
-    have := mul_le_mul_l hf (abs_nonneg' (oA - oB))
-    grind
+    exact Rat.mul_le_mul_of_nonneg_right hf (abs_nonneg' _)
   grind
 
 theorem lanesStep_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Range)} (hr : RangesOk ρ dbl rng)
-    (hu : UfOk ρ.u) {lA lB : List (Tm × Tm)} {gA gB e : Rat}
-    (h : lanesStep rng dbl lA lB = some (gA, gB, e)) :
-    (∀ p ∈ lA, ∃ v, valW dbl (p.2.W ρ) = some v ∧ v.abs ≤ (leafV ρ dbl p.1).abs + gA) ∧
-    (∀ p ∈ lB, ∃ v, valW dbl (p.2.W ρ) = some v ∧ v.abs ≤ (leafV ρ dbl p.1).abs + gB) ∧
+    (hu : UfOk ρ.u) {lA lB : List (Tm × Tm)} {A gA gB e : Rat}
+    (h : lanesStep rng dbl lA lB = some (A, gA, gB, e)) :
+    0 ≤ A ∧ A ≤ 1 ∧
+    (∀ p ∈ lA, ∃ v, valW dbl (p.2.W ρ) = some v ∧ v.abs ≤ A * (leafV ρ dbl p.1).abs + gA) ∧
+    (∀ p ∈ lB, ∃ v, valW dbl (p.2.W ρ) = some v ∧ v.abs ≤ A * (leafV ρ dbl p.1).abs + gB) ∧
     (sumV ρ dbl (lA.map (·.2)) - sumV ρ dbl (lB.map (·.2))).abs ≤
-      (sumV ρ dbl (lA.map (·.1)) - sumV ρ dbl (lB.map (·.1))).abs + e := by
+      A * (sumV ρ dbl (lA.map (·.1)) - sumV ρ dbl (lB.map (·.1))).abs + e := by
   -- the additive form is the factor 1
   have add_as (l : List (Tm × Tm)) {rs : List Mono} {g es : Rat} (hl : lanesB rng dbl l = some (rs, g, es)) :
-      (∀ p ∈ l, ∃ v, valW dbl (p.2.W ρ) = some v ∧ v.abs ≤ (leafV ρ dbl p.1).abs + g) ∧
+      (∀ p ∈ l, ∃ v, valW dbl (p.2.W ρ) = some v ∧ v.abs ≤ 1 * (leafV ρ dbl p.1).abs + g) ∧
       (sumV ρ dbl (l.map (·.2)) - ((1 : Rat) * sumV ρ dbl (l.map (·.1)) + polyV ρ dbl rs)).abs ≤ es := by
     obtain ⟨s1, s2, -⟩ := lanesB_sound hr hu l hl
     refine ⟨fun p hp => ?_, by rw [Rat.one_mul]; exact s2⟩
@@ -177,32 +178,32 @@ theorem lanesStep_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Range)} (hr :
     split at h
     · rename_i hp
       simp only [Option.some.injEq, Prod.mk.injEq] at h
-      obtain ⟨rfl, rfl, rfl⟩ := h
+      obtain ⟨rfl, rfl, rfl, rfl⟩ := h
       obtain ⟨a1, a2⟩ := add_as lA hA
       obtain ⟨b1, b2⟩ := add_as lB hB
       rw [← polyV_perm ρ dbl (List.isPerm_iff.1 hp)] at b2
-      refine ⟨a1, b1, ?_⟩
+      refine ⟨by decide, by decide, a1, b1, ?_⟩
       have := abs_mix (sumV ρ dbl (lA.map (·.2))) (sumV ρ dbl (lB.map (·.2)))
-        (sumV ρ dbl (lA.map (·.1))) (sumV ρ dbl (lB.map (·.1))) 1 (polyV ρ dbl rA) (by decide)
+        (sumV ρ dbl (lA.map (·.1))) (sumV ρ dbl (lB.map (·.1))) 1 (polyV ρ dbl rA) 1 (by decide)
       grind
     · cases h
   · split at h
     · rename_i F _
       split at h
-      · rename_i A rA gA' eA rB gB' eB hFb hA hB
+      · rename_i A' rA gA' eA rB gB' eB hFb hA hB
         split at h
         · rename_i hc
           simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
-          obtain ⟨hA1, hp⟩ := hc
+          obtain ⟨⟨hA0, hA1⟩, hp⟩ := hc
           simp only [Option.some.injEq, Prod.mk.injEq] at h
-          obtain ⟨rfl, rfl, rfl⟩ := h
-          have hF : (polyV ρ dbl F).abs ≤ 1 := Rat.le_trans (polyB_sound hr F hFb) hA1
+          obtain ⟨rfl, rfl, rfl, rfl⟩ := h
+          have hF : (polyV ρ dbl F).abs ≤ A' := polyB_sound hr F hFb
           obtain ⟨a1, a2, -⟩ := lanesF_sound hr hu hF lA hA
           obtain ⟨b1, b2, -⟩ := lanesF_sound hr hu hF lB hB
           rw [← polyV_perm ρ dbl (List.isPerm_iff.1 hp)] at b2
-          refine ⟨a1, b1, ?_⟩
+          refine ⟨hA0, hA1, a1, b1, ?_⟩
           have := abs_mix (sumV ρ dbl (lA.map (·.2))) (sumV ρ dbl (lB.map (·.2)))
-            (sumV ρ dbl (lA.map (·.1))) (sumV ρ dbl (lB.map (·.1))) (polyV ρ dbl F) (polyV ρ dbl rA) hF
+            (sumV ρ dbl (lA.map (·.1))) (sumV ρ dbl (lB.map (·.1))) (polyV ρ dbl F) (polyV ρ dbl rA) A' hF
           grind
         · cases h
       · cases h

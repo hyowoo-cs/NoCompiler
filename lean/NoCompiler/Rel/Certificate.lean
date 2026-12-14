@@ -537,9 +537,14 @@ def eqUnder (dec : Path → Tm → Option Bool) : Nat → Path → Tm → Tm →
   | 0, _, _, _ => false
   | n + 1, P, a, b =>
     norm a == norm b ||
+    -- first the terms as they are (a path fact such as an input read names the path's variables,
+    -- which `litsP` would replace by their constants), then with the path's constants substituted
+    let a0 := norm (simpP dec P a)
+    let b0 := norm (simpP dec P b)
+    a0 == b0 || dec P (norm (.br .beq a0 b0)) == some true ||
     let a' := normB (norm (simpP dec P (litsP P a)))
     let b' := normB (norm (simpP dec P (litsP P b)))
-    a' == b' || dec P (norm (.br .beq a' b')) == some true ||
+    a' == b' || ((a' != a0 || b' != b0) && dec P (norm (.br .beq a' b')) == some true) ||
       match splitCond a' b' with
       | some c =>
         let l := litOf (norm c)

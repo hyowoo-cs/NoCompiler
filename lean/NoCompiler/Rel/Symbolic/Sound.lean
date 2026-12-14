@@ -874,10 +874,16 @@ theorem eqUnder_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
   | zero => intro _ _ _ h; simp [eqUnder] at h
   | succ n ih =>
     intro P a b h hP
-    simp only [eqUnder, Bool.or_eq_true, beq_iff_eq] at h
-    rcases h with h | (h | h) | h
+    simp only [eqUnder, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at h
+    rcases h with h | (h | h) | (h | ⟨-, h⟩) | h
     · have := congrArg (Tm.W ρ) h
       rwa [norm_W, norm_W] at this
+    · have := congrArg (Tm.W ρ) h
+      rwa [norm_W, norm_W, simpP_W hdec hP, simpP_W hdec hP] at this
+    · have := hdec ρ P _ true h hP
+      rw [norm_B, Tm.B_br, evalBr, beq_iff_eq, norm_W, norm_W, simpP_W hdec hP,
+        simpP_W hdec hP] at this
+      exact this
     · have := congrArg (Tm.W ρ) h
       rwa [normB_W, normB_W, norm_W, norm_W, simpP_W hdec hP, simpP_W hdec hP, litsP_W hP,
         litsP_W hP] at this

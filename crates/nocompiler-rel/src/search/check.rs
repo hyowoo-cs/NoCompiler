@@ -546,9 +546,19 @@ pub(crate) fn eq_under(dec: &Dec, n: usize, p: &[(P, bool)], a: &P, b: &P) -> bo
     if Rc::ptr_eq(&norm(a), &norm(b)) {
         return true;
     }
+    // first the terms as they are (a path fact names the path's variables), then with the path's
+    // constants substituted (Lean `eqUnder`)
+    let a0 = norm(&simp_p(dec, p, a));
+    let b0 = norm(&simp_p(dec, p, b));
+    if Rc::ptr_eq(&a0, &b0) || dec.dec(p, &br(BrOp::Beq, &a0, &b0)) == Some(true) {
+        return true;
+    }
     let a2 = norm_b(&norm(&simp_p(dec, p, &lits_p(p, a))));
     let b2 = norm_b(&norm(&simp_p(dec, p, &lits_p(p, b))));
-    if Rc::ptr_eq(&a2, &b2) || dec.dec(p, &br(BrOp::Beq, &a2, &b2)) == Some(true) {
+    if Rc::ptr_eq(&a2, &b2)
+        || ((!Rc::ptr_eq(&a2, &a0) || !Rc::ptr_eq(&b2, &b0))
+            && dec.dec(p, &br(BrOp::Beq, &a2, &b2)) == Some(true))
+    {
         return true;
     }
     match split_cond(&a2, &b2) {

@@ -63,12 +63,14 @@ fn frame_wr(insn: &Insn, s: &Side) -> Option<(P, u64)> {
         _ => None,
     })?;
     let b = m.base?;
-    if b.num >= 13 {
+    // through sp: none (Lean `frameWrT`); lr is an ordinary base (`strb r1, [lr], #1`)
+    if b.num == 13 || b.num == 15 {
         return None;
     }
     let base = s.get(b.num as usize);
     let ea = match (m.mode, m.index) {
-        (AddrMode::PostIndex, _) => return Some((base, m.size)),
+        // post-index: the base itself (masked below, as the address the store uses)
+        (AddrMode::PostIndex, _) => base,
         (_, None) => rop(ROp::Add, &base, &lit(m.disp as u64)),
         (_, Some((ix, _, amt))) => {
             let x = s.get(ix.num as usize);

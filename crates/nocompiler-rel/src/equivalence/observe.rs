@@ -7,6 +7,29 @@ use serde_json::{Map, Value, json};
 
 /// `REL stats` and `REL fail` of a Stage 1 run: `stage1_stats` and `first_failure` in the report;
 /// the failure, readable, first in `why`.
+/// A Stage 1 that did not finish (a timeout): the segments it checked (`REL segdone`, in
+/// order, each with its numbers) and the one it was in when stopped (`REL segstart` without
+/// its `segdone`), as `stage1_segments_done` and `stage1_stopped_in`.
+pub(crate) fn stage1_partial(out: &str, res: &mut Map<String, Value>) {
+    let done: Vec<Value> = out
+        .lines()
+        .filter_map(|l| l.strip_prefix("REL segdone "))
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .collect();
+    let started: Vec<&str> = out
+        .lines()
+        .filter_map(|l| l.strip_prefix("REL segstart "))
+        .collect();
+    if started.len() > done.len() {
+        if let Some(s) = started.last() {
+            res.insert("stage1_stopped_in".into(), json!(s.trim()));
+        }
+    }
+    if !done.is_empty() {
+        res.insert("stage1_segments_done".into(), Value::Array(done));
+    }
+}
+
 pub(crate) fn stage1(out: &str, res: &mut Map<String, Value>, why: &mut Vec<String>, isa: Target) {
     let line = |tag: &str| {
         out.lines()

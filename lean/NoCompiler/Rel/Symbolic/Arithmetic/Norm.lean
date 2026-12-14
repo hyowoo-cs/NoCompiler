@@ -283,13 +283,26 @@ def strip32F (n : Nat) (l : LinW) : LinW := stripWith (low32F n) l
 def low32 : Tm → LinW := low32F 2
 def strip32 (l : LinW) : LinW := strip32F 2 l
 
+/-- A term whose coefficient is a multiple of `2^32` reads only its atom's low 32 bits: the
+    atom's own 32-bit masks and extensions go (`2^56 * (y & 0xffffffff)` is `2^56 * y`, the
+    byte a Thumb `sxtab16 …, ror #8` sign-extends). Unchanged when no coefficient is such. -/
+def hiStrip (l : LinW) : LinW :=
+  if l.ts.any (fun t => t.1.toNat % 4294967296 == 0) then
+    l.ts.foldr (fun t acc => acc.add
+      ((if t.1.toNat % 4294967296 == 0 then low32 t.2 else LinW.atom t.2).smul t.1)) (.lit l.c)
+  else l
+
+/-- The constant of a linear form reduced modulo `2^32` (the same low 32 bits): under a low-word
+    mask, `sp - 44` and `sp + 0xffffffd4` (Thumb's 32-bit `sub sp` then `+ 44`) are one term. -/
+def lowC (l : LinW) : LinW := ⟨BitVec.ofNat 64 (l.c.toNat % 4294967296), l.ts⟩
+
 /-- The operands of an `and` with a mask within the low word: the other operand only matters in
     its low 32 bits, so its atoms' own 32-bit masks and extensions go (`((a & 0xffffffff) + b) &
     0xffffffff` is `(a + b) & 0xffffffff`, the 32-bit pointer arithmetic of Thumb). -/
 def maskLow (a b : Tm) : Tm × Tm :=
   match a, b with
-  | .lit m, y => if m &&& ~~~0xffffffff = 0 ∧ y.isW then (.lit m, (strip32 (lin y)).toTm) else (a, b)
-  | y, .lit m => if m &&& ~~~0xffffffff = 0 ∧ y.isW then ((strip32 (lin y)).toTm, .lit m) else (a, b)
+  | .lit m, y => if m &&& ~~~0xffffffff = 0 ∧ y.isW then (.lit m, (lowC (strip32 (lin y))).toTm) else (a, b)
+  | y, .lit m => if m &&& ~~~0xffffffff = 0 ∧ y.isW then ((lowC (strip32 (lin y))).toTm, .lit m) else (a, b)
   | _, _ => (a, b)
 
 /-- Register-register operations. -/
@@ -301,7 +314,7 @@ def nfRop (op : ROp) (a b : Tm) : Tm :=
     | .add | .sub | .sh1add | .sh2add | .sh3add => nfLin (.rop op a b)
     | .mul =>
       match a, b with
-      | .lit _, _ | _, .lit _ => nfLin (.rop .mul a b)
+      | .lit _, _ | _, .lit _ => (hiStrip (lin (.rop .mul a b))).toTm
       | a, b =>
         -- a product of sums is the sum of the products (`(i + 1)·s` meets `i·s + s`), when small
         if (lin a).ts.length * (lin b).ts.length ≤ 16 then (LinW.mulL (lin a) (lin b)).toTm

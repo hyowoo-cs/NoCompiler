@@ -166,10 +166,19 @@ def SegStat.json (s : SegStat) : String :=
 section
 variable {Img DomT : Type} (I : Isa Img DomT) (dec : Path → Tm → Option Bool)
 
+
+/-- A progress line written at once to the process's stderr: `#eval` keeps its own output until
+    the command ends, which a Stage 1 stopped by its time limit never does. -/
+def progress (line : String) : IO Unit := do
+  let h ← IO.FS.Handle.mk "/dev/stderr" .append
+  h.putStrLn line
+  h.flush
+
 /-- `checkSegR`, timed. -/
 def segStat (S : Stats) (name : String) (keep : List Reg) (X : Cert) (cL : Img) (DL : DomT)
     (cR : Img) (DR : DomT) (stL stR : Bool) (cr : List (Nat × Tm)) (σL σR : Side) (P : Path)
     (entry : Bool) : IO (SegStat × Option Fail) := do
+  progress s!"REL segstart {name}"
   let c0 ← S.calls.get
   let t0 ← IO.monoNanosNow
   let outsL := callAt (fun (_ : Unit) => sideRun I (cfgL I dec X cL DL entry) X.fuel stL σL P) () t0
@@ -213,6 +222,7 @@ def checkStatsFrom (S : Stats) (keep : List Reg) (cL : Img) (DL : DomT) (cR : Im
   let (s, f) ← segStat I dec S "entry" keep X cL DL cR DR true true [] left right
     (factsPath X.pre) true
   out := out ++ [s]
+  progress s!"REL segdone {s.json}"
   if f.isSome then return (out, f)
   for C in X.cuts do
     let (s, f) ← segStat I dec S s!"cut {hexW C.pcL}" keep X cL DL cR DR C.stepL C.stepR C.carry
@@ -220,6 +230,7 @@ def checkStatsFrom (S : Stats) (keep : List Reg) (cL : Img) (DL : DomT) (cR : Im
       (cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory C.xregsR)
       (factsPath (C.facts ++ cutFacts C)) false
     out := out ++ [s]
+    progress s!"REL segdone {s.json}"
     if f.isSome then return (out, f)
   if let some p := X.exits.find? (fun p => !(!I.inDom DL p && !I.inDom DR p)) then
     return (out, some { what := s!"exit {hexW p} inside a domain" })

@@ -693,6 +693,7 @@ pub fn general(
             nocompiler_proof::lean_runtime::Completion::Timeout
         ) {
             res.insert("verdict".into(), json!("timeout"));
+            crate::equivalence::observe::stage1_partial(&lr.out, res);
             res.insert(
                 "error".into(),
                 json!(format!(

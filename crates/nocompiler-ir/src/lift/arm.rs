@@ -1045,12 +1045,26 @@ fn dsp(mut b: Builder, p: &Parts, ops: &[Operand]) -> Lifted {
     let Some(dest) = ops.first().and_then(writable) else {
         return b.unimplemented();
     };
+    // the extends' optional rotation of their last source (`sxtab16 r7, r12, r5, ror #8`)
+    let rotate = match ops.last() {
+        Some(Operand::Name(n)) => match n.strip_prefix("ror #").map(str::parse::<u64>) {
+            Some(Ok(k)) if k % 8 == 0 && k < 32 => Some(k),
+            _ => return b.unimplemented(),
+        },
+        _ => None,
+    };
+    let srcs = &ops[1..ops.len() - usize::from(rotate.is_some())];
     let mut src = Vec::new();
-    for o in ops.iter().skip(1) {
+    for o in srcs {
         let Some((v, _)) = source(&mut b, o) else {
             return b.unimplemented();
         };
         src.push(v);
+    }
+    if let (Some(k), Some(x)) = (rotate.filter(|&k| k != 0), src.last_mut()) {
+        let right = b.eval(Op::IntRight, 4, &[*x, Varnode::constant(k, 1)]);
+        let left = b.eval(Op::IntLeft, 4, &[*x, Varnode::constant(32 - k, 1)]);
+        *x = b.eval(Op::IntOr, 4, &[right, left]);
     }
     let m = p.base;
     let lanes = |b: &mut Builder, n: Option<Varnode>, x: Varnode, signed: bool| {
@@ -1394,15 +1408,40 @@ fn memory(mut b: Builder, i: &Insn, p: &Parts, ops: &[Operand], thumb: bool) -> 
     if p.cond != 14 {
         return b.unimplemented();
     }
-    let Some(Operand::Mem(m)) = ops.get(1) else {
+    // `ldrd` and `strd` name two registers (any pair in Thumb) before the address
+    let mem_at = if bytes == 8 { 2 } else { 1 };
+    let Some(Operand::Mem(m)) = ops.get(mem_at) else {
         return b.unimplemented();
     };
     let Some((at, updated)) = address(&mut b, m, i.addr, thumb) else {
         return b.unimplemented();
     };
     if bytes == 8 {
-        // `ldrd` and `strd` name two registers and move eight bytes.
-        return b.unimplemented();
+        // two words: the first register at the address, the second four bytes above
+        let at4 = b.eval(Op::IntAdd, 4, &[at, Varnode::constant(4, 4)]);
+        if load {
+            let (Some(d0), Some(d1)) = (
+                ops.first().and_then(writable),
+                ops.get(1).and_then(writable),
+            ) else {
+                return b.unimplemented();
+            };
+            let w0 = b.eval(Op::Load, 4, &[at]);
+            let w1 = b.eval(Op::Load, 4, &[at4]);
+            write_reg(&mut b, reg(d0), w0);
+            write_reg(&mut b, reg(d1), w1);
+        } else {
+            let (Some((v0, _)), Some((v1, _))) = (
+                ops.first().and_then(|o| source(&mut b, o)),
+                ops.get(1).and_then(|o| source(&mut b, o)),
+            ) else {
+                return b.unimplemented();
+            };
+            b.emit(Op::Store, None, &[at, v0]);
+            b.emit(Op::Store, None, &[at4, v1]);
+        }
+        writeback(&mut b, m, updated);
+        return b.finish(true);
     }
     if load {
         let Some(dest) = ops.first().and_then(writable) else {

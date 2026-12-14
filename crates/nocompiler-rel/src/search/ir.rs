@@ -666,7 +666,12 @@ pub(crate) fn step(
                         st.s.pc = p;
                         return Res::Next(st.s);
                     }
-                    None => return Res::Stuck,
+                    None => {
+                        if dbg {
+                            eprintln!("ir {pc:#x}: jump to {:?}", word(&t));
+                        }
+                        return Res::Stuck;
+                    }
                 }
             }
             _ => match eval(ir, &mut st, ld_) {

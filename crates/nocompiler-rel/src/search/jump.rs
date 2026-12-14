@@ -204,7 +204,41 @@ pub(crate) fn table_ld_f(
         return None;
     }
     let xs: Vec<u64> = e.iter().map(|x| x.0).collect();
-    (dec.dec(p, &none_of(a, &xs)) == Some(false)).then(|| table_ite(a, &e))
+    // a full table by `covers` alone; else `noneOf`
+    let ok = if full(op.width(), &xs) {
+        covers(dec, p, a, op.width(), &xs)
+    } else {
+        dec.dec(p, &norm(&none_of(a, &xs))) == Some(false)
+    };
+    ok.then(|| table_ite(a, &e))
+}
+
+/// `full`: the entries are `b + i·w` for every `i < n` (`b` the smallest, `n` the count, `w` a
+/// power of two up to 8).
+fn full(w: u64, xs: &[u64]) -> bool {
+    let Some(&b) = xs.iter().min() else {
+        return false;
+    };
+    let n = xs.len() as u64;
+    [1, 2, 4, 8].contains(&w)
+        && (n - 1).checked_mul(w).is_some()
+        && (0..n).all(|i| xs.contains(&b.wrapping_add(i * w)))
+}
+
+/// `covers` (for a `full` table): the path bounds `a - b` by `(n - 1)·w` and makes it a multiple
+/// of `w`.
+fn covers(dec: &super::Dec, p: &[(P, bool)], a: &P, w: u64, xs: &[u64]) -> bool {
+    let Some(&b) = xs.iter().min() else {
+        return false;
+    };
+    let hi = (xs.len() as u64 - 1) * w;
+    let d = rop(ROp::Sub, a, &lit(b));
+    dec.dec(p, &norm(&br(BrOp::Bltu, &lit(hi), &d))) == Some(false)
+        && (w == 1
+            || dec.dec(
+                p,
+                &norm(&br(BrOp::Beq, &rop(ROp::And, &d, &lit(w - 1)), &lit(0))),
+            ) == Some(true))
 }
 
 /// `isTabIte`: the shape of a resolved table read.

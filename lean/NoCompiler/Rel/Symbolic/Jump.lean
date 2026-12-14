@@ -301,12 +301,97 @@ theorem tableLd_eval {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {
   have hw := tableIte_W ρ a (loadVal op (m.M ρ)) _ (tableFacts_sound hP) hin
   rw [tableIte_eval, hw]; rfl
 
+/-- The smallest of `x :: xs`. -/
+def minW (x : Word) (xs : List Word) : Word :=
+  xs.foldl (fun m y => if y.toNat < m.toNat then y else m) x
+
+/-- `a` is one of `xs`, shown with two simple queries instead of one disequality per entry
+    (`noneOf`): the path bounds `a - b` by `(n - 1)·w` (`b` the smallest entry, `n` the count) and
+    makes it a multiple of `w` (a power of two up to 8), and `xs` holds every `b + i·w`, `i < n`. -/
+def covers (dec : Path → Tm → Option Bool) (P : Path) (a : Tm) (w : Nat) : List Word → Bool
+  | [] => false
+  | x :: rest =>
+    let xs := x :: rest
+    let b := minW x rest
+    let n := xs.length
+    let d : Tm := .rop .sub a (.lit b)
+    (w == 1 || w == 2 || w == 4 || w == 8) && decide ((n - 1) * w < 2 ^ 64) &&
+      (List.range n).all (fun i => xs.contains (b + BitVec.ofNat 64 (i * w))) &&
+      dec P (norm (.br .bltu (.lit (BitVec.ofNat 64 ((n - 1) * w))) d)) == some false &&
+      (w == 1 || dec P (norm (.br .beq (.rop .and d (.lit (BitVec.ofNat 64 (w - 1)))) (.lit 0)))
+        == some true)
+
+theorem mod_of_and {D : Word} {k : Nat} (hk : k ≤ 3)
+    (h : D &&& BitVec.ofNat 64 (2 ^ k - 1) = 0) : D.toNat % 2 ^ k = 0 := by
+  have h2 := congrArg BitVec.toNat h
+  rw [BitVec.toNat_and, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by
+    have : 2 ^ k ≤ 2 ^ 3 := Nat.pow_le_pow_right (by decide) hk
+    omega), Nat.and_two_pow_sub_one_eq_mod] at h2
+  simpa using h2
+
+theorem covers_mem {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {P : Path} {ρ : Env}
+    (hP : P.Holds ρ) {a : Tm} {w : Nat} {xs : List Word} (h : covers dec P a w xs = true) :
+    a.W ρ ∈ xs := by
+  match xs, h with
+  | x :: rest, h =>
+  unfold covers at h
+  simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq,
+    List.all_eq_true, List.mem_range, List.contains_iff_mem] at h
+  obtain ⟨⟨⟨⟨hw, hn⟩, hall⟩, hb⟩, hal⟩ := h
+  have hb' := hdec ρ P _ false hb hP
+  rw [norm_B] at hb'
+  generalize hn' : (x :: rest).length = n at hn hall hb'
+  generalize hbase : minW x rest = b at hall hb' hal
+  have hle : (a.W ρ - b).toNat ≤ (n - 1) * w := by
+    have : ¬ (BitVec.ofNat 64 ((n - 1) * w)).ult (a.W ρ - b) := by
+      simpa [Tm.B, Tm.eval, evalBr, evalR] using hb'
+    rw [BitVec.ult, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn] at this
+    simpa using this
+  have hmod : (a.W ρ - b).toNat % w = 0 := by
+    rcases hal with h1 | hal
+    · subst h1; exact Nat.mod_one _
+    · have ha' := hdec ρ P _ true hal hP
+      rw [norm_B] at ha'
+      have hz : (a.W ρ - b) &&& BitVec.ofNat 64 (w - 1) = 0 := by
+        simpa [Tm.B, Tm.eval, evalBr, evalR] using ha'
+      rcases hw with ((h1 | h1) | h1) | h1 <;> subst h1
+      · exact Nat.mod_one _
+      · exact mod_of_and (k := 1) (by decide) hz
+      · exact mod_of_and (k := 2) (by decide) hz
+      · exact mod_of_and (k := 3) (by decide) hz
+  have hwpos : 0 < w := by rcases hw with ((h1 | h1) | h1) | h1 <;> omega
+  have hn0 : 0 < n := by rw [← hn']; simp
+  have hi : (a.W ρ - b).toNat / w < n := by
+    have := Nat.div_le_div_right (c := w) hle
+    rw [Nat.mul_div_cancel _ hwpos] at this
+    omega
+  have hmem := hall _ hi
+  have heq : BitVec.ofNat 64 ((a.W ρ - b).toNat / w * w) = a.W ρ - b := by
+    rw [Nat.div_mul_cancel (Nat.dvd_of_mod_eq_zero hmod)]
+    apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (BitVec.isLt _)]
+  rw [heq, BitVec.add_comm b, BitVec.sub_add_cancel] at hmem
+  exact hmem
+
+/-- The entries are `b + i·w` for every `i < n` (`b` the smallest, `n` the count, `w` a power of two
+    up to 8): a table `covers` can bound. -/
+def full (w : Nat) : List Word → Bool
+  | [] => false
+  | x :: rest =>
+    (w == 1 || w == 2 || w == 4 || w == 8) && decide (((x :: rest).length - 1) * w < 2 ^ 64) &&
+      (List.range (x :: rest).length).all
+        (fun i => (x :: rest).contains (minW x rest + BitVec.ofNat 64 (i * w)))
+
 /-- `tableLd` with the table's facts `Fs` apart from the path `P` the bound is decided under (the
-    facts need not burden the decider's other queries). -/
+    facts need not burden the decider's other queries). The address is one of the table's entries:
+    for a `full` table by `covers` alone (two simple queries; a load elsewhere, as an object's
+    field, fails them at once), else by `noneOf` (one disequality per entry). -/
 def tableLdF (dec : Path → Tm → Option Bool) (P Fs : Path) (op : LdOp) (m a : Tm) : Option Tm :=
   let e := tableFacts Fs op m
   if e.isEmpty then none
-  else if dec P (norm (noneOf a (e.map (·.1)))) == some false then some (tableIte a e) else none
+  else if (full op.width (e.map (·.1)) && covers dec P a op.width (e.map (·.1))) ||
+      (!full op.width (e.map (·.1)) && dec P (norm (noneOf a (e.map (·.1)))) == some false) then
+    some (tableIte a e) else none
 
 theorem tableLdF_eval {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {P Fs : Path} {ρ : Env}
     (hP : P.Holds ρ) (hF : Fs.Holds ρ) {op : LdOp} {m a t : Tm} (h : tableLdF dec P Fs op m a = some t) :
@@ -319,9 +404,13 @@ theorem tableLdF_eval {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
   case isFalse => cases h
   rename_i hd
   cases h
-  have hn := hdec ρ P _ false (beq_iff_eq.mp hd) hP
-  rw [norm_B] at hn
   have hin : ∃ xv ∈ tableFacts Fs op m, a.W ρ = xv.1 := by
+    simp only [Bool.or_eq_true, Bool.and_eq_true] at hd
+    rcases hd with ⟨_, hc⟩ | ⟨_, hd⟩
+    · obtain ⟨xv, hm, he⟩ := List.mem_map.mp (covers_mem hdec hP hc)
+      exact ⟨xv, hm, he.symm⟩
+    have hn := hdec ρ P _ false (beq_iff_eq.mp hd) hP
+    rw [norm_B] at hn
     refine Classical.byContradiction fun hc => ?_
     have : (noneOf a ((tableFacts Fs op m).map (·.1))).B ρ = true :=
       (noneOf_B ρ a _).mpr (fun k hk e => hc (by

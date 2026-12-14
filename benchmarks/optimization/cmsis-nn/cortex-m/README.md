@@ -6,25 +6,28 @@
   `53068bf825de510009576cb1869c2272daf5df4165a80395fcabe3bcf9032df5`.
 - Candidates are written in place (`scripts/patch_inplace.py`) and proved with
   `nocompiler equiv prove ORIG.elf:F PATCHED.elf:F --in-place --cert certs/F.rel`.
-- Status (2026-12-14, time box over; not proved):
+- Status (2026-12-14 17:20; q7 in progress until 18:15, mat_mult stopped):
   - `arm_q7_to_q15_with_offset`: candidate 9 instead of 11 instructions per 4 bytes,
-    `certs/q7_to_q15.rel` (frame 20, one loop cut). Stage 1's open goals were the bytes the
-    candidate's `sxtab16 …, ror #8` masks to 32 bits under `2^56 *`; goals 1–7 are proved by hand
-    (`hand/q7_goals.lean`, `strip_goal`: axioms `native_decide` only). The normaliser rule
-    `hiStrip` (branch `rel/thumb-dsp-mul`) decides them without the hand goals. The run with it
-    then failed on the certificate (a cut variable not readable from registers, then r1 not masked
-    to 32 bits); both fixed. Last run (Stage 1 1158 s): the entry segment passes (11 paths,
-    10728 decisions, no hand goals); the loop segment fails at once: the left side's exploration
-    from the cut at 0x801a440 fails (unsupported instruction, unknown flags, a jump out or fuel;
-    likely the flags: the cut sits where the original's loop reads flags set before it). Next: move
-    the left cut to an instruction after the flags are set and read, or carry the flag.
-  - `arm_nn_mat_mult_kernel_s8_s16`: candidate and certificate below; with `rel/thumb-dsp-mul`
-    the entry, row-loop, 2x2 and 1x2 loop segments pass; Stage 1 times out (1500 s) in the
-    requantisation segments (`cut 0x80105f0`): their path conditions read the shift/multiplier
-    arrays through pointers loaded from the stack after the output byte stores (`strb`), and the
-    decider cannot refute the mismatched path pairs (8 goals undecided after 60 s).
-  - Next: a separation fact for the output pointer against `out_shift`/`out_mult` (or pairing
-    paths of identical code by their branch decisions) for mat_mult; for q7 the cut placement above.
+    `certs/q7_to_q15.rel` (frame 20; a loop cut and a tail cut; the saved lr as a slot so the final
+    `pop {…, pc}` returns). Stage 1 and Stage 2 were accepted (entry 3 paths, loop 2, tail 5; axioms
+    `propext`, `Classical.choice`, `Quot.sound`, `native_decide`). The deployment binding then ran
+    out of memory without a message: the 200 KB firmware embedded as a byte-array literal took
+    more than 10 GB (fix: `elf_file` above 64 KB as one number, branch `rel/thumb-elf-literal`).
+    BINDING-STATUS
+  - `arm_nn_mat_mult_kernel_s8_s16`: stopped (not proved). The Rust port of the checker accepts
+    `certs/mat_mult_kernel_s8_s16.rel` (10 cuts, all segments). In Lean the entry, row-loop, 2x2
+    and 1x2 loop segments passed; the gaps found:
+    - the requantisation segments store the output bytes through pointers reloaded from stack
+      spills (`[sp, #44]`, `[sp, #36]`). With the spills as slot variables (`slot … (sp - 44) 4 = out`)
+      the Rust port accepts, but Lean's entry segment fails "left memory" at the cuts it reaches
+      (0x8010888, then 0x8010934): the slot addresses were first not normalised alike
+      (`sp - 44` vs `sp + 0xffffffd4`, fixed by the normaliser rule `lowC`), then the slots still did
+      not match the path's memory at cuts where the slot is not written on that path. Rust and Lean
+      differ here; the cause was not isolated.
+    - the last certificate moves the three requantisation cuts between each pointer's reload and
+      the store through it (no slot variables, the address a register variable as in q7); the Rust
+      port accepts it; the Lean run was stopped before a result.
+    - the carry of `lsls` at a cut is havoc (cut 0x801058a moved to 0x80105aa).
 
 ## arm_q7_to_q15_with_offset (candidate; proof in progress)
 

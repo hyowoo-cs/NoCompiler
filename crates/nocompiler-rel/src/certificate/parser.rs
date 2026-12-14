@@ -527,7 +527,10 @@ pub fn parse_certificate(
     let mut contract_names: Vec<(usize, String)> = Vec::new();
     let mut exits: Vec<u64> = Vec::new();
     let mut same: Vec<u64> = Vec::new();
+    let mut selfs: Vec<u64> = Vec::new();
     let mut frames: Vec<(u64, u64)> = Vec::new();
+    let mut abi: Vec<(u64, Vec<u64>, Vec<u64>)> = Vec::new();
+    let mut self_reads: Vec<u64> = Vec::new();
     let mut cuts: Vec<Cut> = Vec::new();
     let mut reorders: Vec<Reorder> = Vec::new();
     let mut in_reorder = false;
@@ -708,9 +711,12 @@ pub fn parse_certificate(
                     return Ok(());
                 }
                 // `same ADDR|LABEL`: a callee called unchanged on both sides (Gen/SameCall.lean)
+                // `same ADDR reads R.. results R..`: the callee reads only those registers (and
+                // sp, the memory) and determines only those results (`Cert.abi`, a hypothesis of
+                // the theorem: `CallT.det`)
                 "same" => {
-                    if w.len() != 2 {
-                        return Err("same <addr|label>".into());
+                    if w.len() < 2 {
+                        return Err("same <addr|label> [reads R..] [results R..]".into());
                     }
                     let a = match resolve_point(w[1], labels_l) {
                         Ok(a) => a,
@@ -718,6 +724,54 @@ pub fn parse_certificate(
                     };
                     if !same.contains(&a) {
                         same.push(a);
+                    }
+                    if w.len() > 2 {
+                        let (mut rd, mut rs, mut cur) = (Vec::new(), Vec::new(), 0);
+                        for t in &w[2..] {
+                            match *t {
+                                "reads" => cur = 1,
+                                "results" => cur = 2,
+                                r => {
+                                    let i = isa
+                                        .regidx(r.trim_end_matches(','))
+                                        .ok_or(format!("same: unknown register {r}"))?;
+                                    match cur {
+                                        1 => rd.push(i),
+                                        2 => rs.push(i),
+                                        _ => return Err("same: reads/results expected".into()),
+                                    }
+                                }
+                            }
+                        }
+                        if abi.iter().any(|x: &(u64, Vec<u64>, Vec<u64>)| x.0 == a) {
+                            return Err(format!("same {a:#x}: reads/results given twice"));
+                        }
+                        abi.push((a, rd, rs));
+                    }
+                    return Ok(());
+                }
+                // `self ADDR|LABEL`: the function's own entry stub (its PLT entry): a recursive
+                // call, stepped over by induction (Gen/SameCall.lean, AArch64 Rel/SelfCall.lean)
+                // `self ADDR reads R..`: the function reads only those registers at its entry
+                // (besides sp and x19–x29; `Cert.selfReads`)
+                "self" => {
+                    if w.len() < 2 || (w.len() > 2 && w[2] != "reads") {
+                        return Err("self <addr|label> [reads R..]".into());
+                    }
+                    for r in &w[w.len().min(3)..] {
+                        let i = isa
+                            .regidx(r.trim_end_matches(','))
+                            .ok_or(format!("self: unknown register {r}"))?;
+                        if !self_reads.contains(&i) {
+                            self_reads.push(i);
+                        }
+                    }
+                    let a = match resolve_point(w[1], labels_l) {
+                        Ok(a) => a,
+                        Err(e) => resolve_point(w[1], labels_r).map_err(|_| e)?,
+                    };
+                    if !selfs.contains(&a) {
+                        selfs.push(a);
                     }
                     return Ok(());
                 }
@@ -1392,6 +1446,28 @@ pub fn parse_certificate(
     } else {
         let es: Vec<String> = same.iter().map(|a| format!("0x{a:x}#64")).collect();
         format!("{entry}same := {}, ", lst(es))
+    };
+    let entry = if selfs.is_empty() {
+        entry
+    } else {
+        let es: Vec<String> = selfs.iter().map(|a| format!("0x{a:x}#64")).collect();
+        format!("{entry}self := {}, ", lst(es))
+    };
+    let entry = if self_reads.is_empty() {
+        entry
+    } else {
+        let rs: Vec<String> = self_reads.iter().map(|r| r.to_string()).collect();
+        format!("{entry}selfReads := {}, ", lst(rs))
+    };
+    let entry = if abi.is_empty() {
+        entry
+    } else {
+        let regs = |v: &[u64]| lst(v.iter().map(|r| r.to_string()).collect());
+        let es: Vec<String> = abi
+            .iter()
+            .map(|(a, rd, rs)| format!("(0x{a:x}#64, {}, {})", regs(rd), regs(rs)))
+            .collect();
+        format!("{entry}abi := {}, ", lst(es))
     };
     let entry = if frames.is_empty() {
         entry

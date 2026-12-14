@@ -301,4 +301,34 @@ theorem tableLd_eval {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {
   have hw := tableIte_W ρ a (loadVal op (m.M ρ)) _ (tableFacts_sound hP) hin
   rw [tableIte_eval, hw]; rfl
 
+/-- `tableLd` with the table's facts `Fs` apart from the path `P` the bound is decided under (the
+    facts need not burden the decider's other queries). -/
+def tableLdF (dec : Path → Tm → Option Bool) (P Fs : Path) (op : LdOp) (m a : Tm) : Option Tm :=
+  let e := tableFacts Fs op m
+  if e.isEmpty then none
+  else if dec P (norm (noneOf a (e.map (·.1)))) == some false then some (tableIte a e) else none
+
+theorem tableLdF_eval {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {P Fs : Path} {ρ : Env}
+    (hP : P.Holds ρ) (hF : Fs.Holds ρ) {op : LdOp} {m a t : Tm} (h : tableLdF dec P Fs op m a = some t) :
+    t.eval ρ = (Tm.ld op m a).eval ρ := by
+  unfold tableLdF at h
+  simp only at h
+  split at h
+  · cases h
+  split at h
+  case isFalse => cases h
+  rename_i hd
+  cases h
+  have hn := hdec ρ P _ false (beq_iff_eq.mp hd) hP
+  rw [norm_B] at hn
+  have hin : ∃ xv ∈ tableFacts Fs op m, a.W ρ = xv.1 := by
+    refine Classical.byContradiction fun hc => ?_
+    have : (noneOf a ((tableFacts Fs op m).map (·.1))).B ρ = true :=
+      (noneOf_B ρ a _).mpr (fun k hk e => hc (by
+        obtain ⟨xv, hm, rfl⟩ := List.mem_map.mp hk
+        exact ⟨xv, hm, e⟩))
+    rw [hn] at this; cases this
+  have hw := tableIte_W ρ a (loadVal op (m.M ρ)) _ (tableFacts_sound hF) hin
+  rw [tableIte_eval, hw]; rfl
+
 end NoCompiler.Rel

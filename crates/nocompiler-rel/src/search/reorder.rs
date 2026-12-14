@@ -245,6 +245,7 @@ impl Spec {
             isa,
             cuts: vec![(self.h(), 1), (self.exit, 1)],
             exits: exits.to_vec(),
+            ro: vec![],
         };
         explore(
             &k,

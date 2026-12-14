@@ -759,8 +759,13 @@ pub(crate) fn explain_given<I: Isa>(
     // Lean `checkB`'s decision: `decBytes` on top
     dec.bytes.set(!blocks.is_empty());
     let (ok, why) = if blocks.is_empty() {
-        let ok = pair.check(&dec, &x);
-        (ok, if ok { None } else { pair.explain(&dec, &x) })
+        if std::env::var_os("REL_EXPLAIN_ALL").is_some() {
+            let all = pair.explain_all(&dec, &x);
+            (all.is_empty(), (!all.is_empty()).then(|| all.join("\n")))
+        } else {
+            let ok = pair.check(&dec, &x);
+            (ok, if ok { None } else { pair.explain(&dec, &x) })
+        }
     } else {
         let bs = match blocks
             .iter()

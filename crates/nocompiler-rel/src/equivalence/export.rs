@@ -207,10 +207,162 @@ pub(crate) fn prove_module(
     tmp: &Path,
     res: &mut Map<String, Value>,
 ) -> Result<Proved, String> {
+    prove_module_at(module, theorem, policy, kernel, tmp, None, res)
+}
+
+/// A native run of the module `path` whose imports are also looked up under `root` (the
+/// modules of a split proof), its `.olean` written to `out` if given.
+pub(crate) fn run_lean_in(path: &Path, root: &Path, out: Option<&Path>) -> Run {
+    let memory = env_or("REL_MEM", "8G");
+    let wall: u64 = env_or("REL_TIMEOUT", "3600").parse().unwrap_or(3600);
+    let mut root_arg = std::ffi::OsString::from("--root=");
+    root_arg.push(root);
+    let mut lean_args = vec![root_arg];
+    if let Some(out) = out {
+        lean_args.push("-o".into());
+        lean_args.push(out.into());
+    }
+    lean_runtime::run_with(
+        &lean_dir(),
+        path,
+        Mode::Build,
+        Limits {
+            wall_secs: (wall != 0).then_some(wall),
+            scope_secs: Some(wall).filter(|&s| s != 0),
+            memory: Some(&memory),
+            ..Limits::default()
+        },
+        &lean_runtime::Extra {
+            lean_args,
+            lean_path: Some(root.to_owned()),
+        },
+    )
+}
+
+/// A native proof in modules under `tmp`, each checked on its own: `head` (the definitions;
+/// module `RelSHead`), one module per part theorem (`RelSPart{k}`, `prelude` then the theorem;
+/// `REL_SPLIT_JOBS` at once, default 4), and `Stage2` importing them all with `prelude`,
+/// `body` and the axiom audit, which covers the parts' proofs transitively. A part that fails
+/// is named in the report (`error`), and `Stage2` is not run.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn prove_split(
+    head: &str,
+    prelude: &str,
+    parts: &[(String, String)],
+    body: &str,
+    theorem: &str,
+    policy: AxiomPolicy<'_>,
+    tmp: &Path,
+    res: &mut Map<String, Value>,
+) -> Result<Proved, String> {
+    let started = Instant::now();
+    let write = |name: &str, text: &str| -> Result<PathBuf, String> {
+        let f = tmp.join(format!("{name}.lean"));
+        std::fs::write(&f, text).map_err(|e| e.to_string())?;
+        Ok(f)
+    };
+    let failed = |name: &str, run: Run, res: &mut Map<String, Value>| {
+        let diag = errors(&run.out)
+            .first()
+            .cloned()
+            .unwrap_or_else(|| lean_diagnostic(&run.out).to_string());
+        res.insert("error".into(), json!(format!("{name}: {diag}")));
+        res.insert("failed_part".into(), json!(name));
+        Proved {
+            good: false,
+            run,
+            audit: None,
+        }
+    };
+    // the head's imports in every module too: Lake loads the compiled code of the modules it
+    // resolves (`RelSHead` it does not), and without it `native_decide` runs the checker in the
+    // interpreter
+    let lib: String = head
+        .lines()
+        .filter(|l| l.starts_with("import "))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    let fh = write("RelSHead", head)?;
+    let run = run_lean_in(&fh, tmp, Some(&tmp.join("RelSHead.olean")));
+    let mut secs = Map::new();
+    secs.insert("RelSHead".into(), json!(run.secs));
+    if !run.success() {
+        res.insert("part_seconds".into(), Value::Object(secs));
+        return Ok(failed("RelSHead", run, res));
+    }
+    let files = parts
+        .iter()
+        .enumerate()
+        .map(|(k, (_, thm))| {
+            write(
+                &format!("RelSPart{k}"),
+                &format!("{lib}import RelSHead\n{prelude}{thm}\nend RelCheck\n"),
+            )
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let jobs: usize = env_or("REL_SPLIT_JOBS", "4").parse().unwrap_or(4).max(1);
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let runs = std::sync::Mutex::new(Vec::<(usize, Run)>::new());
+    std::thread::scope(|sc| {
+        for _ in 0..jobs.min(parts.len()) {
+            sc.spawn(|| {
+                loop {
+                    let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(f) = files.get(k) else { break };
+                    let out = tmp.join(format!("RelSPart{k}.olean"));
+                    let run = run_lean_in(f, tmp, Some(&out));
+                    let ok = run.success();
+                    runs.lock().unwrap().push((k, run));
+                    if !ok {
+                        // the rest is not needed: stop handing out parts
+                        next.store(files.len(), std::sync::atomic::Ordering::Relaxed);
+                    }
+                }
+            });
+        }
+    });
+    let mut runs = runs.into_inner().unwrap();
+    runs.sort_by_key(|(k, _)| *k);
+    let mut bad = None;
+    for (k, run) in runs {
+        secs.insert(parts[k].0.clone(), json!(run.secs));
+        if !run.success() && bad.is_none() {
+            bad = Some((k, run));
+        }
+    }
+    res.insert("part_seconds".into(), Value::Object(secs));
+    if let Some((k, run)) = bad {
+        return Ok(failed(&parts[k].0, run, res));
+    }
+    let imports: String = (0..parts.len())
+        .map(|k| format!("import RelSPart{k}\n"))
+        .collect();
+    let module = format!("{lib}import RelSHead\n{imports}{prelude}{body}\nend RelCheck\n");
+    let p = prove_module_at(&module, theorem, policy, false, tmp, Some(tmp), res)?;
+    res.insert(
+        "kernel_seconds".into(),
+        json!(started.elapsed().as_secs_f64()),
+    );
+    Ok(p)
+}
+
+/// `prove_module`, the module's imports also looked up under `root` if given.
+pub(crate) fn prove_module_at(
+    module: &str,
+    theorem: &str,
+    policy: AxiomPolicy<'_>,
+    kernel: bool,
+    tmp: &Path,
+    root: Option<&Path>,
+    res: &mut Map<String, Value>,
+) -> Result<Proved, String> {
     let f2 = tmp.join("Stage2.lean");
     let evidence = Evidence { theorem, policy };
     std::fs::write(&f2, evidence.module(module)).map_err(|e| e.to_string())?;
-    let run = run_lean(&f2, !kernel, None);
+    let run = match root {
+        Some(root) => run_lean_in(&f2, root, None),
+        None => run_lean(&f2, !kernel, None),
+    };
     res.insert("kernel_seconds".into(), json!(run.secs));
     let errs = errors(&run.out);
     let audit = evidence.report(&run).filter(|a| !a.is_empty());

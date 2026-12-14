@@ -189,6 +189,45 @@ pub(crate) fn table_ld(dec: &super::Dec, p: &[(P, bool)], op: LdOp, m: &P, a: &P
     (dec.dec(p, &none_of(a, &xs)) == Some(false)).then(|| table_ite(a, &e))
 }
 
+/// `tableLdF`: `tableLd` with the table's facts `fs` apart from the path `p` the bound is decided
+/// under.
+pub(crate) fn table_ld_f(
+    dec: &super::Dec,
+    p: &[(P, bool)],
+    fs: &[(P, bool)],
+    op: LdOp,
+    m: &P,
+    a: &P,
+) -> Option<P> {
+    let e = table_facts(fs, op, m);
+    if e.is_empty() {
+        return None;
+    }
+    let xs: Vec<u64> = e.iter().map(|x| x.0).collect();
+    (dec.dec(p, &none_of(a, &xs)) == Some(false)).then(|| table_ite(a, &e))
+}
+
+/// `isTabIte`: the shape of a resolved table read.
+pub(crate) fn is_tab_ite(t: &P) -> bool {
+    matches!(&**t, Tm::Ite(c, v, _) if matches!(&**v, Tm::Lit(_))
+        && matches!(&**c, Tm::Br(BrOp::Beq, _, k) if matches!(&**k, Tm::Lit(_))))
+}
+
+/// `roFacts`: the read-only facts `ld o (mvar _) (lit x) == lit v` of `pre`, about the memory `m`.
+pub(crate) fn ro_facts(pre: &[P], m: &P) -> Vec<(P, bool)> {
+    pre.iter()
+        .filter_map(|f| match &**f {
+            Tm::Br(BrOp::Beq, l, v) if matches!(&**v, Tm::Lit(_)) => match &**l {
+                Tm::Ld(o, m0, x) if matches!(&**m0, Tm::Mvar(_)) && matches!(&**x, Tm::Lit(_)) => {
+                    Some((br(BrOp::Beq, &super::ld(*o, m, x), v), true))
+                }
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

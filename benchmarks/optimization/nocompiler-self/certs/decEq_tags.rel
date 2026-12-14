@@ -1665,7 +1665,7 @@ cut L 0x4b07c R 0x4b07c
   R free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
 
 cut L 0x4b094 R 0x4b094
-  vars r a b c d e f g h i
+  vars r a c d e f g h i j
   L x0 = r
   L x19 = a
   L x20 = r
@@ -1676,7 +1676,7 @@ cut L 0x4b094 R 0x4b094
   L x28 = g
   L x23 = h
   L x24 = i
-  L x25 = 0x1588e
+  L x25 = j
   L sp = sp - 96
   L x29 = sp - 96
   R x0 = r
@@ -1689,7 +1689,7 @@ cut L 0x4b094 R 0x4b094
   R x28 = g
   R x23 = h
   R x24 = i
-  R x25 = 0x1588e
+  R x25 = j
   R sp = sp - 96
   R x29 = sp - 96
   slot L sp - 96 8 = x29
@@ -1775,7 +1775,7 @@ cut L 0x4b0ac R 0x4b0ac
   R free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
 
 cut L 0x4b0c4 R 0x4b0c4
-  vars r a b c d e f g h i
+  vars r a c d e f g h i j
   L x0 = r
   L x19 = a
   L x20 = r
@@ -1786,7 +1786,7 @@ cut L 0x4b0c4 R 0x4b0c4
   L x28 = g
   L x23 = h
   L x24 = i
-  L x25 = 0x1588e
+  L x25 = j
   L sp = sp - 96
   L x29 = sp - 96
   R x0 = r
@@ -1799,7 +1799,7 @@ cut L 0x4b0c4 R 0x4b0c4
   R x28 = g
   R x23 = h
   R x24 = i
-  R x25 = 0x1588e
+  R x25 = j
   R sp = sp - 96
   R x29 = sp - 96
   slot L sp - 96 8 = x29
@@ -1886,29 +1886,8 @@ cut L 0x4a978 R 0x4a978
   R free x0 x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
 
 cut L 0x4b010 R 0x4b010
-  vars a b c d e f g
-  L x19 = a
-  L x20 = b
-  L x21 = c
-  L x22 = d
-  L x26 = e
-  L x27 = f
-  L x28 = g
-  L x23 = 0x158ae
-  L x24 = 0x1589e
-  L x25 = 0x1588e
   L sp = sp - 96
   L x29 = sp - 96
-  R x19 = a
-  R x20 = b
-  R x21 = c
-  R x22 = d
-  R x26 = e
-  R x27 = f
-  R x28 = g
-  R x23 = 0x158ae
-  R x24 = 0x1589e
-  R x25 = 0x1588e
   R sp = sp - 96
   R x29 = sp - 96
   slot L sp - 96 8 = x29
@@ -1935,5 +1914,5 @@ cut L 0x4b010 R 0x4b010
   slot R sp - 24 8 = x21
   slot R sp - 16 8 = x20
   slot R sp - 8 8 = x19
-  L free x0 x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
-  R free x0 x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+  L free x0 x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30 x19 x20 x21 x22 x23 x24 x25 x26 x27 x28
+  R free x0 x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30 x19 x20 x21 x22 x23 x24 x25 x26 x27 x28

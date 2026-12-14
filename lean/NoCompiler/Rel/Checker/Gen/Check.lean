@@ -51,6 +51,10 @@ structure Isa (Img : Type := Code) (DomT : Type := Dom) where
   /-- Calls may be summarized (`summ`): the instruction set keeps no state beyond the registers
       below 32 and memory (`Sym.calls_ok`). -/
   calls : Bool := false
+  /-- Facts the instruction set knows about the memory term of every represented state (e.g.
+      read-only bytes, `Sym.memFacts_sound`); the explorer adds them to the path its loads are
+      resolved under. -/
+  memFacts : Tm → Path := fun _ => []
 
 /-- **A call contract**: a callee entered at `e` returns to its return address with the
     registers `outs` set to `uf k` of its three argument registers `args` (each `(r, k)`), every
@@ -229,7 +233,7 @@ def explore (K : Cfg Img DomT) : Nat → List (Word × Nat) → Side → Path �
         match callAt I K fuel pc σ P with
         | some σ' => arrive K (explore K fuel) cnt σ' P
         | none =>
-        match I.sym K.c (K.ldf P) pc σ with
+        match I.sym K.c (K.ldf (I.memFacts σ.mem ++ P)) pc σ with
         | .stuck => none
         | .dead => some []
         | .next σ' => arrive K (explore K fuel) cnt σ' P

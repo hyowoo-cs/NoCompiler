@@ -102,6 +102,9 @@ structure Sym (I : Isa Img DomT) : Prop where
   /-- A slot `Isa.xget` lets a cut bind holds the machine's word `xw`. -/
   xget_sound : ∀ ρ σ s r, Rep M I.ra ρ σ s → I.xget σ.regs r = true → (σ.regs r).W ρ = M.xw s r := by
     intro _ _ _ _ _ h; exact absurd h Bool.false_ne_true
+  /-- The facts `Isa.memFacts` gives about a represented state's memory term hold. -/
+  memFacts_sound : ∀ ρ σ s, Rep M I.ra ρ σ s → (I.memFacts σ.mem).Holds ρ := by
+    intro _ _ _ _ q hq; cases hq
   /-- `Isa.atCut` keeps what a state represents. -/
   atCut_sound : ∀ ρ σ s, Rep M I.ra ρ σ s → Rep M I.ra ρ (I.atCut σ) s := by
     intro _ _ _ h; exact h
@@ -494,10 +497,13 @@ theorem explore_sound {I : Isa Img DomT} (hI : Sym M I) (K : Cfg Img DomT)
             (.step hdm hst hrun')
           obtain ⟨o, ho, hp, v, k, hv, hrunv, hk', pathToEnd⟩ := arrive_sound hk h h1 hP h2
           exact ⟨o, ho, hp, v, k, hv, hrunv, by omega, h4.trans pathToEnd⟩
-        have hcov := hI.sound K.c (K.ldf P) ρ σ s _ pc (fun op m a => hld ρ P op m a hP) hr hpc
+        have hP' : (I.memFacts σ.mem ++ P).Holds ρ := fun q hq =>
+          (List.mem_append.1 hq).elim (hI.memFacts_sound ρ σ s hr q) (hP q)
+        have hcov := hI.sound K.c (K.ldf (I.memFacts σ.mem ++ P)) ρ σ s _ pc
+          (fun op m a => hld ρ _ op m a hP') hr hpc
           hra hu hst
         revert hcov h
-        generalize I.sym K.c (K.ldf P) pc σ = R
+        generalize I.sym K.c (K.ldf (I.memFacts σ.mem ++ P)) pc σ = R
         intro h hcov
         cases R with
         | stuck => cases h

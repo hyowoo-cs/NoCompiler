@@ -199,6 +199,13 @@ fn same_hypotheses(cert: &str) -> Vec<Value> {
                 ss.join(", ")
             ),
         }));
+        if cert.contains("pre := [(") {
+            hs.push(json!({
+                "name": "readOnly",
+                "category": "environment",
+                "what": "the bytes the entry facts (pre) name keep their values in every state of                          both runs and of the self calls' runs (read-only data: a write to its page                          faults)",
+            }));
+        }
     }
     let callees: Vec<String> = es.iter().chain(ss.iter()).cloned().collect();
     if same.is_empty() {
@@ -354,8 +361,9 @@ fn prove_cert(
              theorem partial_equiv : ∀ {{T : Arm64.State → Arm64.State}} {{ent : Code → Word}} {{dom : Code → Dom}},\n    \
              ISA.AArch64.Rel.CallT cert.same cert.frames T → ent codeL = eL → ent codeR = eR →\n    \
              dom codeL = DL → dom codeR = DR →\n    \
-             (∀ n, ISA.AArch64.Rel.SelfABI (ISA.AArch64.Rel.SelfB cert.same T cert.self ent dom n) cert.self cert.frames) →\n    \
-             ∀ n, ISA.AArch64.Rel.PartialEquivS cert.same T cert.self (ISA.AArch64.Rel.SelfB cert.same T cert.self ent dom n)\n    \
+             (∀ n, ISA.AArch64.Rel.SelfABI (ISA.AArch64.Rel.SelfB cert.same T cert.self cert.pre ent dom n) cert.self cert.frames) →\n    \
+             ∀ n, ISA.AArch64.Rel.PartialEquivS cert.same T cert.self cert.pre\n    \
+             (ISA.AArch64.Rel.SelfB cert.same T cert.self cert.pre ent dom n)\n    \
              codeL DL eL codeR DR eR (ISA.AArch64.Rel.Pre cert) (ISA.AArch64.Rel.obsOf cert) :=\n  \
              fun hT hL hR hdL hdR habi n => ISA.AArch64.Rel.checkS_sound rel_ok hT hL hR hdL hdR habi n\n"
         );

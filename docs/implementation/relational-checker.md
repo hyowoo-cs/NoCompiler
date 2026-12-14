@@ -193,6 +193,35 @@ does not write the caller's frame.
 References: `checkWithC_sound` (Rel/Checker/Gen/SameCall.lean), `checkC_sound`
 (ISA/AArch64/Rel/SameCall.lean); examples/samecall/check.sh.
 
+### 3.5c Calls of the function itself (`self`)
+
+`self ADDR` lists an entry through which the function calls itself (its own PLT entry). These calls
+are stepped over by induction on the nesting depth:
+
+- An explored path ends at a `self` entry, as at a `same` entry. The two sides must agree on every
+  register but `x30` and on the memory there.
+- After the call, only the result registers (`outs`) get a shared fresh variable. The other registers
+  get each side's own variable, and the memory gets a shared fresh memory variable. At a `frame` site,
+  x19–x29, sp and `[sp, sp + K)` are kept, as for `same`.
+- The two sides start from two entry states that agree on the registers and the memory (the zone
+  must be 0). The inner calls start from such states too.
+
+The semantics (`StepS`, ISA/AArch64/Rel/SelfCall.lean) runs a self call as the function's own run
+from its entry, nested at most `n` deep (`SelfB n`). `checkS_sound` proves `PartialEquivS` for every
+`n` by induction on `n`: the calls of depth `n + 1` are runs of depth `n`, which the hypothesis
+relates. The theorem's hypotheses are `CallT` for the `same` callees and `SelfABI` for the self
+calls (x19–x29, sp and the caller's frame kept at named sites). The report lists them as `selfCall`
+and `frame@RET`.
+
+Entry facts are allowed only on read-only bytes: `ld op M0 (lit x) == lit v`, for example a jump
+table. Every state of the semantics keeps these bytes (`Ro`). The report lists this as `readOnly`:
+the table is in a read-only page, so a write to it faults. The explorer adds the facts about the
+current memory term to the path that its loads are resolved under (`Isa.memFacts`, Gen). A table
+therefore stays readable after stores through unknown pointers and after calls.
+
+References: `checkWithS_sound` (Rel/Checker/Gen/SameCall.lean), `checkS_sound`
+(ISA/AArch64/Rel/SelfCall.lean); examples `self-call` / `self-call-wrong` in examples/samecall/check.sh.
+
 ### 3.6 Partial and total equivalence
 
 The path checker proves partial equivalence: if both sides finish, they agree.

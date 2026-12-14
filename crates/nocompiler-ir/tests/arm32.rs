@@ -151,6 +151,15 @@ const CASES: &[(&str, &str)] = &[
 /// conditional with nothing in their own halfwords saying so -- the decoder
 /// has to carry that state from one to the next, and this is what says it does.
 const THUMB_CASES: &[(&str, &str)] = &[
+    // the extends' rotation of their last source (CMSIS-NN's `sxtab16 …, ror #8`)
+    (
+        "sxtab16_ror8",
+        "movw r1, #0x80ff\n movt r1, #0x7f01\n movw r2, #0x0010\n movt r2, #0x0020\n sxtab16 r0, r2, r1, ror #8\n",
+    ),
+    (
+        "sxtb16_ror24",
+        "movw r1, #0x80ff\n movt r1, #0x7f01\n sxtb16 r0, r1, ror #24\n",
+    ),
     (
         "two_operand_add",
         "movs r0, #10\n movs r1, #7\n adds r0, r1\n",
@@ -440,4 +449,20 @@ fn check(cases: &[(&str, &str)], thumb: bool, what: &str) {
     }
     assert_eq!(checked, cases.len());
     eprintln!("{checked} {what} case(s) agree with the processor");
+}
+
+/// The extends' rotation, against values worked by hand (runs without the corpus):
+/// `0x7f0180ff ror 8 = 0xff7f0180`, bytes 0x80 and 0x7f; `ror 24 = 0x0180ff7f`.
+#[test]
+fn the_thumb_extends_rotate_their_source() {
+    if tool("clang").is_none() {
+        return;
+    }
+    for (asm, want) in [
+        (THUMB_CASES[0].1, 0x009f_ff90u32),
+        (THUMB_CASES[1].1, 0xff80_007f),
+    ] {
+        let (bytes, end) = assemble(asm, true).expect("assembles");
+        assert_eq!(interpreted(&bytes, end, true), Some(want), "{asm}");
+    }
 }

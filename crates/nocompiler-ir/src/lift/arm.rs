@@ -1045,12 +1045,26 @@ fn dsp(mut b: Builder, p: &Parts, ops: &[Operand]) -> Lifted {
     let Some(dest) = ops.first().and_then(writable) else {
         return b.unimplemented();
     };
+    // the extends' optional rotation of their last source (`sxtab16 r7, r12, r5, ror #8`)
+    let rotate = match ops.last() {
+        Some(Operand::Name(n)) => match n.strip_prefix("ror #").map(str::parse::<u64>) {
+            Some(Ok(k)) if k % 8 == 0 && k < 32 => Some(k),
+            _ => return b.unimplemented(),
+        },
+        _ => None,
+    };
+    let srcs = &ops[1..ops.len() - usize::from(rotate.is_some())];
     let mut src = Vec::new();
-    for o in ops.iter().skip(1) {
+    for o in srcs {
         let Some((v, _)) = source(&mut b, o) else {
             return b.unimplemented();
         };
         src.push(v);
+    }
+    if let (Some(k), Some(x)) = (rotate.filter(|&k| k != 0), src.last_mut()) {
+        let right = b.eval(Op::IntRight, 4, &[*x, Varnode::constant(k, 1)]);
+        let left = b.eval(Op::IntLeft, 4, &[*x, Varnode::constant(32 - k, 1)]);
+        *x = b.eval(Op::IntOr, 4, &[right, left]);
     }
     let m = p.base;
     let lanes = |b: &mut Builder, n: Option<Varnode>, x: Varnode, signed: bool| {

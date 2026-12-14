@@ -359,7 +359,13 @@ impl EquivArgs {
         let only = self
             .functions
             .first_given()
-            .filter(|f| !(elf_pair && matches!(*f, "--lemmas" | "--strategy")))
+            .filter(|f| {
+                !(elf_pair
+                    && matches!(
+                        *f,
+                        "--lemmas" | "--strategy" | "--goal-secs" | "--goal-rounds"
+                    ))
+            })
             .or_else(|| self.dev.first_function_only());
         if let Some(flag) = only {
             return Err(format!(
@@ -396,6 +402,8 @@ impl EquivArgs {
                     cert: self.cert,
                     lemmas: self.functions.lemmas,
                     strategy: self.functions.strategy,
+                    goal_secs: self.functions.goal_secs,
+                    goal_rounds: self.functions.goal_rounds.unwrap_or(0),
                     opts: self.replacement,
                 }
                 .run()

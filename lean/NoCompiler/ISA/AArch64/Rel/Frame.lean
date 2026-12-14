@@ -4,14 +4,14 @@ import NoCompiler.Rel.Checker.Gen.Frame
 /-!
 # AArch64 with a private stack frame (`frame F` in a certificate)
 
-`PartialEquivF F`: partial equivalence over the runs whose general-purpose stores (`str`, `stp`)
-through a base register other than sp miss `[sp, sp + F)` (`StepF`). After a prologue that lowers
+`PartialEquivF F`: partial equivalence over the runs whose loads and stores (`ldr`/`str`,
+`ldp`/`stp`, general and SIMD) through a base register other than sp miss `[sp, sp + F)` (`StepF`). After a prologue that lowers
 sp by `F` that is the function's own frame (the saved return address, the callee-saved
 registers), and AAPCS64 gives the assumption: no pointer a caller passes points into a frame the
 call has just made. Before the prologue and after the epilogue the same `F` bytes above sp are
-the caller's, which the functions this is used for do not write through an argument.
+the caller's, which the functions this is used for do not access through an argument.
 
-`checkF F`: the checker with `Gen.Isa.framed`, the stores' facts on the path
+`checkF F`: the checker with `Gen.Isa.framed`, the accesses' facts on the path
 (`Gen.Sym.framed`); `checkF_sound`, `checkHF_sound` (with goals proved by hand).
 -/
 namespace NoCompiler.ISA.AArch64.Rel
@@ -21,13 +21,18 @@ open NoCompiler.Rel Arm64
 def addrBase : AddrMode → Arm64.Reg
   | .Offset b _ | .UnscaledOffset b _ | .PreIndex b _ | .PostIndex b _ | .RegOffset b _ _ _ => b
 
-/-- A store's addressing mode and the bytes it writes from the effective address. -/
+/-- A load's or store's addressing mode and the bytes it accesses from the effective address
+(general and SIMD `ldr`/`str`, `ldp`/`stp`). -/
 def frameSt : Arm64.Instr → Option (AddrMode × Nat)
   | .str sz _ addr => some (addr, sz.bytes)
   | .stp w _ _ addr => some (addr, 2 * (pairSz w false).bytes)
+  | .ldr _ sz _ _ addr => some (addr, sz.bytes)
+  | .ldp w signed _ _ addr => some (addr, 2 * (pairSz w signed).bytes)
+  | .strSimd sz _ addr | .ldrSimd sz _ addr => some (addr, sz.bytes)
+  | .stpSimd sz _ _ addr | .ldpSimd sz _ _ addr => some (addr, 2 * sz.bytes)
   | _ => none
 
-/-- The bytes the instruction at `s.pc` stores through a base other than sp. -/
+/-- The bytes the instruction at `s.pc` loads or stores through a base other than sp. -/
 def frameWr (c : Code) (s : Arm64.State) : Option (Word × Nat) :=
   match instrAt c s.pc with
   | some i =>
@@ -67,7 +72,7 @@ def frameSpec : Gen.FrameSpec mach isa where
           obtain ⟨rfl, rfl⟩ := h
           rw [(addrT_ok hr addr).1]
 
-/-- A step that keeps the frame: a store through a base other than sp misses `[sp, sp + F)`. -/
+/-- A step that keeps the frame: a load or store through a base other than sp misses `[sp, sp + F)`. -/
 def StepF (F : Nat) (c : Code) (s s' : Arm64.State) : Prop :=
   Step c Perm.top s s' ∧ ∀ a w, frameWr c s = some (a, w) → Gen.Disj a w s.sp F
 

@@ -906,6 +906,9 @@ pub struct Level1 {
     pub cert: Option<String>,
     pub lemmas: Option<String>,
     pub strategy: equivalence::Strategy,
+    /// `--goal-secs`, `--goal-rounds`: the path checker's goals to export for hand proofs.
+    pub goal_secs: Option<u64>,
+    pub goal_rounds: u32,
 }
 
 /// `nocompiler equiv prove LEFT.elf RIGHT.elf --function …`: the JSON verdict and the exit code.
@@ -1007,6 +1010,8 @@ pub fn verify(
         cert: l1.cert.clone(),
         lemmas: l1.lemmas.clone(),
         strategy: l1.strategy,
+        goal_secs: l1.goal_secs,
+        goal_rounds: l1.goal_rounds,
         ..Default::default()
     };
     let (l1, code) = match equivalence::prove(&o) {

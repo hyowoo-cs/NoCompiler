@@ -852,7 +852,7 @@ pub fn general(
             res.insert(
                 "assumptions".into(),
                 json!([format!(
-                    "frame {f}: a str/stp through a base other than sp misses [sp, sp + {f}) (the function's own frame after its prologue)"
+                    "frame {f}: a load or store (ldr/str/ldp/stp, general or SIMD) through a base other than sp misses [sp, sp + {f}) (the function's own frame after its prologue)"
                 )]),
             );
         }
@@ -870,6 +870,14 @@ pub fn general(
         // the interpreter, which a large certificate (reorder blocks, `decBytes`) makes slow.
         let chk = if stage1_nocheck(o) {
             "true".to_string()
+        } else if !typed(l, r) && !o.kernel && blocks.is_empty() {
+            // goal mode: the logged check (`--goal-secs` watches it)
+            format!(
+                "NoCompiler.Rel.Gen.checkWith ({isa}) (NoCompiler.ISA.RV64.Rel.logDec log (decH hand (refutesT X0.table X0.search))) ISA.AArch64.Rel.keep codeL DL eL codeR DR eR X0",
+                isa = frame.map_or("ISA.AArch64.Rel.isa".to_string(), |f| format!(
+                    "ISA.AArch64.Rel.isa.framed ISA.AArch64.Rel.frameWrT {f}"
+                ))
+            )
         } else if let Some(f) = frame {
             format!("ISA.AArch64.Rel.checkF {f} codeL DL eL codeR DR eR X0")
         } else if blocks.is_empty() {
@@ -1022,13 +1030,32 @@ pub fn general(
             goals_head(&base, goals)
         }
     };
+    let isa_t = frame.map_or("ISA.AArch64.Rel.isa".to_string(), |f| {
+        format!("(ISA.AArch64.Rel.isa.framed ISA.AArch64.Rel.frameWrT {f})")
+    });
+    let logged = o.cert.is_some() && !stage1_nocheck(o) && blocks.is_empty();
     let goal_check = if goal_mode {
-        "let log ← NoCompiler.ISA.RV64.Rel.GoalLog.new
-  let ok := ok || NoCompiler.Rel.Gen.checkWith ISA.AArch64.Rel.isa (NoCompiler.ISA.RV64.Rel.logDec log (decH hand (refutesT X.table X.search))) ISA.AArch64.Rel.keep codeL DL eL codeR DR eR X
+        format!(
+            "stop.set true
+  let ok := ok || (!{logged} && NoCompiler.Rel.Gen.checkWith {isa_t} (NoCompiler.ISA.RV64.Rel.logDec log (decH hand (refutesT X.table X.search))) ISA.AArch64.Rel.keep codeL DL eL codeR DR eR X)
   if !ok then
-    if let some e ← log.last.get then IO.println s!\"REL goal {NoCompiler.ISA.RV64.Rel.litsLean e}\""
+    if let some e ← log.last.get then IO.println s!\"REL goal {{NoCompiler.ISA.RV64.Rel.litsLean e}}\""
+        )
     } else {
-        "pure ()"
+        "pure ()".to_string()
+    };
+    // the log and (`--goal-secs`, default 60; 0: off) the watcher printing each goal still
+    // undecided after that many seconds (`REL slow`)
+    let goal_secs = o.goal_secs.unwrap_or(60);
+    let goal_log = if !goal_mode {
+        "pure ()".to_string()
+    } else if goal_secs == 0 {
+        "let log ← NoCompiler.ISA.RV64.Rel.GoalLog.new\n  let stop ← IO.mkRef false".to_string()
+    } else {
+        format!(
+            "let log ← NoCompiler.ISA.RV64.Rel.GoalLog.new\n  let stop ← IO.mkRef false\n  \
+             let _ ← IO.asTask (NoCompiler.ISA.RV64.Rel.watchGoals log {goal_secs} stop) .dedicated"
+        )
     };
     let mut head = mk_head(&goals)?;
     let mut in_head = goals.len();
@@ -1038,6 +1065,7 @@ pub fn general(
             "import NoCompiler.ISA.RV64.Rel.Certificate.Infer\n{}
 #eval show IO Unit from do
   let start ← IO.monoNanosNow
+  {goal_log}
   {make}
   {fit}
   {goal_check}
@@ -1080,15 +1108,45 @@ end RelCheck
                 "pure ()"
             },
         );
-        let Some((lr, ok)) = crate::equivalence::search_module(
-            &tmp.join("Stage1.lean"),
-            &stage1,
-            "infer_seconds",
-            res,
-        )?
-        else {
+        let f1 = tmp.join("Stage1.lean");
+        std::fs::write(&f1, &stage1).map_err(|e| e.to_string())?;
+        let lr = crate::equivalence::run_lean(&f1, true, None);
+        res.insert("infer_seconds".into(), json!(lr.secs));
+        let Some(verdict) = crate::equivalence::rel_line(&lr.out, "verdict") else {
+            res.insert("verdict".into(), json!("lean-error"));
+            res.insert(
+                "error".into(),
+                json!(crate::equivalence::lean_diagnostic(&lr.out)),
+            );
+            // a run stopped (time or memory) still leaves the goals it reported as slow
+            let mut slow = Vec::new();
+            for line in lr.out.lines() {
+                if let Some((secs, lits)) = line
+                    .strip_prefix("REL slow ")
+                    .and_then(|x| x.split_once(' '))
+                {
+                    if goals.iter().chain(&slow).any(|x: &GoalItem| x.lits == lits) {
+                        continue;
+                    }
+                    let name = format!("slow_{}", goals.len() + slow.len() + 1);
+                    let proof = auto_goal(&name, lits, o.kernel, tmp)?;
+                    slow.push(GoalItem {
+                        name,
+                        lits: lits.to_string(),
+                        proof,
+                        found: Some(format!("undecided after {secs} s")),
+                    });
+                }
+            }
+            if !slow.is_empty() {
+                goals.extend(slow);
+                let (lem, slots) = write_goal_files(o.lemmas.as_deref(), &goals, tmp)?;
+                res.insert("goals_file".into(), json!(lem.to_string_lossy()));
+                res.insert("lemma_slots".into(), json!(slots.to_string_lossy()));
+            }
             return Ok(2);
         };
+        let ok = verdict.trim() == "true";
         if let Some(ns) =
             crate::equivalence::rel_line(&lr.out, "search_ns").and_then(|s| s.parse::<u64>().ok())
         {
@@ -1107,6 +1165,25 @@ end RelCheck
                 )),
             );
                 return Ok(2);
+            }
+        }
+        // each goal undecided after `--goal-secs` (`REL slow SECS LITS`)
+        for line in lr.out.lines() {
+            if let Some((secs, lits)) = line
+                .strip_prefix("REL slow ")
+                .and_then(|x| x.split_once(' '))
+            {
+                if goals.iter().any(|x| x.lits == lits) {
+                    continue;
+                }
+                let name = format!("slow_{}", goals.len() + 1);
+                let proof = auto_goal(&name, lits, o.kernel, tmp)?;
+                goals.push(GoalItem {
+                    name,
+                    lits: lits.to_string(),
+                    proof,
+                    found: Some(format!("undecided after {secs} s")),
+                });
             }
         }
         // the goal the rejection left open, tried with the tactics; checked again with it while

@@ -368,6 +368,7 @@ pub fn verify(
                 cert: it.cert.clone(),
                 lemmas: it.lemmas.clone(),
                 strategy: it.strategy,
+                ..Default::default()
             },
             None,
         );

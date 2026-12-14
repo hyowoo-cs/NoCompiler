@@ -63,6 +63,106 @@ def addFact (c : Tm) : Res → Res
   | .cases bs => .cases (bs.map fun b => (.ite c b.1 (.blit false), b.2))
   | r => r
 
+/-! ### Loads within the step's own access
+
+The fact holds for the step's access as the step begins, so a load the step itself makes inside
+`[a, a + w)` may skip the stores the memory term has at a constant distance into the frame (an
+argument pointer's load past the spill stores): `ldFrame` hands the instruction set's step a load
+simplifier that drops them first (`dropFrame`). -/
+
+/-- A store `[b, b + sw)` lies in `[s, s + F)`, at a constant distance from `s`. -/
+def inFrameT (s : Tm) (F : Nat) (b : Tm) (sw : Nat) : Bool :=
+  match ((lin b).sub (lin s)).const? with
+  | some k => decide (k.toNat + sw ≤ F)
+  | none => false
+
+/-- The memory term without its stores into the frame `[s, s + F)`. -/
+def dropFrame (s : Tm) (F : Nat) : Tm → Tm
+  | .st w m b v => if inFrameT s F b w then dropFrame s F m else .st w (dropFrame s F m) b v
+  | m => m
+
+/-- The load simplifier for a step whose access is `[a, a + w)`: a load inside it reads the
+    memory without the frame's stores. -/
+def ldFrame (ld : LdOp → Tm → Tm → Tm) (s a : Tm) (w F : Nat) : LdOp → Tm → Tm → Tm :=
+  fun op m x =>
+    match ((lin x).sub (lin a)).const? with
+    | some j =>
+      if j.toNat + op.width ≤ w ∧ w < 2 ^ 64 ∧ F < 2 ^ 64 then ld op (dropFrame s F m) x
+      else ld op m x
+    | none => ld op m x
+
+theorem writeLE_congr_at {m m' : Mem} {x : Word} (h : m x = m' x) :
+    ∀ (a : Word) (v n : Nat), Machine.writeLE m a v n x = Machine.writeLE m' a v n x
+  | _, _, 0 => h
+  | a, v, n + 1 => by
+    simp only [Machine.writeLE]
+    split
+    · rfl
+    · exact writeLE_congr_at h _ _ n
+
+theorem lin_dist {ρ : Env} {x y : Tm} {k : Word} (h : ((lin x).sub (lin y)).const? = some k) :
+    x.W ρ = y.W ρ + k := by
+  have := LinW.const?_eval (ρ := ρ) h
+  rw [LinW.eval_sub, lin_eval, lin_eval] at this
+  rw [← this]; bv_omega
+
+/-- A byte outside every store into the frame reads the same without them. -/
+theorem dropFrame_byte (ρ : Env) (s : Tm) (F : Nat) (X : Word)
+    (hX : ∀ (k : Word) (sw : Nat), k.toNat + sw ≤ F → sw ≤ (X - (s.W ρ + k)).toNat) :
+    ∀ m : Tm, m.M ρ X = (dropFrame s F m).M ρ X
+  | .st w m b v => by
+    have ih := dropFrame_byte ρ s F X hX m
+    unfold dropFrame
+    split
+    · rename_i hin
+      unfold inFrameT at hin
+      split at hin
+      · rename_i k hk
+        have hb := lin_dist (ρ := ρ) hk
+        rw [Tm.M_st, Machine.writeLE_other _ _ _ _ _ (by rw [hb]; exact hX k w (by simpa using hin))]
+        exact ih
+      · cases hin
+    · rw [Tm.M_st, Tm.M_st]
+      exact writeLE_congr_at ih _ _ _
+  | .var _ | .hv .. | .lit _ | .rop .. | .rwop .. | .uop .. | .sh .. | .shw .. | .ld ..
+  | .b2w _ | .blit _ | .br .. | .bnot _ | .mvar _ | .ite .. | .uf .. => by
+    unfold dropFrame; rfl
+
+/-- The frame's fact places a byte of the access outside every store into the frame. -/
+theorem frame_out (A S J k : Word) (wa F sw i n : Nat) (hd : Disj A wa S F) (hwa : wa < 2 ^ 64)
+    (hF : F < 2 ^ 64) (hj : J.toNat + n ≤ wa) (hi : i < n) (hk : k.toNat + sw ≤ F) :
+    sw ≤ (A + J + BitVec.ofNat 64 i - (S + k)).toNat := by
+  obtain ⟨h1, h2, h3⟩ := hd
+  simp only [BitVec.le_def, BitVec.toNat_add, BitVec.toNat_ofNat] at h1 h2 h3
+  have hwa' : wa % 2 ^ 64 = wa := Nat.mod_eq_of_lt hwa
+  have hF' : F % 2 ^ 64 = F := Nat.mod_eq_of_lt hF
+  rw [hwa'] at h1 h3
+  rw [hF'] at h2 h3
+  have hA := A.isLt; have hS := S.isLt; have hJ := J.isLt; have hK := k.isLt
+  rw [BitVec.toNat_sub, BitVec.toNat_add, BitVec.toNat_add, BitVec.toNat_add, BitVec.toNat_ofNat]
+  rcases h3 with h3 | h3 <;> omega
+
+theorem ldFrame_ok {ld : LdOp → Tm → Tm → Tm} {ρ : Env} {s a : Tm} {w F : Nat}
+    (hld : ∀ op m x, (ld op m x).eval ρ = (Tm.ld op m x).eval ρ) (hd : Disj (a.W ρ) w (s.W ρ) F) :
+    ∀ op m x, (ldFrame ld s a w F op m x).eval ρ = (Tm.ld op m x).eval ρ := by
+  intro op m x
+  unfold ldFrame
+  split
+  · rename_i j hj
+    split
+    · rename_i hc
+      obtain ⟨hjw, hw, hF⟩ := hc
+      rw [hld]
+      have hx := lin_dist (ρ := ρ) hj
+      simp only [Tm.eval, Tm.eval_M, Tm.eval_W]
+      congr 1; apply loadVal_congr
+      apply Machine.readLE_congr
+      intro i hi
+      exact (dropFrame_byte ρ s F _ (fun k sw hk => by
+        rw [hx]; exact frame_out _ _ _ _ _ _ _ _ _ hd hw hF hjw hi hk) m).symm
+    · exact hld op m x
+  · exact hld op m x
+
 section
 variable {Img DomT : Type}
 
@@ -87,7 +187,8 @@ def Isa.framed (I : Isa Img DomT) (wrT : Img → Word → Side → Option (Tm ×
     Isa Img DomT :=
   { I with sym := fun c ld p σ =>
       match wrT c p σ with
-      | some (a, w) => addFact (disjT a w (get σ I.sp) F) (I.sym c ld p σ)
+      | some (a, w) =>
+        addFact (disjT a w (get σ I.sp) F) (I.sym c (ldFrame ld (get σ I.sp) a w F) p σ)
       | none => I.sym c ld p σ }
 
 theorem covers_addFact {M : Mach Img DomT} {ra : Nat} {ρ : Env} {s' : M.S} {c : Tm} {r : Res}
@@ -114,17 +215,20 @@ theorem Sym.framed {M : Mach Img DomT} {I : Isa Img DomT} (hI : Sym M I) (S : Fr
   cutOk_sound := hI.cutOk_sound
   sound := by
     intro c ld ρ σ s s' p hld hr hp hret hu hstep
-    have hcov := hI.sound c ld ρ σ s s' p hld hr hp hret hu hstep.1
     show Covers M I.ra ρ s' (match S.wrT c p σ with
-      | some (a, w) => addFact (disjT a w (get σ I.sp) F) (I.sym c ld p σ)
+      | some (a, w) =>
+        addFact (disjT a w (get σ I.sp) F) (I.sym c (ldFrame ld (get σ I.sp) a w F) p σ)
       | none => I.sym c ld p σ)
     cases hw : S.wrT c p σ with
-    | none => exact hcov
+    | none => exact hI.sound c ld ρ σ s s' p hld hr hp hret hu hstep.1
     | some aw =>
       obtain ⟨a, w⟩ := aw
-      apply covers_addFact _ hcov
       have hd := hstep.2 _ _ (S.wrT_sound c p σ s ρ a w hw hr hp)
-      rw [disjT_B, Rep.get hr hI.sp_lt]
+      have hsp : (get σ I.sp).W ρ = M.reg s I.sp := Rep.get hr hI.sp_lt
+      rw [← hsp] at hd
+      apply covers_addFact _
+        (hI.sound c _ ρ σ s s' p (ldFrame_ok hld hd) hr hp hret hu hstep.1)
+      rw [disjT_B]
       exact hd
   calls_ok := hI.calls_ok
   xget_sound := hI.xget_sound

@@ -246,6 +246,9 @@ pub struct VerifyArgs {
     /// Two ELF files: the level-1 checker (`--strategy`: `STRATEGY`, or `F=STRATEGY[,G=…]` per
     /// function with several functions in place).
     pub strategy: Option<String>,
+    /// Two ELF files: `--goal-secs` and `--goal-rounds` for the level-1 proof.
+    pub goal_secs: Option<u64>,
+    pub goal_rounds: u32,
     pub opts: ReplacementOptions,
 }
 
@@ -412,6 +415,8 @@ impl VerifyArgs {
                 cert: self.cert.clone(),
                 lemmas: self.lemmas.clone(),
                 strategy,
+                goal_secs: self.goal_secs,
+                goal_rounds: self.goal_rounds,
             },
             Some(&placed),
         )
@@ -785,6 +790,8 @@ impl VerifyArgs {
                         Ok(s) => s.unwrap_or_default(),
                         Err(e) => return finish(invalid(e)),
                     },
+                    goal_secs: self.goal_secs,
+                    goal_rounds: self.goal_rounds,
                 },
                 None,
             )),

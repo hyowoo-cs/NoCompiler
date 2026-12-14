@@ -69,7 +69,8 @@ fn frame_wr(insn: &Insn, s: &Side) -> Option<(P, u64)> {
     }
     let base = s.get(b.num as usize);
     let ea = match (m.mode, m.index) {
-        (AddrMode::PostIndex, _) => return Some((base, m.size)),
+        // post-index: the base itself (masked below, as the address the store uses)
+        (AddrMode::PostIndex, _) => base,
         (_, None) => rop(ROp::Add, &base, &lit(m.disp as u64)),
         (_, Some((ix, _, amt))) => {
             let x = s.get(ix.num as usize);

@@ -7,10 +7,11 @@ library and proves each replacement equivalent in place, on the library's bytes.
 
 | Function | Change | Effect (qemu, executed instructions) | Proof |
 |---|---|---|---|
-| `instDecidableEqTm.decEq` (the hottest function of a check) | constructor test without jump tables | **−19%** in `decEq` (−42% in the test) | **whole function, in place** (887 s) |
-| six `ctorIdx` functions (`ROp`, `RWOp`, `UOp`, boxed and unboxed) | no jump table | none (7 vs 5.3–8 instructions); removes a load and an indirect branch | in place, one library (16 min) |
+| `instDecidableEqTm.decEq` (the hottest function of a check) | constructor test without jump tables | **−19%** in `decEq` (−42% in the test) | whole function, in place (887 s) |
+| six `ctorIdx` functions (`ROp`, `RWOp`, `UOp`, boxed and unboxed) | no jump table | none (7 vs 5.3–8 instructions); removes a load and an indirect branch | each whole function, in place, all six in one library (16 min) |
 
-Every theorem is partial equivalence (if both sides finish, they agree), stated on the two files'
+Each proof is `RelCheck.deployed_equiv` (the function in the two files) and `RelCheck.in_place`
+(every other byte unchanged). Every theorem is partial equivalence (if both sides finish, they agree), stated on the two files'
 bytes. Axioms: `propext`, `Classical.choice`, `Quot.sound` and the `native_decide` auxiliaries.
 
 ## `decEq`: −19%, proved for the whole function

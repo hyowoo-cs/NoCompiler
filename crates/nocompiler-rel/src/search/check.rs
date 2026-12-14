@@ -181,6 +181,9 @@ fn disj_lits(a: &P, b: &P, ow: u64, w: u64) -> [Vec<P>; 2] {
 
 /// `disjP` (one query for the whole condition: the solver splits the cases).
 fn disj_p(dec: &Dec, p: &[(P, bool)], a: &P, ow: u64, b: &P, w: u64) -> bool {
+    if frame_private(a, b) || frame_private(b, a) {
+        return true;
+    }
     let cs = disj_lits(a, b, ow, w);
     // literal by literal first (small queries), then the disjunction
     cs.iter()
@@ -192,6 +195,27 @@ fn disj_p(dec: &Dec, p: &[(P, bool)], a: &P, ow: u64, b: &P, w: u64) -> bool {
                 .fold(blit(false), |acc, c| or_t(&and_t(c), &acc));
             dec.dec(p, &t) == Some(true)
         }
+}
+
+/// `REL_FRAME_PRIVATE=F` (exploration only, no Lean counterpart yet): the callee's frame
+/// `[sp₀ − F, sp₀)` is its own, so an address `sp₀ − k` there (`sp₀` the entry `sp`, variable 31)
+/// and an address that does not mention `sp₀` (a pointer from the arguments) are disjoint.
+fn frame_private(a: &P, b: &P) -> bool {
+    let Some(f) = std::env::var("REL_FRAME_PRIVATE")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+    else {
+        return false;
+    };
+    let sp0 = var(31);
+    let la = lin(a);
+    let in_frame = la.ts.len() == 1
+        && Rc::ptr_eq(&la.ts[0].1, &sp0)
+        && la.ts[0].0 == 1
+        && la.c.wrapping_neg() <= f
+        && la.c != 0;
+    let mentions = |t: &P| format!("{t:?}").contains("Var(31)");
+    in_frame && !mentions(b)
 }
 
 /// `resolveP`.

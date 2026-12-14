@@ -202,7 +202,7 @@ pub(crate) fn resolve_p(dec: &Dec, p: &[(P, bool)], op: LdOp, m: &P, a: &P) -> P
                 }
             }
             None => {
-                if disj_p(dec, p, a, op.width(), b, *w) {
+                if sep_covers(p, a, op.width(), b, *w) || disj_p(dec, p, a, op.width(), b, *w) {
                     resolve_p(dec, p, op, m2, a)
                 } else if dec.dec(p, &br(BrOp::Beq, a, b)) == Some(true) {
                     nf(&ld(op, m, b))
@@ -215,6 +215,48 @@ pub(crate) fn resolve_p(dec: &Dec, p: &[(P, bool)], op: LdOp, m: &P, a: &P) -> P
         // a table the path gives (`tableLd`)
         super::jump::table_ld(dec, p, op, m, a).unwrap_or_else(|| nf(&ld(op, m, a)))
     }
+}
+
+/// `sepOf`: the parts `(a, w, s, f)` of a private frame's fact (Lean `sepT`, `Gen.disjT`).
+fn sep_of(t: &P) -> Option<(P, u64, P, u64)> {
+    let Tm::Ite(c1, t1, _) = &**t else {
+        return None;
+    };
+    let Tm::Ite(c2, _, _) = &**t1 else {
+        return None;
+    };
+    let part = |c: &P| -> Option<(P, u64)> {
+        let Tm::Bnot(x) = &**c else { return None };
+        let Tm::Br(BrOp::Bltu, l, _) = &**x else {
+            return None;
+        };
+        let Tm::Rop(ROp::Add, a, k) = &**l else {
+            return None;
+        };
+        Some((a.clone(), k.as_lit()?))
+    };
+    let (a, w) = part(c1)?;
+    let (s, f) = part(c2)?;
+    Some((a, w, s, f))
+}
+
+/// `sepRegion`: `[x, x + n)` in `[a, a + w)` at a constant distance from `a`.
+fn sep_region(x: &P, n: u64, a: &P, w: u64) -> bool {
+    lin(x)
+        .sub(&lin(a))
+        .constant()
+        .is_some_and(|j| (j as u128) + (n as u128) <= w as u128)
+}
+
+/// `sepCovers`: a path fact of the private frame's shape puts the load `[x, x + n)` in one of its
+/// regions and the store `[b, b + w)` in the other.
+fn sep_covers(p: &[(P, bool)], x: &P, n: u64, b: &P, w: u64) -> bool {
+    p.iter().any(|q| {
+        q.1 && sep_of(&q.0).is_some_and(|(a, aw, s, f)| {
+            sep_region(x, n, &a, aw) && sep_region(b, w, &s, f)
+                || sep_region(x, n, &s, f) && sep_region(b, w, &a, aw)
+        })
+    })
 }
 
 /// `andP`.

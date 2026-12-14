@@ -120,4 +120,16 @@ def explainS (F : Option Nat) (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR
       (cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory C.xregsR) (factsPath C.facts)
   (entry ++ cuts).take limit
 
+/-- Why the segment of cut `i` of `checkS F` fails (`checkSCut`), on its own. -/
+def explainSCut (F : Option Nat) (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (i : Nat)
+    (limit : Nat := 40) : List String :=
+  let I := isaS X.same X.self X.pre F
+  let dec := decLem X.lemmas (decArithWith (refutesT X.table X.search))
+  match X.cuts[i]? with
+  | none => []
+  | some C =>
+    (explainSegS I dec X cL DL cR DR s!"cut {showPc (some C.pcL)}" NoCompiler.Rel.Gen.callDepth C.stepL
+      C.stepR C.carry (cutSide false C.pcLo C.regsL C.slotsL C.mem C.xregsL)
+      (cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory C.xregsR) (factsPath C.facts)).take limit
+
 end NoCompiler.ISA.AArch64.Rel

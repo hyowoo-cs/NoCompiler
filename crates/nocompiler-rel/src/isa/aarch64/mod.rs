@@ -929,7 +929,17 @@ pub fn general(
         } else {
             "ISA.AArch64.Rel.checkB codeL DL eL codeR DR eR X0 blocks".to_string()
         };
-        let observe = if !self_addrs(&gv).is_empty() && !stage1_nocheck(o) {
+        let explain_seg = std::env::var("REL_EXPLAIN_SEG").ok();
+        let observe = if let (Some(segs), false) = (&explain_seg, self_addrs(&gv).is_empty()) {
+            // `REL_EXPLAIN_SEG=I[,J..]`: only those cuts' segments, explained (`explainSCut`)
+            format!(
+                "for i in [{segs}] do
+    for l in ISA.AArch64.Rel.explainSCut {fr} codeL DL codeR DR X0 i do
+      IO.println s!\"REL why {{l}}\"
+  let selfOk := false
+  let why0 : Option NoCompiler.Rel.Gen.Fail := none"
+            )
+        } else if !self_addrs(&gv).is_empty() && !stage1_nocheck(o) {
             // one compiled pass over `checkS`'s parts: the rest, then each cut's segment with its
             // verdict and time (`REL seg I PC OK MS`); no explanation pass
             format!(

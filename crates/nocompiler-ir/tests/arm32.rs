@@ -305,8 +305,14 @@ fn on_hardware(cases: &[(&str, &str)], thumb: bool) -> Option<Vec<u32>> {
 fn assemble(text: &str, thumb: bool) -> Option<(Vec<u8>, usize)> {
     let cc = tool("clang")?;
     let set = if thumb { "t32" } else { "a32" };
-    let dir =
-        std::env::temp_dir().join(format!("nocompiler-arm32asm-{set}-{}", std::process::id()));
+    // One directory per call: tests run in parallel in one process, and two of them assemble
+    // Thumb (the lifter's cases and the extends' rotation), which shared one directory.
+    static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!(
+        "nocompiler-arm32asm-{set}-{}-{call}",
+        std::process::id()
+    ));
     std::fs::create_dir_all(&dir).ok()?;
     let src = dir.join("a.s");
     let obj = dir.join("a.o");

@@ -201,38 +201,49 @@ theorem sym_soundS (es : List Word) (T : Arm64.State → Arm64.State) (ss : List
       show (loadVal o (Tm.M ρ σ.mem) x == v) = true
       rw [← hmem]; exact beq_iff_eq.mpr this }
 
+/-- The self checker's decider: the search's refutations, and the hand-proved goals `hs` (`decH`)
+    when there are any. -/
+def decS (X : Cert) (hs : HandRefs) : Path → Tm → Option Bool :=
+  if hs.isEmpty then decArithWith (refutesT X.table X.search) else decH hs (refutesT X.table X.search)
+
+theorem decS_sound {X : Cert} {hs : HandRefs} (hh : HandOk hs) : DecSound (decS X hs) := by
+  unfold decS
+  split
+  · exact decArithWith_sound (refutesT_sound X.table X.search)
+  · exact decH_sound hh (refutesT_sound X.table X.search)
+
 /-- The AArch64 checker with same-callee and self calls (`Cert.same`, `Cert.self`), from two entry
     states: the zone 0 (the induction relates whole memories), no entry facts, x30 not a result,
     `selfRet` outside both domains. -/
 def checkS (F : Option Nat) (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word)
-    (X : Cert) : Bool :=
+    (X : Cert) (hs : HandRefs := []) : Bool :=
   X.zone == 0 && X.pre.all (fun f => (roFact f).isSome) && X.outs.all (fun r => r.val != 30) && !DL.mem selfRet &&
     !DR.mem selfRet &&
-    NoCompiler.Rel.Gen.checkWithS (isaS X.same X.self X.pre F) (decArithWith (refutesT X.table X.search))
+    NoCompiler.Rel.Gen.checkWithS (isaS X.same X.self X.pre F) (decS X hs)
       preservedRegs cL DL eL cR DR eR X
 
 /-- `checkS` but the cuts' segments. -/
 def checkSRest (F : Option Nat) (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word)
-    (X : Cert) : Bool :=
+    (X : Cert) (hs : HandRefs := []) : Bool :=
   X.zone == 0 && X.pre.all (fun f => (roFact f).isSome) && X.outs.all (fun r => r.val != 30) && !DL.mem selfRet &&
     !DR.mem selfRet && X.entryMemR == 0 &&
     NoCompiler.Rel.Gen.checkWithCRest (isaS X.same X.self X.pre F)
-      (decLem X.lemmas (decArithWith (refutesT X.table X.search))) preservedRegs cL DL cR DR X
+      (decLem X.lemmas (decS X hs)) preservedRegs cL DL cR DR X
       (NoCompiler.Rel.Gen.leftS eL) (NoCompiler.Rel.Gen.rightS eR)
 
 /-- The segment of cut `i` of `checkS` (true past the last cut). -/
-def checkSCut (F : Option Nat) (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (i : Nat) :
-    Bool :=
+def checkSCut (F : Option Nat) (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (i : Nat)
+    (hs : HandRefs := []) : Bool :=
   X.cuts[i]?.all (NoCompiler.Rel.Gen.checkCutC (isaS X.same X.self X.pre F)
-    (decLem X.lemmas (decArithWith (refutesT X.table X.search))) preservedRegs cL DL cR DR X)
+    (decLem X.lemmas (decS X hs)) preservedRegs cL DL cR DR X)
 
 theorem checkSCut_past {F : Option Nat} {cL : Code} {DL : Dom} {cR : Code} {DR : Dom} {X : Cert}
-    {i : Nat} (h : X.cuts.length ≤ i) : checkSCut F cL DL cR DR X i = true := by
+    {i : Nat} {hs : HandRefs} (h : X.cuts.length ≤ i) : checkSCut F cL DL cR DR X i hs = true := by
   simp [checkSCut, List.getElem?_eq_none h]
 
 theorem checkS_parts {F : Option Nat} {cL : Code} {DL : Dom} {eL : Word} {cR : Code} {DR : Dom}
-    {eR : Word} {X : Cert} (h : checkSRest F cL DL eL cR DR eR X = true)
-    (hc : ∀ i, checkSCut F cL DL cR DR X i = true) : checkS F cL DL eL cR DR eR X = true := by
+    {eR : Word} {X : Cert} {hs : HandRefs} (h : checkSRest F cL DL eL cR DR eR X hs = true)
+    (hc : ∀ i, checkSCut F cL DL cR DR X i hs = true) : checkS F cL DL eL cR DR eR X hs = true := by
   unfold checkSRest at h
   unfold checkS NoCompiler.Rel.Gen.checkWithS
   simp only [Bool.and_eq_true] at h ⊢
@@ -303,7 +314,7 @@ theorem callsS {cL cR : Code} {X : Cert} {F : Option Nat} {T : Arm64.State → A
 
 /-- **Soundness with self calls, from two entry states**, for every nesting depth `n`. -/
 theorem checkS_sound_two {F : Option Nat} {cL cR : Code} {DL DR : Dom} {eL eR : Word} {X : Cert}
-    (h : checkS F cL DL eL cR DR eR X = true) {T : Arm64.State → Arm64.State}
+    {hs : HandRefs} (h : checkS F cL DL eL cR DR eR X hs = true) (hh : HandOk hs) {T : Arm64.State → Arm64.State}
     (hT : CallT X.same X.frames T) {ent : Code → Word} {dom : Code → Dom}
     (hentL : ent cL = eL) (hentR : ent cR = eR) (hdomL : dom cL = DL) (hdomR : dom cR = DR)
     (habi : ∀ n, SelfABI (SelfB X.same T X.self X.pre F ent dom n) X.self X.frames) :
@@ -320,7 +331,7 @@ theorem checkS_sound_two {F : Option Nat} {cL cR : Code} {DL DR : Dom} {eL eR : 
   simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff, List.all_eq_true, bne_iff_ne,
     ne_eq, Bool.not_eq_true'] at h
   obtain ⟨⟨⟨⟨⟨hz, hpre⟩, houts⟩, hqL⟩, hqR⟩, hck⟩ := h
-  have hdec := decArithWith_sound (refutesT_sound X.table X.search)
+  have hdec := decS_sound (X := X) hh
   -- the step: from the calls of a depth to the theorem at that depth
   have main : ∀ n, NoCompiler.Rel.Gen.Calls (machS X.same T X.self X.pre F (SelfB X.same T X.self X.pre F ent dom n))
       cL cR 30 31 preservedRegs X.outs X.same X.self X.frames →
@@ -378,10 +389,11 @@ theorem checkS_sound_two {F : Option Nat} {cL cR : Code} {DL DR : Dom} {eL eR : 
     functions whose calls of `X.same` are `T` and whose calls of `X.self` are their own runs nested
     at most `n` deep (`SelfB n`), given the callees' `CallT` and the self calls' `SelfABI`. -/
 theorem checkS_sound {F : Option Nat} {cL cR : Code} {DL DR : Dom} {eL eR : Word} {X : Cert}
-    (h : checkS F cL DL eL cR DR eR X = true) {T : Arm64.State → Arm64.State}
+    {hs : HandRefs} (h : checkS F cL DL eL cR DR eR X hs = true) {T : Arm64.State → Arm64.State}
     (hT : CallT X.same X.frames T) {ent : Code → Word} {dom : Code → Dom}
     (hentL : ent cL = eL) (hentR : ent cR = eR) (hdomL : dom cL = DL) (hdomR : dom cR = DR)
-    (habi : ∀ n, SelfABI (SelfB X.same T X.self X.pre F ent dom n) X.self X.frames) (n : Nat) :
+    (habi : ∀ n, SelfABI (SelfB X.same T X.self X.pre F ent dom n) X.self X.frames) (n : Nat)
+    (hh : HandOk hs := by exact HandOk.nil) :
     PartialEquivS X.same T X.self X.pre F (SelfB X.same T X.self X.pre F ent dom n) cL DL eL cR DR eR (Pre X)
       (obsOf X) := by
   intro s sL sR ⟨hpc, hent, hpreS⟩ hrL hrR
@@ -390,7 +402,7 @@ theorem checkS_sound {F : Option Nat} {cL cR : Code} {DL DR : Dom} {eL eR : Word
     have := hpreS f hf
     rw [roFact_B he _ (NoCompiler.ISA.AArch64.mem s) (fun _ => rfl)] at this
     exact beq_iff_eq.mp this
-  exact final_eq (checkS_sound_two h hT hentL hentR hdomL hdomR habi n s (s.setPC eR) sL sR hpc rfl
+  exact final_eq (checkS_sound_two h hh hT hentL hentR hdomL hdomR habi n s (s.setPC eR) sL sR hpc rfl
     hent.live hent.live (fun _ _ => rfl) rfl hro (e ▸ hent.retL) (e ▸ hent.retR) (e ▸ hent.retAligned)
     hrL hrR)
 

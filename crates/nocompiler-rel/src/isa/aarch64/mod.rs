@@ -381,19 +381,19 @@ fn prove_cert(
         // its own, in parallel, and a rejection names its segment
         let n = cert.matches("{ pcL := ").count();
         let mut parts = format!(
-            "theorem rest_ok : ISA.AArch64.Rel.checkSRest {fr} codeL DL eL codeR DR eR cert = true := by nocompiler_kernel\n\
+            "theorem rest_ok : ISA.AArch64.Rel.checkSRest {fr} codeL DL eL codeR DR eR cert{harg} = true := by nocompiler_kernel\n\
              theorem cuts_len : decide (cert.cuts.length ≤ {n}) = true := by nocompiler_kernel\n"
         );
         let mut arms = String::new();
         for k in 0..n {
             parts += &format!(
-                "theorem cut_ok_{k} : ISA.AArch64.Rel.checkSCut {fr} codeL DL codeR DR cert {k} = true := by nocompiler_kernel\n"
+                "theorem cut_ok_{k} : ISA.AArch64.Rel.checkSCut {fr} codeL DL codeR DR cert {k}{harg} = true := by nocompiler_kernel\n"
             );
             arms += &format!("\n  | {k} => cut_ok_{k}");
         }
         thms += &format!(
             "@[irreducible] def cert : Cert := {cert}\n\n{parts}\
-             theorem rel_ok : ISA.AArch64.Rel.checkS {fr} codeL DL eL codeR DR eR cert = true :=\n  \
+             theorem rel_ok : ISA.AArch64.Rel.checkS {fr} codeL DL eL codeR DR eR cert{harg} = true :=\n  \
              ISA.AArch64.Rel.checkS_parts rest_ok fun i => match i with{arms}\n  \
              | _ + {n} => ISA.AArch64.Rel.checkSCut_past (by have := of_decide_eq_true cuts_len; omega)\n\
              theorem partial_equiv : ∀ {{T : Arm64.State → Arm64.State}} {{ent : Code → Word}} {{dom : Code → Dom}},\n    \
@@ -403,7 +403,7 @@ fn prove_cert(
              ∀ n, ISA.AArch64.Rel.PartialEquivS cert.same T cert.self cert.pre {fr}\n    \
              (ISA.AArch64.Rel.SelfB cert.same T cert.self cert.pre {fr} ent dom n)\n    \
              codeL DL eL codeR DR eR (ISA.AArch64.Rel.Pre cert) (ISA.AArch64.Rel.obsOf cert) :=\n  \
-             fun hT hL hR hdL hdR habi n => ISA.AArch64.Rel.checkS_sound rel_ok hT hL hR hdL hdR habi n\n"
+             fun hT hL hR hdL hdR habi n => ISA.AArch64.Rel.checkS_sound rel_ok hT hL hR hdL hdR habi n{hok}\n"
         );
     } else if !same_addrs(cert).is_empty() {
         // same-callee calls: for every callee transformer `T` of the class `CallT`

@@ -780,9 +780,19 @@ def itePrep (dec : Path → Tm → Option Bool) (P : Path) (c : Tm) : Option (Pa
 /-- Past this many `ite` occurrences in a query, `decArithWith` skips the `ite` preparation. -/
 def iteLimit : Nat := 128
 
+/-- The path a goal is decided under: its disjunctive literals only when all their atoms occur in
+    the goal. An assumption on every path (a frame's disjointness fact per store, `b + k` against
+    sp, `Gen.decCase`) otherwise joins every query on `b` and, through sp, connects the relevant
+    literals of the others; each one doubles the cases of an undecided query (q7_to_q15's Stage 1
+    entry segment took 229 s with them). -/
+def disjFor (P : Path) (c : Tm) : Path :=
+  let as := litAtoms (litOf c)
+  P.filter fun q => !isDisj q || (litAtoms q).all (as.contains ·)
+
 /-- Arithmetic decision: the `ite`s the path decides fixed and those it collapses replaced
     first, then with the case split on shift amounts. -/
-def decArithCore (ref : List (Tm × Bool) → Bool) (P : Path) (c : Tm) : Option Bool :=
+def decArithCore (ref : List (Tm × Bool) → Bool) (P0 : Path) (c : Tm) : Option Bool :=
+  let P := disjFor P0 c
   let plain := fun (P : Path) (c : Tm) =>
     match decArith1 ref P c with
     | some b => some b
@@ -795,13 +805,8 @@ def decArithCore (ref : List (Tm × Bool) → Bool) (P : Path) (c : Tm) : Option
   if ((c :: P.map (·.1)).flatMap itesOf).length > iteLimit then plain P c else
   match itePrep (decArith1 ref) P c with
   -- the path's disjunctive literals kept as they are (an assumption such as a frame's
-  -- disjointness fact, whose prepared form the encoding may no longer read), those whose atoms
-  -- all occur in the goal: a frame fact per store (`b + k` against sp) would otherwise join every
-  -- query on `b`, each doubling the cases of an undecided one (q7_to_q15's entry segment: 229 s,
-  -- 90 s without them)
-  | some (P', c') =>
-    let as := litAtoms (litOf c')
-    plain (P' ++ P.filter (fun q => isDisj q && (litAtoms q).all (as.contains ·))) c'
+  -- disjointness fact, whose prepared form the encoding may no longer read)
+  | some (P', c') => plain (P' ++ P.filter isDisj) c'
   | none => plain P c
 
 /-- A path literal that equates a word term with a constant: `a == k`, or its normal form
@@ -2326,9 +2331,11 @@ theorem decArithCore_sound {ref : List (Tm × Bool) → Bool} (href : RefSound r
     split at h
     · rename_i b0 h0; cases h; exact decArith1_sound href ρ P c _ h0 hP
     · exact decSplit_sound (decArith1_sound href) ρ P c b h hP
-  intro ρ P c b h hP
+  intro ρ P0 c b h hP0
+  have hP : (disjFor P0 c).Holds ρ := fun q hq => hP0 q (List.mem_filter.1 hq).1
   unfold decArithCore at h
   simp only at h
+  generalize disjFor P0 c = P at h hP
   split at h
   · exact hplain ρ P c b h hP
   · split at h

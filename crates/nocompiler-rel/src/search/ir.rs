@@ -324,16 +324,22 @@ fn eval(ir: &IrOp, st: &mut St, ld_: &dyn Fn(LdOp, &P, &P) -> P) -> Option<Optio
                     Op::IntRight => ROp::Srl,
                     _ => ROp::Sra,
                 };
-                if s != 8 {
+                if s != 8 && s != 4 {
                     return None;
                 }
-                let r = nf(&rop(o, &x, &y));
+                // a 32-bit operand: its low word, zero- or (`sra`) sign-extended, the result masked
+                let x = match (s, ir.op) {
+                    (8, _) => x,
+                    (_, Op::IntSRight) => sx(&x, s),
+                    _ => mask(&x, s),
+                };
+                let r = mask(&nf(&rop(o, &x, &y)), osz);
                 let past = if ir.op == Op::IntSRight {
-                    nf(&sh(ShOp::Srai, &x, 63))
+                    mask(&nf(&sh(ShOp::Srai, &x, 63)), osz)
                 } else {
                     lit(0)
                 };
-                return Some(Some(V::W(ite(&nbr(BrOp::Bltu, &y, &lit(64)), &r, &past))));
+                return Some(Some(V::W(ite(&nbr(BrOp::Bltu, &y, &lit(bits)), &r, &past))));
             };
             if ir.op == Op::IntSRight {
                 let n = n.min(bits - 1);
@@ -613,6 +619,31 @@ pub(crate) fn step(
                 let Some(c) = ir.input(1).and_then(|v| st.read(v)) else {
                     return Res::Stuck;
                 };
+                // a skip of the rest of the instruction (an IT-conditional `pop {…, pc}`): the
+                // skip, or the rest of the operations
+                if !last && t == next {
+                    let (c, _) = cond(&c);
+                    let mut a = st.s.clone();
+                    a.pc = Some(next);
+                    let nc = crate::symbolic::term::bnot(&c);
+                    let and =
+                        |d: &P| crate::search::ite(&nc, d, &crate::symbolic::term::blit(false));
+                    let rest = step(lay, &ops[i + 1..], pc, next, &st.s, ra, in_dom, ld_);
+                    return match rest {
+                        Res::Next(b) => Res::Fork(c, a, b),
+                        Res::Fork(d, x, y) => Res::Cases(vec![
+                            (c, a),
+                            (and(&d), x),
+                            (and(&crate::symbolic::term::bnot(&d)), y),
+                        ]),
+                        Res::Cases(bs) => Res::Cases(
+                            std::iter::once((c, a))
+                                .chain(bs.into_iter().map(|(d, x)| (and(&d), x)))
+                                .collect(),
+                        ),
+                        _ => Res::Stuck,
+                    };
+                }
                 if !last || !in_dom(t) {
                     return Res::Stuck;
                 }

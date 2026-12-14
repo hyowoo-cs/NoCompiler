@@ -674,7 +674,7 @@ def step1 (ld : LdOp → Tm → Tm → Tm) (pc : Word) (i : Arm64.Instr) (σ : S
     if simdFpThreeSameOk q u size opc then go (vFp3 σ q u size rm opc rn rd)
     else match vThreeSameAll σ q u size rm opc rn rd with | some σ' => go σ' | none => .stuck
   | .simdTwoRegMisc q u size opc rn rd =>
-    match vTwoMisc σ q u size opc rn rd with | some σ' => go σ' | none => .stuck
+    match vTwoMiscAll σ q u size opc rn rd with | some σ' => go σ' | none => .stuck
   | .simdPermute q size rm opc rn rd =>
     match vPermute σ q size rm opc rn rd with | some σ' => go σ' | none => .stuck
   | .simdExt q rm imm4 rn rd =>

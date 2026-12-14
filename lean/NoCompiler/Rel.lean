@@ -8,6 +8,7 @@ import NoCompiler.Rel.Composition.RegionPair
 import NoCompiler.Rel.Checker.Gen.Check
 import NoCompiler.Rel.Checker.Gen.InferPoints
 import NoCompiler.Rel.Checker.Gen.Sound
+import NoCompiler.Rel.Checker.Gen.Frame
 import NoCompiler.Rel.Checker.Gen.Progress
 import NoCompiler.Rel.Checker.Smt
 import NoCompiler.Rel.Checker.TypeGuided

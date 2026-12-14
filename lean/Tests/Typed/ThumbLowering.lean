@@ -63,6 +63,32 @@ example : moveFlags (.padd16 false false NoCompiler.ISA.Armv7EM.Reg4.r0 NoCompil
 example : moveFlags (.padd16 true false NoCompiler.ISA.Armv7EM.Reg4.r0 NoCompiler.ISA.Armv7EM.Reg4.r0 NoCompiler.ISA.Armv7EM.Reg4.r0) lowHalf =
     some (some (0x579aacf0#32, false, false, true)) := by decide +kernel
 
+-- DSP pack/extend: the lowering against values computed independently
+example : moveFlags (.extend16 true NoCompiler.ISA.Armv7EM.Reg4.r0 NoCompiler.ISA.Armv7EM.Reg4.r0 NoCompiler.ISA.Armv7EM.Reg4.r0 8) lowHalf =
+    some (some (0xab7856ce#32, false, false, true)) := by decide +kernel
+
+example : moveFlags (.extend16 true NoCompiler.ISA.Armv7EM.Reg4.r0 NoCompiler.ISA.Armv7EM.Reg4.pc NoCompiler.ISA.Armv7EM.Reg4.r0 0) lowHalf =
+    some (some (0xffcd0078#32, false, false, true)) := by decide +kernel
+
+example : moveFlags (.pkh true NoCompiler.ISA.Armv7EM.Reg4.r0 NoCompiler.ISA.Armv7EM.Reg4.r0 NoCompiler.ISA.Armv7EM.Reg4.r0 16) lowHalf =
+    some (some (0xabcdabcd#32, false, false, true)) := by decide +kernel
+
+example : moveFlags (.pkh false NoCompiler.ISA.Armv7EM.Reg4.r0 NoCompiler.ISA.Armv7EM.Reg4.r0 NoCompiler.ISA.Armv7EM.Reg4.r0 16) lowHalf =
+    some (some (0x56785678#32, false, false, true)) := by decide +kernel
+
+example : moveFlags (.extendAdd true false NoCompiler.ISA.Armv7EM.Reg4.r0 NoCompiler.ISA.Armv7EM.Reg4.r0 NoCompiler.ISA.Armv7EM.Reg4.r0 0) lowHalf =
+    some (some (0xabcd56f0#32, false, false, true)) := by decide +kernel
+
+-- their decoding (encodings from llvm-mc, cortex-m7)
+example : decodeWide 0xeac3#16 0x4c03#16 = some (.pkh false NoCompiler.ISA.Armv7EM.Reg4.r12 NoCompiler.ISA.Armv7EM.Reg4.r3 NoCompiler.ISA.Armv7EM.Reg4.r3 16) := by decide
+example : decodeWide 0xeac7#16 0x4e25#16 = some (.pkh true NoCompiler.ISA.Armv7EM.Reg4.lr NoCompiler.ISA.Armv7EM.Reg4.r7 NoCompiler.ISA.Armv7EM.Reg4.r5 16) := by decide
+example : decodeWide 0xfa2c#16 0xf796#16 = some (.extend16 true NoCompiler.ISA.Armv7EM.Reg4.r7 NoCompiler.ISA.Armv7EM.Reg4.r12 NoCompiler.ISA.Armv7EM.Reg4.r6 8) := by decide
+example : decodeWide 0xfa2f#16 0xf182#16 = some (.extend16 true NoCompiler.ISA.Armv7EM.Reg4.r1 NoCompiler.ISA.Armv7EM.Reg4.pc NoCompiler.ISA.Armv7EM.Reg4.r2 0) := by decide
+example : decodeWide 0xfa3f#16 0xf182#16 = some (.extend16 false NoCompiler.ISA.Armv7EM.Reg4.r1 NoCompiler.ISA.Armv7EM.Reg4.pc NoCompiler.ISA.Armv7EM.Reg4.r2 0) := by decide
+example : decodeWide 0xfa41#16 0xf082#16 = some (.extendAdd true false NoCompiler.ISA.Armv7EM.Reg4.r0 NoCompiler.ISA.Armv7EM.Reg4.r1 NoCompiler.ISA.Armv7EM.Reg4.r2 0) := by decide
+example : decodeWide 0xfa11#16 0xf082#16 = some (.extendAdd false true NoCompiler.ISA.Armv7EM.Reg4.r0 NoCompiler.ISA.Armv7EM.Reg4.r1 NoCompiler.ISA.Armv7EM.Reg4.r2 0) := by decide
+example : decodeWide 0xfa4f#16 0xf081#16 = some (.extend true false NoCompiler.ISA.Armv7EM.Reg4.r0 NoCompiler.ISA.Armv7EM.Reg4.r1 0 4) := by decide
+
 example : moveFlags (.clz NoCompiler.ISA.Armv7EM.Reg4.r0 NoCompiler.ISA.Armv7EM.Reg4.r0) { entry with itState := 0 } =
     some (some (32#32, false, false, false)) := by decide +kernel
 

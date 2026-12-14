@@ -367,6 +367,24 @@ def extendWord (x : Word32) (signed half : Bool) (rot : Nat) (carry : Bool) : Wo
     | true,  true  => (rotated.extractLsb' 0 16).signExtend 32
   res
 
+/-- The low byte of `x`, sign- or zero-extended to 32 bits. -/
+def extendByte (signed : Bool) (x : Word32) : Word32 :=
+  if signed then (x.setWidth 8).signExtend 32 else (x.setWidth 8).setWidth 32
+
+/-- SXTAB16/UXTAB16 (`n` the addend, 0 for SXTB16/UXTB16): halfword `i` of the result is
+    halfword `i` of `n` plus the extended byte `2i` of `x ror rot` (modulo 2^16). -/
+def extendAdd16Word (n x : Word32) (signed : Bool) (rot : Nat) (carry : Bool) : Word32 :=
+  let r := (shiftC x .ror rot carry).1
+  let lo : Word32 := ((n + extendByte signed r).setWidth 16).setWidth 32
+  let hi : Word32 := (((n >>> 16) + extendByte signed (r >>> 16)).setWidth 16).setWidth 32
+  (hi <<< 16) ||| lo
+
+/-- PKHBT (`tb = false`): bottom halfword of `n`, top halfword of `m lsl amt`; PKHTB
+    (`tb = true`): top halfword of `n`, bottom halfword of `m asr amt`. -/
+def packHalfWord (n m : Word32) (tb : Bool) (amt : Nat) (carry : Bool) : Word32 :=
+  if tb then (n &&& 0xFFFF0000#32) ||| ((shiftC m .asr amt carry).1 &&& 0xFFFF#32)
+  else ((shiftC m .lsl amt carry).1 &&& 0xFFFF0000#32) ||| (n &&& 0xFFFF#32)
+
 def saturateWord (x : Word32) (signed : Bool) (satBits : Nat) (sh : ShiftType) (amt : Nat) (carry : Bool) : Word32 × Bool :=
   let (sv, _) := shiftC x sh amt carry
   if signed then signedSat sv.toInt satBits else unsignedSat sv.toInt satBits
@@ -903,6 +921,19 @@ def exec (prof : Profile) (i : Instr) (s : State) : Option State :=
             let _ := signed -- GE flags omitted in Milestone 1 (SEL unsupported)
             let res := parallelAdd16 (s.reg rn) (s.reg rm) sub
             some (finish (s.setReg rd res))
+        | .extendAdd signed half rd rn rm rot =>
+          if rd == NoCompiler.ISA.Armv7EM.Reg4.pc then none
+          else
+            let res := s.reg rn + extendWord (s.reg rm) signed half rot s.flagC
+            some (finish (s.setReg rd res))
+        | .extend16 signed rd rn rm rot =>
+          if rd == NoCompiler.ISA.Armv7EM.Reg4.pc then none
+          else
+            let n := if rn == NoCompiler.ISA.Armv7EM.Reg4.pc then 0#32 else s.reg rn
+            some (finish (s.setReg rd (extendAdd16Word n (s.reg rm) signed rot s.flagC)))
+        | .pkh tb rd rn rm amt =>
+          if rd == NoCompiler.ISA.Armv7EM.Reg4.pc then none
+          else some (finish (s.setReg rd (packHalfWord (s.reg rn) (s.reg rm) tb amt s.flagC)))
         | .fpUnsupported _ | .sysUnsupported _ _ => none
 
 /-! ## Step relations (`Step` and `HwStep`) -/

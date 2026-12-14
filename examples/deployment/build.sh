@@ -5,7 +5,7 @@
 # examples in examples/equivalence. Symbols are kept (FILE.elf:FUNCTION); the *-stripped.elf copy needs
 # FILE.elf:START:END. The rv64-inplace_* files (inplace_*.s) are in-place replacements for
 # `equiv prove --in-place`: add3 in a 16-byte slot, followed by unchanged code and data; _rodata, _code
-# and _entry change the data, the other code, or the entry outside the slot; a64-inplace_* (a64_inplace_*.s) are the AArch64 ET_EXEC versions, a64-inplace_*.so the ET_DYN ones; a64-placed_l.so (a64_placed_l.s) is the original of the out-of-place
+# and _entry change the data, the other code, or the entry outside the slot; a64-inplace_* (a64_inplace_*.s) are the AArch64 ET_EXEC versions, a64-inplace_*.so the ET_DYN ones; thumb-inplace_* (thumb_inplace_*.s) the Thumb-2 ET_EXEC (ELF32) ones; a64-placed_l.so (a64_placed_l.s) is the original of the out-of-place
 # example, its candidate a64_placed_cand.s. Hashes in
 # SHA256SUMS.
 set -euo pipefail
@@ -27,6 +27,11 @@ ld.lld --build-id=none -z max-page-size=4096 -T layout.ld -e twice "$scratch/inp
 for f in inplace_l inplace_r inplace_rodata; do
     clang --target=aarch64-unknown-elf -march=armv8.2-a -c "a64_$f.s" -o "$scratch/a64_$f.o"
     ld.lld --build-id=none -z max-page-size=4096 -T layout.ld -e add3 "$scratch/a64_$f.o" -o "a64-$f.elf"
+done
+# Thumb-2 (ARMv7E-M, ELF32 EM_ARM) ET_EXEC firmware versions: `--in-place` compares the file images
+for f in inplace_l inplace_r inplace_rodata; do
+    clang --target=thumbv7em-none-eabi -mcpu=cortex-m7 -c "thumb_$f.s" -o "$scratch/thumb_$f.o"
+    ld.lld --build-id=none -z max-page-size=4096 -T layout.ld -e add3 "$scratch/thumb_$f.o" -o "thumb-$f.elf"
 done
 # the same as shared objects (ET_DYN): `--in-place` compares the file images
 for f in inplace_l inplace_r inplace_rodata; do

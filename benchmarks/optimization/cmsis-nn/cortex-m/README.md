@@ -65,3 +65,15 @@ candidate on 4000 random shapes and inputs (odd channel counts, bias or none, pa
 compares every output byte and the returned pointer: equal; a variant with one `ror #8` dropped
 differs. Build: assemble both as thumbv7em objects (symbols `mm_o`, `mm_c`), link with
 `clang --target=armv7a-linux-gnueabihf -mthumb -ffreestanding -nostdlib -static -fuse-ld=lld`.
+
+## arm_depthwise_conv_3x3_s8 (exploration; no worthwhile candidate yet)
+
+clang already folds the byte rotations here (`sxtab16 …, ror #8`). The loops reload loop-invariant
+stack values (the packed input offset `[sp, #288]` up to 5 times per iteration of the interior
+three-tap loop at 0x8004538), but every register is live there. `candidates/depthwise_conv_3x3_s8.s`
+(the original reassembled byte for byte, 3140 bytes, plus one change) hoists the offset into r10
+in the one-tap loop at 0x8004630, where r10 is free: 19 → 18 instructions, mca 16 → 15 cycles per
+iteration. That loop only runs for inputs one column wide (left tap padded and right tap past the
+edge), so the gain is negligible. `test/diff_dw3x3.c` (qemu-arm, 3000 random shapes including width
+and height 1, with and without bias): equal; two broken variants of the loop differ (shapes of
+width 3 and more never reach it). Worth doing: a re-allocation of the three-tap loop's registers.

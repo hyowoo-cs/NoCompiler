@@ -9,7 +9,8 @@ usage: idcert.py LIB START SIZE [--skip LO:HI] [--line 'TEXT' ...] [--cut-line '
   --cut-line     a line added to every cut (e.g. a constant vector half: 'L v6.d0 = 0x1000000018')
   --split H:J,…  at the cut at H, vector registers J bound to separate variables on each side (lJa/lJb,
                  rJa/rJb) instead of a shared one: the patch keeps their values only up to a relation
-  --fact H:TEXT  a fact at the cut at H (over those variables, e.g. equal lane sums)"""
+  --fact H:TEXT  a fact at the cut at H (over those variables, e.g. equal lane sums)
+  --frame F      sp at every cut is the entry sp minus F (the prologue's frame), not a variable"""
 import argparse, re, subprocess
 
 ap = argparse.ArgumentParser()
@@ -20,6 +21,7 @@ ap.add_argument("--cut-line", action="append", default=[])
 ap.add_argument("--no-vec", action="append", default=[], help="vector register not bound (e.g. 6, stated by --cut-line)")
 ap.add_argument("--split", action="append", default=[])
 ap.add_argument("--fact", action="append", default=[])
+ap.add_argument("--frame", type=lambda x: int(x, 0))
 a = ap.parse_args()
 split = {}
 for x in a.split:
@@ -96,7 +98,7 @@ for l in a.line: print(l)
 nov = {int(x) for x in a.no_vec}
 for h in heads:
     print(f"\ncut L {h:#x} R {h:#x}")
-    gs = sorted(r for r in live[h] if r <= 31)
+    gs = sorted(r for r in live[h] if r <= 31 and not (r == 31 and a.frame is not None))
     vs = sorted(r - 32 for r in live[h] if r >= 32 and r - 32 not in nov)
     sp_ = split.get(h, set())
     names = [f"r{r}" for r in gs] + [f"{p}{j}{c}" for j in vs for p in (("l", "r") if j in sp_ else ("q",))
@@ -110,6 +112,8 @@ for h in heads:
             l, r = (f"l{j}{c}", f"r{j}{c}") if j in sp_ else (f"q{j}{c}", f"q{j}{c}")
             print(f"  L v{j}.d{k} = {l}\n  R v{j}.d{k} = {r}")
     for t in facts.get(h, []): print(f"  fact {t}")
+    if a.frame is not None:
+        print(f"  L sp = sp - {a.frame}\n  R sp = sp - {a.frame}")
     free = [f"x{r}" for r in range(31) if r not in gs]
     if free: print("  L free " + " ".join(free) + "\n  R free " + " ".join(free))
     for l in a.cut_line: print("  " + l)

@@ -44,8 +44,8 @@ requantization); what is left is in how it builds vectors.
 
 | Function | Change | qemu insns (person_detection) | llvm-mca a78ae (per inner iteration) | Differential | Proof |
 | --- | --- | --- | --- | --- | --- |
-| `arm_depthwise_conv_3x3_s8` | the three taps of a kernel row: `ldr s` of 4 input and 4 kernel bytes, `saddw` of the input offset, `sshll` + `mla` (16 → 7 insns per tap; the zero-padding test hoisted to one `tbnz`) | 9.81M → 5.87M (−40%); whole test 29.09M → 25.16M | 48.1 → 9.1 cycles, 59 → 26 insns (RThroughput 30 → 9) | `harness/dwdiff.c`: 5,283 random cases, 0 differ | pending (`certs/dw3x3_taps.rel`) |
-| `arm_nn_mat_mult_nt_t_s8` | 16-column loop: the 8 products of a 2×2 block folded pairwise (`sadalp`) into the 4 accumulators the preheader seeds, instead of `saddw`/`saddw2` into 16 (31 → 24 insns per iteration). The other 12 keep their start values, so the unchanged epilogue's add tree and `addv` give the same sums | 15.65M → 14.24M (−9%) | 12.1 → 8.1 cycles (RThroughput 12 → 8) | `harness/mmdiff.c`: 6,000 random cases, 0 differ | pending (`certs/matmul_nt_t_sadalp.rel`: lane sums equal at the loop head) |
+| `arm_depthwise_conv_3x3_s8` | the three taps of a kernel row: `ldr s` of 4 input and 4 kernel bytes, `saddw` of the input offset, `sshll` + `mla` (16 → 7 insns per tap; the zero-padding test hoisted to one `tbnz`) | 9.81M → 5.87M (−40%); whole test 29.09M → 25.16M | 48.1 → 9.1 cycles, 59 → 26 insns (RThroughput 30 → 9) | `harness/dwdiff.c`: 5,283 random cases, 0 differ | blocked (below; `certs/dw3x3_taps.rel`) |
+| `arm_nn_mat_mult_nt_t_s8` | 16-column loop: the 8 products of a 2×2 block folded pairwise (`sadalp`) into the 4 accumulators the preheader seeds, instead of `saddw`/`saddw2` into 16 (31 → 24 insns per iteration). The other 12 keep their start values, so the unchanged epilogue's add tree and `addv` give the same sums | 15.65M → 14.24M (−9%) | 12.1 → 8.1 cycles (RThroughput 12 → 8) | `harness/mmdiff.c`: 6,000 random cases, 0 differ | blocked (below; `certs/matmul_nt_t_sadalp.rel`: lane sums equal at the loop head) |
 
 Both patched libraries pass person_detection_test (scores unchanged) and micro_speech_test. Each harness was also
 run against a deliberately broken patch, and it flagged it (149 of 500 and 193 of 262 cases differ).
@@ -53,3 +53,22 @@ run against a deliberately broken patch, and it flagged it (149 of 500 and 193 o
 Patched libraries (from `scripts/patch.py`, in place): `libcmsis-nn.dw3x3.so`
 `dc6f60bd739554006ffdbbd016c95fd93a03641647587e4f8fd0fba763ff60d4`, `libcmsis-nn.mm.so`
 `bcbcdc09514257a29667e5b09a5979358645ef5fad662a444da7d8ed22166eb0`.
+
+## Proof status: blocked on frame separation
+
+Neither in-place proof is done yet. The certificates are identity certificates from `scripts/idcert.py`:
+
+- a cut at every loop head, binding the live general registers and the live vector halves;
+- the return address saved at `sp − 88` / `sp − 96` as a frame slot;
+- for mat_mult, the 16 accumulators bound separately on each side, with one fact per 2×2 group that their
+  32-bit lane sums are equal.
+
+Both functions save `x30` in the prologue. Between the loop cuts and the `ret`, they store output bytes
+through pointers derived from the arguments (`strb w14, [x3]`). The checker (Lean and its Rust port) treats a
+jump as a return only when its target is the entry `x30`. So the reload of `x30` must pass those stores, which
+needs the output pointer separated from the callee's fresh frame. That holds under the AArch64 ABI, but the
+checker has no way to state it short of per-cut bounds invariants on the output pointer.
+
+The fix proposed is a precondition that the callee's frame `[sp₀ − F, sp₀)` is its own. The Rust exploration
+port can assume it (`REL_FRAME_PRIVATE=F`) to check the rest of a certificate, but there is no Lean
+counterpart yet.

@@ -14,6 +14,7 @@ frame 20
 cut L 0x801a440 R 0x801a438
   vars a k p q o
   L sp = sp - 20
+  slot L sp - 4 4 = r14
   L r0 = a
   L r1 = 0xffffffff & (r1 + 2*a - 2*r0 - 8)
   L r4 = k
@@ -22,6 +23,7 @@ cut L 0x801a440 R 0x801a438
   L r12 = o
   L free r6 r7
   R sp = sp - 20
+  slot R sp - 4 4 = r14
   R r0 = a
   R r1 = 0xffffffff & (r1 + 2*a - 2*r0 - 8)
   R r4 = k - 1

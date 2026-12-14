@@ -9,6 +9,7 @@ frame 88
 cut L 0x8010724 R 0x8010724
   vars v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v14
   L sp = sp - 88
+  slot L sp - 4 4 = r14
   L r0 = v0
   L r1 = v1
   L r2 = v2
@@ -24,6 +25,7 @@ cut L 0x8010724 R 0x8010724
   L r12 = v12
   L r14 = v14
   R sp = sp - 88
+  slot R sp - 4 4 = r14
   R r0 = v0
   R r1 = v1
   R r2 = v2
@@ -41,6 +43,7 @@ cut L 0x8010724 R 0x8010724
 cut L 0x8010770 R 0x8010770
   vars v0 v1 v2 v8 v9 v10 v11 v12 v14
   L sp = sp - 88
+  slot L sp - 4 4 = r14
   L r0 = v0
   L r1 = v1
   L r2 = v2
@@ -52,6 +55,7 @@ cut L 0x8010770 R 0x8010770
   L r14 = v14
   L free r3 r4 r5 r6 r7
   R sp = sp - 88
+  slot R sp - 4 4 = r14
   R r0 = v0
   R r1 = v1
   R r2 = v2
@@ -65,6 +69,7 @@ cut L 0x8010770 R 0x8010770
 cut L 0x8010888 R 0x8010880
   vars v0 v1 v7 v8 v9 v10 v11 v12 v14
   L sp = sp - 88
+  slot L sp - 4 4 = r14
   L r0 = v0
   L r1 = v1
   L r7 = v7
@@ -76,6 +81,7 @@ cut L 0x8010888 R 0x8010880
   L r14 = v14
   L free r2 r3 r4 r5 r6
   R sp = sp - 88
+  slot R sp - 4 4 = r14
   R r0 = v0
   R r1 = v1
   R r7 = v7
@@ -91,6 +97,7 @@ cut L 0x8010888 R 0x8010880
 cut L 0x80105f0 R 0x80105f0
   vars v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v14
   L sp = sp - 88
+  slot L sp - 4 4 = r14
   L r0 = v0
   L r1 = v1
   L r2 = v2
@@ -106,6 +113,7 @@ cut L 0x80105f0 R 0x80105f0
   L r12 = v12
   L r14 = v14
   R sp = sp - 88
+  slot R sp - 4 4 = r14
   R r0 = v0
   R r1 = v1
   R r2 = v2
@@ -123,6 +131,7 @@ cut L 0x80105f0 R 0x80105f0
 cut L 0x801064c R 0x801064c
   vars v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v14
   L sp = sp - 88
+  slot L sp - 4 4 = r14
   L r0 = v0
   L r1 = v1
   L r2 = v2
@@ -138,6 +147,7 @@ cut L 0x801064c R 0x801064c
   L r12 = v12
   L r14 = v14
   R sp = sp - 88
+  slot R sp - 4 4 = r14
   R r0 = v0
   R r1 = v1
   R r2 = v2
@@ -155,6 +165,7 @@ cut L 0x801064c R 0x801064c
 cut L 0x80106aa R 0x80106aa
   vars v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v14
   L sp = sp - 88
+  slot L sp - 4 4 = r14
   L r0 = v0
   L r1 = v1
   L r2 = v2
@@ -170,6 +181,7 @@ cut L 0x80106aa R 0x80106aa
   L r12 = v12
   L r14 = v14
   R sp = sp - 88
+  slot R sp - 4 4 = r14
   R r0 = v0
   R r1 = v1
   R r2 = v2
@@ -187,6 +199,7 @@ cut L 0x80106aa R 0x80106aa
 cut L 0x8010704 R 0x8010704
   vars v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v14
   L sp = sp - 88
+  slot L sp - 4 4 = r14
   L r0 = v0
   L r1 = v1
   L r2 = v2
@@ -202,6 +215,7 @@ cut L 0x8010704 R 0x8010704
   L r12 = v12
   L r14 = v14
   R sp = sp - 88
+  slot R sp - 4 4 = r14
   R r0 = v0
   R r1 = v1
   R r2 = v2
@@ -220,6 +234,7 @@ cut L 0x8010704 R 0x8010704
 cut L 0x8010934 R 0x8010928
   vars v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v14
   L sp = sp - 88
+  slot L sp - 4 4 = r14
   L r0 = v0
   L r1 = v1
   L r2 = v2
@@ -235,6 +250,7 @@ cut L 0x8010934 R 0x8010928
   L r12 = v12
   L r14 = v14
   R sp = sp - 88
+  slot R sp - 4 4 = r14
   R r0 = v0
   R r1 = v1
   R r2 = v2
@@ -252,6 +268,7 @@ cut L 0x8010934 R 0x8010928
 cut L 0x80109a6 R 0x801099a
   vars v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v14
   L sp = sp - 88
+  slot L sp - 4 4 = r14
   L r0 = v0
   L r1 = v1
   L r2 = v2
@@ -267,6 +284,7 @@ cut L 0x80109a6 R 0x801099a
   L r12 = v12
   L r14 = v14
   R sp = sp - 88
+  slot R sp - 4 4 = r14
   R r0 = v0
   R r1 = v1
   R r2 = v2
@@ -286,6 +304,7 @@ cut L 0x80109a6 R 0x801099a
 cut L 0x801058a R 0x801058a
   vars v0 v1 v2 v3 v4 v6 v7 v8 v9 v10 v11 v12 v14
   L sp = sp - 88
+  slot L sp - 4 4 = r14
   L r0 = v0
   L r1 = v1
   L r2 = v2
@@ -301,6 +320,7 @@ cut L 0x801058a R 0x801058a
   L r14 = v14
   L free r5
   R sp = sp - 88
+  slot R sp - 4 4 = r14
   R r0 = v0
   R r1 = v1
   R r2 = v2

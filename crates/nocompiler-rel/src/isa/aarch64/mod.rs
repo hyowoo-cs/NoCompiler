@@ -870,6 +870,10 @@ pub fn general(
             !self_addrs(&gv).is_empty(),
             std::sync::atomic::Ordering::Relaxed,
         );
+        OBS_SELF.store(
+            !self_addrs(&gv).is_empty(),
+            std::sync::atomic::Ordering::Relaxed,
+        );
         OBS_PLAIN.store(
             self_addrs(&gv).is_empty() && same_addrs(&gv).is_empty() && frame.is_none(),
             std::sync::atomic::Ordering::Relaxed,
@@ -902,8 +906,8 @@ pub fn general(
             // first failing segment)
             "false".to_string()
         } else if !self_addrs(&gv).is_empty() {
-            // self calls: `checkS` (with the private frame, if any)
-            format!("ISA.AArch64.Rel.checkS {fr} codeL DL eL codeR DR eR X0")
+            // self calls: `checkS`'s parts (`checkS_parts`), each segment timed (`selfObs`)
+            "selfOk".to_string()
         } else if !same_addrs(&gv).is_empty() {
             "ISA.AArch64.Rel.checkC codeL DL eL codeR DR eR X0".to_string()
         } else if observed(o, l, r, &blocks) {
@@ -925,13 +929,32 @@ pub fn general(
         } else {
             "ISA.AArch64.Rel.checkB codeL DL eL codeR DR eR X0 blocks".to_string()
         };
-        let observe = if observed(o, l, r, &blocks) && !stage1_nocheck(o) {
+        let observe = if !self_addrs(&gv).is_empty() && !stage1_nocheck(o) {
+            // one compiled pass over `checkS`'s parts: the rest, then each cut's segment with its
+            // verdict and time (`REL seg I PC OK MS`); no explanation pass
+            format!(
+                "let t0 ← IO.monoNanosNow
+  let restOk ← IO.lazyPure fun _ => ISA.AArch64.Rel.checkSRest {fr} codeL DL eL codeR DR eR X0
+  let t1 ← IO.monoNanosNow
+  IO.println s!\"REL seg rest - {{restOk}} {{(t1 - t0) / 1000000}}\"
+  let mut selfOk := restOk
+  for i in List.range X0.cuts.length do
+    let s0 ← IO.monoNanosNow
+    let b ← IO.lazyPure fun _ => ISA.AArch64.Rel.checkSCut {fr} codeL DL codeR DR X0 i
+    let s1 ← IO.monoNanosNow
+    let pc := (X0.cuts[i]?.map (·.pcL)).getD 0
+    IO.println s!\"REL seg {{i}} {{pc.toNat}} {{b}} {{(s1 - s0) / 1000000}}\"
+    selfOk := selfOk && b
+  let why0 : Option NoCompiler.Rel.Gen.Fail := none"
+            )
+        } else if observed(o, l, r, &blocks) && !stage1_nocheck(o) {
             "let S ← NoCompiler.Rel.Gen.Obs.Stats.new
   let t0 ← IO.monoNanosNow
   let (segs, why0) ← NoCompiler.Rel.Gen.Obs.checkStatsR ISA.AArch64.Rel.isa (NoCompiler.Rel.Gen.Obs.statDec S (NoCompiler.ISA.RV64.Rel.logDec log (decH hand (NoCompiler.Rel.Gen.Obs.statRef S (refutesT X0.table X0.search))))) S ISA.AArch64.Rel.keep codeL DL eL codeR DR eR X0
   NoCompiler.Rel.Gen.Obs.report S segs why0 ((← IO.monoNanosNow) - t0)"
+                .to_string()
         } else {
-            "let why0 : Option NoCompiler.Rel.Gen.Fail := none"
+            "let why0 : Option NoCompiler.Rel.Gen.Fail := none".to_string()
         };
         format!(
             "let X0 : Cert := {gv}\n  let X0 := ({prepare}) X0\n  \
@@ -1154,7 +1177,8 @@ end RelCheck
             },
             // the full re-exploration of the reasons (`explain`): only without the first
             // failure as data, or on request (`REL_EXPLAIN_FULL=1`)
-            explain = !(observed(o, l, r, &blocks) && o.cert.is_some())
+            explain = !(observed(o, l, r, &blocks) && o.cert.is_some()
+                || o.cert.is_some() && OBS_SELF.load(std::sync::atomic::Ordering::Relaxed))
                 || std::env::var_os("REL_EXPLAIN_FULL").is_some(),
             paths = if typed(l, r) {
                 "IO.println s!\"REL paths {ISA.AArch64.Rel.pathCountU X codeL DL eL codeR DR eR}\"\n  \
@@ -1445,6 +1469,9 @@ fn observed(o: &Opts, l: &Side, r: &Side, blocks: &[String]) -> bool {
 /// The given certificate is checked by the plain `checkWith` (no same-callee or self calls, no
 /// private frame), which `Obs.checkStatsR` observes.
 static OBS_PLAIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// The given certificate has self calls: Stage 1 times its parts (`REL seg`) instead of explaining.
+static OBS_SELF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// `REL_STAGE1_NOCHECK=1` with a given certificate in native mode: stage 1 does not check it.
 fn stage1_nocheck(o: &Opts) -> bool {

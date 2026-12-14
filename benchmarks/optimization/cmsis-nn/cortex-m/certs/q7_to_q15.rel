@@ -35,3 +35,22 @@ cut L 0x801a440 R 0x801a438
   R free r6 r7
   fact 2 <=u k
   fact k <=u 536870912
+# the remainder tail (block_size % 4 bytes), reached from the entry and from the loop: one segment
+cut L 0x801a472 R 0x801a464
+  vars s d n o
+  fact sp <=u 4294967295
+  fact 20 <=u sp
+  L sp = sp - 20
+  slot L 0xffffffff & (sp - 4) 4 = r14
+  L r0 = s
+  L r1 = d
+  L r2 = n
+  L r3 = o
+  L free r4 r5 r6 r7 r12 r14
+  R sp = sp - 20
+  slot R 0xffffffff & (sp - 4) 4 = r14
+  R r0 = s
+  R r1 = d
+  R r2 = n
+  R r3 = o
+  R free r4 r5 r6 r7 r12 r14

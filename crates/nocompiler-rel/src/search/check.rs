@@ -895,6 +895,7 @@ impl Pair<'_> {
 
     /// The first failing pair of path ends, in words (for reports).
     pub fn explain(&self, dec: &Dec, x: &Cert) -> Option<String> {
+        let mut firsts: Vec<String> = Vec::new();
         for (sl, sr, p, i) in self.starts(x) {
             let nm = if i == usize::MAX {
                 "entry".to_string()
@@ -904,11 +905,16 @@ impl Pair<'_> {
                     .get(i)
                     .map_or(format!("cut {i}"), |c| format!("cut {:#x}", c.pc_l))
             };
+            // `REL_EXPLAIN_ALL`: every segment's first failure (on stderr), not only the first one
             if let Some(w) = self.explain_from(dec, x, &nm, &sl, &sr, &p) {
-                return Some(w);
+                if std::env::var_os("REL_EXPLAIN_ALL").is_none() {
+                    return Some(w);
+                }
+                eprintln!("rust explain segment: {w}");
+                firsts.push(w);
             }
         }
-        None
+        firsts.into_iter().next()
     }
 
     /// The first failing pair of path ends of the segment from `sl`, `sr`, in words.

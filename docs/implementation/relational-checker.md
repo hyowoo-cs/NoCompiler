@@ -683,8 +683,17 @@ Untrusted, for reporting only: nothing here feeds a proof (Stage 2 checks the ce
   with a decider wrapper counting and timing every decision, the refutation tier (table, search)
   apart, the undecided ones, and the slowest ten with their paths: `stage1_stats` in the report.
 
-With a given certificate on an untyped AArch64 pair in native mode, Stage 1 runs `checkStatsR`
-once and prints both. `explain` (the re-exploration that names every failing register) runs only
+With a given certificate in native mode, Stage 1 runs this traversal once and prints both:
+AArch64 (untyped, no reorder blocks) and Thumb-2 with `checkStatsR`, RV64 with `checkStatsZ`
+(`checkWithZoneChecks`: the zone's right entry, the unary facts at cuts). A cut whose address is not
+an instruction of its side (a mistyped address, a label read as a number, a function whose
+`.size` is missing) is a `cert-error` before Stage 1, with the side's extent: the explorer would
+otherwise never meet the cut and unroll the loop to its fuel.
+
+With `REL_CERT_EXPLAIN=1` the Rust port's explain runs too, and its decider reports in the same
+schema (`rust_explain.decider`: decisions, refutations, Presburger, memo hits, the slowest ten
+queries); `divergence` names what differs when it and Lean's Stage 1 disagree (the verdict, or the
+first failing segment). `explain` (the re-exploration that names every failing register) runs only
 with `REL_EXPLAIN_FULL=1`. Example: `examples/equivalence/a64/obs_sum.rel` is rejected with its
 reason (cut, register x2, `s + ld(…)` vs `s − ld(…)`) in about 3 s.
 

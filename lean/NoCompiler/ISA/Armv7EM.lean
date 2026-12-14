@@ -31,6 +31,7 @@ import NoCompiler.ISA.Armv7EM.Typed.Checker.Soundness.Transfer
 import NoCompiler.ISA.Armv7EM.Typed.Sem
 import NoCompiler.ISA.Armv7EM.Typed.Api
 import NoCompiler.ISA.Armv7EM.Rel.Hand
+import NoCompiler.ISA.Armv7EM.Rel.Frame
 import NoCompiler.ISA.Armv7EM.Rel.Replacement.MultiRegion
 import NoCompiler.ISA.Armv7EM.Typed.Assuming
 

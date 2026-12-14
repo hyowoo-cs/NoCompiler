@@ -368,6 +368,9 @@ fn lookup(p: &[(P, bool)], c: &P) -> Option<bool> {
 /// A decision's key: the path (by term) and the goal.
 pub(crate) type DecKey = (Vec<(usize, bool)>, usize);
 
+/// A refutation query's microseconds, result and literals.
+pub(crate) type SlowQuery = (u128, bool, Vec<(P, bool)>);
+
 /// `decInfer` with `REL_SMT`.
 #[derive(Default)]
 pub(crate) struct Dec {
@@ -382,6 +385,8 @@ pub(crate) struct Dec {
     pub(crate) memo1: RefCell<HashMap<DecKey, Option<bool>>>,
     /// Lean `decBytes` on top (the checker with reorder blocks).
     pub(crate) bytes: Cell<bool>,
+    /// the slowest refutation queries: microseconds, result, literals (`REL_SEARCH_SLOW` folded in)
+    pub(crate) slow: RefCell<Vec<SlowQuery>>,
 }
 
 impl Dec {
@@ -440,6 +445,15 @@ impl Dec {
                 self.pres_hits.get(),
                 self.hits.get()
             );
+        }
+        {
+            let us = t0.elapsed().as_micros();
+            let mut sl = self.slow.borrow_mut();
+            if sl.len() < 10 || sl.last().is_some_and(|e| e.0 < us) {
+                sl.push((us, b, lits.to_vec()));
+                sl.sort_by_key(|e| std::cmp::Reverse(e.0));
+                sl.truncate(10);
+            }
         }
         if let Some(d) = std::env::var_os("REL_SEARCH_SLOW") {
             let ms = t0.elapsed().as_millis();
@@ -667,6 +681,54 @@ pub(crate) fn ported_search<I: Isa>(
     out.cert
 }
 
+/// The cuts of a given certificate (its Lean text) whose address is not an instruction of its
+/// side: such a cut is never reached, and the exploration runs to its fuel (a fast reason for
+/// what is otherwise a long Stage 1). Empty when the text does not parse or a cut is `retL`.
+/// A side's instructions, in words: `N instructions in [a, b]`.
+fn extent(pcs: &[u64]) -> String {
+    match (pcs.iter().min(), pcs.iter().max()) {
+        (Some(a), Some(b)) => format!("{} instructions in [{a:#x}, {b:#x}]", pcs.len()),
+        _ => "no instructions".into(),
+    }
+}
+
+pub(crate) fn misplaced_cuts<I: Isa>(
+    new: fn(&Func) -> Result<I, String>,
+    l: &Func,
+    r: &Func,
+    text: &str,
+) -> Vec<String> {
+    if text.contains("retL := true") {
+        return vec![];
+    }
+    let (Ok(sl), Ok(sr), Ok(x)) = (
+        new(l),
+        new(r),
+        crate::certificate::search_cert_of_lean(text),
+    ) else {
+        return vec![];
+    };
+    let mut out = vec![];
+    for c in &x.cuts {
+        if !sl.in_dom(c.pc_l) {
+            out.push(format!(
+                "cut at {:#x}: not an instruction of the left side ({})",
+                c.pc_l,
+                extent(&sl.pcs())
+            ));
+        }
+        if !sr.in_dom(c.pc_r) {
+            out.push(format!(
+                "cut at {:#x} (right {:#x}): not an instruction of the right side ({})",
+                c.pc_l,
+                c.pc_r,
+                extent(&sr.pcs())
+            ));
+        }
+    }
+    out
+}
+
 /// `REL_CERT_EXPLAIN`: the port's own check of a given certificate (its Lean text) with Rust's
 /// decisions, and the first failing pair of path ends (diagnosis only; Lean's check decides).
 pub(crate) fn explain_given<I: Isa>(
@@ -722,7 +784,40 @@ pub(crate) fn explain_given<I: Isa>(
     json!({
         "accepts": ok,
         "why": why,
+        // the first failure's segment (`entry`, `cut 0x…`) and reason, as Lean's `first_failure`
+        "first_failure": why.as_deref().map(|w| {
+            let (seg, what) = w.split_once(": ").unwrap_or(("", w));
+            json!({"seg": seg, "what": what})
+        }),
         "smt_queries": dec.queries.get(),
         "seconds": (start.elapsed().as_secs_f64() * 100.0).round() / 100.0,
+        "decider": dec.json(),
     })
+}
+
+impl Dec {
+    /// The decider's numbers in the schema of Lean's `Obs.Stats` (`stage1_stats.decider`).
+    pub(crate) fn json(&self) -> Value {
+        let slow: Vec<Value> = self
+            .slow
+            .borrow()
+            .iter()
+            .map(|(us, b, lits)| {
+                let path: Vec<Value> = lits
+                    .iter()
+                    .map(|(t, v)| json!({"c": tm_lean(t), "v": v}))
+                    .collect();
+                json!({"ns": us * 1000, "result": b, "path_len": lits.len(), "path": path})
+            })
+            .collect();
+        json!({
+            "decisions": self.decs.get(),
+            "refute_calls": self.queries.get(),
+            "refute_ns": self.ref_us.get() * 1000,
+            "presburger_ns": self.pres_us.get() * 1000,
+            "presburger_refuted": self.pres_hits.get(),
+            "memo_hits": self.hits.get(),
+            "slowest": slow,
+        })
+    }
 }

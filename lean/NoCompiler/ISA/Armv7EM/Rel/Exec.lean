@@ -807,6 +807,7 @@ def outsideSym (prof : Profile) (ld : LdOp → Tm → Tm → Tm) (p nextPc : Wor
   | .tstImm .. | .cmpImm .. | .cmnImm ..
   | .tstReg .. | .cmpReg .. | .cmnReg ..
   | .bfc .. | .bfi .. | .extend .. | .div .. | .rev .. | .smulxy .. | .smlaxy .. | .smuad .. | .smlad .. | .padd16 .. | .bl .. | .blx ..
+  | .extendAdd .. | .extend16 .. | .pkh ..
   | .umull .. | .smull .. | .umlal .. | .smlal .. | .smlalxy .. | .smlald .. =>
     fullViaLowering prof ld i σ
   | .shiftReg .. | .adcReg .. | .sbcReg .. | .bfx .. | .clz .. | .sat .. | .qaddsub .. => nestedViaLowering prof ld i σ
@@ -823,6 +824,7 @@ def itLowered (i : Instr) : Bool :=
   | .nop .. | .adr .. | .tstImm .. | .cmpImm .. | .cmnImm ..
   | .tstReg .. | .cmpReg .. | .cmnReg ..
   | .bfc .. | .bfi .. | .extend .. | .div .. | .rev .. | .smulxy .. | .smlaxy .. | .smuad .. | .smlad .. | .padd16 .. | .bl .. | .blx ..
+  | .extendAdd .. | .extend16 .. | .pkh ..
   | .umull .. | .smull .. | .umlal .. | .smlal .. | .smlalxy .. | .smlald .. => true
   | _ => plainData i
 

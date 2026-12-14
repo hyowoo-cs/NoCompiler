@@ -580,8 +580,12 @@ fn two_reg_misc(w: u32, addr: Addr) -> Option<Insn> {
         (0b00000, 0) => ("rev64", false),
         (0b00000, 1) => ("rev32", false),
         (0b00001, 0) => ("rev16", false),
+        (0b00010, 0) => ("saddlp", false),
+        (0b00010, 1) => ("uaddlp", false),
         (0b00100, 0) => ("cls", false),
         (0b00100, 1) => ("clz", false),
+        (0b00110, 0) => ("sadalp", false),
+        (0b00110, 1) => ("uadalp", false),
         (0b00101, 0) => ("cnt", false),
         // objdump spells the bitwise NOT `mvn`, as the manual's alias does.
         (0b00101, 1) => ("mvn", false),
@@ -615,6 +619,12 @@ fn two_reg_misc(w: u32, addr: Addr) -> Option<Insn> {
         mnem
     };
     let mut i = ins(addr, mnem);
+    // The pairwise long adds write half as many lanes of twice the size.
+    if matches!(mnem, "saddlp" | "uaddlp" | "sadalp" | "uadalp") {
+        i.push(v(rd, lanes(size + 1, q)?));
+        i.push(v(rn, l));
+        return Some(i);
+    }
     i.push(v(rd, l));
     // The narrowing moves read the next arrangement up.
     if narrowing {

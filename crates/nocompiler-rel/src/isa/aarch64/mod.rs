@@ -140,7 +140,7 @@ fn code_def(name: &str, s: &Side) -> String {
 
 fn header(l: &Side, r: &Side) -> String {
     let mut h = String::from(
-        "import NoCompiler.ISA.AArch64.Rel.Infer\nimport NoCompiler.ISA.AArch64.Rel.Hand\nimport NoCompiler.ISA.AArch64.Rel.SigPre\nimport NoCompiler.ISA.AArch64.Rel.DagRun\nimport NoCompiler.ISA.AArch64.Typed.Checker.Soundness\nimport NoCompiler.Tactic\n",
+        "import NoCompiler.ISA.AArch64.Rel.Infer\nimport NoCompiler.ISA.AArch64.Rel.Hand\nimport NoCompiler.ISA.AArch64.Rel.Frame\nimport NoCompiler.ISA.AArch64.Rel.SigPre\nimport NoCompiler.ISA.AArch64.Rel.DagRun\nimport NoCompiler.ISA.AArch64.Typed.Checker.Soundness\nimport NoCompiler.Tactic\n",
     );
     h += "set_option maxRecDepth 200000\nset_option maxHeartbeats 0\n";
     if typed(l, r) {
@@ -170,6 +170,7 @@ fn prove_cert(
     uni: bool,
     head: &str,
     hand: bool,
+    frame: Option<u64>,
     tmp: &Path,
     res: &mut Map<String, Value>,
 ) -> Result<u8, String> {
@@ -188,7 +189,22 @@ fn prove_cert(
     };
     // with unary facts at the cuts (typed leaf pairs): `checkU`, whose entry condition `PreU`
     // the typed checkers discharge (`equiv_of_sigU`)
-    let (chk, chk_v, pre_t, snd, snd_v) = if uni {
+    // a private frame (`frame F`): `checkF` / `checkHF`, the theorem `PartialEquivF F`
+    let (chk_f, snd_f, equiv);
+    let (chk, chk_v, pre_t, snd, snd_v) = if let Some(f) = frame {
+        (chk_f, snd_f) = if hand {
+            (
+                format!("ISA.AArch64.Rel.checkHF {f}"),
+                "ISA.AArch64.Rel.checkHF_sound",
+            )
+        } else {
+            (
+                format!("ISA.AArch64.Rel.checkF {f}"),
+                "ISA.AArch64.Rel.checkF_sound",
+            )
+        };
+        (chk_f.as_str(), "", "(ISA.AArch64.Rel.Pre cert)", snd_f, "")
+    } else if uni {
         (
             "ISA.AArch64.Rel.checkU",
             "ISA.AArch64.Rel.checkUV",
@@ -212,6 +228,10 @@ fn prove_cert(
             "ISA.AArch64.Rel.check_sound",
             "ISA.AArch64.Rel.checkV_sound",
         )
+    };
+    equiv = match frame {
+        Some(f) => format!("ISA.AArch64.Rel.PartialEquivF {f}"),
+        None => "ISA.AArch64.Rel.PartialEquiv".to_string(),
     };
     if o.kernel {
         let (main, ents) = crate::equivalence::split_table(cert)?;
@@ -238,7 +258,7 @@ fn prove_cert(
         thms += &format!(
             "@[irreducible] def cert : Cert := {cert}\n\n\
              theorem rel_ok : {chk} codeL DL eL codeR DR eR cert{harg} = true := by nocompiler_kernel\n\
-             theorem partial_equiv : ISA.AArch64.Rel.PartialEquiv codeL DL eL codeR DR eR {pre_t}\n    \
+             theorem partial_equiv : {equiv} codeL DL eL codeR DR eR {pre_t}\n    \
              (ISA.AArch64.Rel.obsOf cert) := {snd} rel_ok{hok}\n"
         );
     }
@@ -616,6 +636,9 @@ pub fn general(
     let prepare_once = format!(
         "fun (X : Cert) => {{ X with outs := (X.outs ++ {outs_lean}).eraseDups, pre := (X.pre ++ {pre}).eraseDups, cuts := X.cuts.map fun (C : Cut) => {{ C with facts := ({cut_facts} ++ C.facts).eraseDups }} }}"
     );
+    // `frame F` in a given certificate: the theorem `PartialEquivF F` (`checkF`), its assumption
+    // listed in the report
+    let mut frame: Option<u64> = None;
     let make = if let Some(cf) = &o.cert {
         let text = std::fs::read_to_string(cf)
             .map_err(|e| format!("{cf}: {e}"))?
@@ -649,6 +672,15 @@ pub fn general(
                         );
                         return Ok(2);
                     }
+                    if c.frame.is_some() && (o.kernel || typed(l, r) || !c.reorders.is_empty()) {
+                        res.insert("verdict".into(), json!("cert-error"));
+                        res.insert(
+                            "error".into(),
+                            json!("AArch64: `frame` needs an untyped pair in native mode, no reorder blocks"),
+                        );
+                        return Ok(2);
+                    }
+                    frame = c.frame;
                     blocks = c.reorders;
                     c.cert
                 }
@@ -659,6 +691,22 @@ pub fn general(
                 }
             }
         };
+        // a cut at an address that is not an instruction: never reached (fast `cert-error`)
+        let bad = crate::search::misplaced_cuts(search::A64::new, l, r, &gv);
+        if !bad.is_empty() {
+            res.insert("verdict".into(), json!("cert-error"));
+            res.insert("error".into(), json!(bad.join("; ")));
+            return Ok(2);
+        }
+        search::FRAME.store(frame.unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
+        if let Some(f) = frame {
+            res.insert(
+                "assumptions".into(),
+                json!([format!(
+                    "frame {f}: a str/stp through a base other than sp misses [sp, sp + {f}) (the function's own frame after its prologue)"
+                )]),
+            );
+        }
         if std::env::var_os("REL_CERT_EXPLAIN").is_some() {
             let pre_p = lean_pre_t.clone().unwrap_or_default();
             let e = crate::search::explain_given(search::A64::new, l, r, &gv, &blocks, &pre_p);
@@ -672,14 +720,36 @@ pub fn general(
         // certificate; stage 2's `native_decide` (compiled) is the check. Stage 1 runs the checker in
         // the interpreter, which a large certificate (reorder blocks, `decBytes`) makes slow.
         let chk = if stage1_nocheck(o) {
-            "true"
+            "true".to_string()
+        } else if observed(o, l, r, &blocks) {
+            // one timed traversal (`Obs.checkStatsR`: `checkWithR`'s, with the goal mode's
+            // decider; framed: `checkF`'s ISA and registers), its numbers and its first failure
+            // printed (`REL stats`, `REL fail`)
+            "why0.isNone".to_string()
+        } else if let Some(f) = frame {
+            format!("ISA.AArch64.Rel.checkF {f} codeL DL eL codeR DR eR X0")
         } else if blocks.is_empty() {
-            "ISA.AArch64.Rel.check codeL DL eL codeR DR eR X0"
+            "ISA.AArch64.Rel.check codeL DL eL codeR DR eR X0".to_string()
         } else {
-            "ISA.AArch64.Rel.checkB codeL DL eL codeR DR eR X0 blocks"
+            "ISA.AArch64.Rel.checkB codeL DL eL codeR DR eR X0 blocks".to_string()
+        };
+        let observe = if observed(o, l, r, &blocks) && !stage1_nocheck(o) {
+            let isa = frame.map_or("ISA.AArch64.Rel.isa".to_string(), |f| {
+                format!("(ISA.AArch64.Rel.isa.framed ISA.AArch64.Rel.frameWrT {f})")
+            });
+            format!(
+                "let S ← NoCompiler.Rel.Gen.Obs.Stats.new
+  let t0 ← IO.monoNanosNow
+  let (segs, why0) ← NoCompiler.Rel.Gen.Obs.checkStatsR {isa} (NoCompiler.Rel.Gen.Obs.statDec S (NoCompiler.ISA.RV64.Rel.logDec log (decH hand (NoCompiler.Rel.Gen.Obs.statRef S (refutesT X0.table X0.search))))) S ISA.AArch64.Rel.keep codeL DL eL codeR DR eR X0
+  NoCompiler.Rel.Gen.Obs.report S segs why0 ((← IO.monoNanosNow) - t0)"
+            )
+        } else {
+            "let why0 : Option NoCompiler.Rel.Gen.Fail := none".to_string()
         };
         format!(
             "let X0 : Cert := {gv}\n  let X0 := ({prepare}) X0\n  \
+             let log ← NoCompiler.ISA.RV64.Rel.GoalLog.new\n  \
+             {observe}\n  \
              let ok0 := {chk}\n  \
              let X := if ok0 && {k} then ISA.AArch64.Rel.withTable codeL DL eL codeR DR eR X0 else X0\n  \
              let ok := ok0",
@@ -799,7 +869,10 @@ pub fn general(
             goals_head(&base, goals)
         }
     };
-    let goal_check = if goal_mode {
+    let goal_check = if observed(o, l, r, &blocks) && o.cert.is_some() {
+        "if !ok then
+    if let some e ← log.last.get then IO.println s!\"REL goal {NoCompiler.ISA.RV64.Rel.litsLean e}\""
+    } else if goal_mode {
         "let log ← NoCompiler.ISA.RV64.Rel.GoalLog.new
   let ok := ok || NoCompiler.Rel.Gen.checkWith ISA.AArch64.Rel.isa (NoCompiler.ISA.RV64.Rel.logDec log (decH hand (refutesT X.table X.search))) ISA.AArch64.Rel.keep codeL DL eL codeR DR eR X
   if !ok then
@@ -812,7 +885,7 @@ pub fn general(
     let mut round = 0u32;
     let (lr, ok) = loop {
         let stage1 = format!(
-            "import NoCompiler.ISA.RV64.Rel.Certificate.Infer\n{}
+            "import NoCompiler.ISA.RV64.Rel.Certificate.Infer\nimport NoCompiler.Rel.Checker.Gen.Observe\n{}
 #eval show IO Unit from do
   let start ← IO.monoNanosNow
   {make}
@@ -827,7 +900,7 @@ pub fn general(
   IO.println \"REL end\"
   -- the reasons, with the full decider; under `nosearch` with the check's own (no search, the
   -- goals assumed)
-  if !ok then
+  if !ok && {explain} then
     let ex := if X.search then ISA.AArch64.Rel.explain codeL DL eL codeR DR eR X
       else ISA.AArch64.Rel.explainWith (decH hand (refutesT X.table X.search)) codeL DL eL codeR DR eR X
     for l in ex do IO.println s!\"REL why {{l}}\"
@@ -841,11 +914,16 @@ end RelCheck
             } else {
                 "true"
             },
+            // the full re-exploration of the reasons (`explain`): only without the first
+            // failure as data, or on request (`REL_EXPLAIN_FULL=1`)
+            explain = !(observed(o, l, r, &blocks) && o.cert.is_some())
+                || std::env::var_os("REL_EXPLAIN_FULL").is_some(),
             paths = if typed(l, r) {
                 "IO.println s!\"REL paths {ISA.AArch64.Rel.pathCountU X codeL DL eL codeR DR eR}\"\n  \
              IO.println s!\"REL uni {ISA.AArch64.Rel.uniCount X}\""
             } else {
-                if stage1_nocheck(o) {
+                if stage1_nocheck(o) || observed(o, l, r, &blocks) && o.cert.is_some() {
+                    // (observed: the segments' path counts are in `REL stats`)
                     "pure ()"
                 } else {
                     "IO.println s!\"REL paths {ISA.AArch64.Rel.pathCount X codeL DL eL codeR DR eR}\""
@@ -942,12 +1020,19 @@ end RelCheck
     if typed(l, r) {
         res.insert("uni_facts".into(), json!(uni));
     }
-    let why: Vec<String> = lr
+    let mut why: Vec<String> = lr
         .out
         .lines()
         .filter_map(|x| x.strip_prefix("REL why "))
         .map(|w| crate::certificate::explain_text(nocompiler_typed::target::Target::Aarch64, w))
         .collect();
+    // the observed Stage 1: its numbers and its first failure, as data
+    crate::equivalence::observe::stage1(
+        &lr.out,
+        res,
+        &mut why,
+        nocompiler_typed::target::Target::Aarch64,
+    );
     res.insert("why".into(), json!(why));
     let cert_lean = tmp.join("cert.lean");
     std::fs::write(&cert_lean, format!("{cert}\n")).map_err(|e| e.to_string())?;
@@ -1036,6 +1121,7 @@ end RelCheck
         uni > 0,
         &head,
         in_head > 0,
+        frame,
         tmp,
         res,
     )
@@ -1057,6 +1143,12 @@ fn load_goals_a64(o: &Opts, goal_mode: bool, tmp: &Path) -> Result<Vec<GoalItem>
         return Err("--lemmas on AArch64: goals need an untyped pair in native mode".into());
     }
     load_goals(o, tmp)
+}
+
+/// A given certificate on an untyped pair in native mode, without reorder blocks: Stage 1 runs
+/// one timed traversal (`Obs.checkStatsR`) that prints its numbers and its first failure.
+fn observed(o: &Opts, l: &Side, r: &Side, blocks: &[String]) -> bool {
+    o.cert.is_some() && !o.kernel && !typed(l, r) && blocks.is_empty()
 }
 
 /// `REL_STAGE1_NOCHECK=1` with a given certificate in native mode: stage 1 does not check it.

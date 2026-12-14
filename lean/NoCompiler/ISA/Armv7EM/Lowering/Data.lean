@@ -977,6 +977,102 @@ theorem parallelAdd_run (prof : Profile) (signed : Bool) (sub : Bool) (rd rn rm 
   simp [moveResult, exec, Instr.feature, NoCompiler.ISA.Armv7EM.Profile.allowsFeature,
     itIllegal, Instr.isBranch, spWriteGuard, Instr.width, hr, hs, hp]
 
+/-! SXTAB/SXTAH/UXTAB/UXTAH, SXT(A)B16/UXT(A)B16 and PKHBT/PKHTB (DSP extension). -/
+
+private def extendAddExpr (signed half : Bool) (rn rm : Reg4) (rot : Nat) : VExp 32 Reg :=
+  .bin .add (readReg rn) (extendExpr signed half rm rot)
+
+def extendAddData (signed half : Bool) (rd rn rm : Reg4) (rot : Nat) : List Op :=
+  writeValue rd (extendAddExpr signed half rn rm rot) false false none 4
+
+theorem extendAddData_run (prof : Profile) (signed half : Bool) (rd rn rm : Reg4) (rot : Nat)
+    (s : State) (hp : prof.dsp = true) :
+    MOp.run sem (extendAddData signed half rd rn rm rot) (view s) =
+      ((exec prof (.extendAdd signed half rd rn rm rot) s).elim .fault (fun t => .ok (view t)), []) := by
+  have he : (extendAddExpr signed half rn rm rot).eval (view s) =
+      s.reg rn + extendWord (s.reg rm) signed half rot s.flagC := by
+    simp only [extendAddExpr, VExp.eval, BinOp.eval, evalReadReg, extendExpr_eval]
+  rw [extendAddData, writeValue_run, he]
+  by_cases hr : rd = NoCompiler.ISA.Armv7EM.Reg4.pc <;>
+  by_cases hs : (s.inITBlock && !condHolds s.currentCond s.flagN s.flagZ s.flagC s.flagV) = true <;>
+  simp [moveResult, exec, Instr.feature, NoCompiler.ISA.Armv7EM.Profile.allowsFeature,
+    itIllegal, Instr.isBranch, spWriteGuard, Instr.width, hr, hs, hp]
+
+private def extendByteExpr (signed : Bool) (x : VExp 32 Reg) : VExp 32 Reg :=
+  if signed then .sext 8 x else .zext 8 x
+
+private theorem extendByteExpr_eval (signed : Bool) (x : VExp 32 Reg) (s : State) :
+    (extendByteExpr signed x).eval (view s) = extendByte signed (x.eval (view s)) := by
+  cases signed <;> rfl
+
+private def extend16Expr (signed : Bool) (rn rm : Reg4) (rot : Nat) : VExp 32 Reg :=
+  let n : VExp 32 Reg := if rn = NoCompiler.ISA.Armv7EM.Reg4.pc then .lit 0 else readReg rn
+  let r := (shiftImmediate (readReg rm) .ror rot).1
+  .bin .or
+    (.bin .shl (.zext 16 (.bin .add (.bin .lshr n (.lit 16))
+      (extendByteExpr signed (.bin .lshr r (.lit 16))))) (.lit 16))
+    (.zext 16 (.bin .add n (extendByteExpr signed r)))
+
+private theorem extend16Expr_eval (signed : Bool) (rn rm : Reg4) (rot : Nat) (s : State) :
+    (extend16Expr signed rn rm rot).eval (view s) =
+      extendAdd16Word (if rn == NoCompiler.ISA.Armv7EM.Reg4.pc then 0#32 else s.reg rn)
+        (s.reg rm) signed rot s.flagC := by
+  have hrot := congrArg Prod.fst (shiftImmediate_sound (view s) (readReg rm) .ror rot)
+  change (shiftImmediate (readReg rm) .ror rot).1.eval (view s) =
+    (shiftC ((readReg rm).eval (view s)) .ror rot s.flagC).1 at hrot
+  rw [evalReadReg] at hrot
+  have sixteen : (16 : Word32).toNat = 16 := rfl
+  by_cases hn : rn = NoCompiler.ISA.Armv7EM.Reg4.pc <;>
+    simp only [extend16Expr, extendAdd16Word, VExp.eval, BinOp.eval, extendByteExpr_eval, hrot,
+      evalReadReg, sixteen, hn, if_true, if_false, beq_self_eq_true, beq_iff_eq]
+  all_goals rfl
+
+def extend16Data (signed : Bool) (rd rn rm : Reg4) (rot : Nat) : List Op :=
+  writeValue rd (extend16Expr signed rn rm rot) false false none 4
+
+theorem extend16Data_run (prof : Profile) (signed : Bool) (rd rn rm : Reg4) (rot : Nat)
+    (s : State) (hp : prof.dsp = true) :
+    MOp.run sem (extend16Data signed rd rn rm rot) (view s) =
+      ((exec prof (.extend16 signed rd rn rm rot) s).elim .fault (fun t => .ok (view t)), []) := by
+  rw [extend16Data, writeValue_run, extend16Expr_eval]
+  by_cases hr : rd = NoCompiler.ISA.Armv7EM.Reg4.pc <;>
+  by_cases hs : (s.inITBlock && !condHolds s.currentCond s.flagN s.flagZ s.flagC s.flagV) = true <;>
+  simp [moveResult, exec, Instr.feature, NoCompiler.ISA.Armv7EM.Profile.allowsFeature,
+    itIllegal, Instr.isBranch, spWriteGuard, Instr.width, hr, hs, hp]
+
+private def packExpr (tb : Bool) (rn rm : Reg4) (amt : Nat) : VExp 32 Reg :=
+  if tb then
+    .bin .or (.bin .and (readReg rn) (.lit 0xFFFF0000#32))
+      (.bin .and (shiftImmediate (readReg rm) .asr amt).1 (.lit 0xFFFF#32))
+  else
+    .bin .or (.bin .and (shiftImmediate (readReg rm) .lsl amt).1 (.lit 0xFFFF0000#32))
+      (.bin .and (readReg rn) (.lit 0xFFFF#32))
+
+private theorem packExpr_eval (tb : Bool) (rn rm : Reg4) (amt : Nat) (s : State) :
+    (packExpr tb rn rm amt).eval (view s) = packHalfWord (s.reg rn) (s.reg rm) tb amt s.flagC := by
+  have hasr := congrArg Prod.fst (shiftImmediate_sound (view s) (readReg rm) .asr amt)
+  have hlsl := congrArg Prod.fst (shiftImmediate_sound (view s) (readReg rm) .lsl amt)
+  change (shiftImmediate (readReg rm) .asr amt).1.eval (view s) =
+    (shiftC ((readReg rm).eval (view s)) .asr amt s.flagC).1 at hasr
+  change (shiftImmediate (readReg rm) .lsl amt).1.eval (view s) =
+    (shiftC ((readReg rm).eval (view s)) .lsl amt s.flagC).1 at hlsl
+  rw [evalReadReg] at hasr hlsl
+  cases tb <;> simp only [packExpr, packHalfWord, VExp.eval, BinOp.eval, evalReadReg, hasr, hlsl,
+    if_true, if_false, Bool.false_eq_true]
+
+def packData (tb : Bool) (rd rn rm : Reg4) (amt : Nat) : List Op :=
+  writeValue rd (packExpr tb rn rm amt) false false none 4
+
+theorem packData_run (prof : Profile) (tb : Bool) (rd rn rm : Reg4) (amt : Nat)
+    (s : State) (hp : prof.dsp = true) :
+    MOp.run sem (packData tb rd rn rm amt) (view s) =
+      ((exec prof (.pkh tb rd rn rm amt) s).elim .fault (fun t => .ok (view t)), []) := by
+  rw [packData, writeValue_run, packExpr_eval]
+  by_cases hr : rd = NoCompiler.ISA.Armv7EM.Reg4.pc <;>
+  by_cases hs : (s.inITBlock && !condHolds s.currentCond s.flagN s.flagZ s.flagC s.flagV) = true <;>
+  simp [moveResult, exec, Instr.feature, NoCompiler.ISA.Armv7EM.Profile.allowsFeature,
+    itIllegal, Instr.isBranch, spWriteGuard, Instr.width, hr, hs, hp]
+
 private def wideMultiplyData (signed accumulate : Bool) (args : List Word32) (flags : Flags) :
     List Word32 × Flags := (wideMultiplyWords signed accumulate args, flags)
 

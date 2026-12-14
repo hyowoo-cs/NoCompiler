@@ -62,6 +62,8 @@ run accept pair_sum.s:sumL pair_sum.s:sumR
 # typed: total equivalence under both signatures
 run accept sum.s:sum sum_idx.s:sum
 run reject sum.s:sum sum_wrong.s:sum
+# a given certificate rejected: the first failure (checkWithR) as data, in seconds
+run reject obs_sum_l.s:sum obs_sum_r.s:sum --cert obs_sum.rel
 # typed, outputs that contradict (x0 = 1 against x0 = 2): `--outs ''` must not hide them (M1 of
 # review-a64-trusted-base.md); the same function against itself is still accepted
 run reject const1.s:cst const2.s:cst --outs ""

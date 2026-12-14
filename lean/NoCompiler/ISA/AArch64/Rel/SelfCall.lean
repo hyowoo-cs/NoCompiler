@@ -229,7 +229,7 @@ def checkSRest (F : Option Nat) (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (
     !DR.mem selfRet && X.entryMemR == 0 &&
     NoCompiler.Rel.Gen.checkWithCRest (isaS X.same X.self X.pre F)
       (decLem X.lemmas (decS X hs)) preservedRegs cL DL cR DR X
-      (NoCompiler.Rel.Gen.leftS eL) (NoCompiler.Rel.Gen.rightS (NoCompiler.Rel.Gen.selfIn X preservedRegs 31) eR)
+      (NoCompiler.Rel.Gen.leftS eL) (NoCompiler.Rel.Gen.rightS (NoCompiler.Rel.Gen.selfIn X preservedRegs 30 31) eR)
 
 /-- The segment of cut `i` of `checkS` (true past the last cut). -/
 def checkSCut (F : Option Nat) (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (i : Nat)
@@ -248,7 +248,8 @@ theorem checkS_parts {F : Option Nat} {cL : Code} {DL : Dom} {eL : Word} {cR : C
   unfold checkS NoCompiler.Rel.Gen.checkWithS
   simp only [Bool.and_eq_true] at h ⊢
   have e : (isaS X.same X.self X.pre F).sp = 31 := by cases F <;> rfl
-  rw [e]
+  have e' : (isaS X.same X.self X.pre F).ra = 30 := by cases F <;> rfl
+  rw [e, e']
   exact ⟨h.1.1, h.1.2, NoCompiler.Rel.Gen.checkWithCFrom_parts _ _ h.2 hc⟩
 
 theorem regN_setPC (s : Arm64.State) (p : Word) (r : Nat) : regN (s.setPC p) r = regN s r := rfl
@@ -266,13 +267,13 @@ theorem callsS {cL cR : Code} {X : Cert} {F : Option Nat} {T : Arm64.State → A
     (hstepB : ∀ c u w, B c u w → w.pc = regN u 30 ∧ w.status = .Running)
     (hrelB : ∀ u u' w w', u.pc ∈ X.self → u'.pc = u.pc → u.status = .Running →
       u'.status = .Running → B cL u w → B cR u' w' →
-      (∀ r, r < 32 → r ≠ 30 → NoCompiler.Rel.Gen.selfIn X preservedRegs 31 r = true →
+      (∀ r, r < 32 → r ≠ 30 → NoCompiler.Rel.Gen.selfIn X preservedRegs 30 31 r = true →
         regN u r = regN u' r) →
       NoCompiler.ISA.AArch64.mem u = NoCompiler.ISA.AArch64.mem u' →
       (∀ r ∈ X.outs, regN w r.val = regN w' r.val) ∧
         NoCompiler.ISA.AArch64.mem w = NoCompiler.ISA.AArch64.mem w') :
     NoCompiler.Rel.Gen.Calls (machS X.same T X.self X.pre F B) cL cR 30 31 preservedRegs X.outs X.same
-      X.self X.frames X.abi (NoCompiler.Rel.Gen.selfIn X preservedRegs 31) where
+      X.self X.frames X.abi (NoCompiler.Rel.Gen.selfIn X preservedRegs 30 31) where
   step := by
     intro c u w hu _ st
     rcases st with ⟨⟨⟨hn, hn2, _⟩ | ⟨_, rfl⟩ | ⟨_, _, hb⟩, hro⟩, _⟩
@@ -318,7 +319,7 @@ theorem checkS_sound_two {F : Option Nat} {cL cR : Code} {DL DR : Dom} {eL eR : 
     (habi : ∀ n, SelfABI (SelfB X.same T X.self X.pre F ent dom n) X.self X.frames) :
     ∀ n (s0 t0 sL sR : Arm64.State), s0.pc = eL → t0.pc = eR → s0.status = .Running →
       t0.status = .Running →
-      (∀ r, r < 32 → NoCompiler.Rel.Gen.selfIn X preservedRegs 31 r = true → regN t0 r = regN s0 r) →
+      (∀ r, r < 32 → NoCompiler.Rel.Gen.selfIn X preservedRegs 30 31 r = true → regN t0 r = regN s0 r) →
       NoCompiler.ISA.AArch64.mem t0 = NoCompiler.ISA.AArch64.mem s0 → Ro X.pre s0 →
       ¬ DL.mem (regN s0 30) → ¬ DR.mem (regN s0 30) → aligned (regN s0 30) 4 →
       Core.Run (StepS X.same T X.self X.pre F (SelfB X.same T X.self X.pre F ent dom n) cL)
@@ -334,10 +335,10 @@ theorem checkS_sound_two {F : Option Nat} {cL cR : Code} {DL DR : Dom} {eL eR : 
   -- the step: from the calls of a depth to the theorem at that depth
   have main : ∀ n, NoCompiler.Rel.Gen.Calls (machS X.same T X.self X.pre F (SelfB X.same T X.self X.pre F ent dom n))
       cL cR 30 31 preservedRegs X.outs X.same X.self X.frames X.abi
-        (NoCompiler.Rel.Gen.selfIn X preservedRegs 31) →
+        (NoCompiler.Rel.Gen.selfIn X preservedRegs 30 31) →
       ∀ (s0 t0 sL sR : Arm64.State), s0.pc = eL → t0.pc = eR → s0.status = .Running →
       t0.status = .Running →
-      (∀ r, r < 32 → NoCompiler.Rel.Gen.selfIn X preservedRegs 31 r = true → regN t0 r = regN s0 r) →
+      (∀ r, r < 32 → NoCompiler.Rel.Gen.selfIn X preservedRegs 30 31 r = true → regN t0 r = regN s0 r) →
       NoCompiler.ISA.AArch64.mem t0 = NoCompiler.ISA.AArch64.mem s0 → Ro X.pre s0 →
       ¬ DL.mem (regN s0 30) → ¬ DR.mem (regN s0 30) → aligned (regN s0 30) 4 →
       Core.Run (StepS X.same T X.self X.pre F (SelfB X.same T X.self X.pre F ent dom n) cL)

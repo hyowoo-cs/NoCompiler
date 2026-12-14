@@ -98,15 +98,15 @@ def isCallee (X : Cert) (p : Word) : Bool := X.same.contains p || X.self.contain
 def callShared (X : Cert) (p : Word) : Nat → Bool :=
   if X.same.contains p then abiOut X.abi p else fun r => X.outs.any (·.val == r)
 
-/-- The registers the function itself needs equal at its entry (`Cert.selfReads`): sp, the kept
+/-- The registers the function itself needs equal at its entry (`Cert.selfReads`): ra, sp, the kept
     registers and the listed ones, or all. -/
-def selfIn (X : Cert) (keep : List Reg) (sp : Nat) (r : Nat) : Bool :=
-  X.selfReads.isEmpty || r == sp || keep.any (·.val == r) || X.selfReads.any (·.val == r)
+def selfIn (X : Cert) (keep : List Reg) (ra sp : Nat) (r : Nat) : Bool :=
+  X.selfReads.isEmpty || r == ra || r == sp || keep.any (·.val == r) || X.selfReads.any (·.val == r)
 
 /-- The registers two calls of `p` must agree on: those an unchanged callee reads (`abiIn`), those
     the function itself reads (`selfIn`). -/
-def callIn (X : Cert) (keep : List Reg) (sp : Nat) (p : Word) (r : Nat) : Bool :=
-  if X.same.contains p then abiIn X.abi sp p r else selfIn X keep sp r
+def callIn (X : Cert) (keep : List Reg) (ra sp : Nat) (p : Word) (r : Nat) : Bool :=
+  if X.same.contains p then abiIn X.abi sp p r else selfIn X keep ra sp r
 
 /-- Two path ends at the same listed callee entry, with equal registers (but `ra`) and memory
     and literal return addresses: the two sides after the calls. -/
@@ -114,7 +114,7 @@ def callNext (keep : List Reg) (X : Cert) (σL σR : Side) (P : Path) : Option (
   match σL.pc, σR.pc, get σL I.ra, get σR I.ra with
   | some pL, some pR, .lit rL, .lit rR =>
     if pL == pR && isCallee X pL && X.entryMemR == 0 &&
-        (List.range 32).all (fun r => r == I.ra || !callIn X keep I.sp pL r ||
+        (List.range 32).all (fun r => r == I.ra || !callIn X keep I.ra I.sp pL r ||
           eqUnder dec 4 P (get σL r) (get σR r)) &&
         memEq I (eqUnder dec 4 P) none σL.mem σR.mem &&
         (callTerms keep I.sp σL σR P).all (below (callBound keep I.sp σL σR P)) &&
@@ -211,7 +211,7 @@ def rightS (sh : Nat → Bool) (e : Word) : Side :=
 def checkWithS (keep : List Reg) (cL : Img) (DL : DomT) (eL : Word) (cR : Img) (DR : DomT)
     (eR : Word) (X : Cert) : Bool :=
   X.entryMemR == 0 &&
-    checkWithCFrom I (decLem X.lemmas dec) keep cL DL cR DR X (leftS eL) (rightS (selfIn X keep I.sp) eR)
+    checkWithCFrom I (decLem X.lemmas dec) keep cL DL cR DR X (leftS eL) (rightS (selfIn X keep I.ra I.sp) eR)
 end
 
 theorem eval_below {b : Nat} {ρ ρ' : Env} (hw : ∀ i, i < b → ρ'.w i = ρ.w i)
@@ -381,7 +381,7 @@ theorem afterCall_rep {keep : List Reg} {sh : Nat → Bool} {ra sp : Nat} {σ : 
 theorem segC_sound (hI : Sym M I) (hdec : DecSound dec) {left right : Side}
     (hck : checkWithCFrom I dec keep cL DL cR DR X left right = true)
     (hsc : Calls M cL cR I.ra I.sp keep X.outs X.same X.self X.frames X.abi
-      (selfIn X keep I.sp)) (s0 sL sR : M.S)
+      (selfIn X keep I.ra I.sp)) (s0 sL sR : M.S)
     (rightMem : Mem) :
     ∀ n d (stL stR : Bool) (cr : List (Nat × Tm)) (σL σR : Side) (P : Path) (ρ : Env)
       (uL uR : M.S) (nL nR : Nat), nL + nR = n → (stL || stR) = true →
@@ -483,7 +483,7 @@ theorem segC_sound (hI : Sym M I) (hdec : DecSound dec) {left right : Side}
                 rw [← hrepL.get hI.ra_lt, hgL]; exact lit_W ρ rL
               have raR : M.reg u'R I.ra = rR := by
                 rw [← hrepR.get hI.ra_lt, hgR]; exact lit_W ρ rR
-              have hin : ∀ r, r < 32 → r ≠ I.ra → callIn X keep I.sp pL r = true →
+              have hin : ∀ r, r < 32 → r ≠ I.ra → callIn X keep I.ra I.sp pL r = true →
                   M.reg u'L r = M.reg u'R r := by
                 intro r hr hne hci
                 have h1 := hregs r (List.mem_range.mpr hr)
@@ -704,7 +704,7 @@ theorem checkWithC_sound (hI : Sym M I) (hdec : DecSound dec) {eL eR : Word}
   unfold checkWithC at hck
   obtain ⟨hself, hck⟩ := Bool.and_eq_true_iff.mp hck
   have hsc' : Calls M cL cR I.ra I.sp keep X.outs X.same X.self X.frames X.abi
-      (selfIn X keep I.sp) := by
+      (selfIn X keep I.ra I.sp) := by
     rw [List.isEmpty_iff.mp hself]; exact hsc.calls cL cR X.outs
   have hck' := hck
   unfold checkWithCFrom at hck'
@@ -764,10 +764,10 @@ theorem rightS_rep (ra : Nat) (sh : Nat → Bool) (sL sR : M.S) (e : Word) (he :
 theorem checkWithS_sound (hI : Sym M I) (hdec : DecSound dec) {eL eR : Word}
     (hck : checkWithS I dec keep cL DL eL cR DR eR X = true)
     (hsc : Calls M cL cR I.ra I.sp keep X.outs X.same X.self X.frames X.abi
-      (selfIn X keep I.sp)) (s0 t0 sL sR : M.S)
+      (selfIn X keep I.ra I.sp)) (s0 t0 sL sR : M.S)
     (hpcL : M.pc s0 = eL) (hpcR : M.pc t0 = eR) (hlL : M.live s0) (hlR : M.live t0)
     (hxL : M.xinit s0) (hxR : M.xinit t0)
-    (hregs : ∀ r, r < 32 → selfIn X keep I.sp r = true → M.reg t0 r = M.reg s0 r)
+    (hregs : ∀ r, r < 32 → selfIn X keep I.ra I.sp r = true → M.reg t0 r = M.reg s0 r)
     (hmem : M.mem t0 = M.mem s0)
     (hretL : ¬ M.inDom DL (M.retPc (M.reg s0 I.ra)))
     (hretR : ¬ M.inDom DR (M.retPc (M.reg s0 I.ra))) (hretOk : M.retOk (M.reg s0 I.ra))
@@ -790,7 +790,7 @@ theorem checkWithS_sound (hI : Sym M I) (hdec : DecSound dec) {eL eR : Word}
   simp only [Bool.and_eq_true] at hck'
   obtain ⟨pc, liveL, liveR, regs, mem, xiL, xiR⟩ :=
     segC_sound hI (decLem_sound hdec) hck hsc s0 sL sR (M.mem t0) (nL + nR) callDepth true true []
-      (leftS eL) (rightS (selfIn X keep I.sp) eR) (factsPath X.pre) (entryEnvS s0 t0) s0 t0 nL nR
+      (leftS eL) (rightS (selfIn X keep I.ra I.sp) eR) (factsPath X.pre) (entryEnvS s0 t0) s0 t0 nL nR
       rfl rfl
       hck'.1.1.1.2 (fun _ => rfl) (fun _ => rfl) hctx (leftS_rep I.ra s0 t0 eL hpcL hlL hxL)
       (rightS_rep I.ra _ s0 t0 eR hpcR hlR hxR hregs hmem) (factsPath_holds hpre) stepsL stepsR

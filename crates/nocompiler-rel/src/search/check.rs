@@ -85,20 +85,24 @@ impl Cert {
 
     /// The registers two calls of `p` must agree on (Lean `callIn`: `abiIn` for a `same` entry,
     /// `selfIn` for the function itself).
-    fn call_in(&self, keep: &[usize], sp: usize, p: u64, r: usize) -> bool {
+    fn call_in(&self, keep: &[usize], ra: usize, sp: usize, p: u64, r: usize) -> bool {
         if self.same.contains(&p) {
             match self.abi.iter().find(|a| a.0 == p) {
                 None => true,
                 Some((_, rd, _)) => r == sp || rd.contains(&r),
             }
         } else {
-            self.self_in(keep, sp, r)
+            self.self_in(keep, ra, sp, r)
         }
     }
 
     /// Lean `selfIn`.
-    pub fn self_in(&self, keep: &[usize], sp: usize, r: usize) -> bool {
-        self.self_reads.is_empty() || r == sp || keep.contains(&r) || self.self_reads.contains(&r)
+    pub fn self_in(&self, keep: &[usize], ra: usize, sp: usize, r: usize) -> bool {
+        self.self_reads.is_empty()
+            || r == ra
+            || r == sp
+            || keep.contains(&r)
+            || self.self_reads.contains(&r)
     }
 
     /// The registers two calls of `p` leave equal (Lean `callShared`).
@@ -743,7 +747,7 @@ impl Pair<'_> {
         let mut er = entry_side(nr, self.er);
         let keep = self.l.keep();
         for (r, t) in er.regs.iter_mut().enumerate().take(32) {
-            if !x.self_in(&keep, self.l.sp(), r) {
+            if !x.self_in(&keep, self.l.ra(), self.l.sp(), r) {
                 *t = var((1 << 39) + r as u64);
             }
         }
@@ -1017,7 +1021,7 @@ impl Pair<'_> {
         }
         let eq = |u: &P, v: &P| eq_under(dec, 4, p, u, v);
         let bad: Vec<usize> = (0..32)
-            .filter(|&r| r != ra && x.call_in(&keep, sp, a, r) && !eq(&sl.get(r), &sr.get(r)))
+            .filter(|&r| r != ra && x.call_in(&keep, ra, sp, a, r) && !eq(&sl.get(r), &sr.get(r)))
             .collect();
         let mem = mem_eq(self.l, &eq, None, &sl.mem, &sr.mem);
         if !bad.is_empty() || !mem {
@@ -1105,6 +1109,29 @@ impl Pair<'_> {
             && x.exits
                 .iter()
                 .all(|&a| !self.l.in_dom(a) && !self.r.in_dom(a))
+    }
+
+    /// Every segment's first failing pair of path ends, in words (`REL_EXPLAIN_ALL`).
+    pub fn explain_all(&self, dec: &Dec, x: &Cert) -> Vec<String> {
+        let mut out = Vec::new();
+        for (sl, sr, p, i) in self.starts(x) {
+            let nm = if i == usize::MAX {
+                "entry".to_string()
+            } else {
+                x.cuts
+                    .get(i)
+                    .map_or(format!("cut {i}"), |c| format!("cut {i} {:#x}", c.pc_l))
+            };
+            let t = std::time::Instant::now();
+            let w = self.explain_from(dec, x, &nm, &sl, &sr, &p);
+            eprintln!(
+                "rust seg {nm}: {} ({:.1} s)",
+                w.as_deref().unwrap_or("ok"),
+                t.elapsed().as_secs_f64()
+            );
+            out.extend(w);
+        }
+        out
     }
 
     /// The first failing pair of path ends, in words (for reports).

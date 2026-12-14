@@ -8,16 +8,16 @@
 # the twelve saved registers in the frame's slots.
 outs x0
 zone 0
-self 0x888b0
-same 0x88240
-same 0x88250
-same 0x88420
-same 0x88460
-same 0x884b0
-same 0x884d0
-same 0x884f0
-same 0x88530
-same 0x88560
+self 0x888b0 reads x0 x1
+same 0x88240 reads x0 x1 results x0
+same 0x88250 reads x0 results
+same 0x88420 reads x0 results x0
+same 0x88460 reads x0 results x0
+same 0x884b0 reads x0 results x0
+same 0x884d0 reads x0 results x0
+same 0x884f0 reads x0 results x0
+same 0x88530 reads x0 results x0
+same 0x88560 reads x0 results x0
 frame 0x4a9c4 96
 frame 0x4a9d8 96
 frame 0x4aa08 96
@@ -734,6 +734,7 @@ cut L 0x4ad18 R 0x4ad18
   L x22 = d
   L x26 = e
   L x27 = f
+  L x1 = f
   L x28 = g
   L x23 = 0x158ae
   L x24 = 0x1589e
@@ -747,6 +748,7 @@ cut L 0x4ad18 R 0x4ad18
   R x22 = d
   R x26 = e
   R x27 = f
+  R x1 = f
   R x28 = g
   R x23 = 0x158ae
   R x24 = 0x1589e
@@ -777,8 +779,8 @@ cut L 0x4ad18 R 0x4ad18
   slot R sp - 24 8 = x21
   slot R sp - 16 8 = x20
   slot R sp - 8 8 = x19
-  L free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
-  R free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+  L free x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+  R free x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
 
 cut L 0x4ad7c R 0x4ad7c
   vars r a b c d e f g
@@ -789,6 +791,7 @@ cut L 0x4ad7c R 0x4ad7c
   L x22 = d
   L x26 = e
   L x27 = f
+  L x1 = f
   L x28 = g
   L x23 = 0x158ae
   L x24 = 0x1589e
@@ -802,6 +805,7 @@ cut L 0x4ad7c R 0x4ad7c
   R x22 = d
   R x26 = e
   R x27 = f
+  R x1 = f
   R x28 = g
   R x23 = 0x158ae
   R x24 = 0x1589e
@@ -832,8 +836,8 @@ cut L 0x4ad7c R 0x4ad7c
   slot R sp - 24 8 = x21
   slot R sp - 16 8 = x20
   slot R sp - 8 8 = x19
-  L free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
-  R free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+  L free x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+  R free x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
 
 cut L 0x4adc8 R 0x4adc8
   vars r a b c d e f g

@@ -1490,9 +1490,13 @@ fn dp_reg(w: u32, cond: u32, addr: Addr) -> Option<Insn> {
     None
 }
 
-/// `mul`, `mla` and `mls`; the signed multiply corner is left alone.
+/// `mul`, `mla` and `mls`; of the signed multiply corner the halfword multiplies
+/// (`smla<x><y>`, `smul<x><y>`) and the dual ones (`smlad{x}`, `smuad{x}`).
 fn multiply(w: u32, cond: u32, addr: Addr) -> Option<Insn> {
-    if bits(w, 22, 20) != 0 || bits(w, 7, 5) != 0 {
+    if bits(w, 22, 20) != 0 {
+        return signed_multiply(w, cond, addr);
+    }
+    if bits(w, 7, 5) != 0 {
         return None;
     }
     let (rn, ra, rd, rm) = (
@@ -1524,6 +1528,42 @@ fn multiply(w: u32, cond: u32, addr: Addr) -> Option<Insn> {
         .push(Operand::Reg(reg(rn)))
         .push(Operand::Reg(reg(rm)));
     if ra != 15 {
+        i.push(Operand::Reg(reg(ra)));
+    }
+    Some(i)
+}
+
+/// `smla<x><y>` / `smul<x><y>` (op1 = 001: N, M select the halves) and `smlad{x}` /
+/// `smuad{x}` (op1 = 010, op2 = 000M): `rd, rn, rm[, ra]`, the accumulator absent when
+/// `ra` is 15. The rest of the corner (`smulw`, `smlsd`, `smmla`, `usad8`, ...) is not decoded.
+fn signed_multiply(w: u32, cond: u32, addr: Addr) -> Option<Insn> {
+    let (rn, ra, rd, rm) = (
+        bits(w, 19, 16),
+        bits(w, 15, 12),
+        bits(w, 11, 8),
+        bits(w, 3, 0),
+    );
+    let acc = ra != 15;
+    let mn = match (bits(w, 22, 20), bits(w, 7, 4)) {
+        (0b001, 0b0000) if acc => conds!("smlabb"),
+        (0b001, 0b0001) if acc => conds!("smlabt"),
+        (0b001, 0b0010) if acc => conds!("smlatb"),
+        (0b001, 0b0011) if acc => conds!("smlatt"),
+        (0b001, 0b0000) => conds!("smulbb"),
+        (0b001, 0b0001) => conds!("smulbt"),
+        (0b001, 0b0010) => conds!("smultb"),
+        (0b001, 0b0011) => conds!("smultt"),
+        (0b010, 0b0000) if acc => conds!("smlad"),
+        (0b010, 0b0001) if acc => conds!("smladx"),
+        (0b010, 0b0000) => conds!("smuad"),
+        (0b010, 0b0001) => conds!("smuadx"),
+        _ => return None,
+    };
+    let mut i = at(addr, 4, cm(mn, cond), Flow::Next);
+    i.push(Operand::Reg(reg(rd)))
+        .push(Operand::Reg(reg(rn)))
+        .push(Operand::Reg(reg(rm)));
+    if acc {
         i.push(Operand::Reg(reg(ra)));
     }
     Some(i)

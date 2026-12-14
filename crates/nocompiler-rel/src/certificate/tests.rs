@@ -902,3 +902,25 @@ fn register_names_follow_the_isa() {
         "bad sp here"
     );
 }
+
+#[test]
+fn same_reads_results_and_self_reads() {
+    let input =
+        "outs x0\nsame 0x10030 reads x0 x1 results x0\nsame 0x10040\nself 0x10050 reads x0 x1\n";
+    let encoded = parse_certificate_lean(Target::Aarch64, input, None, None, None, None).unwrap();
+    assert!(
+        encoded.contains("abi := [(0x10030#64, [0, 1], [0])]"),
+        "{encoded}"
+    );
+    assert!(encoded.contains("selfReads := [0, 1]"), "{encoded}");
+    for bad in [
+        "same 0x10030 x0\n",
+        "same 0x10030 reads q9\n",
+        "self 0x10 x0\n",
+    ] {
+        assert!(
+            parse_certificate_lean(Target::Aarch64, bad, None, None, None, None).is_err(),
+            "{bad}"
+        );
+    }
+}

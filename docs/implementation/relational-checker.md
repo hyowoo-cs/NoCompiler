@@ -176,7 +176,10 @@ References: `jumpCases_sound` (Rel/Symbolic/Jump.lean), `jumpRes_sound` (AArch64
   side's own variable; the memory gets a fresh memory variable.
 - `frame RET K` names a call site by its return address. A call returning there also keeps the
   callee-saved registers (x19–x29, sp) and the caller's frame `[sp, sp + K)` as they were before the
-  call. That is how a caller that saves `x29`/`x30` before the call can return afterwards.
+  call. That is how a caller that saves `x29`/`x30` before the call can return afterwards. The frame
+  words are read from the memory before the call under the path (`resolveP`), so a word resolves past
+  a store the path's facts place outside the frame (a reference count written through a pointer, with
+  `frame F`).
 
 The theorem is stated for every callee transformer `T` of the class `CallT X.same X.frames`, as a hypothesis:
 `∀ T, CallT cert.same cert.frames T → PartialEquivC cert.same T …`. The class requires:
@@ -186,12 +189,65 @@ The theorem is stated for every callee transformer `T` of the class `CallT X.sam
   other than `x30` and the memory before it (the same function on both sides).
 - At a named call site, the callee keeps x19–x29, sp and `[sp, sp + K)` (`CallT.frame`).
 
+`same ADDR reads R.. results R..` narrows this for one callee (`Cert.abi`). Two ends there need to
+agree only on sp, the memory and the registers `reads`. Afterwards only the `results` get a shared
+variable, and the other registers get each side's own. `CallT.det` then assumes that much and no more:
+the results and the memory after the call are a function of sp, the `reads` registers and the memory
+before it (`Gen.abiIn` / `Gen.abiOut`). For a C function with `n` arguments that is AAPCS64's
+`reads x0..x(n-1)`; the report lists it as `abi@ADDR`.
+
 The report lists these as hypotheses (`sameCallee`, `frame@RET`). That the deployed callee is such a
 `T` is not checked: it holds when its bytes are the same in both files, it follows AAPCS64, and it
 does not write the caller's frame.
 
 References: `checkWithC_sound` (Rel/Checker/Gen/SameCall.lean), `checkC_sound`
 (ISA/AArch64/Rel/SameCall.lean); examples/samecall/check.sh.
+
+### 3.5c Calls of the function itself (`self`)
+
+`self ADDR` lists an entry through which the function calls itself (its own PLT entry). These calls
+are stepped over by induction on the nesting depth:
+
+- An explored path ends at a `self` entry, as at a `same` entry. The two sides must agree on every
+  register but `x30` and on the memory there.
+- After the call, only the result registers (`outs`) get a shared fresh variable. The other registers
+  get each side's own variable, and the memory gets a shared fresh memory variable. At a `frame` site,
+  x19–x29, sp and `[sp, sp + K)` are kept, as for `same`.
+- The two sides start from two entry states that agree on the registers and the memory (the zone
+  must be 0). The inner calls start from such states too.
+- `self ADDR reads R..` (`Cert.selfReads`) weakens that: the entry states need to agree only on sp,
+  x19–x29 and the listed registers. The right side's other registers get their own variables (`64 + r`,
+  `Gen.rightS`), so the checker shows that the function does not read them before writing them. A
+  self call then needs only those equal (`Gen.selfIn`, `Calls.rel`). This adds no hypothesis: the
+  top-level theorem still starts both sides from one state.
+
+The semantics (`StepS`, ISA/AArch64/Rel/SelfCall.lean) runs a self call as the function's own run
+from its entry, nested at most `n` deep (`SelfB n`). `checkS_sound` proves `PartialEquivS` for every
+`n` by induction on `n`: the calls of depth `n + 1` are runs of depth `n`, which the hypothesis
+relates. The theorem's hypotheses are `CallT` for the `same` callees and `SelfABI` for the self
+calls (x19–x29, sp and the caller's frame kept at named sites). The report lists them as `selfCall`
+and `frame@RET`.
+
+Entry facts are allowed only on read-only bytes: `ld op M0 (lit x) == lit v`, for example a jump
+table. Every state of the semantics keeps these bytes (`Ro`). The report lists this as `readOnly`:
+the table is in a read-only page, so a write to it faults. The explorer adds the facts about the
+current memory term to the path that its loads are resolved under (`Isa.memFacts`, Gen). A table
+therefore stays readable after stores through unknown pointers and after calls.
+
+With `frame F` (a private frame, Rel/Checker/Gen/Frame.lean), the self semantics' steps also keep
+it (`frameOk`): a load or store through a base other than sp misses `[sp, sp + F)`. In each nested
+run, sp is that run's own. A function that writes through object pointers (reference counts) and
+then returns through its saved x30 needs this. A store's frame fact stays on the path (a load's
+does not), and a later load at a constant offset into the frame skips the stores that the fact
+places in the other region, without the decider (`sepCovers` in `resolveP`, Rel/Certificate.lean).
+Stage 2 proves a self-call certificate one segment at a time (`checkS_parts`), so a rejection names
+the cut whose segment fails. In native mode (untyped) each segment's theorem is its own module,
+checked in parallel (`REL_SPLIT_JOBS`, default 4; `REL_SPLIT=0` for one file): `RelSHead` holds the
+code and the certificate, `RelSPart{k}` one theorem each, and `Stage2` imports them, assembles
+`rel_ok` and audits the axioms of the final theorem, the parts' included.
+
+References: `checkWithS_sound` (Rel/Checker/Gen/SameCall.lean), `checkS_sound`
+(ISA/AArch64/Rel/SelfCall.lean); examples `self-call` / `self-call-wrong` in examples/samecall/check.sh.
 
 ### 3.6 Partial and total equivalence
 
@@ -713,7 +769,8 @@ Untrusted, for reporting only: nothing here feeds a proof (Stage 2 checks the ce
   apart, the undecided ones, and the slowest ten with their paths: `stage1_stats` in the report.
 
 With a given certificate in native mode, Stage 1 runs this traversal once and prints both:
-AArch64 (untyped, no reorder blocks) and Thumb-2 with `checkStatsR`, RV64 with `checkStatsZ`
+AArch64 (untyped, no reorder blocks, no same or self calls; self-call certificates time their
+parts instead, `stage1_segments`) and Thumb-2 with `checkStatsR`, RV64 with `checkStatsZ`
 (`checkWithZoneChecks`: the zone's right entry, the unary facts at cuts). A cut whose address is not
 an instruction of its side (a mistyped address, a label read as a number, a function whose
 `.size` is missing) is a `cert-error` before Stage 1, with the side's extent: the explorer would

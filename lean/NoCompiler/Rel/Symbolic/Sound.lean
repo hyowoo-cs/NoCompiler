@@ -349,6 +349,79 @@ theorem disjP_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {P
     simp only [Tm.B_bnot, Tm.B_br, evalBr, Tm.W_rop, evalR, Tm.W_lit, Bool.not_eq_true'] at h1 h2 h3
     exact disjB _ _ _ _ _ hi (by rw [h1]; simp) (by rw [h2]; simp) (by rw [h3]; simp) hw how
 
+theorem ule_B (ρ : Env) (a b : Tm) : (Tm.bnot (.br .bltu b a)).B ρ = true ↔ a.W ρ ≤ b.W ρ := by
+  simp only [Tm.B, Tm.eval, V.B_b, Tm.eval_W, evalBr, BitVec.ult, Bool.not_eq_true',
+    BitVec.le_def]
+  by_cases h : (Tm.W ρ b).toNat < (Tm.W ρ a).toNat <;> simp [h] <;> omega
+
+theorem sepT_sound (ρ : Env) (a : Tm) (w : Nat) (b : Tm) (l : Nat) (h : (sepT a w b l).B ρ = true) :
+    a.W ρ ≤ a.W ρ + BitVec.ofNat 64 w ∧ b.W ρ ≤ b.W ρ + BitVec.ofNat 64 l ∧
+      (a.W ρ + BitVec.ofNat 64 w ≤ b.W ρ ∨ b.W ρ + BitVec.ofNat 64 l ≤ a.W ρ) := by
+  have h1 := ule_B ρ a (Tm.rop .add a (.lit (BitVec.ofNat 64 w)))
+  have h2 := ule_B ρ b (Tm.rop .add b (.lit (BitVec.ofNat 64 l)))
+  have h3 := ule_B ρ (Tm.rop .add a (.lit (BitVec.ofNat 64 w))) b
+  have h4 := ule_B ρ (Tm.rop .add b (.lit (BitVec.ofNat 64 l))) a
+  simp only [Tm.W_rop, Tm.W_lit, evalR] at h1 h2 h3 h4
+  have hb : ∀ x : Bool, (Tm.blit x).B ρ = x := fun _ => rfl
+  have hi : ∀ c x y : Tm, (Tm.ite c x y).B ρ = if c.B ρ then x.B ρ else y.B ρ := by
+    intro c x y; simp only [Tm.B, Tm.eval]; split <;> simp_all
+  simp only [sepT, hi, hb] at h
+  revert h
+  cases e1 : (Tm.bnot (.br .bltu (Tm.rop .add a (.lit (BitVec.ofNat 64 w))) a)).B ρ <;>
+    cases e2 : (Tm.bnot (.br .bltu (Tm.rop .add b (.lit (BitVec.ofNat 64 l))) b)).B ρ <;>
+    cases e3 : (Tm.bnot (.br .bltu b (Tm.rop .add a (.lit (BitVec.ofNat 64 w))))).B ρ <;>
+    cases e4 : (Tm.bnot (.br .bltu a (Tm.rop .add b (.lit (BitVec.ofNat 64 l))))).B ρ <;>
+    simp_all
+
+/-- Two regions of a separation fact: a byte range in one misses every byte range in the other. -/
+theorem sep_apart (A S X B J K : Word) (W F n w : Nat) (hW : W < 2 ^ 64) (hF : F < 2 ^ 64)
+    (h1 : A ≤ A + BitVec.ofNat 64 W) (h2 : S ≤ S + BitVec.ofNat 64 F)
+    (h3 : A + BitVec.ofNat 64 W ≤ S ∨ S + BitVec.ofNat 64 F ≤ A)
+    (hc : (X = A + J ∧ J.toNat + n ≤ W ∧ B = S + K ∧ K.toNat + w ≤ F) ∨
+      (X = S + K ∧ K.toNat + n ≤ F ∧ B = A + J ∧ J.toNat + w ≤ W)) :
+    ∀ i < n, w ≤ (X + BitVec.ofNat 64 i - B).toNat := by
+  intro i hi
+  simp only [BitVec.le_def, BitVec.toNat_add, BitVec.toNat_ofNat] at h1 h2 h3
+  rw [Nat.mod_eq_of_lt hW] at h1 h3
+  rw [Nat.mod_eq_of_lt hF] at h2 h3
+  have hA := A.isLt; have hS := S.isLt; have hJ := J.isLt; have hK := K.isLt
+  rcases hc with ⟨rfl, hj, rfl, hk⟩ | ⟨rfl, hk, rfl, hj⟩ <;>
+  · rw [BitVec.toNat_sub, BitVec.toNat_add, BitVec.toNat_add, BitVec.toNat_add, BitVec.toNat_ofNat]
+    rcases h3 with h3 | h3 <;> omega
+
+theorem sepRegion_sound (ρ : Env) {x a : Tm} {n W : Nat} (h : sepRegion x n a W = true) :
+    ∃ J : Word, x.W ρ = a.W ρ + J ∧ J.toNat + n ≤ W := by
+  unfold sepRegion at h
+  split at h
+  · rename_i j hj
+    refine ⟨j, ?_, by simpa using h⟩
+    have := LinW.const?_eval ρ hj
+    simp [lin_eval] at this
+    rw [BitVec.sub_eq_iff_eq_add] at this; rw [BitVec.add_comm] at this; exact this
+  · cases h
+
+theorem sepCovers_sound {P : Path} {ρ : Env} (hP : P.Holds ρ) {x b : Tm} {n w : Nat}
+    (h : sepCovers P x n b w = true) : ∀ i < n, w ≤ (x.W ρ + BitVec.ofNat 64 i - b.W ρ).toNat := by
+  unfold sepCovers at h
+  obtain ⟨q, hq, hh⟩ := List.any_eq_true.1 h
+  simp only [Bool.and_eq_true] at hh
+  obtain ⟨hq2, hh⟩ := hh
+  split at hh
+  case h_2 => cases hh
+  rename_i a W s F _
+  simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq] at hh
+  obtain ⟨⟨⟨heq, hW⟩, hF⟩, hr⟩ := hh
+  have hB : (sepT a W s F).B ρ = true := by rw [← heq, hP q hq, hq2]
+  obtain ⟨h1, h2, h3⟩ := sepT_sound ρ a W s F hB
+  rcases hr with ⟨hx, hb⟩ | ⟨hx, hb⟩
+  · obtain ⟨J, hJ, hJn⟩ := sepRegion_sound ρ hx
+    obtain ⟨K, hK, hKw⟩ := sepRegion_sound ρ hb
+    exact sep_apart _ _ _ _ J K W F n w hW hF h1 h2 h3 (.inl ⟨hJ, hJn, hK, hKw⟩)
+  · obtain ⟨K, hK, hKn⟩ := sepRegion_sound ρ hx
+    obtain ⟨J, hJ, hJw⟩ := sepRegion_sound ρ hb
+    exact sep_apart _ _ _ _ J K W F n w hW hF h1 h2 h3 (.inr ⟨hK, hKn, hJ, hJw⟩)
+
+
 theorem resolveP_eval {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {P : Path} {ρ : Env}
     (hP : P.Holds ρ) (op : LdOp) : ∀ m a, (resolveP dec P op m a).eval ρ = (Tm.ld op m a).eval ρ
   | .st w m b v, a => by
@@ -372,7 +445,9 @@ theorem resolveP_eval {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
         rw [resolveP_eval hdec hP op m a]
         simp only [Tm.eval, Tm.eval_M, Tm.eval_W, Tm.M_st]
         congr 1; apply loadVal_congr; refine (readLE_writeLE_out _ _ _ _ ?_).symm
-        exact disjP_sound hdec hP hd
+        rcases Bool.or_eq_true _ _ ▸ hd with hs | hd
+        · exact sepCovers_sound hP hs
+        · exact disjP_sound hdec hP hd
       · split
         · rename_i equal
           have addr := hdec ρ P _ true (beq_iff_eq.1 equal) hP

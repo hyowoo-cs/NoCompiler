@@ -285,8 +285,14 @@ def Cert.toLean (X : Cert) : String :=
   (if X.calls.isEmpty then "" else s!"calls := {listLean hexW X.calls}, ") ++
   (if X.exits.isEmpty then "" else s!"exits := {listLean hexW X.exits}, ") ++
   (if X.same.isEmpty then "" else s!"same := {listLean hexW X.same}, ") ++
+  (if X.self.isEmpty then "" else s!"self := {listLean hexW X.self}, ") ++
   (if X.frames.isEmpty then "" else
     s!"frames := [{", ".intercalate (X.frames.map fun f => s!"({hexW f.1}, {f.2})")}], ") ++
+  (if X.abi.isEmpty then "" else
+    let regs := listLean (fun (r : Reg) => toString r.val)
+    s!"abi := [{", ".intercalate (X.abi.map fun a => s!"({hexW a.1}, {regs a.2.1}, {regs a.2.2})")}], ") ++
+  (if X.selfReads.isEmpty then "" else
+    s!"selfReads := {listLean (fun (r : Reg) => toString r.val) X.selfReads}, ") ++
   s!"  cuts := {listLean cutLean X.cuts} }"
 
 end NoCompiler.Rel

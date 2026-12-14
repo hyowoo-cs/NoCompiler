@@ -56,10 +56,9 @@ theorem disjT_B (ρ : Env) (a : Tm) (w : Nat) (b : Tm) (l : Nat) :
     cases e4 : (uleT (Tm.rop .add b (.lit (BitVec.ofNat 64 l))) a).B ρ <;>
     simp_all
 
-/-- A condition joined to every case of a step's result; on a single successor as an assumption
-    (`.ite c true false`), which the checker puts on the path without deciding it (`decCase`). -/
+/-- A condition joined to every case of a step's result. -/
 def addFact (c : Tm) : Res → Res
-  | .next σ => .cases [(.ite c (.blit true) (.blit false), σ)]
+  | .next σ => .cases [(c, σ)]
   | .fork d t f => .cases [(.ite c d (.blit false), t), (.ite c (.bnot d) (.blit false), f)]
   | .cases bs => .cases (bs.map fun b => (.ite c b.1 (.blit false), b.2))
   | r => r
@@ -82,13 +81,21 @@ def dropFrame (s : Tm) (F : Nat) : Tm → Tm
   | .st w m b v => if inFrameT s F b w then dropFrame s F m else .st w (dropFrame s F m) b v
   | m => m
 
+/-- The shape of a resolved table read (`tableIte`). -/
+def isTabIte : Tm → Bool
+  | .ite (.br .beq _ (.lit _)) (.lit _) _ => true
+  | _ => false
+
 /-- The load simplifier for a step whose access is `[a, a + w)`: a load inside it reads the
     memory without the frame's stores. -/
 def ldFrame (ld : LdOp → Tm → Tm → Tm) (s a : Tm) (w F : Nat) : LdOp → Tm → Tm → Tm :=
   fun op m x =>
     match ((lin x).sub (lin a)).const? with
     | some j =>
-      if j.toNat + op.width ≤ w ∧ w < 2 ^ 64 ∧ F < 2 ^ 64 then ld op (dropFrame s F m) x
+      if j.toNat + op.width ≤ w ∧ w < 2 ^ 64 ∧ F < 2 ^ 64 then
+        -- a table read the path gives on the memory as it is (read-only facts) stays
+        let r := ld op m x
+        if isTabIte r then r else ld op (dropFrame s F m) x
       else ld op m x
     | none => ld op m x
 
@@ -153,6 +160,9 @@ theorem ldFrame_ok {ld : LdOp → Tm → Tm → Tm} {ρ : Env} {s a : Tm} {w F :
     split
     · rename_i hc
       obtain ⟨hjw, hw, hF⟩ := hc
+      simp only
+      split
+      · exact hld op m x
       rw [hld]
       have hx := lin_dist (ρ := ρ) hj
       simp only [Tm.eval, Tm.eval_M, Tm.eval_W]
@@ -176,8 +186,6 @@ structure FrameSpec (M : Mach Img DomT) (I : Isa Img DomT) where
   wrT : Img → Word → Side → Option (Tm × Nat)
   wrT_sound : ∀ (c : Img) (p : Word) (σ : Side) (s : M.S) (ρ : Env) (a : Tm) (w : Nat),
     wrT c p σ = some (a, w) → Rep M I.ra ρ σ s → σ.pc = some p → wr c s = some (a.W ρ, w)
-  /-- Whether the instruction at `p` stores (its fact goes on the path); any choice is sound. -/
-  st : Img → Word → Bool := fun _ _ => true
 
 /-- The machine whose steps keep the frame: a write through a base other than sp misses
     `[sp, sp + F)`. -/
@@ -185,24 +193,23 @@ def Mach.framed (M : Mach Img DomT) (sp : Nat) (wr : Img → M.S → Option (Wor
     Mach Img DomT :=
   { M with step := fun c s s' => M.step c s s' ∧ ∀ a w, wr c s = some (a, w) → Disj a w (M.reg s sp) F }
 
-/-- The symbolic step with the frame: an access's loads skip the frame's stores (`ldFrame`), and
-    a store's fact goes on the path (`st`: the instruction at `p` stores; a load's fact would only
-    slow every later decision of the segment, and a later reload from the frame needs only the
-    stores'). -/
+/-- The symbolic step with the frame's fact at those writes. -/
 def Isa.framed (I : Isa Img DomT) (wrT : Img → Word → Side → Option (Tm × Nat)) (F : Nat)
-    (st : Img → Word → Bool := fun _ _ => true) : Isa Img DomT :=
+    (fact : Img → Word → Bool := fun _ _ => true) : Isa Img DomT :=
   { I with sym := fun c ld p σ =>
       match wrT c p σ with
       | some (a, w) =>
-        let r := I.sym c (ldFrame ld (get σ I.sp) a w F) p σ
-        if st c p then addFact (disjT a w (get σ I.sp) F) r else r
+        -- the access's disjointness as a path fact only where `fact` asks for it (a store, which
+        -- later reads of the frame are resolved past); a load needs it only for its own read
+        if fact c p then
+          addFact (disjT a w (get σ I.sp) F) (I.sym c (ldFrame ld (get σ I.sp) a w F) p σ)
+        else I.sym c (ldFrame ld (get σ I.sp) a w F) p σ
       | none => I.sym c ld p σ }
 
 theorem covers_addFact {M : Mach Img DomT} {ra : Nat} {ρ : Env} {s' : M.S} {c : Tm} {r : Res}
     (hc : c.B ρ = true) (h : Covers M ra ρ s' r) : Covers M ra ρ s' (addFact c r) := by
   cases r with
-  | next σ =>
-    exact ⟨_, List.mem_singleton_self _, by rw [B_ite, hc]; rfl, h⟩
+  | next σ => exact ⟨(c, σ), List.mem_singleton_self _, hc, h⟩
   | fork d t f =>
     rcases h with ⟨hd, ht⟩ | ⟨hd, hf⟩
     · exact ⟨_, List.mem_cons_self .., by rw [B_ite, hc, hd]; rfl, ht⟩
@@ -215,8 +222,9 @@ theorem covers_addFact {M : Mach Img DomT} {ra : Nat} {ρ : Env} {s' : M.S} {c :
     exact ⟨_, List.mem_map_of_mem hb, by rw [B_ite, hc, hbc]; rfl, hr⟩
 
 /-- **The framed step is sound for the framed machine.** -/
-theorem Sym.framed {M : Mach Img DomT} {I : Isa Img DomT} (hI : Sym M I) (S : FrameSpec M I) (F : Nat) :
-    Sym (M.framed I.sp S.wr F) (I.framed S.wrT F S.st) where
+theorem Sym.framed {M : Mach Img DomT} {I : Isa Img DomT} (hI : Sym M I) (S : FrameSpec M I) (F : Nat)
+    (fact : Img → Word → Bool := fun _ _ => true) :
+    Sym (M.framed I.sp S.wr F) (I.framed S.wrT F fact) where
   ra_lt := hI.ra_lt
   sp_lt := hI.sp_lt
   inDom_iff := hI.inDom_iff
@@ -225,8 +233,9 @@ theorem Sym.framed {M : Mach Img DomT} {I : Isa Img DomT} (hI : Sym M I) (S : Fr
     intro c ld ρ σ s s' p hld hr hp hret hu hstep
     show Covers M I.ra ρ s' (match S.wrT c p σ with
       | some (a, w) =>
-        let r := I.sym c (ldFrame ld (get σ I.sp) a w F) p σ
-        if S.st c p then addFact (disjT a w (get σ I.sp) F) r else r
+        if fact c p then
+          addFact (disjT a w (get σ I.sp) F) (I.sym c (ldFrame ld (get σ I.sp) a w F) p σ)
+        else I.sym c (ldFrame ld (get σ I.sp) a w F) p σ
       | none => I.sym c ld p σ)
     cases hw : S.wrT c p σ with
     | none => exact hI.sound c ld ρ σ s s' p hld hr hp hret hu hstep.1
@@ -235,14 +244,17 @@ theorem Sym.framed {M : Mach Img DomT} {I : Isa Img DomT} (hI : Sym M I) (S : Fr
       have hd := hstep.2 _ _ (S.wrT_sound c p σ s ρ a w hw hr hp)
       have hsp : (get σ I.sp).W ρ = M.reg s I.sp := Rep.get hr hI.sp_lt
       rw [← hsp] at hd
-      have hcov := hI.sound c _ ρ σ s s' p (ldFrame_ok hld hd) hr hp hret hu hstep.1
       simp only
       split
-      · exact covers_addFact ((disjT_B ..).2 hd) hcov
-      · exact hcov
+      case isFalse => exact hI.sound c _ ρ σ s s' p (ldFrame_ok hld hd) hr hp hret hu hstep.1
+      apply covers_addFact _
+        (hI.sound c _ ρ σ s s' p (ldFrame_ok hld hd) hr hp hret hu hstep.1)
+      rw [disjT_B]
+      exact hd
   calls_ok := hI.calls_ok
   xget_sound := hI.xget_sound
   atCut_sound := hI.atCut_sound
+  memFacts_sound := hI.memFacts_sound
 
 end
 

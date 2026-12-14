@@ -140,7 +140,7 @@ fn code_def(name: &str, s: &Side) -> String {
 
 fn header(l: &Side, r: &Side) -> String {
     let mut h = String::from(
-        "import NoCompiler.ISA.AArch64.Rel.Infer\nimport NoCompiler.ISA.AArch64.Rel.Hand\nimport NoCompiler.ISA.AArch64.Rel.Frame\nimport NoCompiler.ISA.AArch64.Rel.SigPre\nimport NoCompiler.ISA.AArch64.Rel.DagRun\nimport NoCompiler.ISA.AArch64.Rel.SameCall\nimport NoCompiler.ISA.AArch64.Typed.Checker.Soundness\nimport NoCompiler.Tactic\n",
+        "import NoCompiler.ISA.AArch64.Rel.Infer\nimport NoCompiler.ISA.AArch64.Rel.Hand\nimport NoCompiler.ISA.AArch64.Rel.Frame\nimport NoCompiler.ISA.AArch64.Rel.SigPre\nimport NoCompiler.ISA.AArch64.Rel.DagRun\nimport NoCompiler.ISA.AArch64.Rel.SameCall\nimport NoCompiler.ISA.AArch64.Rel.SelfCall\nimport NoCompiler.ISA.AArch64.Rel.SelfExplain\nimport NoCompiler.ISA.AArch64.Typed.Checker.Soundness\nimport NoCompiler.Tactic\n",
     );
     h += "set_option maxRecDepth 200000\nset_option maxHeartbeats 0\n";
     if typed(l, r) {
@@ -177,14 +177,70 @@ fn frame_sites(cert: &str) -> Vec<(u64, u64)> {
         .collect()
 }
 
-/// The hypotheses of a same-callee theorem (`CallT cert.same cert.frames T`), for the report.
+/// The hypotheses of a same-callee / self-call theorem (`CallT cert.same cert.frames T`,
+/// `SelfABI`), for the report.
 fn same_hypotheses(cert: &str) -> Vec<Value> {
     let same = same_addrs(cert);
-    if same.is_empty() {
+    let selfs = self_addrs(cert);
+    if same.is_empty() && selfs.is_empty() {
         return Vec::new();
     }
     let es: Vec<String> = same.iter().map(|a| format!("{a:#x}")).collect();
-    let mut hs = vec![json!({
+    let ss: Vec<String> = selfs.iter().map(|a| format!("{a:#x}")).collect();
+    let mut hs = Vec::new();
+    if !selfs.is_empty() {
+        hs.push(json!({
+            "name": "selfCall",
+            "category": "environment",
+            "what": format!(
+                "a call of {} enters the function itself (each file's own definition: the PLT entry \
+                 resolves to it) and returns to x30; the theorem holds for self calls nested to any \
+                 depth n (SelfB n), by induction on n{}",
+                ss.join(", "),
+                match cert.find("selfReads := [") {
+                    Some(i) => {
+                        let l = &cert[i + 14..];
+                        let l = &l[..l.find(']').unwrap_or(0)];
+                        let rs: Vec<String> = l
+                            .split(", ")
+                            .filter(|t| !t.is_empty())
+                            .map(|t| format!("x{t}"))
+                            .collect();
+                        format!(
+                            "; the induction relates runs from entries that agree on sp, x19-x29 \
+                             and {} only (the function reads no other register before writing it: \
+                             checked, not assumed)",
+                            rs.join(", ")
+                        )
+                    }
+                    None => String::new(),
+                }
+            ),
+        }));
+        if cert.contains("pre := [(") {
+            hs.push(json!({
+                "name": "readOnly",
+                "category": "environment",
+                "what": "the bytes the entry facts (pre) name keep their values in every state of                          both runs and of the self calls' runs (read-only data: a write to its page                          faults)",
+            }));
+        }
+    }
+    let callees: Vec<String> = es.iter().chain(ss.iter()).cloned().collect();
+    if same.is_empty() {
+        for (a, k) in frame_sites(cert) {
+            hs.push(json!({
+                "name": format!("frame@{a:#x}"),
+                "category": "environment",
+                "what": format!(
+                    "SelfABI: a call of {} returning to {a:#x} keeps x19-x29, sp and the caller's \
+                     frame [sp, sp + {k})",
+                    callees.join(", ")
+                ),
+            }));
+        }
+        return hs;
+    }
+    hs.push(json!({
         "name": "sameCallee",
         "category": "environment",
         "what": format!(
@@ -193,27 +249,87 @@ fn same_hypotheses(cert: &str) -> Vec<Value> {
              registers other than x30 and the memory before it (the same function on both sides)",
             es.join(", ")
         ),
-    })];
+    }));
+    for (a, rd, rs) in abi_entries(cert) {
+        hs.push(json!({
+            "name": format!("abi@{a:#x}"),
+            "category": "environment",
+            "what": format!(
+                "CallT.det: a call of {a:#x} reads only sp, the memory and the registers {rd}, \
+                 and determines only the registers {rs} (with the memory); its other registers \
+                 are unknown afterwards"
+            ),
+        }));
+    }
     for (a, k) in frame_sites(cert) {
         hs.push(json!({
             "name": format!("frame@{a:#x}"),
             "category": "environment",
             "what": format!(
-                "CallT.frame: a call of {} returning to {a:#x} keeps x19-x29, sp and the caller's \
-                 frame [sp, sp + {k})",
-                es.join(", ")
+                "CallT.frame{}: a call of {} returning to {a:#x} keeps x19-x29, sp and the \
+                 caller's frame [sp, sp + {k})",
+                if selfs.is_empty() { "" } else { " / SelfABI" },
+                callees.join(", ")
             ),
         }));
     }
     hs
 }
 
-/// The entries of a certificate's `same := [...]` (same-callee calls), if any.
-fn same_addrs(cert: &str) -> Vec<u64> {
-    let Some(i) = cert.find("same := [") else {
+/// A certificate's `abi := [(entry, reads, results), ...]` (`Cert.abi`), the register lists as
+/// written (`[0, 1]`).
+fn abi_entries(cert: &str) -> Vec<(u64, String, String)> {
+    let Some(i) = cert.find("abi := [") else {
         return Vec::new();
     };
-    let rest = &cert[i + "same := [".len()..];
+    let mut out = Vec::new();
+    let mut rest = &cert[i + "abi := [".len()..];
+    while let Some(r) = rest.strip_prefix('(') {
+        let Some(e) = r.find(')') else { break };
+        let body = &r[..e];
+        let mut parts = body.splitn(2, ", ");
+        let a = parts.next().unwrap_or("");
+        let lists = parts.next().unwrap_or("");
+        let a = u64::from_str_radix(a.trim_start_matches("0x").trim_end_matches("#64"), 16)
+            .unwrap_or(0);
+        let (rd, rs) = match lists.find("], [") {
+            Some(k) => (&lists[..=k], &lists[k + 3..]),
+            None => (lists, ""),
+        };
+        let x = |l: &str| {
+            let v: Vec<String> = l
+                .trim_matches(|c| c == '[' || c == ']')
+                .split(", ")
+                .filter(|t| !t.is_empty())
+                .map(|t| format!("x{t}"))
+                .collect();
+            if v.is_empty() {
+                "none".to_string()
+            } else {
+                v.join(", ")
+            }
+        };
+        out.push((a, x(rd), x(rs)));
+        rest = r[e + 1..].trim_start_matches(", ");
+    }
+    out
+}
+
+/// The entries of a certificate's `same := [...]` (same-callee calls), if any.
+fn same_addrs(cert: &str) -> Vec<u64> {
+    cert_addrs(cert, "same := [")
+}
+
+/// The entries of a certificate's `self := [...]` (the function's own stub), if any.
+fn self_addrs(cert: &str) -> Vec<u64> {
+    cert_addrs(cert, "self := [")
+}
+
+pub(crate) fn cert_addrs(cert: &str, key: &str) -> Vec<u64> {
+    let Some(i) = cert.find(key) else {
+        return Vec::new();
+    };
+    let rest = &cert[i + key.len()..];
     let end = rest.find(']').unwrap_or(rest.len());
     rest[..end]
         .split(',')
@@ -270,6 +386,8 @@ fn prove_cert(
     // the typed checkers discharge (`equiv_of_sigU`)
     // a private frame (`frame F`): `checkF` / `checkHF`, the theorem `PartialEquivF F`
     let (chk_f, snd_f, equiv);
+    // the certificate and the part theorems of a proof in modules (`prove_split`)
+    let mut split: Option<(String, Vec<(String, String)>)> = None;
     let (chk, chk_v, pre_t, snd, snd_v) = if let Some(f) = frame {
         (chk_f, snd_f) = if hand {
             (
@@ -324,13 +442,57 @@ fn prove_cert(
              theorem partial_equiv : ISA.AArch64.Rel.PartialEquiv codeL DL eL codeR DR eR {pre_t}\n    \
              (ISA.AArch64.Rel.obsOf cert) := {snd_v} rel_ok tab_ok{hok}\n"
         );
+    } else if !self_addrs(cert).is_empty() {
+        // self calls: for every callee transformer `T` of the class `CallT`, every entry and
+        // domain of a self call's own run, and every nesting depth `n` (by induction on `n`);
+        // a private frame `F` restricts the runs (`frameOk`)
+        let fr = frame.map_or("none".to_string(), |f| format!("(some {f})"));
+        // one theorem per cut's segment and one for the rest (`checkS_parts`): each is checked on
+        // its own and a rejection names its segment; native and untyped, each in its own module,
+        // in parallel (`prove_split`)
+        let n = cert.matches("{ pcL := ").count();
+        let mut each = vec![(
+            "rest_ok".to_string(),
+            format!(
+                "theorem rest_ok : ISA.AArch64.Rel.checkSRest {fr} codeL DL eL codeR DR eR cert{harg} = true := by nocompiler_kernel\n"
+            ),
+        )];
+        let mut arms = String::new();
+        for k in 0..n {
+            each.push((
+                format!("cut_ok_{k}"),
+                format!("theorem cut_ok_{k} : ISA.AArch64.Rel.checkSCut {fr} codeL DL codeR DR cert {k}{harg} = true := by nocompiler_kernel\n"),
+            ));
+            arms += &format!("\n  | {k} => cut_ok_{k}");
+        }
+        let cert_def = format!("@[irreducible] def cert : Cert := {cert}\n\n");
+        let parts = if !typed(l, r) && std::env::var("REL_SPLIT").map_or(true, |v| v != "0") {
+            split = Some((cert_def, each));
+            String::new()
+        } else {
+            cert_def + &each.into_iter().map(|(_, t)| t).collect::<String>()
+        };
+        thms += &format!(
+            "{parts}theorem cuts_len : decide (cert.cuts.length ≤ {n}) = true := by nocompiler_kernel\n\
+             theorem rel_ok : ISA.AArch64.Rel.checkS {fr} codeL DL eL codeR DR eR cert{harg} = true :=\n  \
+             ISA.AArch64.Rel.checkS_parts rest_ok fun i => match i with{arms}\n  \
+             | _ + {n} => ISA.AArch64.Rel.checkSCut_past (by have := of_decide_eq_true cuts_len; omega)\n\
+             theorem partial_equiv : ∀ {{T : Arm64.State → Arm64.State}} {{ent : Code → Word}} {{dom : Code → Dom}},\n    \
+             ISA.AArch64.Rel.CallT cert.same cert.frames cert.abi T → ent codeL = eL → ent codeR = eR →\n    \
+             dom codeL = DL → dom codeR = DR →\n    \
+             (∀ n, ISA.AArch64.Rel.SelfABI (ISA.AArch64.Rel.SelfB cert.same T cert.self cert.pre {fr} ent dom n) cert.self cert.frames) →\n    \
+             ∀ n, ISA.AArch64.Rel.PartialEquivS cert.same T cert.self cert.pre {fr}\n    \
+             (ISA.AArch64.Rel.SelfB cert.same T cert.self cert.pre {fr} ent dom n)\n    \
+             codeL DL eL codeR DR eR (ISA.AArch64.Rel.Pre cert) (ISA.AArch64.Rel.obsOf cert) :=\n  \
+             fun hT hL hR hdL hdR habi n => ISA.AArch64.Rel.checkS_sound rel_ok hT hL hR hdL hdR habi n{hok}\n"
+        );
     } else if !same_addrs(cert).is_empty() {
         // same-callee calls: for every callee transformer `T` of the class `CallT`
         thms += &format!(
             "@[irreducible] def cert : Cert := {cert}\n\n\
              theorem rel_ok : ISA.AArch64.Rel.checkC codeL DL eL codeR DR eR cert = true := by nocompiler_kernel\n\
              theorem partial_equiv : ∀ {{T : Arm64.State → Arm64.State}},\n    \
-             ISA.AArch64.Rel.CallT cert.same cert.frames T →\n    \
+             ISA.AArch64.Rel.CallT cert.same cert.frames cert.abi T →\n    \
              ISA.AArch64.Rel.PartialEquivC cert.same T codeL DL eL codeR DR eR (ISA.AArch64.Rel.Pre cert)\n    \
              (ISA.AArch64.Rel.obsOf cert) := fun hT => ISA.AArch64.Rel.checkC_sound rel_ok hT\n"
         );
@@ -426,14 +588,34 @@ theorem total_equiv_left (T : Typed.TokEnv) (s : Arm64.State) (a : Logic.Val × 
     } else {
         crate::equivalence::TOTAL_EQUIV
     };
-    let module = format!("{head}{thms}\nend RelCheck\n");
     // a native proof's hand-proved goals may use bv_decide
     let policy = if hand && !o.kernel {
         nocompiler_proof::axioms::AxiomPolicy::Native(&["native_decide", "bv_decide"])
     } else {
         crate::equivalence::relational_policy(o.kernel)
     };
-    let p = crate::equivalence::prove_module(&module, theorem, policy, o.kernel, tmp, res)?;
+    let p = match split {
+        Some((cert_def, each)) if !o.kernel => {
+            // the head module: the definitions and the certificate; the others reopen `RelCheck`
+            let prelude = "set_option maxRecDepth 200000\nset_option maxHeartbeats 0\n\
+                           set_option nocompiler.native true\nnamespace RelCheck\n\
+                           open NoCompiler NoCompiler.Rel\n";
+            crate::equivalence::prove_split(
+                &format!("{head}{cert_def}\nend RelCheck\n"),
+                prelude,
+                &each,
+                &thms,
+                theorem,
+                policy,
+                tmp,
+                res,
+            )?
+        }
+        _ => {
+            let module = format!("{head}{thms}\nend RelCheck\n");
+            crate::equivalence::prove_module(&module, theorem, policy, o.kernel, tmp, res)?
+        }
+    };
     let good = p.good;
     let hyps = same_hypotheses(cert);
     if !hyps.is_empty() {
@@ -792,6 +974,18 @@ pub fn general(
             return Ok(2);
         }
         search::FRAME.store(frame.unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
+        crate::search::check::RO.store(
+            !self_addrs(&gv).is_empty(),
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        OBS_SELF.store(
+            !self_addrs(&gv).is_empty(),
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        OBS_PLAIN.store(
+            self_addrs(&gv).is_empty() && same_addrs(&gv).is_empty(),
+            std::sync::atomic::Ordering::Relaxed,
+        );
         if let Some(f) = frame {
             res.insert(
                 "assumptions".into(),
@@ -812,13 +1006,31 @@ pub fn general(
         // `REL_STAGE1_NOCHECK=1` (native mode): stage 1 only prepares and prints the given
         // certificate; stage 2's `native_decide` (compiled) is the check. Stage 1 runs the checker in
         // the interpreter, which a large certificate (reorder blocks, `decBytes`) makes slow.
+        let fr = frame.map_or("none".to_string(), |f| format!("(some {f})"));
         let chk = if stage1_nocheck(o) {
             "true".to_string()
+        } else if std::env::var_os("REL_STAGE1_EXPLAIN").is_some() {
+            // `REL_STAGE1_EXPLAIN=1`: no check, straight to the explanation (which stops at the
+            // first failing segment)
+            "false".to_string()
+        } else if !self_addrs(&gv).is_empty() {
+            // self calls: `checkS`'s parts (`checkS_parts`), each segment timed (`selfObs`)
+            "selfOk".to_string()
+        } else if !same_addrs(&gv).is_empty() {
+            "ISA.AArch64.Rel.checkC codeL DL eL codeR DR eR X0".to_string()
         } else if observed(o, l, r, &blocks) {
             // one timed traversal (`Obs.checkStatsR`: `checkWithR`'s, with the goal mode's
             // decider; framed: `checkF`'s ISA and registers), its numbers and its first failure
             // printed (`REL stats`, `REL fail`)
             "why0.isNone".to_string()
+        } else if !typed(l, r) && !o.kernel && blocks.is_empty() {
+            // goal mode: the logged check (`--goal-secs` watches it)
+            format!(
+                "NoCompiler.Rel.Gen.checkWith ({isa}) (NoCompiler.ISA.RV64.Rel.logDec log (decH hand (refutesT X0.table X0.search))) ISA.AArch64.Rel.keep codeL DL eL codeR DR eR X0",
+                isa = frame.map_or("ISA.AArch64.Rel.isa".to_string(), |f| format!(
+                    "ISA.AArch64.Rel.isa.framed ISA.AArch64.Rel.frameWrT {f}"
+                ))
+            )
         } else if let Some(f) = frame {
             format!("ISA.AArch64.Rel.checkF {f} codeL DL eL codeR DR eR X0")
         } else if blocks.is_empty() {
@@ -826,11 +1038,46 @@ pub fn general(
         } else {
             "ISA.AArch64.Rel.checkB codeL DL eL codeR DR eR X0 blocks".to_string()
         };
-        let observe = if observed(o, l, r, &blocks) && !stage1_nocheck(o) {
+        let explain_seg = std::env::var("REL_EXPLAIN_SEG").ok();
+        let observe = if let (Some(segs), false) = (&explain_seg, self_addrs(&gv).is_empty()) {
+            // `REL_EXPLAIN_SEG=I[,J..]`: only those cuts' segments, explained (`explainSCut`)
+            format!(
+                "for i in [{segs}] do
+    for l in ISA.AArch64.Rel.explainSCut {fr} codeL DL codeR DR X0 i do
+      IO.println s!\"REL why {{l}}\"
+  let selfOk := false
+  let why0 : Option NoCompiler.Rel.Gen.Fail := none"
+            )
+        } else if !self_addrs(&gv).is_empty() && !stage1_nocheck(o) {
+            // one compiled pass over `checkS`'s parts: the rest, then each cut's segment with its
+            // verdict and time (`REL seg I PC OK MS`); no explanation pass. `REL_STAGE1_SEGS=I,J`:
+            // only those segments, observed, and the verdict false (no Stage 2)
+            let (range, only) = match std::env::var("REL_STAGE1_SEGS") {
+                Ok(v) => (format!("[{v}]"), "\n  selfOk := false"),
+                Err(_) => ("List.range X0.cuts.length".to_string(), ""),
+            };
+            format!(
+                "let t0 ← IO.monoNanosNow
+  let restOk ← IO.lazyPure fun _ => ISA.AArch64.Rel.checkSRest {fr} codeL DL eL codeR DR eR X0
+  let t1 ← IO.monoNanosNow
+  IO.println s!\"REL seg rest - {{restOk}} {{(t1 - t0) / 1000000}}\"
+  let mut selfOk := restOk
+  for i in {range} do
+    let s0 ← IO.monoNanosNow
+    -- `checkSCut i` with its decider counted and timed (`Obs.statDec`: every decision, the
+    -- table loads' included): `REL segstats`
+    let S ← NoCompiler.Rel.Gen.Obs.Stats.new
+    let b ← IO.lazyPure fun _ => X0.cuts[i]?.all (NoCompiler.Rel.Gen.checkCutC (ISA.AArch64.Rel.isaS X0.same X0.self X0.pre {fr}) (NoCompiler.Rel.Gen.Obs.statDec S (NoCompiler.Rel.decLem X0.lemmas (ISA.AArch64.Rel.decS X0 []))) ISA.AArch64.preservedRegs codeL DL codeR DR X0)
+    let s1 ← IO.monoNanosNow
+    let pc := (X0.cuts[i]?.map (·.pcL)).getD 0
+    IO.println s!\"REL seg {{i}} {{pc.toNat}} {{b}} {{(s1 - s0) / 1000000}}\"
+    IO.println s!\"REL segstats {{i}} {{← S.json 400}}\"
+    selfOk := selfOk && b{only}
+  let why0 : Option NoCompiler.Rel.Gen.Fail := none"
+            )
+        } else if observed(o, l, r, &blocks) && !stage1_nocheck(o) {
             let isa = frame.map_or("ISA.AArch64.Rel.isa".to_string(), |f| {
-                format!(
-                    "(ISA.AArch64.Rel.isa.framed ISA.AArch64.Rel.frameWrT {f} ISA.AArch64.Rel.frameStT)"
-                )
+                format!("(ISA.AArch64.Rel.isa.framed ISA.AArch64.Rel.frameWrT {f})")
             });
             format!(
                 "let S ← NoCompiler.Rel.Gen.Obs.Stats.new
@@ -951,11 +1198,21 @@ pub fn general(
     // (docs/implementation/relational-checker.md §9): untyped pairs in native mode
     // same-callee calls (`same` lines, Gen/SameCall.lean): the checker `checkC`, the listed
     // entries in both domains (native mode)
-    let same = same_addrs(&make);
-    if !same.is_empty() && o.kernel {
-        return Err("same-callee calls (`same`): native mode only for now".into());
+    // self calls (`self` lines, ISA/AArch64/Rel/SelfCall.lean): the checker `checkS`
+    let selfs = self_addrs(&make);
+    let mut same = same_addrs(&make);
+    if !(same.is_empty() && selfs.is_empty()) && o.kernel {
+        return Err("same-callee and self calls (`same`, `self`): native mode only for now".into());
     }
-    let make = if same.is_empty() {
+    let make = if !selfs.is_empty() {
+        make.replace(
+            "ISA.AArch64.Rel.check codeL",
+            &format!(
+                "ISA.AArch64.Rel.checkS {} codeL",
+                frame.map_or("none".to_string(), |f| format!("(some {f})"))
+            ),
+        )
+    } else if same.is_empty() {
         make
     } else {
         make.replace(
@@ -963,6 +1220,7 @@ pub fn general(
             "ISA.AArch64.Rel.checkC codeL",
         )
     };
+    same.extend(selfs.iter().copied());
     // (with same-callee calls Stage 1 decides with `checkC` alone: the goal-log run is the plain
     // checker, which would run the listed callees' code instead)
     let goal_mode = !typed(l, r) && !o.kernel && same.is_empty();
@@ -982,10 +1240,9 @@ pub fn general(
         }
     };
     let isa_t = frame.map_or("ISA.AArch64.Rel.isa".to_string(), |f| {
-        format!(
-            "(ISA.AArch64.Rel.isa.framed ISA.AArch64.Rel.frameWrT {f} ISA.AArch64.Rel.frameStT)"
-        )
+        format!("(ISA.AArch64.Rel.isa.framed ISA.AArch64.Rel.frameWrT {f})")
     });
+    let logged = o.cert.is_some() && !stage1_nocheck(o) && blocks.is_empty();
     let goal_check = if observed(o, l, r, &blocks) && o.cert.is_some() {
         "stop.set true
   if !ok then
@@ -994,7 +1251,7 @@ pub fn general(
     } else if goal_mode {
         format!(
             "stop.set true
-  let ok := ok || NoCompiler.Rel.Gen.checkWith {isa_t} (NoCompiler.ISA.RV64.Rel.logDec log (decH hand (refutesT X.table X.search))) ISA.AArch64.Rel.keep codeL DL eL codeR DR eR X
+  let ok := ok || (!{logged} && NoCompiler.Rel.Gen.checkWith {isa_t} (NoCompiler.ISA.RV64.Rel.logDec log (decH hand (refutesT X.table X.search))) ISA.AArch64.Rel.keep codeL DL eL codeR DR eR X)
   if !ok then
     if let some e ← log.last.get then IO.println s!\"REL goal {{NoCompiler.ISA.RV64.Rel.litsLean e}}\""
         )
@@ -1010,6 +1267,8 @@ pub fn general(
     } else {
         goal_watch(o, l, r)
     };
+    // the private frame for `explainS`
+    let fr = frame.map_or("none".to_string(), |f| format!("(some {f})"));
     let mut head = mk_head(&goals)?;
     let mut in_head = goals.len();
     let mut round = 0u32;
@@ -1032,7 +1291,8 @@ pub fn general(
   -- the reasons, with the full decider; under `nosearch` with the check's own (no search, the
   -- goals assumed)
   if !ok && {explain} then
-    let ex := if X.search then ISA.AArch64.Rel.explain codeL DL eL codeR DR eR X
+    let ex := if !X.self.isEmpty then ISA.AArch64.Rel.explainS {fr} codeL DL eL codeR DR eR X
+      else if X.search then ISA.AArch64.Rel.explain codeL DL eL codeR DR eR X
       else ISA.AArch64.Rel.explainWith (decH hand (refutesT X.table X.search)) codeL DL eL codeR DR eR X
     for l in ex do IO.println s!\"REL why {{l}}\"
 end RelCheck
@@ -1047,7 +1307,8 @@ end RelCheck
             },
             // the full re-exploration of the reasons (`explain`): only without the first
             // failure as data, or on request (`REL_EXPLAIN_FULL=1`)
-            explain = !(observed(o, l, r, &blocks) && o.cert.is_some())
+            explain = !(observed(o, l, r, &blocks) && o.cert.is_some()
+                || o.cert.is_some() && OBS_SELF.load(std::sync::atomic::Ordering::Relaxed))
                 || std::env::var_os("REL_EXPLAIN_FULL").is_some(),
             paths = if typed(l, r) {
                 "IO.println s!\"REL paths {ISA.AArch64.Rel.pathCountU X codeL DL eL codeR DR eR}\"\n  \
@@ -1359,8 +1620,19 @@ fn goal_watch(o: &Opts, l: &Side, r: &Side) -> String {
 /// A given certificate on an untyped pair in native mode, without reorder blocks: Stage 1 runs
 /// one timed traversal (`Obs.checkStatsR`) that prints its numbers and its first failure.
 fn observed(o: &Opts, l: &Side, r: &Side, blocks: &[String]) -> bool {
-    o.cert.is_some() && !o.kernel && !typed(l, r) && blocks.is_empty()
+    o.cert.is_some()
+        && !o.kernel
+        && !typed(l, r)
+        && blocks.is_empty()
+        && OBS_PLAIN.load(std::sync::atomic::Ordering::Relaxed)
 }
+
+/// The given certificate is checked by `checkWith` or, with a private frame, `checkF` (no
+/// same-callee or self calls), which `Obs.checkStatsR` observes.
+static OBS_PLAIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// The given certificate has self calls: Stage 1 times its parts (`REL seg`) instead of explaining.
+static OBS_SELF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// `REL_STAGE1_NOCHECK=1` with a given certificate in native mode: stage 1 does not check it.
 fn stage1_nocheck(o: &Opts) -> bool {

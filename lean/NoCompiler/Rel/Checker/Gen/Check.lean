@@ -51,6 +51,10 @@ structure Isa (Img : Type := Code) (DomT : Type := Dom) where
   /-- Calls may be summarized (`summ`): the instruction set keeps no state beyond the registers
       below 32 and memory (`Sym.calls_ok`). -/
   calls : Bool := false
+  /-- Facts the instruction set knows about the memory term of every represented state (e.g.
+      read-only bytes, `Sym.memFacts_sound`); the explorer adds them to the path its loads are
+      resolved under. -/
+  memFacts : Tm → Path := fun _ => []
 
 /-- **A call contract**: a callee entered at `e` returns to its return address with the
     registers `outs` set to `uf k` of its three argument registers `args` (each `(r, k)`), every
@@ -96,6 +100,11 @@ structure Cfg (Img DomT : Type) where
   exits : List Word := []
   /-- Call contracts (`CallC`): a call of a listed entry is one step by its contract. -/
   ccs : List CallC := []
+
+/-- The explorer's load simplifier under `P`: a table read the facts `Fs` give (`tableLdF`, on the
+    load's own memory term: `Isa.memFacts` of the current memory), else `ldf`. -/
+def ldT {Img DomT : Type} (K : Cfg Img DomT) (Fs P : Path) : LdOp → Tm → Tm → Tm :=
+  fun op m a => if Fs.isEmpty then K.ldf P op m a else (tableLdF K.dec P Fs op m a).getD (K.ldf P op m a)
 
 /-- Shared schedule for discovery and replay. The caller handles arrivals
     that end the segment and arrivals that must still take a step. -/
@@ -235,7 +244,7 @@ def explore (K : Cfg Img DomT) : Nat → List (Word × Nat) → Side → Path �
         match callAt I K fuel pc σ P with
         | some σ' => arrive K (explore K fuel) cnt σ' P
         | none =>
-        match I.sym K.c (K.ldf P) pc σ with
+        match I.sym K.c (ldT K (I.memFacts σ.mem) P) pc σ with
         | .stuck => none
         | .dead => some []
         | .next σ' => arrive K (explore K fuel) cnt σ' P
@@ -260,6 +269,16 @@ def inZone (z : Nat) (a : Tm) (w : Nat) : Bool :=
   match ((lin a).sub (lin (.var I.sp))).const? with
   | some k => decide (w ≤ (-k).toNat ∧ (-k).toNat ≤ z ∧ z < 2 ^ 64)
   | none => false
+
+/-- A word's term with its top load read again under the path (`resolveP`: past the stores the
+    path's facts place apart, as the private frame's `sepCovers`). -/
+def rdP (dec : Path → Tm → Option Bool) (P : Path) : Tm → Tm
+  | .ld op m a => resolveP dec P op m a
+  | t => t
+
+/-- `eqUnder` on the two words read again under the path (`rdP`). -/
+def eqP (dec : Path → Tm → Option Bool) (P : Path) (a b : Tm) : Bool :=
+  eqUnder dec 4 P (rdP dec P a) (rdP dec P b)
 
 /-- The `w` bytes at `a` of the two memories as one load (2, 4 or 8 bytes): equal words have
     equal bytes, and a word load passes a store it misses with one disjointness query where the
@@ -363,8 +382,8 @@ def checkCut (C : Cut) (cr : List (Nat × Tm)) (σL σR : Side) (P : Path) : Boo
       eqUnder dec 4 P (substUsing θ μ q.2) (σL.regs q.1)) &&
     C.xregsR.all (fun q => xregOk q && I.xget σR.regs q.1 &&
       eqUnder dec 4 P (substUsing θ μ q.2) (σR.regs q.1)) &&
-    memEq I (eqUnder dec 4 P) none (substUsing θ μ C.memL) σL.mem &&
-    memEq I (eqUnder dec 4 P) none (substUsing θ μ C.memR) σR.mem &&
+    memEq I (eqP dec P) none (substUsing θ μ C.memL) σL.mem &&
+    memEq I (eqP dec P) none (substUsing θ μ C.memR) σR.mem &&
     C.facts.all (fun f => dec P (norm (simpP dec P (substUsing θ μ f))) == some true)
 
 /-- Split-entry runs frame each initial memory separately at return. -/

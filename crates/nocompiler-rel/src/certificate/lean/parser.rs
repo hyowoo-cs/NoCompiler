@@ -311,6 +311,45 @@ pub(crate) fn search_cert_of_lean(text: &str) -> Result<crate::search::check::Ce
                 .collect()
         })
         .unwrap_or_default();
+    let addrs = |k: &str| -> Vec<u64> {
+        c.get(k)
+            .map(|v| {
+                v.list()
+                    .iter()
+                    .filter_map(|a| a.int().ok())
+                    .map(|a| a as u64)
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let regs = |v: &LVal| -> Vec<usize> {
+        v.list()
+            .iter()
+            .filter_map(|r| r.int().ok())
+            .map(|r| r as usize)
+            .collect()
+    };
+    x.same = addrs("same");
+    x.selfs = addrs("self");
+    x.self_reads = c.get("selfReads").map(regs).unwrap_or_default();
+    for t in c
+        .get("frames")
+        .map(|v| v.list().to_vec())
+        .unwrap_or_default()
+    {
+        if let LVal::Tuple(v) = &t
+            && let [a, k] = &v[..]
+        {
+            x.frames.push((a.int()? as u64, k.int()? as u64));
+        }
+    }
+    for t in c.get("abi").map(|v| v.list().to_vec()).unwrap_or_default() {
+        if let LVal::Tuple(v) = &t
+            && let [a, rd, rs] = &v[..]
+        {
+            x.abi.push((a.int()? as u64, regs(rd), regs(rs)));
+        }
+    }
     for (k, cut) in c
         .get("cuts")
         .map(|v| v.list().to_vec())

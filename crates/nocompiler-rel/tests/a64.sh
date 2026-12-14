@@ -243,6 +243,14 @@ run reject fp_rel.s:shared_l fp_rel.s:shared_r --outs "" --approx 5e-16 --fp-out
 # apart exactly, plus the roundings)
 run accept fp_rel.s:taylor_l fp_rel.s:taylor_r --outs "" --approx 5e-7 --fp-out d0 --fp-in d0:0..2^-10
 run reject fp_rel.s:taylor_l fp_rel.s:taylor_r --outs "" --approx 4.7e-7 --fp-out d0 --fp-in d0:0..2^-10
+# FNEG exact ((-a)*c against -(a*c): 2u); FABS: |a - b| against |b - a| (4u), |a*b + c| against
+# |fma(a, b, c)| (5u)
+run accept fp_rel.s:neg_l fp_rel.s:neg_r --outs "" --approx 3e-16 --fp-out d0 --fp-in d0:1 --fp-in d2:1
+run reject fp_rel.s:neg_l fp_rel.s:neg_r --outs "" --approx 2e-16 --fp-out d0 --fp-in d0:1 --fp-in d2:1
+run accept fp_rel.s:absd_l fp_rel.s:absd_r --outs "" --approx 5e-16 --fp-out d0 --fp-in d0:1 --fp-in d1:1
+run reject fp_rel.s:absd_l fp_rel.s:absd_r --outs "" --approx 4e-16 --fp-out d0 --fp-in d0:1 --fp-in d1:1
+run accept fp_rel.s:absf_l fp_rel.s:absf_r --outs "" --approx 6e-16 --fp-out d0 --fp-in d0:1 --fp-in d1:1 --fp-in d2:1
+run reject fp_rel.s:absf_l fp_rel.s:absf_r --outs "" --approx 5e-16 --fp-out d0 --fp-in d0:1 --fp-in d1:1 --fp-in d2:1
 # vector results (fp_ret.c: float64x2_t lanes from v0..v2, float32x4_t from memory)
 VIN=(--fp-in v0.0:1 --fp-in v0.1:1 --fp-in v1.0:1 --fp-in v1.1:1 --fp-in v2.0:1 --fp-in v2.1:1)
 run accept fp_ret_off.s:mlav fp_ret_fast.s:mlav --outs "" --approx 1e-15 --fp-out v0.0 --fp-out v0.1 "${VIN[@]}"

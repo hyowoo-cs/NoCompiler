@@ -61,3 +61,45 @@ taylor_r:
 	fmov	d1, #1.0
 	fadd	d0, d1, d0
 	ret
+
+	// FNEG (exact): (-a)*c against -(a*c)
+	.globl	neg_l
+	.p2align	2
+neg_l:
+	fneg	d1, d0
+	fmul	d0, d1, d2
+	ret
+	.globl	neg_r
+	.p2align	2
+neg_r:
+	fmul	d3, d0, d2
+	fneg	d0, d3
+	ret
+
+	// FABS: |a - b| against |b - a| (||x| - |y|| <= |x + y|), and |a*b + c| against
+	// |fma(a, b, c)| (<= |x - y|)
+	.globl	absd_l
+	.p2align	2
+absd_l:
+	fsub	d2, d0, d1
+	fabs	d0, d2
+	ret
+	.globl	absd_r
+	.p2align	2
+absd_r:
+	fsub	d2, d1, d0
+	fabs	d0, d2
+	ret
+	.globl	absf_l
+	.p2align	2
+absf_l:
+	fmul	d3, d0, d1
+	fadd	d3, d3, d2
+	fabs	d0, d3
+	ret
+	.globl	absf_r
+	.p2align	2
+absf_r:
+	fmadd	d3, d0, d1, d2
+	fabs	d0, d3
+	ret

@@ -424,6 +424,53 @@ theorem fpAbs_toNat (fmt : FpFormat) (x : BitVec fmt.width) :
     Nat.and_two_pow_sub_one_eq_mod]
   rw [Nat.pow_add, Nat.mul_comm (2 ^ fmt.expBits), Nat.mod_mul]; omega
 
+theorem unpackRaw_abs (fmt : FpFormat) (x : BitVec fmt.width) :
+    fmt.unpackRaw (fpAbs fmt x).toNat = (false, (fmt.unpackRaw x.toNat).2) := by
+  rw [unpackRaw_spec, unpackRaw_spec, fpAbs_toNat]
+  have hF := Nat.two_pow_pos fmt.fracBits
+  have hE := Nat.two_pow_pos fmt.expBits
+  generalize hq : (x.toNat / 2 ^ fmt.fracBits) % 2 ^ fmt.expBits = q
+  generalize hr : x.toNat % 2 ^ fmt.fracBits = r
+  have hq' : q < 2 ^ fmt.expBits := hq ▸ Nat.mod_lt _ hE
+  have hr' : r < 2 ^ fmt.fracBits := hr ▸ Nat.mod_lt _ hF
+  have hd : (2 ^ fmt.fracBits * q + r) / 2 ^ fmt.fracBits = q := by
+    rw [Nat.mul_add_div hF, Nat.div_eq_of_lt hr', Nat.add_zero]
+  have hm : (2 ^ fmt.fracBits * q + r) % 2 ^ fmt.fracBits = r := by
+    rw [Nat.mul_add_mod, Nat.mod_eq_of_lt hr']
+  have hlt : 2 ^ fmt.fracBits * q + r < 2 ^ (fmt.expBits + fmt.fracBits) := by
+    rw [Nat.pow_add, Nat.mul_comm (2 ^ fmt.expBits)]
+    have : 2 ^ fmt.fracBits * (q + 1) ≤ 2 ^ fmt.fracBits * 2 ^ fmt.expBits :=
+      Nat.mul_le_mul_left _ hq'
+    rw [Nat.mul_add] at this; omega
+  rw [Nat.div_eq_of_lt hlt, hd, hm, Nat.mod_eq_of_lt hq']
+  rfl
+
+theorem sgnR_nat_abs (s : Bool) (n : Nat) (e : Int) :
+    (sgnR s * (n : Rat) * p2 e).abs = sgnR false * (n : Rat) * p2 e := by
+  have h0 : 0 ≤ (n : Rat) * p2 e :=
+    Rat.mul_nonneg (by exact_mod_cast Nat.zero_le n) (Rat.le_of_lt (p2_pos e))
+  have e1 : sgnR false * (n : Rat) * p2 e = (n : Rat) * p2 e := by simp [sgnR]
+  rw [e1]
+  cases s
+  · rw [e1]; exact abs_of_nonneg h0
+  · have e2 : sgnR true * (n : Rat) * p2 e = -((n : Rat) * p2 e) := by simp [sgnR]; grind
+    rw [e2, abs_neg']; exact abs_of_nonneg h0
+
+theorem fpVal_abs (fmt : FpFormat) (x : BitVec fmt.width) :
+    fpVal fmt (fpAbs fmt x) = (fpVal fmt x).map Rat.abs := by
+  have h := unpackRaw_abs fmt x
+  unfold fpVal FpFormat.unpackFp FpFormat.unpackFinite
+  dsimp only
+  rw [h]
+  generalize fmt.unpackRaw x.toNat = r
+  obtain ⟨sg, ex, fr⟩ := r
+  simp only
+  split
+  · split <;> simp [valU]
+  · split
+    · simp [valU]
+    · split <;> simp only [valU, Option.map_some, Option.some.injEq] <;> rw [sgnR_nat_abs]
+
 /-- `unpackFp` from the raw fields. -/
 theorem unpackFp_raw (fmt : FpFormat) (x : BitVec fmt.width) {sg : Bool} {ex fr : Nat}
     (hr : fmt.unpackRaw x.toNat = (sg, ex, fr)) :

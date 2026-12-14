@@ -31,7 +31,7 @@ def Zext32 (u : Nat → Word → Word → Word → Word) : Prop :=
   ∀ k a b c, (k / 16) % 2 = 0 → (k % 16 = 1 ∨ k % 16 = 2 ∨ k % 16 = 3) → (u k a b c).toNat < 2 ^ 32
 
 /-- What the checker needs of the uninterpreted functions. -/
-def UfSpec (u : Nat → Word → Word → Word → Word) : Prop := UfOk u ∧ Zext32 u
+def UfSpec (u : Nat → Word → Word → Word → Word) : Prop := UfOk u ∧ Zext32 u ∧ UfOk1 u
 
 section
 variable [Lanes]
@@ -574,7 +574,7 @@ theorem newT_spec {θ : Nat → Option Tm} {ρ ρ' : Env} {dbl : Bool} (hu : UfS
           · rename_i h2
             simp only [Bool.and_eq_true, decide_eq_true_eq] at h2
             cases h
-            have hx := small32_lt hu.2 h2.2
+            have hx := small32_lt hu.2.1 h2.2
             have hz : (x.W ρ).getLsbD (b + 32) = false := by
               rw [BitVec.getLsbD, Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le hx
                 (Nat.pow_le_pow_right (by decide) (by omega)))]
@@ -828,7 +828,7 @@ theorem storeOk_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
       exact NoCompiler.Machine.readLE_congr fun i hi => (hmeq _ (by
         unfold inArr; have := disj_off (hdis q hqm) hK hi hwn; omega)).symm
     have hsw := swapM_eq ρ mR C.mem _ hg vR hlds
-    obtain ⟨a, b, ha, hb, hab⟩ := approxOk_sound hr (hu.1) hap
+    obtain ⟨a, b, ha, hb, hab⟩ := approxOk_sound hr (hu.1) hu.2.2 hap
     rw [hsw] at hb
     refine ⟨vL.W ρ, vR.W ρ, ?_, ?_, a, b, ha, hb, hab⟩
     · show writeLE (ρ.m C.mem) (aL.W ρ) (vL.W ρ).toNat S.w = _

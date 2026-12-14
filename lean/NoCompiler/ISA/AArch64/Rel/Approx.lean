@@ -50,7 +50,20 @@ theorem fpU_zext : Zext32 fpU := by
 theorem entry_zero (s : Arm64.State) : ∀ v, 32 ≤ v → v < 64 → (entryEnv (M := mach) s).w v = 0 :=
   fun v h1 h2 => by simp [entryEnv, Gen.regN, show ¬ v < 32 by omega, show ¬ 64 ≤ v by omega]
 
-theorem ufSpec_of {ρ : Env} (hu : ρ.u = fpU) : UfSpec ρ.u := hu ▸ ⟨fpU_ok, fpU_zext⟩
+/-- FNEG and FABS (`fp1Op` 2 and 1) are upstream's `fpNeg` / `fpAbs`. -/
+theorem fpU_ok1 : UfOk1 fpU := by
+  intro dbl k a b c
+  constructor
+  · intro h
+    cases dbl <;> simp only [negOf, beq_iff_eq] at h <;> subst h <;>
+      simp [fpU, Approx.view, fmtOf, evalFp1Op64, evalFp1Op32] <;> (try erw [trunc_zext]) <;> rfl
+  · intro h
+    cases dbl <;> simp only [absOf, beq_iff_eq] at h <;> subst h <;>
+      simp [fpU, Approx.view, fmtOf, evalFp1Op64, evalFp1Op32] <;> (try erw [trunc_zext]) <;> rfl
+
+theorem uf1Ok_of {ρ : Env} (hu : ρ.u = fpU) : UfOk1 ρ.u := hu ▸ fpU_ok1
+
+theorem ufSpec_of {ρ : Env} (hu : ρ.u = fpU) : UfSpec ρ.u := hu ▸ ⟨fpU_ok, fpU_zext, fpU_ok1⟩
 
 /-- A loop's precondition (`ALoop.PreE`) on the entry state. -/
 def _root_.NoCompiler.Rel.Approx.ALoop.Pre (L : ALoop) (dbl : Bool) (w : Nat) (s : Arm64.State) : Prop :=
@@ -251,7 +264,7 @@ theorem checkWithF_sound {dec : Path → Tm → Option Bool} (hdec : DecSound de
         intro tL tR ho
         simp only [outOk, Bool.or_eq_true] at ho
         rcases ho with ho | ho
-        · exact approxOk_sound hr (ufOk_of hu) ho
+        · exact approxOk_sound hr (ufOk_of hu) (uf1Ok_of hu) ho
         · split at ho
           · rename_i L C hl hx
             have hl' : S.loop = some L := by simpa [AFull.normed] using hl
@@ -325,7 +338,7 @@ theorem checkWithF_sound {dec : Path → Tm → Option Bool} (hdec : DecSound de
           have ho := hout A hA'
           simp only [outOk, Bool.or_eq_true] at ho
           rcases ho with ho | ho
-          · exact approxOk_sound hr (ufOk_of hu) ho
+          · exact approxOk_sound hr (ufOk_of hu) (uf1Ok_of hu) ho
           · split at ho
             · rename_i L C hl hx
               have hl' : S.loop = some L := by simpa [AFull.normed] using hl

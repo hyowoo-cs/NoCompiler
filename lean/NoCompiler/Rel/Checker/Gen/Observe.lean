@@ -164,27 +164,43 @@ def segStat (S : Stats) (name : String) (keep : List Reg) (X : Cert) (cL : Img) 
             return ({ st with ok := false, decisions := (← S.calls.get) - c0 }, some { f with seg := name })
     return ({ st with decisions := (← S.calls.get) - c0 }, none)
 
-/-- `checkWithR`'s traversal, timed per segment, stopping at the first failure (as it does). -/
-def checkStatsR (S : Stats) (keep : List Reg) (cL : Img) (DL : DomT) (eL : Word) (cR : Img)
-    (DR : DomT) (eR : Word) (X : Cert) : IO (List SegStat × Option Fail) := do
-  let dec := decLem X.lemmas dec
+/-- The traversal of `checkWithChecks` (default checks) from the sides `left` and `right`, timed
+    per segment, stopping at the first failure (as `checkWithR` does). -/
+def checkStatsFrom (S : Stats) (keep : List Reg) (cL : Img) (DL : DomT) (cR : Img) (DR : DomT)
+    (X : Cert) (left right : Side) (cutFacts : Cut → List Tm := fun _ => []) :
+    IO (List SegStat × Option Fail) := do
   if let some C := X.cuts.find? (fun C => !(C.wf && C.keepsEntryMemories X)) then
     return ([], some { seg := s!"cut {hexW C.pcL}", what := "ill-formed cut" })
   let mut out : List SegStat := []
-  let (s, f) ← segStat I dec S "entry" keep X cL DL cR DR true true [] (entrySide eL)
-    (X.rightEntry eR) (factsPath X.pre) true
+  let (s, f) ← segStat I dec S "entry" keep X cL DL cR DR true true [] left right
+    (factsPath X.pre) true
   out := out ++ [s]
   if f.isSome then return (out, f)
   for C in X.cuts do
     let (s, f) ← segStat I dec S s!"cut {hexW C.pcL}" keep X cL DL cR DR C.stepL C.stepR C.carry
       (cutSide false C.pcLo C.regsL C.slotsL C.mem C.xregsL)
       (cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory C.xregsR)
-      (factsPath (C.facts ++ [])) false
+      (factsPath (C.facts ++ cutFacts C)) false
     out := out ++ [s]
     if f.isSome then return (out, f)
   if let some p := X.exits.find? (fun p => !(!I.inDom DL p && !I.inDom DR p)) then
-    return (out, some { what := s!"exit {p} inside a domain" })
+    return (out, some { what := s!"exit {hexW p} inside a domain" })
   return (out, none)
+
+/-- `checkWithR`'s traversal (`checkWith`), timed. -/
+def checkStatsR (S : Stats) (keep : List Reg) (cL : Img) (DL : DomT) (eL : Word) (cR : Img)
+    (DR : DomT) (eR : Word) (X : Cert) : IO (List SegStat × Option Fail) :=
+  checkStatsFrom I (decLem X.lemmas dec) S keep cL DL cR DR X (entrySide eL) (X.rightEntry eR)
+
+/-- `checkWithZoneChecks`' traversal (the default checks, the zone's right entry, `cutFacts` at
+    the cuts: RV64's `checkWith`), timed. -/
+def checkStatsZ (S : Stats) (keep : List Reg) (cL : Img) (DL : DomT) (eL : Word) (cR : Img)
+    (DR : DomT) (eR : Word) (X : Cert) (cutFacts : Cut → List Tm := fun _ => []) :
+    IO (List SegStat × Option Fail) := do
+  if !(X.zoneOk && (X.entryZone == 0 || I.sp == 2)) then
+    return ([], some { what := "the certificate's zone is not well formed (zoneOk)" })
+  checkStatsFrom I (decLem X.lemmas dec) S keep cL DL cR DR X (entrySide eL) (X.rightEntryZ eR)
+    cutFacts
 
 end
 

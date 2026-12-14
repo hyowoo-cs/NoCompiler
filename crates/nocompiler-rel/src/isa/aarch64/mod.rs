@@ -966,6 +966,13 @@ pub fn general(
                 }
             }
         };
+        // a cut at an address that is not an instruction: never reached (fast `cert-error`)
+        let bad = crate::search::misplaced_cuts(search::A64::new, l, r, &gv);
+        if !bad.is_empty() {
+            res.insert("verdict".into(), json!("cert-error"));
+            res.insert("error".into(), json!(bad.join("; ")));
+            return Ok(2);
+        }
         search::FRAME.store(frame.unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
         crate::search::check::RO.store(
             !self_addrs(&gv).is_empty(),
@@ -976,7 +983,7 @@ pub fn general(
             std::sync::atomic::Ordering::Relaxed,
         );
         OBS_PLAIN.store(
-            self_addrs(&gv).is_empty() && same_addrs(&gv).is_empty() && frame.is_none(),
+            self_addrs(&gv).is_empty() && same_addrs(&gv).is_empty(),
             std::sync::atomic::Ordering::Relaxed,
         );
         if let Some(f) = frame {
@@ -1013,7 +1020,8 @@ pub fn general(
             "ISA.AArch64.Rel.checkC codeL DL eL codeR DR eR X0".to_string()
         } else if observed(o, l, r, &blocks) {
             // one timed traversal (`Obs.checkStatsR`: `checkWithR`'s, with the goal mode's
-            // decider), its numbers and its first failure printed (`REL stats`, `REL fail`)
+            // decider; framed: `checkF`'s ISA and registers), its numbers and its first failure
+            // printed (`REL stats`, `REL fail`)
             "why0.isNone".to_string()
         } else if !typed(l, r) && !o.kernel && blocks.is_empty() {
             // goal mode: the logged check (`--goal-secs` watches it)
@@ -1059,11 +1067,15 @@ pub fn general(
   let why0 : Option NoCompiler.Rel.Gen.Fail := none"
             )
         } else if observed(o, l, r, &blocks) && !stage1_nocheck(o) {
-            "let S ← NoCompiler.Rel.Gen.Obs.Stats.new
+            let isa = frame.map_or("ISA.AArch64.Rel.isa".to_string(), |f| {
+                format!("(ISA.AArch64.Rel.isa.framed ISA.AArch64.Rel.frameWrT {f})")
+            });
+            format!(
+                "let S ← NoCompiler.Rel.Gen.Obs.Stats.new
   let t0 ← IO.monoNanosNow
-  let (segs, why0) ← NoCompiler.Rel.Gen.Obs.checkStatsR ISA.AArch64.Rel.isa (NoCompiler.Rel.Gen.Obs.statDec S (NoCompiler.ISA.RV64.Rel.logDec log (decH hand (NoCompiler.Rel.Gen.Obs.statRef S (refutesT X0.table X0.search))))) S ISA.AArch64.Rel.keep codeL DL eL codeR DR eR X0
+  let (segs, why0) ← NoCompiler.Rel.Gen.Obs.checkStatsR {isa} (NoCompiler.Rel.Gen.Obs.statDec S (NoCompiler.ISA.RV64.Rel.logDec log (decH hand (NoCompiler.Rel.Gen.Obs.statRef S (refutesT X0.table X0.search))))) S ISA.AArch64.Rel.keep codeL DL eL codeR DR eR X0
   NoCompiler.Rel.Gen.Obs.report S segs why0 ((← IO.monoNanosNow) - t0)"
-                .to_string()
+            )
         } else {
             "let why0 : Option NoCompiler.Rel.Gen.Fail := none".to_string()
         };
@@ -1577,8 +1589,8 @@ fn observed(o: &Opts, l: &Side, r: &Side, blocks: &[String]) -> bool {
         && OBS_PLAIN.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// The given certificate is checked by the plain `checkWith` (no same-callee or self calls, no
-/// private frame), which `Obs.checkStatsR` observes.
+/// The given certificate is checked by `checkWith` or, with a private frame, `checkF` (no
+/// same-callee or self calls), which `Obs.checkStatsR` observes.
 static OBS_PLAIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 /// The given certificate has self calls: Stage 1 times its parts (`REL seg`) instead of explaining.

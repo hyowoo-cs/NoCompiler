@@ -241,7 +241,10 @@ then returns through its saved x30 needs this. A store's frame fact stays on the
 does not), and a later load at a constant offset into the frame skips the stores that the fact
 places in the other region, without the decider (`sepCovers` in `resolveP`, Rel/Certificate.lean).
 Stage 2 proves a self-call certificate one segment at a time (`checkS_parts`), so a rejection names
-the cut whose segment fails.
+the cut whose segment fails. In native mode (untyped) each segment's theorem is its own module,
+checked in parallel (`REL_SPLIT_JOBS`, default 4; `REL_SPLIT=0` for one file): `RelSHead` holds the
+code and the certificate, `RelSPart{k}` one theorem each, and `Stage2` imports them, assembles
+`rel_ok` and audits the axioms of the final theorem, the parts' included.
 
 References: `checkWithS_sound` (Rel/Checker/Gen/SameCall.lean), `checkS_sound`
 (ISA/AArch64/Rel/SelfCall.lean); examples `self-call` / `self-call-wrong` in examples/samecall/check.sh.

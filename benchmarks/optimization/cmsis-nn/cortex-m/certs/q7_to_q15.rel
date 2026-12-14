@@ -1,0 +1,56 @@
+# arm_q7_to_q15_with_offset (clang -O3, Cortex-M7) ~ candidates/q7_to_q15.s, written by hand
+# (the Rust Thumb inference finds no loop-cut alignment here); the Lean checker decides it.
+#
+# Both loops are pipelined the same way: at the head j ≥ 1 groups of 4 bytes are loaded, j − 1
+# are stored, and the pending group is packed in r5 (low pair) and lr (high pair) on both sides.
+# The original counts r4 = c − j + 1 down to 1, the candidate r4 = c − j down to 0.
+outs
+zone 24
+# push {r4-r7, lr}: the function's own 20-byte frame, which no store through src/dst reaches
+frame 20
+# Each variable is a register's value, so the checker can read it off at a path's end: a = r0
+# (r0 + 4j - 4 for the j-th group), k = the original's counter (c - j + 1, the candidate's is one
+# lower); r1 = r1 + 8j - 16 is r1 + 2a - 2r0 - 8.
+cut L 0x801a440 R 0x801a438
+  vars a k p q o
+  fact sp <=u 4294967295
+  fact 20 <=u sp
+  L sp = sp - 20
+  slot L 0xffffffff & (sp - 4) 4 = r14
+  L r0 = a
+  L r1 = 0xffffffff & (r1 + 2*a - 2*r0 - 8)
+  L r4 = k
+  L r5 = p
+  L r14 = q
+  L r12 = o
+  L free r6 r7
+  R sp = sp - 20
+  slot R 0xffffffff & (sp - 4) 4 = r14
+  R r0 = a
+  R r1 = 0xffffffff & (r1 + 2*a - 2*r0 - 8)
+  R r4 = k - 1
+  R r5 = p
+  R r14 = q
+  R r12 = o
+  R free r6 r7
+  fact 2 <=u k
+  fact k <=u 536870912
+# the remainder tail (block_size % 4 bytes), reached from the entry and from the loop: one segment
+cut L 0x801a472 R 0x801a464
+  vars s d n o
+  fact sp <=u 4294967295
+  fact 20 <=u sp
+  L sp = sp - 20
+  slot L 0xffffffff & (sp - 4) 4 = r14
+  L r0 = s
+  L r1 = d
+  L r2 = n
+  L r3 = o
+  L free r4 r5 r6 r7 r12 r14
+  R sp = sp - 20
+  slot R 0xffffffff & (sp - 4) 4 = r14
+  R r0 = s
+  R r1 = d
+  R r2 = n
+  R r3 = o
+  R free r4 r5 r6 r7 r12 r14

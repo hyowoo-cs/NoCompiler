@@ -1,0 +1,360 @@
+# arm_nn_mat_mult_kernel_s8_s16 (clang -O3, Cortex-M7) ~ candidates/mat_mult_kernel_s8_s16.s
+# The same code up to the 2x2 SMLAD loop's rotations; every cut relates each live register to the
+# same value on both sides (registers the loop writes before reading are free: r5 differs at the
+# 2x2 loop's head, rotated on the left only).
+outs
+zone 88
+# push {r4-r11, lr} (36 bytes) + sub sp, #52: the function's own 88-byte frame
+frame 88
+cut L 0x8010724 R 0x8010724
+  vars v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v14
+  fact sp <=u 4294967295
+  fact 88 <=u sp
+  L sp = sp - 88
+  slot L 0xffffffff & (sp - 4) 4 = r14
+  L r0 = v0
+  L r1 = v1
+  L r2 = v2
+  L r3 = v3
+  L r4 = v4
+  L r5 = v5
+  L r6 = v6
+  L r7 = v7
+  L r8 = v8
+  L r9 = v9
+  L r10 = v10
+  L r11 = v11
+  L r12 = v12
+  L r14 = v14
+  R sp = sp - 88
+  slot R 0xffffffff & (sp - 4) 4 = r14
+  R r0 = v0
+  R r1 = v1
+  R r2 = v2
+  R r3 = v3
+  R r4 = v4
+  R r5 = v5
+  R r6 = v6
+  R r7 = v7
+  R r8 = v8
+  R r9 = v9
+  R r10 = v10
+  R r11 = v11
+  R r12 = v12
+  R r14 = v14
+cut L 0x8010770 R 0x8010770
+  vars v0 v1 v2 v8 v9 v10 v11 v12 v14
+  fact sp <=u 4294967295
+  fact 88 <=u sp
+  L sp = sp - 88
+  slot L 0xffffffff & (sp - 4) 4 = r14
+  L r0 = v0
+  L r1 = v1
+  L r2 = v2
+  L r8 = v8
+  L r9 = v9
+  L r10 = v10
+  L r11 = v11
+  L r12 = v12
+  L r14 = v14
+  L free r3 r4 r5 r6 r7
+  R sp = sp - 88
+  slot R 0xffffffff & (sp - 4) 4 = r14
+  R r0 = v0
+  R r1 = v1
+  R r2 = v2
+  R r8 = v8
+  R r9 = v9
+  R r10 = v10
+  R r11 = v11
+  R r12 = v12
+  R r14 = v14
+  R free r3 r4 r5 r6 r7
+cut L 0x8010888 R 0x8010880
+  vars v0 v1 v7 v8 v9 v10 v11 v12 v14
+  fact sp <=u 4294967295
+  fact 88 <=u sp
+  L sp = sp - 88
+  slot L 0xffffffff & (sp - 4) 4 = r14
+  L r0 = v0
+  L r1 = v1
+  L r7 = v7
+  L r8 = v8
+  L r9 = v9
+  L r10 = v10
+  L r11 = v11
+  L r12 = v12
+  L r14 = v14
+  L free r2 r3 r4 r5 r6
+  R sp = sp - 88
+  slot R 0xffffffff & (sp - 4) 4 = r14
+  R r0 = v0
+  R r1 = v1
+  R r7 = v7
+  R r8 = v8
+  R r9 = v9
+  R r10 = v10
+  R r11 = v11
+  R r12 = v12
+  R r14 = v14
+  R free r2 r3 r4 r5 r6
+# the requantisation of the four outputs (each three IT-conditional clamps): a cut after each,
+# so that a segment has a few paths instead of 2^12
+cut L 0x80105f6 R 0x80105f6
+  vars v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v14
+  fact sp <=u 4294967295
+  fact 88 <=u sp
+  L sp = sp - 88
+  slot L 0xffffffff & (sp - 4) 4 = r14
+  L r0 = v0
+  L r1 = v1
+  L r2 = v2
+  L r3 = v3
+  L r4 = v4
+  L r5 = v5
+  L r6 = v6
+  L r7 = v7
+  L r8 = v8
+  L r9 = v9
+  L r10 = v10
+  L r11 = v11
+  L r12 = v12
+  L r14 = v14
+  R sp = sp - 88
+  slot R 0xffffffff & (sp - 4) 4 = r14
+  R r0 = v0
+  R r1 = v1
+  R r2 = v2
+  R r3 = v3
+  R r4 = v4
+  R r5 = v5
+  R r6 = v6
+  R r7 = v7
+  R r8 = v8
+  R r9 = v9
+  R r10 = v10
+  R r11 = v11
+  R r12 = v12
+  R r14 = v14
+cut L 0x8010650 R 0x8010650
+  vars v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v14
+  fact sp <=u 4294967295
+  fact 88 <=u sp
+  L sp = sp - 88
+  slot L 0xffffffff & (sp - 4) 4 = r14
+  L r0 = v0
+  L r1 = v1
+  L r2 = v2
+  L r3 = v3
+  L r4 = v4
+  L r5 = v5
+  L r6 = v6
+  L r7 = v7
+  L r8 = v8
+  L r9 = v9
+  L r10 = v10
+  L r11 = v11
+  L r12 = v12
+  L r14 = v14
+  R sp = sp - 88
+  slot R 0xffffffff & (sp - 4) 4 = r14
+  R r0 = v0
+  R r1 = v1
+  R r2 = v2
+  R r3 = v3
+  R r4 = v4
+  R r5 = v5
+  R r6 = v6
+  R r7 = v7
+  R r8 = v8
+  R r9 = v9
+  R r10 = v10
+  R r11 = v11
+  R r12 = v12
+  R r14 = v14
+cut L 0x80106aa R 0x80106aa
+  vars v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v14
+  fact sp <=u 4294967295
+  fact 88 <=u sp
+  L sp = sp - 88
+  slot L 0xffffffff & (sp - 4) 4 = r14
+  L r0 = v0
+  L r1 = v1
+  L r2 = v2
+  L r3 = v3
+  L r4 = v4
+  L r5 = v5
+  L r6 = v6
+  L r7 = v7
+  L r8 = v8
+  L r9 = v9
+  L r10 = v10
+  L r11 = v11
+  L r12 = v12
+  L r14 = v14
+  R sp = sp - 88
+  slot R 0xffffffff & (sp - 4) 4 = r14
+  R r0 = v0
+  R r1 = v1
+  R r2 = v2
+  R r3 = v3
+  R r4 = v4
+  R r5 = v5
+  R r6 = v6
+  R r7 = v7
+  R r8 = v8
+  R r9 = v9
+  R r10 = v10
+  R r11 = v11
+  R r12 = v12
+  R r14 = v14
+cut L 0x8010704 R 0x8010704
+  vars v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v14
+  fact sp <=u 4294967295
+  fact 88 <=u sp
+  L sp = sp - 88
+  slot L 0xffffffff & (sp - 4) 4 = r14
+  L r0 = v0
+  L r1 = v1
+  L r2 = v2
+  L r3 = v3
+  L r4 = v4
+  L r5 = v5
+  L r6 = v6
+  L r7 = v7
+  L r8 = v8
+  L r9 = v9
+  L r10 = v10
+  L r11 = v11
+  L r12 = v12
+  L r14 = v14
+  R sp = sp - 88
+  slot R 0xffffffff & (sp - 4) 4 = r14
+  R r0 = v0
+  R r1 = v1
+  R r2 = v2
+  R r3 = v3
+  R r4 = v4
+  R r5 = v5
+  R r6 = v6
+  R r7 = v7
+  R r8 = v8
+  R r9 = v9
+  R r10 = v10
+  R r11 = v11
+  R r12 = v12
+  R r14 = v14
+# (requantisation cuts sit between the reload of a spilled output pointer and the store through it,
+# so the store address is a register variable)
+# the odd channel's two outputs: before their requantisation and between them
+cut L 0x8010934 R 0x8010928
+  vars v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v14
+  fact sp <=u 4294967295
+  fact 88 <=u sp
+  L sp = sp - 88
+  slot L 0xffffffff & (sp - 4) 4 = r14
+  L r0 = v0
+  L r1 = v1
+  L r2 = v2
+  L r3 = v3
+  L r4 = v4
+  L r5 = v5
+  L r6 = v6
+  L r7 = v7
+  L r8 = v8
+  L r9 = v9
+  L r10 = v10
+  L r11 = v11
+  L r12 = v12
+  L r14 = v14
+  R sp = sp - 88
+  slot R 0xffffffff & (sp - 4) 4 = r14
+  R r0 = v0
+  R r1 = v1
+  R r2 = v2
+  R r3 = v3
+  R r4 = v4
+  R r5 = v5
+  R r6 = v6
+  R r7 = v7
+  R r8 = v8
+  R r9 = v9
+  R r10 = v10
+  R r11 = v11
+  R r12 = v12
+  R r14 = v14
+cut L 0x80109a2 R 0x8010996
+  vars v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v14
+  fact sp <=u 4294967295
+  fact 88 <=u sp
+  L sp = sp - 88
+  slot L 0xffffffff & (sp - 4) 4 = r14
+  L r0 = v0
+  L r1 = v1
+  L r2 = v2
+  L r3 = v3
+  L r4 = v4
+  L r5 = v5
+  L r6 = v6
+  L r7 = v7
+  L r8 = v8
+  L r9 = v9
+  L r10 = v10
+  L r11 = v11
+  L r12 = v12
+  L r14 = v14
+  R sp = sp - 88
+  slot R 0xffffffff & (sp - 4) 4 = r14
+  R r0 = v0
+  R r1 = v1
+  R r2 = v2
+  R r3 = v3
+  R r4 = v4
+  R r5 = v5
+  R r6 = v6
+  R r7 = v7
+  R r8 = v8
+  R r9 = v9
+  R r10 = v10
+  R r11 = v11
+  R r12 = v12
+  R r14 = v14
+# the requantisation, just after its lsls (whose carry reads the old C, havoc at a cut); the
+# column tail and the 2x2 loop's exit meet before it (r5, rotated on the left only after the loop,
+# is reloaded before it is read)
+cut L 0x80105aa R 0x80105aa
+  vars v0 v1 v2 v3 v4 v6 v7 v8 v9 v10 v11 v12 v14
+  fact sp <=u 4294967295
+  fact 88 <=u sp
+  L sp = sp - 88
+  slot L 0xffffffff & (sp - 4) 4 = r14
+  L r0 = v0
+  L r1 = v1
+  L r2 = v2
+  L r3 = v3
+  L r4 = v4
+  L r6 = v6
+  L r7 = v7
+  L r8 = v8
+  L r9 = v9
+  L r10 = v10
+  L r11 = v11
+  L r12 = v12
+  L r14 = v14
+  L free r5
+  R sp = sp - 88
+  slot R 0xffffffff & (sp - 4) 4 = r14
+  R r0 = v0
+  R r1 = v1
+  R r2 = v2
+  R r3 = v3
+  R r4 = v4
+  R r6 = v6
+  R r7 = v7
+  R r8 = v8
+  R r9 = v9
+  R r10 = v10
+  R r11 = v11
+  R r12 = v12
+  R r14 = v14
+  R free r5

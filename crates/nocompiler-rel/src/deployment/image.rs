@@ -1088,7 +1088,12 @@ pub fn verify(
         )
         .unwrap_or_default();
         std::fs::write(&out, text).map_err(|e| e.to_string())?;
-        let run = lean_runtime::run(
+        // a Stage 2 in modules (`prove_split`) imports them from its directory
+        let extra = lean_runtime::Extra {
+            lean_path: dir.join("RelSHead.olean").is_file().then(|| dir.to_path_buf()),
+            ..Default::default()
+        };
+        let run = lean_runtime::run_with(
             &equivalence::lean_dir(),
             &out,
             Mode::Env,
@@ -1097,6 +1102,7 @@ pub fn verify(
                 memory: Some("8G"),
                 ..Limits::default()
             },
+            &extra,
         );
         Ok::<_, String>(run)
     };

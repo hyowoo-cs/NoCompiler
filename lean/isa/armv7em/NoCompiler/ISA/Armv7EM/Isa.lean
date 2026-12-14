@@ -187,6 +187,16 @@ inductive Instr
   | smlad (rd rn rm ra : Reg4) (x : Bool)
   | qaddsub (sub : Bool) (doubling : Bool) (rd rm rn : Reg4)
   | padd16 (signed : Bool) (sub : Bool) (rd rn rm : Reg4)
+  /-- SXTAB/SXTAH/UXTAB/UXTAH: `rd := rn + extend (rm ror rot)` (A7.7.150, A7.7.152,
+      A7.7.183, A7.7.185). -/
+  | extendAdd (signed half : Bool) (rd rn rm : Reg4) (rot : Nat)
+  /-- SXTAB16/UXTAB16, and SXTB16/UXTB16 when `rn` is PC (no addend): each halfword of
+      `rd` is the halfword of `rn` plus the extended byte 0 / byte 2 of `rm ror rot`
+      (A7.7.151, A7.7.153, A7.7.184, A7.7.186). -/
+  | extend16 (signed : Bool) (rd rn rm : Reg4) (rot : Nat)
+  /-- PKHBT (`tb = false`: bottom of `rn`, top of `rm lsl amt`) and PKHTB (`tb = true`: top
+      of `rn`, bottom of `rm asr amt`, `amt` 32 for an encoded 0) (A7.7.91). -/
+  | pkh (tb : Bool) (rd rn rm : Reg4) (amt : Nat)
   -- Explicitly rejected profile/runtime classes (never step in Milestone 1)
   | fpUnsupported (width : Nat)
   | sysUnsupported (name : String) (width : Nat)
@@ -207,10 +217,12 @@ def Instr.width : Instr → Nat
   | .bfx .. | .bfc .. | .bfi .. | .sat .. | .clz .. | .mla .. | .mls ..
   | .umull .. | .smull .. | .umlal .. | .smlal .. | .div ..
   | .ldrd .. | .strd .. | .bl _
-  | .smlaxy .. | .smlalxy .. | .smlald .. | .smulxy .. | .smuad .. | .smlad .. | .qaddsub .. | .padd16 .. => 4
+  | .smlaxy .. | .smlalxy .. | .smlald .. | .smulxy .. | .smuad .. | .smlad .. | .qaddsub .. | .padd16 ..
+  | .extendAdd .. | .extend16 .. | .pkh .. => 4
 
 def Instr.feature : Instr → Feature
-  | .smlaxy .. | .smlalxy .. | .smlald .. | .smulxy .. | .smuad .. | .smlad .. | .qaddsub .. | .padd16 .. => .dsp
+  | .smlaxy .. | .smlalxy .. | .smlald .. | .smulxy .. | .smuad .. | .smlad .. | .qaddsub .. | .padd16 ..
+  | .extendAdd .. | .extend16 .. | .pkh .. => .dsp
   | .fpUnsupported _ => .fp
   | .sysUnsupported _ _ => .system
   | _ => .base
@@ -629,6 +641,9 @@ private def decodeDpShifted (w : Nat) : Option Instr :=
     | 0b0100 => -- EOR (TEQ unsupported)
       if rd.val == 15 || badReg rd || badReg rn then none
       else some (.logReg .eor rd rn rm sh amt s false 4)
+    | 0b0110 => -- PKHBT / PKHTB (DSP); bit 4 (T) is 0, S is 0
+      if s || bit w 4 || badReg rd || badReg rn then none
+      else some (.pkh (bit w 5) rd rn rm amt)
     | 0b1000 => -- ADD / CMN (SP-based forms unsupported here)
       if rd.val == 15 && s then (if rn.val == 15 then none else some (.cmnReg rn rm sh amt 4))
       else if badReg rd || badReg rn then none
@@ -917,13 +932,27 @@ private def decodeDpReg (w : Nat) : Option Instr :=
     let sh := shiftTypeOf (bits w 22 21)
     if badReg rn then none else some (.shiftReg sh rd rn rm s false 4)
   else if !bit w 23 && (op2 &&& 0b1100) == 0b1000 && rn.val == 15 then
-    -- SXTH / UXTH / SXTB / UXTB (32-bit, A6.3.12)
+    -- SXTH / UXTH / SXTB / UXTB, SXTB16 / UXTB16 (32-bit, A6.3.12)
     let rot := bits w 5 4 * 8
     match bits w 22 20 with
     | 0b000 => some (.extend true true rd rm rot 4)
     | 0b001 => some (.extend false true rd rm rot 4)
+    | 0b010 => some (.extend16 true rd rn rm rot)
+    | 0b011 => some (.extend16 false rd rn rm rot)
     | 0b100 => some (.extend true false rd rm rot 4)
     | 0b101 => some (.extend false false rd rm rot 4)
+    | _ => none
+  else if !bit w 23 && (op2 &&& 0b1100) == 0b1000 then
+    -- SXTAH / UXTAH / SXTAB16 / UXTAB16 / SXTAB / UXTAB (DSP, A6.3.12); Rn is not SP
+    let rot := bits w 5 4 * 8
+    if rn.val == 13 then none
+    else match bits w 22 20 with
+    | 0b000 => some (.extendAdd true true rd rn rm rot)
+    | 0b001 => some (.extendAdd false true rd rn rm rot)
+    | 0b010 => some (.extend16 true rd rn rm rot)
+    | 0b011 => some (.extend16 false rd rn rm rot)
+    | 0b100 => some (.extendAdd true false rd rn rm rot)
+    | 0b101 => some (.extendAdd false false rd rn rm rot)
     | _ => none
   else if bit w 23 && (op2 == 0b0000 || op2 == 0b0100) then
     -- Parallel addition and subtraction (DSP extension, A6.3.13): SADD16/SSUB16/UADD16/USUB16

@@ -274,6 +274,14 @@ pub(crate) fn prove_split(
             audit: None,
         }
     };
+    // the head's imports in every module too: Lake loads the compiled code of the modules it
+    // resolves (`RelSHead` it does not), and without it `native_decide` runs the checker in the
+    // interpreter
+    let lib: String = head
+        .lines()
+        .filter(|l| l.starts_with("import "))
+        .map(|l| format!("{l}\n"))
+        .collect();
     let fh = write("RelSHead", head)?;
     let run = run_lean_in(&fh, tmp, Some(&tmp.join("RelSHead.olean")));
     let mut secs = Map::new();
@@ -288,7 +296,7 @@ pub(crate) fn prove_split(
         .map(|(k, (_, thm))| {
             write(
                 &format!("RelSPart{k}"),
-                &format!("import RelSHead\n{prelude}{thm}\nend RelCheck\n"),
+                &format!("{lib}import RelSHead\n{prelude}{thm}\nend RelCheck\n"),
             )
         })
         .collect::<Result<Vec<_>, _>>()?;
@@ -329,7 +337,7 @@ pub(crate) fn prove_split(
     let imports: String = (0..parts.len())
         .map(|k| format!("import RelSPart{k}\n"))
         .collect();
-    let module = format!("import RelSHead\n{imports}{prelude}{body}\nend RelCheck\n");
+    let module = format!("{lib}import RelSHead\n{imports}{prelude}{body}\nend RelCheck\n");
     let p = prove_module_at(&module, theorem, policy, false, tmp, Some(tmp), res)?;
     res.insert(
         "kernel_seconds".into(),

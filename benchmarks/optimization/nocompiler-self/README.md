@@ -130,9 +130,18 @@ REL_STAGE1_NOCHECK=1 nocompiler equiv prove block/blk_l.elf:f block/blk_r.elf:f 
 and the `native_decide` auxiliary.
 
 **Not established: the whole function.** [certs/decEq_tags.rel](certs/decEq_tags.rel) covers the
-whole function in place, with the recursive calls as `self`, the runtime callees as `same`, the
-call sites' 96-byte frames, and the tables as read-only facts. It is rejected. The original's
-reference-count decrements store through loaded object pointers (`str w8, [x20]`) and then return.
-After such a store the saved x30 in the frame is unknown, because nothing says a heap pointer misses
-the stack frame. Proving the whole function needs a stack/heap separation hypothesis, which the
-checker does not have.
+whole function in place. Its lines:
+
+- the recursive calls as `self 0x888b0`, and the runtime callees as `same`;
+- the call sites' 96-byte frames;
+- the tables as read-only facts (`pre`);
+- the private frame `frame 96`: a load or store through a base other than sp misses the function's
+  own frame, a hypothesis of the theorem;
+- 33 cuts: the loop head `0x4a7d8`, the dispatch ends `0x4a978` and `0x4b010`, and the 30 points
+  after a call.
+
+Stage 2 proves it one segment at a time (`checkS_parts`), in about 15 min. Proved: the rest (entry
+segment, cut shapes, domains), and the segments from `0x4a7d8` (the tag dispatch, the candidate's
+change), from `0x4b010` (return false) and from `0x4ade0`. The other 30 segments are rejected. Each
+of them reaches a reference-count decrement (`str w8, [x19]` or `[x20]`) before its next cut, so
+the open part is reading the frame back after a store through an object pointer.

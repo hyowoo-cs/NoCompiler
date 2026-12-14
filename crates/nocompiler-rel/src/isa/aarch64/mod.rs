@@ -257,7 +257,7 @@ fn self_addrs(cert: &str) -> Vec<u64> {
     cert_addrs(cert, "self := [")
 }
 
-fn cert_addrs(cert: &str, key: &str) -> Vec<u64> {
+pub(crate) fn cert_addrs(cert: &str, key: &str) -> Vec<u64> {
     let Some(i) = cert.find(key) else {
         return Vec::new();
     };
@@ -377,9 +377,25 @@ fn prove_cert(
         // domain of a self call's own run, and every nesting depth `n` (by induction on `n`);
         // a private frame `F` restricts the runs (`frameOk`)
         let fr = frame.map_or("none".to_string(), |f| format!("(some {f})"));
+        // one theorem per cut's segment and one for the rest (`checkS_parts`): each is checked on
+        // its own, in parallel, and a rejection names its segment
+        let n = cert.matches("{ pcL := ").count();
+        let mut parts = format!(
+            "theorem rest_ok : ISA.AArch64.Rel.checkSRest {fr} codeL DL eL codeR DR eR cert = true := by nocompiler_kernel\n\
+             theorem cuts_len : decide (cert.cuts.length ≤ {n}) = true := by nocompiler_kernel\n"
+        );
+        let mut arms = String::new();
+        for k in 0..n {
+            parts += &format!(
+                "theorem cut_ok_{k} : ISA.AArch64.Rel.checkSCut {fr} codeL DL codeR DR cert {k} = true := by nocompiler_kernel\n"
+            );
+            arms += &format!("\n  | {k} => cut_ok_{k}");
+        }
         thms += &format!(
-            "@[irreducible] def cert : Cert := {cert}\n\n\
-             theorem rel_ok : ISA.AArch64.Rel.checkS {fr} codeL DL eL codeR DR eR cert = true := by nocompiler_kernel\n\
+            "@[irreducible] def cert : Cert := {cert}\n\n{parts}\
+             theorem rel_ok : ISA.AArch64.Rel.checkS {fr} codeL DL eL codeR DR eR cert = true :=\n  \
+             ISA.AArch64.Rel.checkS_parts rest_ok fun i => match i with{arms}\n  \
+             | _ + {n} => ISA.AArch64.Rel.checkSCut_past (by have := of_decide_eq_true cuts_len; omega)\n\
              theorem partial_equiv : ∀ {{T : Arm64.State → Arm64.State}} {{ent : Code → Word}} {{dom : Code → Dom}},\n    \
              ISA.AArch64.Rel.CallT cert.same cert.frames T → ent codeL = eL → ent codeR = eR →\n    \
              dom codeL = DL → dom codeR = DR →\n    \
@@ -850,6 +866,10 @@ pub fn general(
             }
         };
         search::FRAME.store(frame.unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
+        crate::search::check::RO.store(
+            !self_addrs(&gv).is_empty(),
+            std::sync::atomic::Ordering::Relaxed,
+        );
         if let Some(f) = frame {
             res.insert(
                 "assumptions".into(),
@@ -873,6 +893,10 @@ pub fn general(
         let fr = frame.map_or("none".to_string(), |f| format!("(some {f})"));
         let chk = if stage1_nocheck(o) {
             "true".to_string()
+        } else if std::env::var_os("REL_STAGE1_EXPLAIN").is_some() {
+            // `REL_STAGE1_EXPLAIN=1`: no check, straight to the explanation (which stops at the
+            // first failing segment)
+            "false".to_string()
         } else if !self_addrs(&gv).is_empty() {
             // self calls: `checkS` (with the private frame, if any)
             format!("ISA.AArch64.Rel.checkS {fr} codeL DL eL codeR DR eR X0")

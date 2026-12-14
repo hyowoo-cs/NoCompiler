@@ -129,18 +129,46 @@ def checkSegC (keep : List Reg) (X : Cert) (cL : Img) (DL : DomT) (cR : Img) (DR
        | none => false) ||
       checkPair I dec keep X cr oL.1 oR.1 oR.2
 
+/-- The segment from one cut. -/
+def checkCutC (keep : List Reg) (cL : Img) (DL : DomT) (cR : Img) (DR : DomT) (X : Cert) (C : Cut) :
+    Bool :=
+  checkSegC I dec keep X cL DL cR DR callDepth C.stepL C.stepR C.carry
+    (cutSide false C.pcLo C.regsL C.slotsL C.mem C.xregsL)
+    (cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory C.xregsR) (factsPath C.facts)
+
+/-- Everything `checkWithCFrom` checks but the cuts' segments. -/
+def checkWithCRest (keep : List Reg) (cL : Img) (DL : DomT) (cR : Img) (DR : DomT) (X : Cert)
+    (left right : Side) : Bool :=
+  X.cuts.all (fun C => C.wf && C.keepsEntryMemories X) &&
+    checkSegC I dec keep X cL DL cR DR callDepth true true [] left right (factsPath X.pre) &&
+    X.exits.all (fun p => !I.inDom DL p && !I.inDom DR p) &&
+    (X.same ++ X.self).all (fun p => I.inDom DL p && I.inDom DR p)
+
 /-- The entry segment from two supplied sides, then every cut; the exits outside both domains,
     the listed callee entries inside both. -/
 def checkWithCFrom (keep : List Reg) (cL : Img) (DL : DomT) (cR : Img) (DR : DomT) (X : Cert)
     (left right : Side) : Bool :=
   X.cuts.all (fun C => C.wf && C.keepsEntryMemories X) &&
     checkSegC I dec keep X cL DL cR DR callDepth true true [] left right (factsPath X.pre) &&
-    (X.cuts.all fun C =>
-      checkSegC I dec keep X cL DL cR DR callDepth C.stepL C.stepR C.carry
-        (cutSide false C.pcLo C.regsL C.slotsL C.mem C.xregsL)
-        (cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory C.xregsR) (factsPath C.facts)) &&
+    X.cuts.all (checkCutC I dec keep cL DL cR DR X) &&
     X.exits.all (fun p => !I.inDom DL p && !I.inDom DR p) &&
     (X.same ++ X.self).all (fun p => I.inDom DL p && I.inDom DR p)
+
+/-- `checkWithCFrom` from its parts: the rest, and the segment of each cut (by index, so that each
+    can be checked on its own). -/
+theorem checkWithCFrom_parts {keep : List Reg} {cL : Img} {DL : DomT} {cR : Img} {DR : DomT}
+    {X : Cert} {left right : Side} (h : checkWithCRest I dec keep cL DL cR DR X left right = true)
+    (hc : ∀ i : Nat, (X.cuts[i]?.all (checkCutC I dec keep cL DL cR DR X)) = true) :
+    checkWithCFrom I dec keep cL DL cR DR X left right = true := by
+  unfold checkWithCRest at h
+  unfold checkWithCFrom
+  simp only [Bool.and_eq_true] at h ⊢
+  refine ⟨⟨⟨⟨h.1.1.1, h.1.1.2⟩, ?_⟩, h.1.2⟩, h.2⟩
+  rw [List.all_eq_true]
+  intro C hC
+  obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hC
+  have := hc i
+  rwa [List.getElem?_eq_getElem hi, Option.all_some] at this
 
 /-- The checker with same-callee calls, from the standard entries. -/
 def checkWithC (keep : List Reg) (cL : Img) (DL : DomT) (eL : Word) (cR : Img) (DR : DomT)

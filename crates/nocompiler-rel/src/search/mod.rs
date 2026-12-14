@@ -686,6 +686,11 @@ pub(crate) fn explain_given<I: Isa>(
         Err(e) => return json!({ "error": e }),
     };
     x.pre.extend(pre.iter().cloned());
+    // same-callee and self calls (Lean `cfgC`): a path ends at the callee's entry (the port does not
+    // continue after a call, so a segment is explained up to its first call)
+    for key in ["same := [", "self := ["] {
+        x.exits.extend(crate::isa::aarch64::cert_addrs(text, key));
+    }
     let start = std::time::Instant::now();
     let pair = check::Pair {
         l: &sl,

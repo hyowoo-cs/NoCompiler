@@ -384,7 +384,14 @@ pub(crate) struct Cfg<'a> {
     pub isa: &'a dyn Isa,
     pub cuts: Vec<(u64, usize)>,
     pub exits: Vec<u64>,
+    /// the read-only facts (Lean `Isa.memFacts`, self calls' `roFacts`): stated about the
+    /// current memory, for table reads (`ldT`)
+    pub ro: Vec<P>,
 }
+
+/// Whether the certificate's read-only `pre` facts hold in every state (self calls: Lean
+/// `isaS`'s `memFacts`).
+pub(crate) static RO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// The most path ends one exploration may return.
 const PATH_CAP: usize = 4096;
@@ -421,7 +428,16 @@ pub(crate) fn explore(
             trace(|| format!("explore: {pc:#x} outside the code"));
             return None;
         }
-        let ldf = |op: LdOp, m: &P, a: &P| resolve_p(dec, &p, op, m, a);
+        // `ldT`: a table the read-only facts give on the load's own memory term, else `ldf`
+        let fs = super::jump::ro_facts(&k.ro, &s.mem);
+        let ldf = |op: LdOp, m: &P, a: &P| {
+            if !fs.is_empty()
+                && let Some(t) = super::jump::table_ld_f(dec, &p, &fs, op, m, a)
+            {
+                return t;
+            }
+            resolve_p(dec, &p, op, m, a)
+        };
         // `arrive`: stop at a return or the visit of a cut point that ends the segment
         let arrive = |cnt: &Vec<(u64, usize)>, s: &Side| -> Option<Vec<(u64, usize)>> {
             let q = s.pc?;
@@ -445,7 +461,8 @@ pub(crate) fn explore(
         match k.isa.sym(pc, &s, &ldf, &|a| k.exits.contains(&a)) {
             Res::Stuck => {
                 trace(|| {
-                    let regs: Vec<String> = (8..12)
+                    let regs: Vec<String> = [0usize, 1, 29, 30, 31]
+                        .into_iter()
                         .map(|r| format!("x{r} = {:?}", s.regs.get(r)))
                         .collect();
                     format!(
@@ -554,6 +571,11 @@ pub(crate) fn cfg_l<'a>(isa: &'a dyn Isa, x: &Cert) -> Cfg<'a> {
         isa,
         cuts: x.cuts.iter().map(|c| (c.pc_l, c.k_l)).collect(),
         exits: x.exits.clone(),
+        ro: if RO.load(std::sync::atomic::Ordering::Relaxed) {
+            x.pre.clone()
+        } else {
+            vec![]
+        },
     }
 }
 
@@ -562,6 +584,11 @@ pub(crate) fn cfg_r<'a>(isa: &'a dyn Isa, x: &Cert) -> Cfg<'a> {
         isa,
         cuts: x.cuts.iter().map(|c| (c.pc_r, c.k_r)).collect(),
         exits: x.exits.clone(),
+        ro: if RO.load(std::sync::atomic::Ordering::Relaxed) {
+            x.pre.clone()
+        } else {
+            vec![]
+        },
     }
 }
 

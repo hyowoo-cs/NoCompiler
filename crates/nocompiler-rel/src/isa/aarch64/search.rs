@@ -308,7 +308,13 @@ impl Isa for A64 {
                         .constant()
                         .is_some_and(|j| (j as u128) + (op.width() as u128) <= *w as u128) =>
                 {
-                    ld(op, &drop_frame(&sp, f, m), x)
+                    // a table read the path gives on the memory as it is stays (`ldFrame`)
+                    let r = ld(op, m, x);
+                    if crate::search::jump::is_tab_ite(&r) {
+                        r
+                    } else {
+                        ld(op, &drop_frame(&sp, f, m), x)
+                    }
                 }
                 _ => ld(op, m, x),
             }
@@ -334,9 +340,14 @@ impl Isa for A64 {
             },
             r => r,
         };
+        // the fact only for a store (Lean `frameStore`)
+        let store = i
+            .insn
+            .as_ref()
+            .is_some_and(|x| x.mnemonic.starts_with("st"));
         match acc {
-            Some((a, w)) => add_fact(&disj_t(&a, w, &sp, f), r),
-            None => r,
+            Some((a, w)) if store => add_fact(&disj_t(&a, w, &sp, f), r),
+            _ => r,
         }
     }
     fn pcs(&self) -> Vec<u64> {

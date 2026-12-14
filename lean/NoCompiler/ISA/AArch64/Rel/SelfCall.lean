@@ -211,6 +211,33 @@ def checkS (F : Option Nat) (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR :
     NoCompiler.Rel.Gen.checkWithS (isaS X.same X.self X.pre F) (decArithWith (refutesT X.table X.search))
       preservedRegs cL DL eL cR DR eR X
 
+/-- `checkS` but the cuts' segments. -/
+def checkSRest (F : Option Nat) (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word)
+    (X : Cert) : Bool :=
+  X.zone == 0 && X.pre.all (fun f => (roFact f).isSome) && X.outs.all (fun r => r.val != 30) && !DL.mem selfRet &&
+    !DR.mem selfRet && X.entryMemR == 0 &&
+    NoCompiler.Rel.Gen.checkWithCRest (isaS X.same X.self X.pre F)
+      (decLem X.lemmas (decArithWith (refutesT X.table X.search))) preservedRegs cL DL cR DR X
+      (NoCompiler.Rel.Gen.leftS eL) (NoCompiler.Rel.Gen.rightS eR)
+
+/-- The segment of cut `i` of `checkS` (true past the last cut). -/
+def checkSCut (F : Option Nat) (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (i : Nat) :
+    Bool :=
+  X.cuts[i]?.all (NoCompiler.Rel.Gen.checkCutC (isaS X.same X.self X.pre F)
+    (decLem X.lemmas (decArithWith (refutesT X.table X.search))) preservedRegs cL DL cR DR X)
+
+theorem checkSCut_past {F : Option Nat} {cL : Code} {DL : Dom} {cR : Code} {DR : Dom} {X : Cert}
+    {i : Nat} (h : X.cuts.length ≤ i) : checkSCut F cL DL cR DR X i = true := by
+  simp [checkSCut, List.getElem?_eq_none h]
+
+theorem checkS_parts {F : Option Nat} {cL : Code} {DL : Dom} {eL : Word} {cR : Code} {DR : Dom}
+    {eR : Word} {X : Cert} (h : checkSRest F cL DL eL cR DR eR X = true)
+    (hc : ∀ i, checkSCut F cL DL cR DR X i = true) : checkS F cL DL eL cR DR eR X = true := by
+  unfold checkSRest at h
+  unfold checkS NoCompiler.Rel.Gen.checkWithS
+  simp only [Bool.and_eq_true] at h ⊢
+  exact ⟨h.1.1, h.1.2, NoCompiler.Rel.Gen.checkWithCFrom_parts _ _ h.2 hc⟩
+
 theorem regN_setPC (s : Arm64.State) (p : Word) (r : Nat) : regN (s.setPC p) r = regN s r := rfl
 
 theorem regN_callStart (e : Word) (u : Arm64.State) (r : Nat) (hr : r < 32) :

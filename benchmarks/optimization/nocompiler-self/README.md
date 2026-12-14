@@ -16,6 +16,8 @@ bytes. Axioms: `propext`, `Classical.choice`, `Quot.sound` and the `native_decid
 
 ## `decEq`: −19%, proved for the whole function
 
+![decEq's constructor test: original vs candidate](deceq.gif)
+
 `decEq` on `Tm` takes about half of a real Stage 1 run (104 of 198 stack samples). Each call first
 compares the two arguments' constructors. The original sends each tag through its own 16-entry jump
 table. The [candidate](candidates/decEq_tags.s) compares the tags directly (each clamped to 16 above

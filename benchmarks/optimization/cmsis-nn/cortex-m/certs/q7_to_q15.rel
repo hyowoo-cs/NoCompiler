@@ -15,7 +15,7 @@ cut L 0x801a440 R 0x801a438
   vars a k p q o
   L sp = sp - 20
   L r0 = a
-  L r1 = r1 + 2*a - 2*r0 - 8
+  L r1 = 0xffffffff & (r1 + 2*a - 2*r0 - 8)
   L r4 = k
   L r5 = p
   L r14 = q
@@ -23,7 +23,7 @@ cut L 0x801a440 R 0x801a438
   L free r6 r7
   R sp = sp - 20
   R r0 = a
-  R r1 = r1 + 2*a - 2*r0 - 8
+  R r1 = 0xffffffff & (r1 + 2*a - 2*r0 - 8)
   R r4 = k - 1
   R r5 = p
   R r14 = q

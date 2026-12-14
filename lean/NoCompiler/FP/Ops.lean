@@ -403,6 +403,68 @@ theorem fpSub_near (fmt : FpFormat) (hF : FmtOk fmt) (a b : BitVec fmt.width) {x
   rw [e] at hmax ⊢
   exact fpAdd_near fmt hF a _ ha hb' hmax
 
+/-! ## Division -/
+
+theorem fpDiv_near (fmt : FpFormat) (hF : FmtOk fmt) (a b : BitVec fmt.width) {x y : Rat}
+    (ha : fpVal fmt a = some x) (hb : fpVal fmt b = some y) (hy : y ≠ 0)
+    (hmax : (x / y).abs ≤ maxFin fmt) :
+    ∃ r, fpVal fmt (fpDiv fmt .RNE a b).1 = some r ∧
+      (r - x / y).abs ≤ uR fmt * (x / y).abs + etaR fmt := by
+  unfold fpDiv
+  rw [processNaNs2_none fmt a b ha hb]
+  simp only
+  rcases fpVal_some fmt b hb with ⟨sB, eB, hB, hyv, hsB, hsB', _⟩ | ⟨hB, hyv⟩
+  · rcases fpVal_some fmt a ha with ⟨sA, eA, hA, hxv, hsA, hsA', _⟩ | ⟨hA, hxv⟩
+    · simp only [hA, hB]
+      generalize hsh : 2 * fmt.fracBits + 4 = sh
+      have hsB0 : 0 < sB := Nat.pos_of_ne_zero hsB
+      have hdm := Nat.div_add_mod (sA <<< sh) sB
+      have hrem := Nat.mod_lt (sA <<< sh) hsB0
+      generalize hq : sA <<< sh / sB = q at hdm
+      generalize hr : sA <<< sh % sB = rem at hdm hrem
+      have hnum : sA <<< sh = sA * 2 ^ sh := Nat.shiftLeft_eq _ _
+      have hBr : (0 : Rat) < (sB : Rat) := by exact_mod_cast hsB0
+      have hBne : (sB : Rat) ≠ 0 := by grind
+      -- the quotient's fraction
+      refine roundDyadic_near' fmt hF _ q _ _ ((rem : Rat) / sB) ?_ ?_ ?_ ?_ _ ?_ hmax
+      · rw [Rat.div_def]
+        exact Rat.mul_nonneg (by exact_mod_cast Nat.zero_le _) (Rat.le_of_lt (Rat.inv_pos.2 hBr))
+      · rw [Rat.div_lt_iff hBr, Rat.one_mul]; exact_mod_cast hrem
+      · intro h
+        have h' : rem = 0 := by simpa using h
+        rw [h']; simp [Rat.div_def]
+      · intro _
+        -- `q ≥ 2^(f+1)`: `sA ≥ 1`, `sB < 2^(f+1)`
+        apply rdBits_ge
+        rw [← hq, Nat.le_div_iff_mul_le hsB0, hnum]
+        have h1 : 2 ^ (fmt.fracBits + 1) * sB ≤ 2 ^ (fmt.fracBits + 1) * 2 ^ (fmt.fracBits + 1) :=
+          Nat.mul_le_mul_left _ (Nat.le_of_lt hsB')
+        have h2 : 2 ^ (fmt.fracBits + 1) * 2 ^ (fmt.fracBits + 1) ≤ 2 ^ sh := by
+          rw [← Nat.pow_add]; exact Nat.pow_le_pow_right (by decide) (by omega)
+        have h3 : 2 ^ sh ≤ sA * 2 ^ sh := Nat.le_mul_of_pos_left _ (Nat.pos_of_ne_zero hsA)
+        omega
+      · -- the value: `x / y = ±(q + rem/sB)·2^(eA − eB − sh)`
+        have hqr : ((q : Rat) + (rem : Rat) / sB) * (sB : Rat) = (sA : Rat) * ((2 ^ sh : Nat) : Rat) := by
+          rw [Rat.add_mul, Rat.div_mul_cancel hBne]
+          have : ((q * sB + rem : Nat) : Rat) = ((sA * 2 ^ sh : Nat) : Rat) := by
+            rw [← hnum, ← hdm, Nat.mul_comm]
+          push_cast at this; grind
+        have hp : p2 (eA - eB - (sh : Int)) * p2 eB * ((2 ^ sh : Nat) : Rat) = p2 eA := by
+          rw [← p2_nat, ← p2_add, ← p2_add]; congr 1; omega
+        rw [hxv, hyv]
+        have hpB := p2_pos eB
+        have hy' : sgnR b.msb * (sB : Rat) * p2 eB ≠ 0 := by rw [← hyv]; exact hy
+        apply Eq.symm
+        refine (Eq.trans ?_ (Rat.mul_div_cancel hy')).symm
+        congr 1
+        cases a.msb <;> cases b.msb <;> simp [sgnR] <;> grind
+    · simp only [hA, hB]
+      refine ⟨0, fpVal_zero fmt hF _, ?_⟩
+      subst hxv
+      rw [Rat.div_def, Rat.zero_mul]
+      exact near_zero fmt
+  · exact absurd hyv hy
+
 /-! ## The bit-level class tests on finite operands -/
 
 theorem unpackRaw_spec (fmt : FpFormat) (raw : Nat) :

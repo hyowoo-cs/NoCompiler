@@ -50,16 +50,20 @@ theorem fpU_zext : Zext32 fpU := by
 theorem entry_zero (s : Arm64.State) : ∀ v, 32 ≤ v → v < 64 → (entryEnv (M := mach) s).w v = 0 :=
   fun v h1 h2 => by simp [entryEnv, Gen.regN, show ¬ v < 32 by omega, show ¬ 64 ≤ v by omega]
 
-/-- FNEG and FABS (`fp1Op` 2 and 1) are upstream's `fpNeg` / `fpAbs`. -/
+/-- FNEG and FABS (`fp1Op` 2 and 1) are upstream's `fpNeg` / `fpAbs`, FDIV (`fp2Op` 1) `fpDiv`. -/
 theorem fpU_ok1 : UfOk1 fpU := by
   intro dbl k a b c
   constructor
   · intro h
     cases dbl <;> simp only [negOf, beq_iff_eq] at h <;> subst h <;>
       simp [fpU, Approx.view, fmtOf, evalFp1Op64, evalFp1Op32] <;> (try erw [trunc_zext]) <;> rfl
+  constructor
   · intro h
     cases dbl <;> simp only [absOf, beq_iff_eq] at h <;> subst h <;>
       simp [fpU, Approx.view, fmtOf, evalFp1Op64, evalFp1Op32] <;> (try erw [trunc_zext]) <;> rfl
+  · intro h
+    cases dbl <;> simp only [divOf, beq_iff_eq] at h <;> subst h <;>
+      simp [fpU, Approx.view, fmtOf, evalFp2Op64, evalFp2Op32] <;> (try erw [trunc_zext]) <;> rfl
 
 theorem uf1Ok_of {ρ : Env} (hu : ρ.u = fpU) : UfOk1 ρ.u := hu ▸ fpU_ok1
 

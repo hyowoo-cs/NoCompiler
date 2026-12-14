@@ -251,6 +251,14 @@ run accept fp_rel.s:absd_l fp_rel.s:absd_r --outs "" --approx 5e-16 --fp-out d0 
 run reject fp_rel.s:absd_l fp_rel.s:absd_r --outs "" --approx 4e-16 --fp-out d0 --fp-in d0:1 --fp-in d1:1
 run accept fp_rel.s:absf_l fp_rel.s:absf_r --outs "" --approx 6e-16 --fp-out d0 --fp-in d0:1 --fp-in d1:1 --fp-in d2:1
 run reject fp_rel.s:absf_l fp_rel.s:absf_r --outs "" --approx 5e-16 --fp-out d0 --fp-in d0:1 --fp-in d1:1 --fp-in d2:1
+# FDIV by the same denominator (|n1/d - n2/d| <= |n1 - n2| / min |d|, two roundings): (a + b)/c
+# against (b + a)/c with c in [1, 2] (8u), (a*b + c)/d against fma(a, b, c)/d with d in [0.5, 4]
+# (18u); a denominator range containing 0 is rejected
+run accept fp_rel.s:divs_l fp_rel.s:divs_r --outs "" --approx 9e-16 --fp-out d0 --fp-in d0:1 --fp-in d1:1 --fp-in d2:1..2
+run reject fp_rel.s:divs_l fp_rel.s:divs_r --outs "" --approx 8e-16 --fp-out d0 --fp-in d0:1 --fp-in d1:1 --fp-in d2:1..2
+run reject fp_rel.s:divs_l fp_rel.s:divs_r --outs "" --approx 1 --fp-out d0 --fp-in d0:1 --fp-in d1:1 --fp-in d2:1
+run accept fp_rel.s:divf_l fp_rel.s:divf_r --outs "" --approx 2.1e-15 --fp-out d0 --fp-in d0:1 --fp-in d1:1 --fp-in d2:1 --fp-in d3:0.5..4
+run reject fp_rel.s:divf_l fp_rel.s:divf_r --outs "" --approx 1.9e-15 --fp-out d0 --fp-in d0:1 --fp-in d1:1 --fp-in d2:1 --fp-in d3:0.5..4
 # vector results (fp_ret.c: float64x2_t lanes from v0..v2, float32x4_t from memory)
 VIN=(--fp-in v0.0:1 --fp-in v0.1:1 --fp-in v1.0:1 --fp-in v1.1:1 --fp-in v2.0:1 --fp-in v2.1:1)
 run accept fp_ret_off.s:mlav fp_ret_fast.s:mlav --outs "" --approx 1e-15 --fp-out v0.0 --fp-out v0.1 "${VIN[@]}"

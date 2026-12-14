@@ -15,6 +15,9 @@ once, a bound on `|value of a − value of b|`.
   leaves' ranges (`algDiff`), 0 when the polynomials cancel.
 * FNEG and FABS (`UfOk1`) are exact: FNEG is part of the polynomials, FABS an opaque leaf with
   `|x|`'s range; two FABS outputs are also compared through their operands (`inferDiff`).
+* FDIV (`fpDiv_near`) is an opaque leaf whose range is the operands' ranges' quotient (the
+  denominator's excluding 0, `divRange`); two FDIVs by the same denominator are compared
+  through their numerators (`divCongr`).
 * Rounding shared by both sides is counted once: a covered operation that occurs on both sides
   (`common`) is an opaque leaf (`K`), its value the computed one, the same on both sides; only the
   roundings outside the shared subterms enter the bound. The bound is the better of with and
@@ -255,11 +258,15 @@ def negOf (dbl : Bool) (k : Nat) : Bool := k == 3 + 16 * ((if dbl then 1 else 0)
 /-- `uf k` is FABS (`fpK 3 dbl 1`). -/
 def absOf (dbl : Bool) (k : Nat) : Bool := k == 3 + 16 * ((if dbl then 1 else 0) + 2 * 1)
 
-/-- What the analysis needs of the unary operations: FNEG and FABS on the operand's bits. -/
+/-- `uf k` is FDIV (`fpK 1 dbl 1`). -/
+def divOf (dbl : Bool) (k : Nat) : Bool := k == 1 + 16 * ((if dbl then 1 else 0) + 2 * 1)
+
+/-- What the analysis needs of FNEG, FABS and FDIV: the operations on the operands' bits. -/
 def UfOk1 (u : Nat → Word → Word → Word → Word) : Prop :=
   ∀ (dbl : Bool) {k : Nat} (a b c : Word),
     (negOf dbl k = true → view dbl (u k a b c) = fpNeg (fmtOf dbl) (view dbl a)) ∧
-    (absOf dbl k = true → view dbl (u k a b c) = fpAbs (fmtOf dbl) (view dbl a))
+    (absOf dbl k = true → view dbl (u k a b c) = fpAbs (fmtOf dbl) (view dbl a)) ∧
+    (divOf dbl k = true → view dbl (u k a b c) = (fpDiv (fmtOf dbl) .RNE (view dbl a) (view dbl b)).1)
 
 theorem neg_val {ρ : Env} {dbl : Bool} (hu1 : UfOk1 ρ.u) {k : Nat} {a b c : Tm} {v : Rat}
     (hn : negOf dbl k = true) (hv : valW dbl (a.W ρ) = some v) :
@@ -272,7 +279,7 @@ theorem abs_val {ρ : Env} {dbl : Bool} (hu1 : UfOk1 ρ.u) {k : Nat} {a b c : Tm
     (hn : absOf dbl k = true) (hv : valW dbl (a.W ρ) = some v) :
     valW dbl ((Tm.uf k a b c).W ρ) = some v.abs := by
   show fpVal _ (view dbl (ρ.u k (a.W ρ) (b.W ρ) (c.W ρ))) = _
-  rw [(hu1 dbl _ _ _).2 hn, fpVal_abs]
+  rw [(hu1 dbl _ _ _).2.1 hn, fpVal_abs]
   unfold valW at hv; rw [hv]; rfl
 
 theorem negOf_absOf {dbl : Bool} {k : Nat} (h : negOf dbl k = true) : absOf dbl k = false := by
@@ -297,6 +304,85 @@ theorem Range.absR_mem {r : Range} {x : Rat} (h : r.Mem x) : r.absR.Mem x.abs :=
   · split
     · rw [abs_of_nonpos (by grind)]; exact neg_mem ⟨h1, h2⟩
     · exact ⟨abs_nonneg' x, hm⟩
+
+theorem inv_anti {y z : Rat} (hyz : y ≤ z) (hp : 0 < y * z) : z⁻¹ ≤ y⁻¹ := by
+  have hy : y ≠ 0 := by intro h; rw [h, Rat.zero_mul] at hp; exact absurd hp (by decide)
+  have hz : z ≠ 0 := by intro h; rw [h, Rat.mul_zero] at hp; exact absurd hp (by decide)
+  apply Rat.le_of_mul_le_mul_right _ hp
+  have e1 : z⁻¹ * (y * z) = y := by
+    rw [Rat.mul_comm y z, ← Rat.mul_assoc, Rat.mul_comm z⁻¹ z, Rat.mul_inv_cancel z hz, Rat.one_mul]
+  have e2 : y⁻¹ * (y * z) = z := by
+    rw [← Rat.mul_assoc, Rat.mul_comm y⁻¹ y, Rat.mul_inv_cancel y hy, Rat.one_mul]
+  rw [e1, e2]; exact hyz
+
+/-- The reciprocals of a range of one sign. -/
+def Range.inv (r : Range) : Range := ⟨r.hi⁻¹, r.lo⁻¹⟩
+
+/-- The range is of one sign (0 outside it). -/
+def Range.signed (r : Range) : Bool := decide (0 < r.lo) || decide (r.hi < 0)
+
+theorem Range.inv_mem {r : Range} {y : Rat} (hs : r.signed = true) (h : r.Mem y) :
+    y ≠ 0 ∧ r.inv.Mem y⁻¹ := by
+  obtain ⟨h1, h2⟩ := h
+  simp only [signed, Bool.or_eq_true, decide_eq_true_eq] at hs
+  have hp : ∀ a b : Rat, (0 < a ∧ 0 < b) ∨ (a < 0 ∧ b < 0) → 0 < a * b := by
+    intro a b hab
+    rcases hab with ⟨ha, hb⟩ | ⟨ha, hb⟩
+    · exact Rat.mul_pos ha hb
+    · have := Rat.mul_pos (show 0 < -a by grind) (show 0 < -b by grind); grind
+  refine ⟨by grind, inv_anti h2 (hp y r.hi (by grind)), inv_anti h1 (hp r.lo y (by grind))⟩
+
+/-- The smallest magnitude in a range of one sign. -/
+def Range.minAbs (r : Range) : Rat := if 0 < r.lo then r.lo else if r.hi < 0 then -r.hi else 0
+
+theorem Range.minAbs_le {r : Range} {y : Rat} (h : r.Mem y) : r.minAbs ≤ y.abs := by
+  obtain ⟨h1, h2⟩ := h
+  have := le_abs y; have := neg_le_abs y; have := abs_nonneg' y
+  unfold minAbs; split
+  · grind
+  · split <;> grind
+
+/-- The range of `x / y` from those of `x` and `y` (values with their errors), if the
+    denominator's excludes 0 and the quotient cannot overflow. -/
+def divRange (dbl : Bool) (A B : Range × Rat) : Option Range :=
+  let W := B.1.widen B.2
+  if W.signed then
+    let I := (A.1.widen A.2).mul W.inv
+    if I.mag ≤ maxFin (fmtOf dbl) then some I else none
+  else none
+
+theorem divRange_sound {dbl : Bool} {A B : Range × Rat} {I : Range} {va vb xa xb : Rat}
+    (hxa : A.1.Mem xa) (hea : (va - xa).abs ≤ A.2) (hxb : B.1.Mem xb) (heb : (vb - xb).abs ≤ B.2)
+    (h : divRange dbl A B = some I) :
+    vb ≠ 0 ∧ (B.1.widen B.2).Mem vb ∧ I.Mem (va / vb) ∧ I.mag ≤ maxFin (fmtOf dbl) := by
+  unfold divRange at h
+  simp only at h
+  split at h
+  · rename_i hs
+    split at h
+    · rename_i hm
+      cases h
+      have hb := Range.widen_mem hxb heb
+      obtain ⟨hb0, hinv⟩ := Range.inv_mem hs hb
+      refine ⟨hb0, hb, ?_, hm⟩
+      rw [Rat.div_def]; exact Range.mul_mem (Range.widen_mem hxa hea) hinv
+    · cases h
+  · cases h
+
+theorem div_val {ρ : Env} {dbl : Bool} (hu1 : UfOk1 ρ.u) {k : Nat} {a b c : Tm} {va vb : Rat}
+    (hd : divOf dbl k = true) (ha : valW dbl (a.W ρ) = some va) (hb : valW dbl (b.W ρ) = some vb)
+    (hb0 : vb ≠ 0) (hm : (va / vb).abs ≤ maxFin (fmtOf dbl)) :
+    ∃ r, valW dbl ((Tm.uf k a b c).W ρ) = some r ∧
+      (r - va / vb).abs ≤ uR (fmtOf dbl) * (va / vb).abs + etaR (fmtOf dbl) := by
+  show ∃ r, fpVal _ (view dbl (ρ.u k (a.W ρ) (b.W ρ) (c.W ρ))) = some r ∧ _
+  rw [(hu1 dbl _ _ _).2.2 hd]
+  exact fpDiv_near _ (fmtOf_ok dbl) _ _ ha hb hb0 hm
+
+theorem divOf_opOf {dbl : Bool} {k : Nat} (h : divOf dbl k = true) : opOf k = none := by
+  cases dbl <;> simp only [divOf, beq_iff_eq] at h <;> subst h <;> rfl
+
+theorem divOf_neg {dbl : Bool} {k : Nat} (h : divOf dbl k = true) : negOf dbl k = false ∧ absOf dbl k = false := by
+  cases dbl <;> simp only [divOf, beq_iff_eq] at h <;> subst h <;> decide
 
 /-- The exact value, the subterms `K` opaque: their computed values are leaves. -/
 def exK (ρ : Env) (dbl : Bool) (K : List Tm) : Tm → Rat
@@ -345,6 +431,12 @@ def inferK (rng : List (Tm × Range)) (dbl : Bool) (K : List Tm) : Tm → Option
     | none =>
       if negOf dbl k then (inferK rng dbl K a).map fun A => (A.1.neg, A.2)
       else if absOf dbl k then (inferK rng dbl K a).map fun A => ((A.1.widen A.2).absR, 0)
+      else if divOf dbl k then
+        match inferK rng dbl K a, inferK rng dbl K b with
+        | some A, some B =>
+          (divRange dbl A B).map fun I =>
+            (I.widen (uR (fmtOf dbl) * I.mag + etaR (fmtOf dbl)), 0)
+        | _, _ => none
       else leafR rng (.uf k a b c)
   | .lit w => match valW dbl w with | some v => some (.pt v, 0) | none => none
   | t => leafR rng t
@@ -460,7 +552,29 @@ theorem inferK_sound {ρ : Env} {dbl : Bool} {K : List Tm} {rng : List (Tm × Ra
             refine ⟨va.abs, hv, ?_, ?_, Rat.le_refl⟩
             · rw [hex]; exact Range.absR_mem (Range.widen_mem hxa hea)
             · rw [hex, Rat.sub_self]; exact zero_le_zero_abs
-        · exact leafR_sound hr h (by simp [exK, hop, hn])
+        · rename_i hb
+          split at h
+          · rename_i hd
+            split at h
+            · rename_i A B hA hB
+              cases hI : divRange dbl A B with
+              | none => rw [hI] at h; cases h
+              | some I =>
+                rw [hI] at h; cases h
+                obtain ⟨va, hva, hxa, hea, -⟩ := iha hA
+                obtain ⟨vb, hvb, hxb, heb, -⟩ := ihb hB
+                obtain ⟨hb0, -, hq, hm⟩ := divRange_sound hxa hea hxb heb hI
+                have hqm := Range.abs_le_mag hq
+                obtain ⟨r, hr', hre⟩ := div_val (c := c) hu1 hd hva hvb hb0 (Rat.le_trans hqm hm)
+                have hex : exK ρ dbl K (.uf k a b c) = r := by
+                  simp only [exK, hop, hn, Bool.false_eq_true, ↓reduceIte, leafV, hr', Option.getD_some]
+                have hu0 : 0 ≤ uR (fmtOf dbl) := Rat.le_of_lt (p2_pos _)
+                have := mul_le_mul_l hqm hu0
+                refine ⟨r, hr', ?_, ?_, Rat.le_refl⟩
+                · rw [hex]; exact Range.widen_mem hq (Rat.le_trans hre (by grind))
+                · rw [hex, Rat.sub_self]; exact zero_le_zero_abs
+            · cases h
+          · exact leafR_sound hr h (by simp [exK, hop, hn])
   case lit w =>
     intro bnd h
     simp only [inferK] at h
@@ -892,18 +1006,118 @@ theorem negT_val {ρ : Env} {dbl : Bool} (hu1 : UfOk1 ρ.u) {t : Tm} {w : Rat}
   | none => rw [hv] at h; cases h
   | some v => rw [hv] at h; cases h; simp
 
+/-- FDIV's operands. -/
+def divArgs (dbl : Bool) : Tm → Option (Nat × Tm × Tm × Tm)
+  | .uf k a b c => if divOf dbl k then some (k, a, b, c) else none
+  | _ => none
+
+theorem divArgs_eq {dbl : Bool} {t : Tm} {k : Nat} {a b c : Tm} (h : divArgs dbl t = some (k, a, b, c)) :
+    t = .uf k a b c ∧ divOf dbl k = true := by
+  cases t <;> simp only [divArgs, reduceCtorEq] at h
+  split at h
+  · rename_i hd; cases h; exact ⟨rfl, hd⟩
+  · cases h
+
+/-- FDIV on both sides by the same denominator `d`: `|n1/d − n2/d| ≤ |n1 − n2| / min |d|`, and
+    the two roundings. -/
+def divCongr (rng : List (Tm × Range)) (dbl : Bool) (a b : Tm) : Option Rat :=
+  match divArgs dbl a, divArgs dbl b with
+  | some (_, n1, d1, _), some (_, n2, d2, _) =>
+    if d1 = d2 then
+      match diffBoth rng dbl n1 n2, inferK rng dbl [] n1, inferK rng dbl [] n2, inferK rng dbl [] d1 with
+      | some g, some N1, some N2, some D =>
+        match divRange dbl N1 D, divRange dbl N2 D with
+        | some I1, some I2 =>
+          let m := (D.1.widen D.2).minAbs
+          if 0 < m then
+            some (g * m⁻¹ + uR (fmtOf dbl) * (I1.mag + I2.mag) + 2 * etaR (fmtOf dbl))
+          else none
+        | _, _ => none
+      | _, _, _, _ => none
+    else none
+  | _, _ => none
+
+theorem valW_uniq {dbl : Bool} {w : Word} {x y : Rat} (hx : valW dbl w = some x)
+    (hy : valW dbl w = some y) : x = y := by rw [hx] at hy; cases hy; rfl
+
+theorem divCongr_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Range)} {a b : Tm} {d : Rat}
+    (hr : RangesOk ρ dbl rng) (hu : UfOk ρ.u) (hu1 : UfOk1 ρ.u) (h : divCongr rng dbl a b = some d) :
+    ∃ va vb, valW dbl (a.W ρ) = some va ∧ valW dbl (b.W ρ) = some vb ∧ (va - vb).abs ≤ d := by
+  unfold divCongr at h
+  split at h
+  · rename_i k1 n1 d1 c1 k2 n2 d2 c2 ha hb
+    obtain ⟨rfl, hd1⟩ := divArgs_eq ha
+    obtain ⟨rfl, hd2⟩ := divArgs_eq hb
+    split at h
+    · rename_i hdd
+      subst hdd
+      split at h
+      · rename_i g N1 N2 D hg hN1 hN2 hD
+        split at h
+        · rename_i I1 I2 hI1 hI2
+          simp only at h
+          split at h
+          · rename_i hm
+            cases h
+            obtain ⟨w1, w2, hw1, hw2, hgl⟩ := diffBoth_sound hr hu hu1 hg
+            obtain ⟨v1, hv1, hx1, he1, -⟩ := inferK_sound hr hu hu1 n1 hN1
+            obtain ⟨v2, hv2, hx2, he2, -⟩ := inferK_sound hr hu hu1 n2 hN2
+            obtain ⟨vd, hvd, hxd, hed, -⟩ := inferK_sound hr hu hu1 d1 hD
+            rw [valW_uniq hw1 hv1] at hgl; rw [valW_uniq hw2 hv2] at hgl
+            obtain ⟨hd0, hW, hq1, hm1⟩ := divRange_sound hx1 he1 hxd hed hI1
+            obtain ⟨-, -, hq2, hm2⟩ := divRange_sound hx2 he2 hxd hed hI2
+            have hq1m := Range.abs_le_mag hq1
+            have hq2m := Range.abs_le_mag hq2
+            obtain ⟨r1, hr1, hre1⟩ := div_val (c := c1) hu1 hd1 hv1 hvd hd0 (Rat.le_trans hq1m hm1)
+            obtain ⟨r2, hr2, hre2⟩ := div_val (c := c2) hu1 hd2 hv2 hvd hd0 (Rat.le_trans hq2m hm2)
+            refine ⟨r1, r2, hr1, hr2, ?_⟩
+            -- `|v1/vd − v2/vd| = |v1 − v2| · |vd|⁻¹ ≤ g · m⁻¹`
+            have hmin := Range.minAbs_le hW
+            generalize (D.1.widen D.2).minAbs = m at hm hmin
+            have hvdpos : 0 < vd.abs := by grind
+            have hinv : vd.abs⁻¹ ≤ m⁻¹ := inv_anti hmin (Rat.mul_pos hm hvdpos)
+            have habsinv : (vd⁻¹).abs = vd.abs⁻¹ := by
+              have h1 : vd.abs * (vd⁻¹).abs = 1 := by
+                rw [← abs_mul', Rat.mul_inv_cancel vd hd0]; decide
+              have h2 : vd.abs * vd.abs⁻¹ = 1 := Rat.mul_inv_cancel _ (by grind)
+              have : vd.abs * ((vd⁻¹).abs - vd.abs⁻¹) = 0 := by
+                rw [show vd.abs * ((vd⁻¹).abs - vd.abs⁻¹) = vd.abs * (vd⁻¹).abs - vd.abs * vd.abs⁻¹ by grind, h1, h2]; grind
+              rcases Rat.mul_eq_zero.1 this with h | h
+              · grind
+              · grind
+            have hdiff : (v1 / vd - v2 / vd).abs ≤ g * m⁻¹ := by
+              rw [Rat.div_def, Rat.div_def, show v1 * vd⁻¹ - v2 * vd⁻¹ = (v1 - v2) * vd⁻¹ by grind, abs_mul', habsinv]
+              exact mul_le_mul' hgl hinv (abs_nonneg' _) (Rat.le_of_lt (Rat.inv_pos.2 hvdpos))
+            have hu0 : 0 ≤ uR (fmtOf dbl) := Rat.le_of_lt (p2_pos _)
+            have t1 := mul_le_mul_l hq1m hu0
+            have t2 := mul_le_mul_l hq2m hu0
+            have tri1 := abs_sub_tri r1 (v1 / vd) r2
+            have tri2 := abs_sub_tri (v1 / vd) (v2 / vd) r2
+            have e : (v2 / vd - r2).abs = (r2 - v2 / vd).abs := by
+              rw [show v2 / vd - r2 = -(r2 - v2 / vd) by grind, abs_neg']
+            grind
+          · cases h
+        · cases h
+      · cases h
+    · cases h
+  · cases h
+
 /-- A bound on `|value of a − value of b|`, computed once (`diffBoth`), or, when both are FABS,
-    from their operands' (`||x| − |y|| ≤ |x − y|` and `≤ |x + y|`). -/
+    from their operands' (`||x| − |y|| ≤ |x − y|` and `≤ |x + y|`); FDIV by the same denominator
+    on both sides by `divCongr`. -/
 def inferDiff (rng : List (Tm × Range)) (dbl : Bool) (a b : Tm) : Option Rat :=
-  match absArg dbl a, absArg dbl b with
-  | some a', some b' =>
-    minO (diffBoth rng dbl a b) (minO (diffBoth rng dbl a' b') (diffBoth rng dbl a' (negT dbl b')))
-  | _, _ => diffBoth rng dbl a b
+  minO (match absArg dbl a, absArg dbl b with
+    | some a', some b' =>
+      minO (diffBoth rng dbl a b) (minO (diffBoth rng dbl a' b') (diffBoth rng dbl a' (negT dbl b')))
+    | _, _ => diffBoth rng dbl a b)
+    (divCongr rng dbl a b)
 
 theorem inferDiff_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Range)} {a b : Tm} {d : Rat}
     (hr : RangesOk ρ dbl rng) (hu : UfOk ρ.u) (hu1 : UfOk1 ρ.u) (h : inferDiff rng dbl a b = some d) :
     ∃ va vb, valW dbl (a.W ρ) = some va ∧ valW dbl (b.W ρ) = some vb ∧ (va - vb).abs ≤ d := by
   unfold inferDiff at h
+  rcases minO_cases h with h | h
+  case inr => exact divCongr_sound hr hu hu1 h
   split at h
   · rename_i a' b' ha hb
     rcases minO_cases h with h | h

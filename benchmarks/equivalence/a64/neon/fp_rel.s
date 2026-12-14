@@ -103,3 +103,32 @@ absf_r:
 	fmadd	d3, d0, d1, d2
 	fabs	d0, d3
 	ret
+
+	// FDIV by the same denominator: (a + b)/c against (b + a)/c, and (a*b + c)/d against
+	// fma(a, b, c)/d (|n1/d - n2/d| <= |n1 - n2| / min |d|); the denominator's range must
+	// exclude 0
+	.globl	divs_l
+	.p2align	2
+divs_l:
+	fadd	d3, d0, d1
+	fdiv	d0, d3, d2
+	ret
+	.globl	divs_r
+	.p2align	2
+divs_r:
+	fadd	d3, d1, d0
+	fdiv	d0, d3, d2
+	ret
+	.globl	divf_l
+	.p2align	2
+divf_l:
+	fmul	d4, d0, d1
+	fadd	d4, d4, d2
+	fdiv	d0, d4, d3
+	ret
+	.globl	divf_r
+	.p2align	2
+divf_r:
+	fmadd	d4, d0, d1, d2
+	fdiv	d0, d4, d3
+	ret

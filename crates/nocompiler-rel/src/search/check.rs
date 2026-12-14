@@ -742,9 +742,9 @@ impl Pair<'_> {
         // (Lean `rightS (selfIn X keep sp)`)
         let mut er = entry_side(nr, self.er);
         let keep = self.l.keep();
-        for r in 0..32.min(nr) {
+        for (r, t) in er.regs.iter_mut().enumerate().take(32) {
             if !x.self_in(&keep, self.l.sp(), r) {
-                er.regs[r] = var((1 << 39) + r as u64);
+                *t = var((1 << 39) + r as u64);
             }
         }
         let mut v = vec![(entry_side(nl, self.el), er, facts_path(&x.pre), usize::MAX)];

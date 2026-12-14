@@ -304,10 +304,20 @@ pub(crate) fn read_thumb_side(
         let lo = ((c.0 - text_addr) / 2) as usize;
         thumb_dsp |= has_thumb_dsp(&halfwords, lo, lo + (c.1 / 2) as usize);
     }
+    // the code image: only the span of the function and its callees (the checker decodes nothing
+    // else; the whole `.text` as one literal made the Lean modules, the binding's above all, slow
+    // and large: a 170 KB firmware took > 10 GB)
+    let span_lo = callees.iter().map(|c| c.0).fold(entry, u64::min);
+    let span_hi = callees.iter().map(|c| c.0 + c.1).fold(entry + size, u64::max);
+    let (a, b) = (
+        ((span_lo - text_addr) / 2) as usize,
+        ((span_hi - text_addr) / 2) as usize,
+    );
+    let halfwords = halfwords[a..b.min(halfwords.len())].to_vec();
     Ok(Side {
         src: src_path.to_string(),
         func,
-        base: text_addr,
+        base: span_lo,
         words: Vec::new(),
         halfwords,
         thumb_dsp,

@@ -84,3 +84,55 @@ jump splits into one case per entry; the case of none is refuted with the bound 
 Axioms: `propext`, `Classical.choice`, `Quot.sound` and the `native_decide` auxiliaries (parse,
 binding, checker). Test: [harness/ctoridx.c](harness/ctoridx.c) under qemu, all 256 tags, the same
 results on both libraries (hash `f9f845ec1dedd1ef`).
+
+## `instDecidableEqTm.decEq`: the constructor test
+
+`decEq` on `Tm` is the hottest function of a real Stage 1 run (104 of 198 samples). It is
+recursive: it calls itself through its PLT entry `0x888b0` once per field. Every call starts with a
+constructor test: each argument's tag goes through its own 16-entry byte table of branch offsets
+(`0x1588e`, `0x1589e`) to a handler that sets `2·tag + 1`, or 33 for a tag above 15, and then the
+two are compared. [candidates/decEq_tags.s](candidates/decEq_tags.s) compares the tags themselves,
+each clamped to 16 above 15. The outcome is the same because the table map is injective and never
+gives 33. It is written in place over `[0x4a7d8, 0x4a978)`: 16 instructions, the rest `udf`.
+
+- original `libncself.so` `a3fe1cfcb92e5cb9f196e4ea07bb63095a52015183718936772c282e069de310`
+- patched `f49cb19d210b26bbfb1c1ec4732883825def489e0e7cd29d153e040b9bf2b31d`
+
+**Measured.** [harness/deceq.c](harness/deceq.c) compares every ordered pair of 39 terms of the
+kinds the checker's atoms have: variables, literals, loads, sums, stores. That is 1521 calls, or
+1716 entries counting the recursion. Under qemu (`-one-insn-per-tb -d exec`, executed instructions
+counted), both libraries give the same results (45 equal, hash `29427c204b8defbc`):
+
+| | original | candidate |
+|---|---|---|
+| `decEq` instructions | 95,788 | 77,381 (−19%) |
+| constructor test | 43,523 | 25,116 (−42%) |
+| llvm-mca `cortex-a78`, test path of two objects | 9.6 cyc | 5.4 cyc |
+
+mca does not model the original's two indirect branches. An end-to-end check with the patched
+library is not possible here: the library is AArch64, and the checker runs on the x86 host with
+lake's per-module libraries. With `decEq` at about half of a Stage 1 run, 19% fewer instructions
+in it is an *estimated* 10% of that run.
+
+**Proved: the block.** [block/](block/) holds the original's bytes `[0x4a7d8, 0x4a978)` and the
+candidate's `[0x4a7d8, 0x4a818)` as two functions at `0x4a7d8` (`build.sh`, `SHA256SUMS`).
+[certs/decEq_block.rel](certs/decEq_block.rel) has the exits `0x4a978` (same constructor) and
+`0x4b010` (different). At them every register but x8–x11 must be equal; x8–x11 and the flags are
+written before they are read there. The entry facts are the table bases (`x24`, `x25`) and the two
+tables' bytes.
+
+```
+REL_STAGE1_NOCHECK=1 nocompiler equiv prove block/blk_l.elf:f block/blk_r.elf:f \
+  --cert certs/decEq_block.rel --strategy path
+```
+
+`proved` (Stage 2 `native_decide`, 1628 s). Axioms: `propext`, `Classical.choice`, `Quot.sound`
+and the `native_decide` auxiliary.
+
+**Not established: the whole function.** [certs/decEq_tags.rel](certs/decEq_tags.rel) covers the
+whole function in place, with the recursive calls as `self`, the runtime callees as `same`, the
+call sites' 96-byte frames, and the tables as read-only facts. It is rejected. The original's
+reference-count decrements store through loaded object pointers (`str w8, [x20]`) and then return.
+After such a store the saved x30 in the frame is unknown, because nothing says a heap pointer misses
+the stack frame. Proving the whole function needs a stack/heap separation hypothesis, which the
+checker does not have.

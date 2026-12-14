@@ -1,0 +1,44 @@
+// Hand-written pairs for the relational error bound (`--approx`, Rel/Approx/Diff.lean): each
+// `_l` against its `_r`, result in d0, inputs d0..d2.
+	.text
+	// (a + b) - b against a: same exact value once equal monomials merge
+	.globl	cancel_l
+	.p2align	2
+cancel_l:
+	fadd	d2, d0, d1
+	fsub	d0, d2, d1
+	ret
+	.globl	cancel_r
+	.p2align	2
+cancel_r:
+	ret
+
+	// (1 - x) * y against y - x*y (fmsub): with x in [0, 1], 1 - x is in [0, 1], not [0, 2]
+	.globl	omx_l
+	.p2align	2
+omx_l:
+	fmov	d2, #1.0
+	fsub	d2, d2, d0
+	fmul	d0, d2, d1
+	ret
+	.globl	omx_r
+	.p2align	2
+omx_r:
+	fmsub	d0, d0, d1, d1
+	ret
+
+	// p = a*b on both sides, then p*c + p (two roundings) against fma(p, c, p): p's rounding
+	// is shared, counted once
+	.globl	shared_l
+	.p2align	2
+shared_l:
+	fmul	d3, d0, d1
+	fmul	d4, d3, d2
+	fadd	d0, d4, d3
+	ret
+	.globl	shared_r
+	.p2align	2
+shared_r:
+	fmul	d3, d0, d1
+	fmadd	d0, d3, d2, d3
+	ret

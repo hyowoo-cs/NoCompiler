@@ -521,6 +521,51 @@ def checkAV (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word
     (S : ASpec) (H : Option AHint) : Bool :=
   checkWithA (decArithWith (refutesV X.table)) cL DL eL cR DR eR X S H
 
+/-! ## The least bound (a report, not trusted) -/
+
+/-- The pairs of final states the check compares (`checkPairUsing`'s returns): each segment's
+    left paths, then the right paths under their conditions, that end at a return. -/
+def finalsA (dec : Path → Tm → Option Bool) (cL : Code) (DL : Dom) (eL : Word) (cR : Code)
+    (DR : Dom) (eR : Word) (X : Cert) : List (Side × Side × Path) :=
+  let seg := fun (stL stR : Bool) (σL σR : Side) (P : Path) (entry : Bool) =>
+    match sideRun isa (cfgL isa dec X cL DL entry) X.fuel stL σL P with
+    | none => []
+    | some outsL => outsL.flatMap fun oL =>
+      match sideRun isa (cfgR isa dec X cR DR entry) X.fuel stR σR oL.2 with
+      | none => []
+      | some outsR => outsR.filterMap fun oR =>
+        let L := isa.atCut oL.1
+        let R := isa.atCut oR.1
+        match L.pc, R.pc with
+        | none, none => some (L, R, oR.2)
+        | some pL, some pR =>
+          if X.cuts.any (fun C => !C.retL && C.pcL == pL && C.pcR == pR) then none
+          else if pL == pR then some (L, R, oR.2) else none
+        | _, _ => none
+  seg true true (entrySide eL) (X.rightEntry eR) (factsPath X.pre) true ++
+    X.cuts.flatMap fun C =>
+      seg C.stepL C.stepR (cutSide false C.pcLo C.regsL C.slotsL C.mem C.xregsL)
+        (cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory C.xregsR) (factsPath C.facts) false
+
+/-- The least `ε` the outputs' checks accept, over every path (`outNeed`, computed once); `none`
+    if an output has no bound, or for a map loop (its elements are checked at the cut). -/
+def boundA (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) (X : Cert)
+    (S0 : ASpec) (H : Option AHint) : Option Rat :=
+  let dec := decLem X.lemmas (decArithWith (refutesT X.table X.search))
+  match combine S0 H with
+  | none => none
+  | some F =>
+    if F.aout.isSome then none else
+    let S := F.normed
+    let needs := (finalsA dec cL DL eL cR DR eR X).flatMap fun (L, R, P) =>
+      S.outs.map (fun A => outNeed dec X S P (low32 S.dbl (nf (.ld (ldOfWidth S.w) L.mem A)))
+          (low32 S.dbl (nf (.ld (ldOfWidth S.w) R.mem A)))) ++
+        S.vouts.map fun q => outNeed dec X S P (low32 S.dbl (rdL L q.1 S.e q.2))
+          (low32 S.dbl (rdL R q.1 S.e q.2))
+    needs.foldl (fun acc n => match acc, n with
+      | some a, some b => some (maxR a b)
+      | _, _ => none) (some 0)
+
 theorem checkWithA_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {cL cR : Code}
     {DL DR : Dom} {eL eR : Word} {X : Cert} {S : ASpec} {H : Option AHint}
     (h : checkWithA dec cL DL eL cR DR eR X S H = true) :

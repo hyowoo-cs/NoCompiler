@@ -209,7 +209,7 @@ theorem cutFixed_eval {ρ ρ' : Env} {vs : List Nat} (hw : ∀ i, i ∉ vs → �
   | _ => intro h; simp_all [cutFixed, Tm.eval, ← Tm.eval_W, ← Tm.eval_B, ← Tm.eval_M]
 
 /-- The inputs' ranges hold at a cut that keeps their terms. -/
-theorem rangesOk_cut {ρ ρ' : Env} {dbl : Bool} {rng : List (Tm × Rat)} {vs : List Nat}
+theorem rangesOk_cut {ρ ρ' : Env} {dbl : Bool} {rng : List (Tm × Range)} {vs : List Nat}
     (hw : ∀ i, i ∉ vs → ρ'.w i = ρ.w i) (hm : ρ'.m 0 = ρ.m 0) (hu : ρ'.u = ρ.u)
     (hf : ∀ p ∈ rng, cutFixed vs p.1 = true) (h : RangesOk ρ dbl rng) : RangesOk ρ' dbl rng := by
   intro p hp

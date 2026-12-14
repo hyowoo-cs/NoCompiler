@@ -114,13 +114,54 @@ def boundOp (dbl : Bool) (op : FOp) (A B C : Rat × Rat) : Option (Rat × Rat) :
     let P := (A.1 + A.2) * (B.1 + B.2) + (C.1 + C.2)
     if P ≤ mf then some (A.1 * B.1 + C.1, u * P + η + (A.1 + A.2) * B.2 + B.1 * A.2 + C.2) else none
 
-/-- A leaf's bound: the declared input ranges. -/
-def leafB (rng : List (Tm × Rat)) (t : Tm) : Option (Rat × Rat) :=
+/-- An input's range: `lo ≤ x ≤ hi`. -/
+structure Range where
+  lo : Rat
+  hi : Rat
+  deriving DecidableEq, Repr
+
+/-- The larger of two bounds. -/
+def maxR (a b : Rat) : Rat := if a ≤ b then b else a
+
+theorem le_maxR_l (a b : Rat) : a ≤ maxR a b := by unfold maxR; split <;> grind
+theorem le_maxR_r (a b : Rat) : b ≤ maxR a b := by unfold maxR; split <;> grind
+
+/-- The smaller of two bounds. -/
+def minR (a b : Rat) : Rat := if a ≤ b then a else b
+
+theorem minR_le_l (a b : Rat) : minR a b ≤ a := by unfold minR; split <;> grind
+theorem minR_le_r (a b : Rat) : minR a b ≤ b := by unfold minR; split <;> grind
+
+namespace Range
+
+def Mem (r : Range) (x : Rat) : Prop := r.lo ≤ x ∧ x ≤ r.hi
+
+/-- The symmetric range `[-B, B]`. -/
+def sym (B : Rat) : Range := ⟨-B, B⟩
+
+/-- A bound on the magnitude of the range's points. -/
+def mag (r : Range) : Rat := maxR r.lo.abs r.hi.abs
+
+theorem mag_nonneg (r : Range) : 0 ≤ r.mag := Rat.le_trans (abs_nonneg' _) (le_maxR_l _ _)
+
+theorem abs_le_mag {r : Range} {x : Rat} (h : r.Mem x) : x.abs ≤ r.mag := by
+  have h1 := le_maxR_l r.lo.abs r.hi.abs
+  have h2 := le_maxR_r r.lo.abs r.hi.abs
+  have := le_abs r.hi; have := neg_le_abs r.lo
+  unfold mag; rw [abs_le_iff]; obtain ⟨hl, hh⟩ := h; constructor <;> grind
+
+theorem sym_mem {x B : Rat} (h : x.abs ≤ B) : (sym B).Mem x := by
+  rw [abs_le_iff] at h; exact h
+
+end Range
+
+/-- A leaf's bound: the declared input ranges (their magnitude). -/
+def leafB (rng : List (Tm × Range)) (t : Tm) : Option (Rat × Rat) :=
   match rng.find? (fun p => p.1 == t) with
-  | some p => if 0 ≤ p.2 then some (p.2, 0) else none
+  | some p => some (p.2.mag, 0)
   | none => none
 
-def infer (rng : List (Tm × Rat)) (dbl : Bool) : Tm → Option (Rat × Rat)
+def infer (rng : List (Tm × Range)) (dbl : Bool) : Tm → Option (Rat × Rat)
   | .uf k a b c =>
     match opOf k with
     | some (d, op) =>
@@ -136,33 +177,31 @@ def infer (rng : List (Tm × Rat)) (dbl : Bool) : Tm → Option (Rat × Rat)
 
 /-! ## Soundness of the inference -/
 
-/-- The declared ranges hold: each input is a finite float with `|x| ≤ B`. -/
-def RangesOk (ρ : Env) (dbl : Bool) (rng : List (Tm × Rat)) : Prop :=
-  ∀ p ∈ rng, ∃ v, valW dbl (p.1.W ρ) = some v ∧ v.abs ≤ p.2
+/-- The declared ranges hold: each input is a finite float in its range. -/
+def RangesOk (ρ : Env) (dbl : Bool) (rng : List (Tm × Range)) : Prop :=
+  ∀ p ∈ rng, ∃ v, valW dbl (p.1.W ρ) = some v ∧ p.2.Mem v
 
 /-- What `infer` promises of a term. -/
 def Good (ρ : Env) (dbl : Bool) (t : Tm) (b : Rat × Rat) : Prop :=
   ∃ v, valW dbl (t.W ρ) = some v ∧ (exT ρ dbl t).abs ≤ b.1 ∧ (v - exT ρ dbl t).abs ≤ b.2 ∧ 0 ≤ b.2
 
-theorem leafB_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Rat)} (hr : RangesOk ρ dbl rng)
+theorem leafB_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Range)} (hr : RangesOk ρ dbl rng)
     {t : Tm} {b : Rat × Rat} (h : leafB rng t = some b) (hex : exT ρ dbl t = leafV ρ dbl t) :
     Good ρ dbl t b := by
   unfold leafB at h
   split at h
   · rename_i p hp
-    split at h
-    · cases h
-      have hm := List.mem_of_find?_eq_some hp
-      have he := List.find?_some hp
-      simp only [beq_iff_eq] at he
-      obtain ⟨v, hv, hb⟩ := hr p hm
-      rw [he] at hv
-      refine ⟨v, hv, ?_, ?_, Rat.le_refl⟩
-      · rw [hex, leafV, hv]; exact hb
-      · rw [hex, leafV, hv, Option.getD_some, Rat.sub_self]
-        have : (0 : Rat).abs = 0 := by decide
-        rw [this]; exact Rat.le_refl
-    · cases h
+    cases h
+    have hm := List.mem_of_find?_eq_some hp
+    have he := List.find?_some hp
+    simp only [beq_iff_eq] at he
+    obtain ⟨v, hv, hb⟩ := hr p hm
+    rw [he] at hv
+    refine ⟨v, hv, ?_, ?_, Rat.le_refl⟩
+    · rw [hex, leafV, hv]; exact Range.abs_le_mag hb
+    · rw [hex, leafV, hv, Option.getD_some, Rat.sub_self]
+      have : (0 : Rat).abs = 0 := by decide
+      rw [this]; exact Rat.le_refl
   · cases h
 
 theorem abs_le_add {v x e M : Rat} (h1 : (v - x).abs ≤ e) (h2 : x.abs ≤ M) : v.abs ≤ M + e := by
@@ -185,7 +224,7 @@ theorem mul_err {va vb xa xb Ma Mb ea eb : Rat} (ha : (va - xa).abs ≤ ea) (hb 
   have t2 := mul_le_mul' hxb ha (abs_nonneg' _) (abs_nonneg' _)
   grind
 
-theorem infer_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Rat)} (hr : RangesOk ρ dbl rng)
+theorem infer_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Range)} (hr : RangesOk ρ dbl rng)
     (hu : UfOk ρ.u) : ∀ (t : Tm) {b : Rat × Rat}, infer rng dbl t = some b → Good ρ dbl t b := by
   intro t
   induction t
@@ -603,33 +642,6 @@ theorem low32_val (ρ : Env) (dbl : Bool) (t : Tm) : valW dbl ((low32 dbl t).W �
     simp only [BitVec.truncate_eq_setWidth, stripMask_low]
   · rfl
 
-/-- Both sides finite, same exact value, the two inferred errors within `ε`. -/
-def approxOk (rng : List (Tm × Rat)) (dbl : Bool) (ε : Rat) (a b : Tm) : Bool :=
-  sameExact dbl a b &&
-    match infer rng dbl a, infer rng dbl b with
-    | some A, some B => decide (A.2 + B.2 ≤ ε)
-    | _, _ => false
-
-theorem approxOk_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Rat)} {ε : Rat} {a b : Tm}
-    (hr : RangesOk ρ dbl rng) (hu : UfOk ρ.u) (h : approxOk rng dbl ε a b = true) :
-    ∃ va vb, valW dbl (a.W ρ) = some va ∧ valW dbl (b.W ρ) = some vb ∧ (va - vb).abs ≤ ε := by
-  unfold approxOk at h
-  simp only [Bool.and_eq_true] at h
-  obtain ⟨hs, hi⟩ := h
-  split at hi
-  · rename_i A B hA hB
-    obtain ⟨va, hva, -, hea, -⟩ := infer_sound hr hu a hA
-    obtain ⟨vb, hvb, -, heb, -⟩ := infer_sound hr hu b hB
-    refine ⟨va, vb, hva, hvb, ?_⟩
-    have he := sameExact_sound (ρ := ρ) hs
-    rw [he] at hea
-    have := abs_sub_tri va (exT ρ dbl b) vb
-    have e : (exT ρ dbl b - vb).abs = (vb - exT ρ dbl b).abs := by
-      rw [show exT ρ dbl b - vb = -(vb - exT ρ dbl b) by grind, abs_neg']
-    have := of_decide_eq_true hi
-    grind
-  · cases hi
-
 /-! ## A leaf carried through a loop
 
 An accumulator `a` (the value a loop's cut holds) enters an iteration's result linearly: the
@@ -654,7 +666,7 @@ theorem restOf_sound {ρ : Env} {dbl : Bool} {a t : Tm} {r : List Mono} (h : res
   · cases h
 
 /-- A bound on a product of leaves, from their declared ranges. -/
-def prodB (rng : List (Tm × Rat)) : List Tm → Option Rat
+def prodB (rng : List (Tm × Range)) : List Tm → Option Rat
   | [] => some 1
   | t :: l =>
     match leafB rng t, prodB rng l with
@@ -662,31 +674,28 @@ def prodB (rng : List (Tm × Rat)) : List Tm → Option Rat
     | _, _ => none
 
 /-- A bound on a sum of monomials. -/
-def polyB (rng : List (Tm × Rat)) : List Mono → Option Rat
+def polyB (rng : List (Tm × Range)) : List Mono → Option Rat
   | [] => some 0
   | m :: p =>
     match prodB rng m.2, polyB rng p with
     | some x, some y => some ((m.1 : Rat).abs * x + y)
     | _, _ => none
 
-theorem leafB_abs {ρ : Env} {dbl : Bool} {rng : List (Tm × Rat)} {t : Tm} {b : Rat × Rat}
+theorem leafB_abs {ρ : Env} {dbl : Bool} {rng : List (Tm × Range)} {t : Tm} {b : Rat × Rat}
     (hr : RangesOk ρ dbl rng) (h : leafB rng t = some b) : (leafV ρ dbl t).abs ≤ b.1 ∧ 0 ≤ b.1 := by
   unfold leafB at h
   split at h
   · rename_i p hp
-    split at h
-    · rename_i h0
-      cases h
-      have hm := List.mem_of_find?_eq_some hp
-      have he := List.find?_some hp
-      simp only [beq_iff_eq] at he
-      obtain ⟨v, hv, hb⟩ := hr p hm
-      rw [he] at hv
-      exact ⟨by rw [leafV, hv]; exact hb, h0⟩
-    · cases h
+    cases h
+    have hm := List.mem_of_find?_eq_some hp
+    have he := List.find?_some hp
+    simp only [beq_iff_eq] at he
+    obtain ⟨v, hv, hb⟩ := hr p hm
+    rw [he] at hv
+    exact ⟨by rw [leafV, hv]; exact Range.abs_le_mag hb, Range.mag_nonneg _⟩
   · cases h
 
-theorem prodB_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Rat)} (hr : RangesOk ρ dbl rng) :
+theorem prodB_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Range)} (hr : RangesOk ρ dbl rng) :
     ∀ (l : List Tm) {x : Rat}, prodB rng l = some x → (prodL ρ dbl l).abs ≤ x ∧ 0 ≤ x
   | [], x, h => by
     cases h; exact ⟨show (1 : Rat).abs ≤ 1 by decide, by decide⟩
@@ -703,7 +712,7 @@ theorem prodB_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Rat)} (hr : Range
       exact mul_le_mul' h1 h3 (abs_nonneg' _) (abs_nonneg' _)
     · cases h
 
-theorem polyB_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Rat)} (hr : RangesOk ρ dbl rng) :
+theorem polyB_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Range)} (hr : RangesOk ρ dbl rng) :
     ∀ (p : List Mono) {y : Rat}, polyB rng p = some y → (polyV ρ dbl p).abs ≤ y
   | [], y, h => by cases h; show (0 : Rat).abs ≤ 0; decide
   | m :: p, y, h => by
@@ -722,7 +731,7 @@ theorem polyB_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Rat)} (hr : Range
 
 /-- One iteration's growth: the result is the accumulator moved by at most the rest's bound
     plus the inferred rounding error. -/
-theorem grow_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Rat)} (hr : RangesOk ρ dbl rng)
+theorem grow_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Range)} (hr : RangesOk ρ dbl rng)
     (hu : UfOk ρ.u) {a t : Tm} {r : List Mono} {bt : Rat × Rat} {x : Rat}
     (hR : restOf dbl a t = some r) (hi : infer rng dbl t = some bt) (hb : polyB rng r = some x) :
     ∃ v, valW dbl (t.W ρ) = some v ∧ (v - leafV ρ dbl a).abs ≤ x + bt.2 := by
@@ -736,7 +745,7 @@ theorem grow_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Rat)} (hr : Ranges
 
 /-- Two sides with the same rest: their results differ by their accumulators' difference, up
     to the two inferred errors. -/
-theorem pair_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Rat)} (hr : RangesOk ρ dbl rng)
+theorem pair_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Range)} (hr : RangesOk ρ dbl rng)
     (hu : UfOk ρ.u) {a b tL tR : Tm} {rL rR : List Mono} {bL bR : Rat × Rat}
     (hL : restOf dbl a tL = some rL) (hR : restOf dbl b tR = some rR) (hp : rL.isPerm rR = true)
     (iL : infer rng dbl tL = some bL) (iR : infer rng dbl tR = some bR) :
@@ -795,7 +804,7 @@ theorem restOfL_sound {ρ : Env} {dbl : Bool} {as : List Tm} {t : Tm} {r : List 
 
 /-- Two sides with the same rest: their results differ by their accumulators' sums'
     difference, up to the two inferred errors. -/
-theorem pairL_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Rat)} (hr : RangesOk ρ dbl rng)
+theorem pairL_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Range)} (hr : RangesOk ρ dbl rng)
     (hu : UfOk ρ.u) {as bs : List Tm} {tL tR : Tm} {rL rR : List Mono} {bL bR : Rat × Rat}
     (hL : restOfL dbl as tL = some rL) (hR : restOfL dbl bs tR = some rR) (hp : rL.isPerm rR = true)
     (iL : infer rng dbl tL = some bL) (iR : infer rng dbl tR = some bR) :
@@ -815,15 +824,9 @@ theorem pairL_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Rat)} (hr : Range
   rw [abs_neg'] at t1
   grind
 
-/-- The larger of two bounds. -/
-def maxR (a b : Rat) : Rat := if a ≤ b then b else a
-
-theorem le_maxR_l (a b : Rat) : a ≤ maxR a b := by unfold maxR; split <;> grind
-theorem le_maxR_r (a b : Rat) : b ≤ maxR a b := by unfold maxR; split <;> grind
-
 /-- One iteration of each lane (accumulator `a`, its next value `t`): the lanes' rests, the
     largest growth of a lane's magnitude, the sum of their inferred errors. -/
-def lanesB (rng : List (Tm × Rat)) (dbl : Bool) : List (Tm × Tm) → Option (List Mono × Rat × Rat)
+def lanesB (rng : List (Tm × Range)) (dbl : Bool) : List (Tm × Tm) → Option (List Mono × Rat × Rat)
   | [] => some ([], 0, 0)
   | (a, t) :: l =>
     match restOf dbl a t, infer rng dbl t, lanesB rng dbl l with
@@ -833,7 +836,7 @@ def lanesB (rng : List (Tm × Rat)) (dbl : Bool) : List (Tm × Tm) → Option (L
       | none => none
     | _, _, _ => none
 
-theorem lanesB_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Rat)} (hr : RangesOk ρ dbl rng)
+theorem lanesB_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Range)} (hr : RangesOk ρ dbl rng)
     (hu : UfOk ρ.u) :
     ∀ (l : List (Tm × Tm)) {rs : List Mono} {g es : Rat}, lanesB rng dbl l = some (rs, g, es) →
       (∀ p ∈ l, ∃ v, valW dbl (p.2.W ρ) = some v ∧ (v - leafV ρ dbl p.1).abs ≤ g) ∧

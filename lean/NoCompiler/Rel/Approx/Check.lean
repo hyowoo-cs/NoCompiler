@@ -1,4 +1,5 @@
 import NoCompiler.Rel.Approx.Mem
+import NoCompiler.Rel.Approx.Diff
 import NoCompiler.Rel.Checker.Gen.Sound
 
 /-!
@@ -67,8 +68,8 @@ structure ALoop where
 structure AOut where
   dbl : Bool
   /-- Inputs: a term over the entry state (`var r`: register `r`, `var (vS j 0)`: the low lane
-      of vector register `j`, loads from `mvar 0`) and a bound on its magnitude. -/
-  rng : List (Tm × Rat)
+      of vector register `j`, loads from `mvar 0`) and its range. -/
+  rng : List (Tm × Range)
   /-- Addresses of the outputs, over the entry registers. -/
   outs : List Tm
   eps : Rat
@@ -227,10 +228,11 @@ def newT (dbl : Bool) (θ : Nat → Option Tm) (q : Nat × Nat) : Option Tm :=
 
 /-- The leaves of a segment from the loop's cut, with their bounds: the accumulators (at most
     `N · m`), an iteration's elements, the inputs (kept by the cut, `cutFixed`). -/
-def loopRng (S : AFull) (L : ALoop) (C : Cut) : List (Tm × Rat) :=
-  L.as.map (fun a => (accT a, (L.N : Rat) * L.m)) ++ L.bs.map (fun b => (accT b, (L.N : Rat) * L.m)) ++
+def loopRng (S : AFull) (L : ALoop) (C : Cut) : List (Tm × Range) :=
+  L.as.map (fun a => (accT a, .sym ((L.N : Rat) * L.m))) ++
+    L.bs.map (fun b => (accT b, .sym ((L.N : Rat) * L.m))) ++
     L.arrs.flatMap (fun q => (List.range L.u).flatMap fun i =>
-      [(elemAt S C q.2.2.1 i, q.2.1), (elemAt S C q.2.2.2 i, q.2.1)]) ++ S.rng
+      [(elemAt S C q.2.2.1 i, .sym q.2.1), (elemAt S C q.2.2.2 i, .sym q.2.1)]) ++ S.rng
 
 /-- The counter is not 0 (an iteration is left). -/
 def ALoop.live (L : ALoop) : Tm := .br .bne (.var L.c) (.lit 0)
@@ -334,6 +336,32 @@ def pairOut (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : Cut
     | some rL, some rR, some iL, some iR =>
       rL.isPerm rR && decide ((L.N : Rat) * L.d + (iL.2 + iR.2) ≤ S.eps)
     | _, _, _, _ => false
+
+/-- What `pairOut` compares with `ε` (a report, not trusted: `outNeed`). -/
+def pairNeed (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : Cut) (P : Path)
+    (tL tR : Tm) : Option Rat :=
+  let R := loopRng S L C
+  if proves dec P L.live then
+    match restOfL S.dbl (L.as.map accT) tL, restOfL S.dbl (L.bs.map accT) tR, infer R S.dbl tL,
+        infer R S.dbl tR with
+    | some rL, some rR, some iL, some iR =>
+      if rL.isPerm rR then some ((L.N : Rat) * L.d + (iL.2 + iR.2)) else none
+    | _, _, _, _ => none
+  else none
+
+/-- The smaller of two optional bounds. -/
+def minO : Option Rat → Option Rat → Option Rat
+  | some a, some b => some (minR a b)
+  | some a, none => some a
+  | none, b => b
+
+/-- The least `ε` `outOk` accepts for an output (a report, not trusted). -/
+def outNeed (dec : Path → Tm → Option Bool) (X : Cert) (S : AFull) (P : Path) (tL tR : Tm) :
+    Option Rat :=
+  minO (inferDiff S.rng S.dbl tL tR)
+    (match S.loop, X.cuts with
+     | some L, [C] => pairNeed dec S L C P tL tR
+     | _, _ => none)
 
 /-- An output: within `ε` from the inputs' ranges, or after the loop. -/
 def outOk (dec : Path → Tm → Option Bool) (X : Cert) (S : AFull) (P : Path) (tL tR : Tm) : Bool :=
@@ -679,13 +707,15 @@ theorem loopRng_ok {S : AFull} {L : ALoop} {C : Cut} {ρ : Env} (hI : LInv S L C
     List.mem_cons, List.not_mem_nil, or_false] at hp
   rcases hp with (⟨a, ha, rfl⟩ | ⟨b, hb, rfl⟩) | ⟨q, hq, i, hi, rfl | rfl⟩
   · obtain ⟨A, hA, hA'⟩ := hacc a (List.mem_append_left _ ha)
-    exact ⟨A, hA, Rat.le_trans hA' (nat_sub_le_rat _ _ hm)⟩
+    exact ⟨A, hA, Range.sym_mem (Rat.le_trans hA' (nat_sub_le_rat _ _ hm))⟩
   · obtain ⟨A, hA, hA'⟩ := hacc b (List.mem_append_right _ hb)
-    exact ⟨A, hA, Rat.le_trans hA' (nat_sub_le_rat _ _ hm)⟩
+    exact ⟨A, hA, Range.sym_mem (Rat.le_trans hA' (nat_sub_le_rat _ _ hm))⟩
   · obtain ⟨v, hv, hb⟩ := (harr q hq i (by omega)).1
-    exact ⟨v, by show valW S.dbl ((elemAt S C q.2.2.1 i).W ρ) = some v; rw [elemAt_W]; exact hv, hb⟩
+    exact ⟨v, by show valW S.dbl ((elemAt S C q.2.2.1 i).W ρ) = some v; rw [elemAt_W]; exact hv,
+      Range.sym_mem hb⟩
   · obtain ⟨v, hv, hb⟩ := (harr q hq i (by omega)).2
-    exact ⟨v, by show valW S.dbl ((elemAt S C q.2.2.2 i).W ρ) = some v; rw [elemAt_W]; exact hv, hb⟩
+    exact ⟨v, by show valW S.dbl ((elemAt S C q.2.2.2 i).W ρ) = some v; rw [elemAt_W]; exact hv,
+      Range.sym_mem hb⟩
 
 theorem memories_mem {C : Cut} {σL σR : Side} (hr : C.memRight ≠ some C.mem) (hk : C.keepMemL = false) :
     C.memories σL σR C.mem = some (C.base σL σR) := by

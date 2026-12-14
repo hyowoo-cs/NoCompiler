@@ -1,8 +1,9 @@
 //! Error-bounded equivalence of AArch64 floating-point code (`--approx`; docs/specification/equivalence.md "AArch64"):
 //! the declared floating-point outputs (`--fp-out ADDR`: a float stored at an address over the
 //! entry registers) need only be finite and within the bound of each other, under the input ranges
-//! (`--fp-in TERM:BOUND`: `dJ`/`sJ`, the low lane of vector register `J`, or `[ADDR]`, the float in
-//! entry memory at `ADDR`; each a finite float with magnitude at most `BOUND`). Everything else is
+//! (`--fp-in TERM:BOUND` or `TERM:LO..HI`: `dJ`/`sJ`, the low lane of vector register `J`, or
+//! `[ADDR]`, the float in entry memory at `ADDR`; each a finite float in `[-BOUND, BOUND]` or
+//! `[LO, HI]`). Everything else is
 //! compared exactly. The theorem is `ISA.AArch64.Rel.Approx.ApproxEquiv`, by `checkA_sound`.
 //!
 //! Straight-line code, or one reduction loop (`--fp-trip xR:N`, `--fp-array xR:B`): the trip count
@@ -167,6 +168,50 @@ pub fn rat(text: &str) -> Result<String, String> {
     })
 }
 
+/// A rational that may be negative (`-N`, `-2^-3`, …), as a Lean `Rat` term.
+pub fn srat(text: &str) -> Result<String, String> {
+    match text.trim().strip_prefix('-') {
+        Some(r) => Ok(format!("(-{})", rat(r)?)),
+        None => rat(text),
+    }
+}
+
+/// A rough value of a number `srat` accepts (to check that a range is not empty).
+fn approx_value(text: &str) -> Option<f64> {
+    let t = text.trim();
+    let (neg, t) = match t.strip_prefix('-') {
+        Some(r) => (true, r.trim()),
+        None => (false, t),
+    };
+    let v = if let Some(e) = t.strip_prefix("2^").or_else(|| t.strip_prefix("2**")) {
+        2f64.powi(e.parse::<i32>().ok()?)
+    } else if let Some((n, d)) = t.split_once('/') {
+        n.parse::<f64>().ok()? / d.parse::<f64>().ok()?
+    } else {
+        t.parse::<f64>().ok()?
+    };
+    Some(if neg { -v } else { v })
+}
+
+/// An input's range as a Lean `Range`: `BOUND` (`[-BOUND, BOUND]`) or `LO..HI`.
+pub fn range(text: &str) -> Result<String, String> {
+    match text.split_once("..") {
+        Some((lo, hi)) => {
+            let (l, h) = (srat(lo)?, srat(hi)?);
+            if let (Some(a), Some(b)) = (approx_value(lo), approx_value(hi)) {
+                if a > b {
+                    return Err(format!("{text}: an empty range (LO > HI)"));
+                }
+            }
+            Ok(format!("⟨{l}, {h}⟩"))
+        }
+        None => {
+            let b = rat(text)?;
+            Ok(format!("⟨-{b}, {b}⟩"))
+        }
+    }
+}
+
 fn addr(text: &str) -> Result<String, String> {
     let t = crate::certificate::parse_expr(
         text,
@@ -303,8 +348,8 @@ pub fn spec(a: &ApproxArgs) -> Result<String, String> {
         .map(|x| {
             let (t, b) = x
                 .rsplit_once(':')
-                .ok_or(format!("--fp-in {x}: TERM:BOUND expected"))?;
-            Ok(format!("({}, {})", input(t, a.fp32)?, rat(b)?))
+                .ok_or(format!("--fp-in {x}: TERM:BOUND or TERM:LO..HI expected"))?;
+            Ok(format!("({}, {})", input(t, a.fp32)?, range(b)?))
         })
         .collect::<Result<Vec<_>, String>>()?;
     // `dJ`/`sJ`/`vJ.I`: a register output (a vector register's lane); else an address
@@ -461,14 +506,20 @@ pub fn run(
             "if {table} then ISA.AArch64.Rel.Approx.withTableA codeL DL eL codeR DR eR {x} spec {h} else {x}"
         )
     };
-    // the least bound the check accepts, only on request (`--approx-bound`): a search of many checks
+    // the least bound the check accepts, only on request (`--approx-bound`): computed once over
+    // the paths (`boundA`); a map loop's elements are checked at the cut, so there a search of
+    // many checks (`minEps`)
     let bound_line = |h: &str, ind: &str| {
-        if a.bound {
+        if !a.bound {
+            String::new()
+        } else if a.aout.is_none() {
+            format!(
+                "{ind}IO.println s!\"REL bound {{Rel.Approx.boundStr (ISA.AArch64.Rel.Approx.boundA codeL DL eL codeR DR eR X spec {h})}}\"\n"
+            )
+        } else {
             format!(
                 "{ind}IO.println s!\"REL bound {{Rel.Approx.boundStr (Rel.Approx.minEps fun e =>\n{ind}  ISA.AArch64.Rel.Approx.checkA codeL DL eL codeR DR eR X {{ spec with eps := e }} {h})}}\"\n"
             )
-        } else {
-            String::new()
         }
     };
     let body = match &req {
@@ -602,5 +653,20 @@ mod tests {
         assert_eq!(rat("2^-30").unwrap(), "((2 : Rat) ^ (-30 : Int))");
         assert!(rat("-1").is_err());
         assert!(rat("x").is_err());
+    }
+
+    #[test]
+    fn ranges() {
+        use super::range;
+        assert_eq!(
+            range("2").unwrap(),
+            "⟨-((2 : Rat) * 10 ^ 0), ((2 : Rat) * 10 ^ 0)⟩"
+        );
+        assert_eq!(
+            range("-1..0.5").unwrap(),
+            "⟨(-((1 : Rat) * 10 ^ 0)), ((5 : Rat) / 10 ^ 1)⟩"
+        );
+        assert!(range("1..0").is_err());
+        assert!(range("x..1").is_err());
     }
 }

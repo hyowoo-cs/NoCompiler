@@ -22,6 +22,7 @@ use nocompiler_proof::axioms::Evidence;
 use serde_json::{Map, Value, json};
 use std::path::Path;
 
+use crate::checker::general::{GoalItem, auto_goal, goals_head, load_goals, write_goal_files};
 use crate::equivalence::{Opts, Side};
 
 /// `EM_ARM`.
@@ -135,6 +136,7 @@ fn prove_cert(
     r: &Side,
     cert: &str,
     frame: Option<u64>,
+    hand: Option<&str>,
     tmp: &Path,
     res: &mut Map<String, Value>,
 ) -> Result<u8, String> {
@@ -143,13 +145,32 @@ fn prove_cert(
     } else {
         "set_option nocompiler.native true\n".to_string()
     };
-    if let Some(f) = frame {
-        // a private frame (`frame F`, native mode): `checkF`, the theorem `PartialEquivF F`
+    if !o.kernel && (frame.is_some() || hand.is_some()) {
+        // a private frame (`frame F`): `checkF`, the theorem `PartialEquivF F`; goals proved by
+        // hand: `checkH`/`checkHF` with `hand`, `hand_ok`
+        let (chk, snd, equiv) = match (frame, hand.is_some()) {
+            (Some(f), false) => (
+                format!("checkF prof {f}"),
+                "checkF_sound rel_ok",
+                format!("PartialEquivF prof {f}"),
+            ),
+            (Some(f), true) => (
+                format!("checkHF prof {f}"),
+                "checkHF_sound rel_ok hand_ok",
+                format!("PartialEquivF prof {f}"),
+            ),
+            (None, _) => (
+                "checkH prof".into(),
+                "checkH_sound rel_ok hand_ok",
+                "PartialEquiv prof".into(),
+            ),
+        };
+        let harg = if hand.is_some() { " hand" } else { "" };
         thms += &format!(
             "@[irreducible] def cert : Cert := {cert}\n\n\
-             theorem rel_ok : ISA.Armv7EM.Rel.checkF prof {f} codeL DL eL codeR DR eR cert = true := by nocompiler_kernel\n\
-             theorem partial_equiv : ISA.Armv7EM.Rel.PartialEquivF prof {f} codeL DL eL codeR DR eR (ISA.Armv7EM.Rel.Pre prof cert)\n    \
-             (ISA.Armv7EM.Rel.obsOf cert) := ISA.Armv7EM.Rel.checkF_sound rel_ok\n"
+             theorem rel_ok : ISA.Armv7EM.Rel.{chk} codeL DL eL codeR DR eR cert{harg} = true := by nocompiler_kernel\n\
+             theorem partial_equiv : ISA.Armv7EM.Rel.{equiv} codeL DL eL codeR DR eR (ISA.Armv7EM.Rel.Pre prof cert)\n    \
+             (ISA.Armv7EM.Rel.obsOf cert) := ISA.Armv7EM.Rel.{snd}\n"
         );
     } else if o.kernel {
         let (main, ents) = crate::equivalence::split_table(cert)?;
@@ -169,7 +190,10 @@ fn prove_cert(
              (ISA.Armv7EM.Rel.obsOf cert) := ISA.Armv7EM.Rel.check_sound rel_ok\n"
         );
     }
-    let module = format!("{}{thms}\nend RelCheck\n", header(l, r));
+    let module = format!(
+        "{}{thms}\nend RelCheck\n",
+        hand.map_or_else(|| header(l, r), str::to_string)
+    );
     let f2 = tmp.join("Stage2.lean");
     let evidence = Evidence {
         theorem: crate::equivalence::PARTIAL_EQUIV,
@@ -300,13 +324,36 @@ pub fn general(
                 )]),
             );
         }
-        let chk = match frame {
-            Some(f) => format!("ISA.Armv7EM.Rel.checkF prof {f}"),
-            None => "ISA.Armv7EM.Rel.check prof".into(),
+        // `REL_STAGE1_NOCHECK=1` (native mode): stage 1 only prepares and prints the given
+        // certificate; stage 2's `native_decide` (compiled) is the check (stage 1 runs the checker
+        // in the interpreter, slow on a loop with many paths)
+        // native mode: the check with the goals proved by hand (`hand`, `--lemmas`), each
+        // decision logged (the goal a rejection leaves open, those undecided after `--goal-secs`)
+        let logged = |x: &str| {
+            format!(
+                "NoCompiler.Rel.Gen.checkWith {isa} (NoCompiler.ISA.RV64.Rel.logDec log (decH hand (refutesT ({x}).table ({x}).search))) ISA.Armv7EM.Rel.keepRegs codeL DL (eL.zeroExtend 64) codeR DR (eR.zeroExtend 64) ({x})",
+                isa = match frame {
+                    Some(f) =>
+                        format!("((ISA.Armv7EM.Rel.isa prof).framed ISA.Armv7EM.Rel.frameWrT {f})"),
+                    None => "(ISA.Armv7EM.Rel.isa prof)".into(),
+                }
+            )
+        };
+        let chk = if !o.kernel && std::env::var_os("REL_STAGE1_NOCHECK").is_some() {
+            "true".to_string()
+        } else if o.kernel {
+            "ISA.Armv7EM.Rel.check prof codeL DL eL codeR DR eR X0".into()
+        } else if frame.is_some() {
+            format!(
+                "(decide (X0.zone < 2 ^ 32) && {})",
+                logged("ISA.Armv7EM.Rel.withEntry X0")
+            )
+        } else {
+            logged("X0")
         };
         format!(
             "let X0 : Cert := {gv}\n  let X0 := ({prepare}) X0\n  \
-             let ok0 := {chk} codeL DL eL codeR DR eR X0\n  \
+             let ok0 := {chk}\n  \
              let X := if ok0 && {k} then ISA.Armv7EM.Rel.withTable prof codeL DL eL codeR DR eR X0 else X0\n  \
              let ok := ok0",
             k = o.kernel
@@ -408,42 +455,221 @@ pub fn general(
             o.kernel
         )
     };
-    let stage1 = format!(
-        "{}\n\
-         #eval show IO Unit from do\n  \
-           let start ← IO.monoNanosNow\n  \
-           {make}\n  \
-           let elapsed := (← IO.monoNanosNow) - start\n  \
-           IO.println s!\"REL search_ns {{elapsed}}\"\n  \
-           IO.println s!\"REL verdict {{ok && {}}}\"\n  \
-           IO.println s!\"REL cert {{X.toLean}}\"\n  \
-           IO.println \"REL end\"\n  \
-           if !ok then\n    \
-             for l in ISA.Armv7EM.Rel.explain prof codeL DL eL codeR DR eR X do IO.println s!\"REL why {{l}}\"\n\
-         end RelCheck\n",
-        header(l, r),
-        if o.kernel {
-            "ISA.Armv7EM.Rel.checkV prof codeL DL eL codeR DR eR X"
-        } else {
-            "true"
-        },
-    );
-    let f1 = tmp.join("Stage1.lean");
-    std::fs::write(&f1, &stage1).map_err(|e| e.to_string())?;
-    let lr = crate::equivalence::run_lean(&f1, true, None);
-    res.insert("infer_seconds".into(), json!(lr.secs));
-    if let Some(ns) =
-        crate::equivalence::rel_line(&lr.out, "search_ns").and_then(|s| s.parse::<u64>().ok())
-    {
-        res.insert("lean_search_seconds".into(), json!(ns as f64 / 1e9));
+    // goals proved by hand (`--lemmas` `(goal …)` items), the goal a rejection leaves open and
+    // those undecided after `--goal-secs` (docs/implementation/relational-checker.md §9): a given
+    // certificate in native mode. Stage 1 stops after `REL_STAGE1_SECS` (default 840 s) there,
+    // its goals kept.
+    let goal_mode = o.cert.is_some() && !o.kernel;
+    if o.lemmas.is_some() && !goal_mode {
+        return Err("--lemmas on Thumb-2: goals need a given certificate in native mode".into());
     }
-    let Some(verdict) = crate::equivalence::rel_line(&lr.out, "verdict") else {
+    let mut goals = if goal_mode {
+        load_goals(o, tmp)?
+    } else {
+        vec![]
+    };
+    let mk_head = |goals: &[GoalItem]| -> Result<String, String> {
+        let base = format!(
+            "import NoCompiler.ISA.RV64.Rel.Certificate.Infer\n{}",
+            header(l, r)
+        );
+        if goals.is_empty() {
+            Ok(base + "def hand : HandRefs := []\n")
+        } else {
+            goals_head(&base, goals)
+        }
+    };
+    let goal_secs = o.goal_secs.unwrap_or(60);
+    let (watch, logged_end) = if goal_mode {
+        (
+            format!(
+                "let log ← NoCompiler.ISA.RV64.Rel.GoalLog.new\n  \
+                 let stop ← IO.mkRef false\n  {}",
+                if goal_secs == 0 {
+                    String::new()
+                } else {
+                    format!("let _ ← IO.asTask (NoCompiler.ISA.RV64.Rel.watchGoals log {goal_secs} stop) .dedicated")
+                }
+            ),
+            "stop.set true\n  \
+             if !ok then\n    \
+               if let some e ← log.last.get then IO.println s!\"REL goal {NoCompiler.ISA.RV64.Rel.litsLean e}\""
+                .to_string(),
+        )
+    } else {
+        ("pure ()".to_string(), "pure ()".to_string())
+    };
+    let stage1_secs = goal_mode.then(|| {
+        std::env::var("REL_STAGE1_SECS")
+            .ok()
+            .and_then(|x| x.parse().ok())
+            .unwrap_or(840u64)
+    });
+    let mut head = mk_head(&goals)?;
+    let mut in_head = goals.len();
+    let mut round = 0u32;
+    let (lr, ok) = loop {
+        let stage1 = format!(
+            "{head}\n\
+             #eval show IO Unit from do\n  \
+               let start ← IO.monoNanosNow\n  \
+               {watch}\n  \
+               {make}\n  \
+               {logged_end}\n  \
+               let elapsed := (← IO.monoNanosNow) - start\n  \
+               IO.println s!\"REL search_ns {{elapsed}}\"\n  \
+               IO.println s!\"REL verdict {{ok && {}}}\"\n  \
+               IO.println s!\"REL cert {{X.toLean}}\"\n  \
+               IO.println \"REL end\"\n  \
+               if !ok then\n    \
+                 for l in ISA.Armv7EM.Rel.explain prof codeL DL eL codeR DR eR X do IO.println s!\"REL why {{l}}\"\n\
+             end RelCheck\n",
+            if o.kernel {
+                "ISA.Armv7EM.Rel.checkV prof codeL DL eL codeR DR eR X"
+            } else {
+                "true"
+            },
+        );
+        let f1 = tmp.join("Stage1.lean");
+        std::fs::write(&f1, &stage1).map_err(|e| e.to_string())?;
+        let lr = crate::equivalence::run_lean(&f1, true, stage1_secs);
+        res.insert("infer_seconds".into(), json!(lr.secs));
+        if let Some(ns) =
+            crate::equivalence::rel_line(&lr.out, "search_ns").and_then(|s| s.parse::<u64>().ok())
+        {
+            res.insert("lean_search_seconds".into(), json!(ns as f64 / 1e9));
+        }
+        let verdict = crate::equivalence::rel_line(&lr.out, "verdict").map(|v| v.trim() == "true");
+        // a named proof that does not state its goal (or does not check) is an error
+        if in_head > 0 {
+            let errs = crate::equivalence::errors(&lr.out);
+            if !errs.is_empty() {
+                res.insert("verdict".into(), json!("lean-error"));
+                res.insert(
+                    "error".into(),
+                    json!(format!(
+                        "the goals' proofs (hg_NAME_ok : HandGoal hg_NAME := PROOF) do not check: {}",
+                        errs.join("; ").chars().take(2000).collect::<String>()
+                    )),
+                );
+                return Ok(2);
+            }
+        }
+        // the goals found: each one undecided after `goal_secs` s, and the one a rejection left
+        // open; each tried with the tactics
+        let mut found: Vec<(String, String, String)> = Vec::new();
+        for line in lr.out.lines() {
+            if let Some((secs, lits)) = line
+                .strip_prefix("REL slow ")
+                .and_then(|x| x.split_once(' '))
+            {
+                found.push((
+                    "slow".into(),
+                    lits.to_string(),
+                    format!("undecided after {secs} s"),
+                ));
+            }
+        }
+        if verdict == Some(false) {
+            if let Some(lits) = crate::equivalence::rel_line(&lr.out, "goal") {
+                found.push((
+                    "goal".into(),
+                    lits.to_string(),
+                    format!("the goal the rejection left open (round {})", round + 1),
+                ));
+            }
+        }
+        let mut again = false;
+        for (kind, lits, why) in found {
+            if goals.iter().any(|x| x.lits == lits) {
+                continue;
+            }
+            let name = format!("{kind}_{}", goals.len() + 1);
+            let proof = auto_goal(&name, &lits, o.kernel, tmp)?;
+            // checked again with the goal while `--goal-rounds` allows, or (a few times) when
+            // a tactic proved it
+            again |= round < o.goal_rounds || proof.proved() && round < o.goal_rounds + 8;
+            goals.push(GoalItem {
+                name,
+                lits,
+                proof,
+                found: Some(why),
+            });
+        }
+        if verdict != Some(true) && again {
+            round += 1;
+            in_head = goals.len();
+            head = mk_head(&goals)?;
+            continue;
+        }
+        break (lr, verdict);
+    };
+    res.insert("goal_rounds".into(), json!(round));
+    // the report: how each goal is proved, the goal files (`goals.lem`, the `sorry` slots)
+    if !goals.is_empty() {
+        let how: Map<String, Value> = goals
+            .iter()
+            .map(|x| (x.name.clone(), json!(x.proof.how())))
+            .collect();
+        res.insert("lemma_proofs".into(), Value::Object(how));
+    }
+    if goals.iter().any(|x| x.found.is_some() || !x.proof.proved()) {
+        let (lem, slots) = write_goal_files(o.lemmas.as_deref(), &goals, tmp)?;
+        res.insert("goals_file".into(), json!(lem.to_string_lossy()));
+        res.insert("lemma_slots".into(), json!(slots.to_string_lossy()));
+        res.insert(
+            "open_goals".into(),
+            json!(
+                goals
+                    .iter()
+                    .filter(|x| x.found.is_some())
+                    .map(|x| format!(
+                        "{}: {} ({}; {})",
+                        x.name,
+                        crate::certificate::explain_text(
+                            nocompiler_typed::target::Target::Thumb,
+                            &x.lits
+                        ),
+                        x.found.as_deref().unwrap_or_default(),
+                        x.proof.how()
+                    ))
+                    .collect::<Vec<_>>()
+            ),
+        );
+    }
+    let Some(ok) = ok else {
+        if matches!(
+            lr.completion,
+            nocompiler_proof::lean_runtime::Completion::Timeout
+        ) {
+            res.insert("verdict".into(), json!("timeout"));
+            res.insert(
+                "error".into(),
+                json!(format!(
+                    "stage 1 stopped after {} s; the goals undecided by then are in goals_file",
+                    stage1_secs.unwrap_or_default()
+                )),
+            );
+            return Ok(5);
+        }
         let err = crate::equivalence::lean_diagnostic(&lr.out);
         res.insert("verdict".into(), json!("lean-error"));
         res.insert("error".into(), json!(err));
         return Ok(2);
     };
-    let ok = verdict.trim() == "true";
+    // Stage 2 with `hand` when goals are used (all proved), else none
+    let hand = if goals.is_empty() {
+        None
+    } else if goals.iter().all(|x| x.proof.proved()) {
+        Some(head.clone())
+    } else {
+        if ok {
+            res.insert("verdict".into(), json!("accept"));
+            res.insert("proof".into(), json!("open-goals"));
+        }
+        None
+    };
+    let open = !goals.is_empty() && hand.is_none();
     if let Some(inf) = crate::equivalence::rel_line(&lr.out, "inference") {
         res.insert("inference".into(), json!(inf.trim()));
     }
@@ -477,11 +703,15 @@ pub fn general(
             res.insert("cert_text_error".into(), json!(e));
         }
     }
-    if !ok || !o.proves() {
+    if !ok || !o.proves() || open {
         if ok {
             res.insert("cert".into(), json!(cert_lean.to_string_lossy()));
         }
+        if open {
+            res.insert("verdict".into(), json!("accept-assuming-goals"));
+            return Ok(1);
+        }
         return Ok(if ok { 0 } else { 1 });
     }
-    prove_cert(o, l, r, &cert, frame, tmp, res)
+    prove_cert(o, l, r, &cert, frame, hand.as_deref(), tmp, res)
 }

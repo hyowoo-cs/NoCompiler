@@ -238,4 +238,20 @@ theorem checkVHF_sound {prof : Profile} {F : Nat} {cL cR : Code} {DL DR : Dom32}
   simp only [checkVHF, Bool.and_eq_true, decide_eq_true_eq] at h
   exact partialEquivF_of_withEntry h.1 (checkWithF_sound (decH_sound hh (refutesV_sound ht)) h.2)
 
+/-- `checkF` with the goals proved by hand (native: the certificate's own refutations). -/
+def checkHF (prof : Profile) (F : Nat) (cL : Code) (DL : Dom32) (eL : Addr32)
+    (cR : Code) (DR : Dom32) (eR : Addr32) (X : Cert) (hs : HandRefs) : Bool :=
+  decide (X.zone < 2 ^ 32) &&
+    NoCompiler.Rel.Gen.checkWith ((isa prof).framed frameWrT F)
+      (decH hs (refutesT (withEntry X).table (withEntry X).search))
+      keepRegs cL DL (eL.zeroExtend 64) cR DR (eR.zeroExtend 64) (withEntry X)
+
+theorem checkHF_sound {prof : Profile} {F : Nat} {cL cR : Code} {DL DR : Dom32}
+    {eL eR : Addr32} {X : Cert} {hs : HandRefs} (h : checkHF prof F cL DL eL cR DR eR X hs = true)
+    (hh : HandOk hs) :
+    PartialEquivF prof F cL DL eL cR DR eR (Pre prof X) (obsOf X) := by
+  simp only [checkHF, Bool.and_eq_true, decide_eq_true_eq] at h
+  exact partialEquivF_of_withEntry h.1
+    (checkWithF_sound (decH_sound hh (refutesT_sound _ _)) h.2)
+
 end NoCompiler.ISA.Armv7EM.Rel

@@ -6,14 +6,16 @@
 //! zero-extended as Lean's `zx32T`.
 
 use crate::equivalence::Side as Func;
+use crate::isa::aarch64::search::{FRAME, add_fact, disj_t};
 use crate::search::ir::{Layout, step};
 use crate::search::{Isa, Res, Side};
-use crate::symbolic::term::{LdOp, P};
-use nocompiler_arch::{Flow, Insn};
+use crate::symbolic::term::{LdOp, P, ROp, ShOp, lit, rop, sh};
+use nocompiler_arch::{AddrMode, Flow, Insn, Operand};
 use nocompiler_core::Addr;
 use nocompiler_ir::lift::arm::{flag_c, flag_n, flag_v, flag_z, gpr_offset, lift_mode};
 use nocompiler_ir::op::{IrOp, Op};
 use std::collections::BTreeMap;
+use std::sync::atomic::Ordering;
 
 struct Ins {
     insn: Insn,
@@ -47,6 +49,39 @@ fn layout() -> Layout {
         ],
         code_mask: !1,
     }
+}
+
+/// The address and width of a `str`/`strh`/`strb`/`strd` through a base other than sp (Lean
+/// `frameWrT`: `evalAddrModeT`'s 32-bit address). `None` also for a form the port does not build
+/// (Lean then has a fact the port lacks: the port only decides less).
+fn frame_wr(insn: &Insn, s: &Side) -> Option<(P, u64)> {
+    if !insn.mnemonic.starts_with("str") || insn.mnemonic.starts_with("strex") {
+        return None;
+    }
+    let m = insn.operands().iter().find_map(|o| match o {
+        Operand::Mem(m) => Some(m),
+        _ => None,
+    })?;
+    let b = m.base?;
+    if b.num >= 13 {
+        return None;
+    }
+    let base = s.get(b.num as usize);
+    let ea = match (m.mode, m.index) {
+        (AddrMode::PostIndex, _) => return Some((base, m.size)),
+        (_, None) => rop(ROp::Add, &base, &lit(m.disp as u64)),
+        (_, Some((ix, _, amt))) => {
+            let x = s.get(ix.num as usize);
+            let x = if amt == 0 {
+                x
+            } else {
+                sh(ShOp::Slli, &x, amt as u64)
+            };
+            rop(ROp::Add, &base, &x)
+        }
+    };
+    let ea = rop(ROp::And, &lit(0xffff_ffff), &ea);
+    Some((crate::symbolic::arithmetic::norm::nf(&ea), m.size))
 }
 
 impl Thumb {
@@ -128,7 +163,7 @@ impl Isa for Thumb {
         let Some(ops) = &i.ops else {
             return Res::Stuck;
         };
-        step(
+        let r = step(
             &layout(),
             ops,
             pc,
@@ -137,7 +172,13 @@ impl Isa for Thumb {
             14,
             &|p| self.in_dom(p) || exit(p),
             ld,
-        )
+        );
+        // `frame F` (Lean `Gen.Isa.framed`): the store's bytes miss `[sp, sp + F)`
+        let f = FRAME.load(Ordering::Relaxed);
+        match frame_wr(&i.insn, s) {
+            Some((a, w)) if f != 0 => add_fact(&disj_t(&a, w, &s.get(13), f), r),
+            _ => r,
+        }
     }
     fn pcs(&self) -> Vec<u64> {
         self.code.keys().copied().collect()

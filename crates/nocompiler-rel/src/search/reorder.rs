@@ -629,6 +629,7 @@ impl Block {
             slots_l,
             slots_r,
             base_r: false,
+            halves: [vec![], vec![]],
         }
     }
 
@@ -674,6 +675,7 @@ impl Block {
             slots_l,
             slots_r,
             base_r: false,
+            halves: [vec![], vec![]],
         })
     }
 

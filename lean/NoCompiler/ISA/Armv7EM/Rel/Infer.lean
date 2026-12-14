@@ -315,8 +315,9 @@ def infer (prof : Profile) (cL : Code) (DL : Dom32) (eL : Addr32)
       if check prof cL DL eL cR DR eR X2 then return (withTable X2, true)
   return (last, false)
 
-/-- Why the checker rejects: the failing pairs of path ends, in words. -/
-def explain (prof : Profile) (cL : Code) (DL : Dom32) (eL : Addr32)
+/-- Why the checker rejects: the failing pairs of path ends, in words, on an ISA of the checker
+    (`Gen.Isa.framed` for `frame F`). -/
+def explainWith (I : NoCompiler.Rel.Gen.Isa Code Dom32) (cL : Code) (DL : Dom32) (eL : Addr32)
     (cR : Code) (DR : Dom32) (eR : Addr32) (X : Cert) : List String := Id.run do
   let mut out : List String := []
   for C in X.cuts do
@@ -328,20 +329,20 @@ def explain (prof : Profile) (cL : Code) (DL : Dom32) (eL : Addr32)
       factsPath C.facts, C.stepL, C.stepR, C.carry)
   let dec := decArith
   for (nm, σL, σR, P, sl, sr, cr) in starts do
-    match NoCompiler.Rel.Gen.sideRun (isa prof) (NoCompiler.Rel.Gen.cfgL (isa prof) dec X cL DL) X.fuel sl σL P with
+    match NoCompiler.Rel.Gen.sideRun I (NoCompiler.Rel.Gen.cfgL I dec X cL DL) X.fuel sl σL P with
     | none => out := out ++ [s!"{nm}: left exploration failed (unsupported instruction, unknown flags, jump out of the function, or fuel)"]
     | some outsL =>
       for oL in outsL do
-        match NoCompiler.Rel.Gen.sideRun (isa prof) (NoCompiler.Rel.Gen.cfgR (isa prof) dec X cR DR) X.fuel sr σR oL.2 with
+        match NoCompiler.Rel.Gen.sideRun I (NoCompiler.Rel.Gen.cfgR I dec X cR DR) X.fuel sr σR oL.2 with
         | none => out := out ++ [s!"{nm}: right exploration failed after left end {showPc oL.1.pc}"]
         | some outsR =>
           for oR in outsR do
-            if !NoCompiler.Rel.Gen.checkPair (isa prof) dec keepRegs X cr oL.1 oR.1 oR.2 then
+            if !NoCompiler.Rel.Gen.checkPair I dec keepRegs X cr oL.1 oR.1 oR.2 then
               let what := match oL.1.pc, oR.1.pc with
                 | none, none =>
                   let bad := (X.outs ++ keepRegs).filter fun (r : NoCompiler.Reg) =>
                     !eqUnder dec 4 oR.2 (NoCompiler.Rel.Gen.get oL.1 r) (NoCompiler.Rel.Gen.get oR.1 r)
-                  let mem := NoCompiler.Rel.Gen.memEq (isa prof) (eqUnder dec 4 oR.2) (some X.zone) oL.1.mem oR.1.mem
+                  let mem := NoCompiler.Rel.Gen.memEq I (eqUnder dec 4 oR.2) (some X.zone) oL.1.mem oR.1.mem
                   let terms := bad.map fun (r : NoCompiler.Reg) =>
                     s!"r{r.val}: left {tmLean (norm (simpP dec oR.2 (NoCompiler.Rel.Gen.get oL.1 r)))} right {tmLean (norm (simpP dec oR.2 (NoCompiler.Rel.Gen.get oR.1 r)))}"
                   s!"both return; differing result registers {bad.map (fun (r : NoCompiler.Reg) => r.val)}; memory equal: {mem}; {"; ".intercalate terms}; path {listLean (fun (q : Tm × Bool) => s!"{tmLean q.1}={q.2}") oR.2}"
@@ -357,5 +358,9 @@ def explain (prof : Profile) (cL : Code) (DL : Dom32) (eL : Addr32)
                 | _, _ => "one side returns while the other reaches a cut"
               out := out ++ [s!"{nm}: left end {showPc oL.1.pc}, right end {showPc oR.1.pc}: {what}"]
   return out
+
+def explain (prof : Profile) (cL : Code) (DL : Dom32) (eL : Addr32)
+    (cR : Code) (DR : Dom32) (eR : Addr32) (X : Cert) : List String :=
+  explainWith (isa prof) cL DL eL cR DR eR X
 
 end NoCompiler.ISA.Armv7EM.Rel

@@ -8,14 +8,16 @@
 use crate::equivalence::Side as Func;
 use crate::search::ir::{Layout, step};
 use crate::search::{Isa, Res, Side};
+use crate::symbolic::term::{BrOp, ROp, ShOp, blit, bnot, br, lit, rop, sh};
 use crate::symbolic::term::{LdOp, P};
-use nocompiler_arch::{Flow, Insn};
+use nocompiler_arch::{Extend, Flow, Insn, Operand, RegClass, Width};
 use nocompiler_core::{Addr, Arch};
 use nocompiler_ir::lift::aarch64::{
     flag_c, flag_n, flag_v, flag_z, gpr_offset, lift, sp_offset, vec_offset,
 };
 use nocompiler_ir::op::IrOp;
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 struct Ins {
     /// `None`: not decoded (a stuck step; no control flow of its own)
@@ -30,6 +32,97 @@ pub(crate) struct A64 {
     code: BTreeMap<u64, Ins>,
 }
 
+/// The certificate's `frame F` (Lean `checkF F`, `Gen.Isa.framed`), `0` for none: a store
+/// through a base other than sp adds to the path that its bytes miss `[sp, sp + F)`.
+pub(crate) static FRAME: AtomicU64 = AtomicU64::new(0);
+
+/// The address and width of a general-purpose `str*` / `stp` through a base other than sp
+/// (Lean `frameWrT`: `addrT`'s address). `None` also for an index extension the port does not
+/// build (Lean then has a fact the port lacks: the port only decides less).
+fn frame_wr(insn: &Insn, s: &Side) -> Option<(P, u64)> {
+    let ops = insn.operands();
+    let Operand::Reg(rt) = ops.first()? else {
+        return None;
+    };
+    if !matches!(rt.class, RegClass::Gpr | RegClass::Zr) {
+        return None;
+    }
+    let rw = match rt.width {
+        Width::W32 => 4,
+        Width::W64 => 8,
+        _ => return None,
+    };
+    let (w, mem) = match insn.mnemonic {
+        "strb" | "sturb" => (1, ops.get(1)?),
+        "strh" | "sturh" => (2, ops.get(1)?),
+        "str" | "stur" => (rw, ops.get(1)?),
+        "stp" => (2 * rw, ops.get(2)?),
+        _ => return None,
+    };
+    let Operand::Mem(m) = mem else {
+        return None;
+    };
+    let b = m.base?;
+    if b.class == RegClass::Sp || b.num >= 31 {
+        return None;
+    }
+    let base = s.get(b.num as usize);
+    let ea = match (m.mode, m.index) {
+        (nocompiler_arch::AddrMode::PostIndex, _) => base,
+        (_, None) => {
+            crate::symbolic::arithmetic::norm::nf(&rop(ROp::Add, &base, &lit(m.disp as u64)))
+        }
+        (_, Some((ix, ext, amt))) => {
+            let x = s.get(ix.num as usize);
+            let x = match ext {
+                Extend::Lsl | Extend::LslZero | Extend::Uxtx | Extend::Sxtx => x,
+                Extend::Uxtw => rop(ROp::And, &x, &lit(0xffff_ffff)),
+                Extend::Sxtw => sh(ShOp::Srai, &sh(ShOp::Slli, &x, 32), 32),
+                _ => return None,
+            };
+            let x = if amt == 0 {
+                x
+            } else {
+                sh(ShOp::Slli, &x, amt as u64)
+            };
+            crate::symbolic::arithmetic::norm::nf(&rop(ROp::Add, &base, &x))
+        }
+    };
+    Some((ea, w))
+}
+
+/// `a ≤ b` unsigned (Lean `Gen.uleT`).
+fn ule_t(a: &P, b: &P) -> P {
+    bnot(&br(BrOp::Bltu, b, a))
+}
+
+/// `[a, a + w)` and `[b, b + l)` neither wrap nor overlap (Lean `Gen.disjT`).
+pub(crate) fn disj_t(a: &P, w: u64, b: &P, l: u64) -> P {
+    let aw = rop(ROp::Add, a, &lit(w));
+    let bl = rop(ROp::Add, b, &lit(l));
+    let f = blit(false);
+    crate::search::ite(
+        &ule_t(a, &aw),
+        &crate::search::ite(
+            &ule_t(b, &bl),
+            &crate::search::ite(&ule_t(&aw, b), &blit(true), &ule_t(&bl, a)),
+            &f,
+        ),
+        &f,
+    )
+}
+
+/// A condition joined to every case of a step (Lean `Gen.addFact`).
+pub(crate) fn add_fact(c: &P, r: Res) -> Res {
+    let and = |d: &P| crate::search::ite(c, d, &blit(false));
+    match r {
+        Res::Next(s) => Res::Cases(vec![(c.clone(), s)]),
+        Res::Fork(d, t, f) => Res::Cases(vec![(and(&d), t), (and(&bnot(&d)), f)]),
+        Res::Cases(bs) => Res::Cases(bs.into_iter().map(|(d, s)| (and(&d), s)).collect()),
+        r => r,
+    }
+}
+
 fn slot_of(off: u64) -> Option<(usize, u64, u8)> {
     if off == sp_offset() {
         return Some((31, off, 8));
@@ -40,8 +133,8 @@ fn slot_of(off: u64) -> Option<(usize, u64, u8)> {
     }) {
         return Some((r as usize, gpr_offset(r), 8));
     }
-    // vector register `vj`: one slot per byte (Rust-only numbering; certificates leave the
-    // vector registers free, so no cut names these slots)
+    // vector register `vj`: one slot per byte (Rust-only numbering; a cut's vector halves bind
+    // these slots byte by byte, `vec_byte_slot`)
     (0..32u8)
         .find(|&j| {
             let b = vec_offset(j);
@@ -55,6 +148,11 @@ fn slot_of(off: u64) -> Option<(usize, u64, u8)> {
 
 /// The first vector byte slot (after x0–x30, sp and the four flags).
 const VEC_SLOT0: usize = 36;
+
+/// The search slot of byte `k` (0–15) of `vj`.
+pub(crate) fn vec_byte_slot(j: usize, k: usize) -> usize {
+    VEC_SLOT0 + 16 * j + k
+}
 
 /// Slots: x0–x30, sp, the flags, then the 32 vector registers' 16 bytes.
 const NSLOTS: usize = VEC_SLOT0 + 16 * 32;
@@ -169,7 +267,7 @@ impl Isa for A64 {
         let Some(ops) = &i.ops else {
             return Res::Stuck;
         };
-        match step(
+        let r = match step(
             &layout(),
             ops,
             pc,
@@ -188,6 +286,11 @@ impl Isa for A64 {
                 None => Res::Stuck,
             },
             r => r,
+        };
+        let f = FRAME.load(Ordering::Relaxed);
+        match i.insn.as_ref().and_then(|x| frame_wr(x, s)) {
+            Some((a, w)) if f != 0 => add_fact(&disj_t(&a, w, &s.get(31), f), r),
+            _ => r,
         }
     }
     fn pcs(&self) -> Vec<u64> {

@@ -13,15 +13,18 @@
     (`hand/q7_goals.lean`, `strip_goal`: axioms `native_decide` only). The normaliser rule
     `hiStrip` (branch `rel/thumb-dsp-mul`) decides them without the hand goals. The run with it
     then failed on the certificate (a cut variable not readable from registers, then r1 not masked
-    to 32 bits); both fixed. Last state: entry segment, Stage 1 ≈ 1000 s (95 % refutation tier).
+    to 32 bits); both fixed. Last run (Stage 1 1158 s): the entry segment passes (11 paths,
+    10728 decisions, no hand goals); the loop segment fails at once: the left side's exploration
+    from the cut at 0x801a440 fails (unsupported instruction, unknown flags, a jump out or fuel;
+    likely the flags: the cut sits where the original's loop reads flags set before it). Next: move
+    the left cut to an instruction after the flags are set and read, or carry the flag.
   - `arm_nn_mat_mult_kernel_s8_s16`: candidate and certificate below; with `rel/thumb-dsp-mul`
     the entry, row-loop, 2x2 and 1x2 loop segments pass; Stage 1 times out (1500 s) in the
     requantisation segments (`cut 0x80105f0`): their path conditions read the shift/multiplier
     arrays through pointers loaded from the stack after the output byte stores (`strb`), and the
     decider cannot refute the mismatched path pairs (8 goals undecided after 60 s).
   - Next: a separation fact for the output pointer against `out_shift`/`out_mult` (or pairing
-    paths of identical code by their branch decisions) for mat_mult; for q7 the rerun with the
-    masked r1.
+    paths of identical code by their branch decisions) for mat_mult; for q7 the cut placement above.
 
 ## arm_nn_mat_mult_kernel_s8_s16 (candidate, not yet proved)
 

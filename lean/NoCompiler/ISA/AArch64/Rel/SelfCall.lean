@@ -229,7 +229,7 @@ def checkSRest (F : Option Nat) (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (
     !DR.mem selfRet && X.entryMemR == 0 &&
     NoCompiler.Rel.Gen.checkWithCRest (isaS X.same X.self X.pre F)
       (decLem X.lemmas (decS X hs)) preservedRegs cL DL cR DR X
-      (NoCompiler.Rel.Gen.leftS eL) (NoCompiler.Rel.Gen.rightS eR)
+      (NoCompiler.Rel.Gen.leftS eL) (NoCompiler.Rel.Gen.rightS (NoCompiler.Rel.Gen.selfIn X preservedRegs 31) eR)
 
 /-- The segment of cut `i` of `checkS` (true past the last cut). -/
 def checkSCut (F : Option Nat) (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (i : Nat)
@@ -247,6 +247,8 @@ theorem checkS_parts {F : Option Nat} {cL : Code} {DL : Dom} {eL : Word} {cR : C
   unfold checkSRest at h
   unfold checkS NoCompiler.Rel.Gen.checkWithS
   simp only [Bool.and_eq_true] at h ⊢
+  have e : (isaS X.same X.self X.pre F).sp = 31 := by cases F <;> rfl
+  rw [e]
   exact ⟨h.1.1, h.1.2, NoCompiler.Rel.Gen.checkWithCFrom_parts _ _ h.2 hc⟩
 
 theorem regN_setPC (s : Arm64.State) (p : Word) (r : Nat) : regN (s.setPC p) r = regN s r := rfl
@@ -259,17 +261,18 @@ theorem regN_callStart (e : Word) (u : Arm64.State) (r : Nat) (hr : r < 32) :
 
 /-- The calls of the semantics with self steps `B`, given what `B` does. -/
 theorem callsS {cL cR : Code} {X : Cert} {F : Option Nat} {T : Arm64.State → Arm64.State}
-    {B : Code → Arm64.State → Arm64.State → Prop} (hT : CallT X.same X.frames T)
+    {B : Code → Arm64.State → Arm64.State → Prop} (hT : CallT X.same X.frames X.abi T)
     (habi : SelfABI B X.self X.frames) (houts : ∀ r ∈ X.outs, r.val ≠ 30)
     (hstepB : ∀ c u w, B c u w → w.pc = regN u 30 ∧ w.status = .Running)
     (hrelB : ∀ u u' w w', u.pc ∈ X.self → u'.pc = u.pc → u.status = .Running →
       u'.status = .Running → B cL u w → B cR u' w' →
-      (∀ r, r < 32 → r ≠ 30 → regN u r = regN u' r) →
+      (∀ r, r < 32 → r ≠ 30 → NoCompiler.Rel.Gen.selfIn X preservedRegs 31 r = true →
+        regN u r = regN u' r) →
       NoCompiler.ISA.AArch64.mem u = NoCompiler.ISA.AArch64.mem u' →
       (∀ r ∈ X.outs, regN w r.val = regN w' r.val) ∧
         NoCompiler.ISA.AArch64.mem w = NoCompiler.ISA.AArch64.mem w') :
     NoCompiler.Rel.Gen.Calls (machS X.same T X.self X.pre F B) cL cR 30 31 preservedRegs X.outs X.same
-      X.self X.frames where
+      X.self X.frames X.abi (NoCompiler.Rel.Gen.selfIn X preservedRegs 31) where
   step := by
     intro c u w hu _ st
     rcases st with ⟨⟨⟨hn, hn2, _⟩ | ⟨_, rfl⟩ | ⟨_, _, hb⟩, hro⟩, _⟩
@@ -285,19 +288,14 @@ theorem callsS {cL cR : Code} {X : Cert} {F : Option Nat} {T : Arm64.State → A
     · exact absurd hu hn
     · rcases st' with ⟨⟨⟨hn', _⟩ | ⟨_, rfl⟩ | ⟨hn', _⟩, _⟩, _⟩
       · exact absurd hu' hn'
-      · exact hT.det u u' hr hm
+      · exact hT.det u u' hu hpc hr hm
       · exact absurd hu' hn'
     · exact absurd hu hn
   rel := by
-    intro u u' w w' hu hpc hl hl' st st' hr hm
+    intro u u' w w' hu hnes hpc hl hl' st st' hr hm
     rcases st with ⟨⟨⟨_, hn2, _⟩ | ⟨hin, rfl⟩ | ⟨hn, _, hb⟩, _⟩, _⟩
     · exact absurd hu hn2
-    · have hin' : u'.pc ∈ X.same := (show u'.pc = u.pc from hpc) ▸ hin
-      rcases st' with ⟨⟨⟨hn', _⟩ | ⟨_, rfl⟩ | ⟨hn', _⟩, _⟩, _⟩
-      · exact absurd hin' hn'
-      · obtain ⟨h1, h2⟩ := hT.det u u' hr hm
-        exact ⟨fun r hr' => h1 r.val r.isLt (houts r hr'), h2⟩
-      · exact absurd hin' hn'
+    · exact absurd hin hnes
     · have hn' : u'.pc ∉ X.same := (show u'.pc = u.pc from hpc) ▸ hn
       rcases st' with ⟨⟨⟨_, hn2', _⟩ | ⟨hin', _⟩ | ⟨_, _, hb'⟩, _⟩, _⟩
       · exact absurd ((show u'.pc = u.pc from hpc) ▸ hu) hn2'
@@ -315,11 +313,12 @@ theorem callsS {cL cR : Code} {X : Cert} {F : Option Nat} {T : Arm64.State → A
 /-- **Soundness with self calls, from two entry states**, for every nesting depth `n`. -/
 theorem checkS_sound_two {F : Option Nat} {cL cR : Code} {DL DR : Dom} {eL eR : Word} {X : Cert}
     {hs : HandRefs} (h : checkS F cL DL eL cR DR eR X hs = true) (hh : HandOk hs) {T : Arm64.State → Arm64.State}
-    (hT : CallT X.same X.frames T) {ent : Code → Word} {dom : Code → Dom}
+    (hT : CallT X.same X.frames X.abi T) {ent : Code → Word} {dom : Code → Dom}
     (hentL : ent cL = eL) (hentR : ent cR = eR) (hdomL : dom cL = DL) (hdomR : dom cR = DR)
     (habi : ∀ n, SelfABI (SelfB X.same T X.self X.pre F ent dom n) X.self X.frames) :
     ∀ n (s0 t0 sL sR : Arm64.State), s0.pc = eL → t0.pc = eR → s0.status = .Running →
-      t0.status = .Running → (∀ r, r < 32 → regN t0 r = regN s0 r) →
+      t0.status = .Running →
+      (∀ r, r < 32 → NoCompiler.Rel.Gen.selfIn X preservedRegs 31 r = true → regN t0 r = regN s0 r) →
       NoCompiler.ISA.AArch64.mem t0 = NoCompiler.ISA.AArch64.mem s0 → Ro X.pre s0 →
       ¬ DL.mem (regN s0 30) → ¬ DR.mem (regN s0 30) → aligned (regN s0 30) 4 →
       Core.Run (StepS X.same T X.self X.pre F (SelfB X.same T X.self X.pre F ent dom n) cL)
@@ -334,9 +333,11 @@ theorem checkS_sound_two {F : Option Nat} {cL cR : Code} {DL DR : Dom} {eL eR : 
   have hdec := decS_sound (X := X) hh
   -- the step: from the calls of a depth to the theorem at that depth
   have main : ∀ n, NoCompiler.Rel.Gen.Calls (machS X.same T X.self X.pre F (SelfB X.same T X.self X.pre F ent dom n))
-      cL cR 30 31 preservedRegs X.outs X.same X.self X.frames →
+      cL cR 30 31 preservedRegs X.outs X.same X.self X.frames X.abi
+        (NoCompiler.Rel.Gen.selfIn X preservedRegs 31) →
       ∀ (s0 t0 sL sR : Arm64.State), s0.pc = eL → t0.pc = eR → s0.status = .Running →
-      t0.status = .Running → (∀ r, r < 32 → regN t0 r = regN s0 r) →
+      t0.status = .Running →
+      (∀ r, r < 32 → NoCompiler.Rel.Gen.selfIn X preservedRegs 31 r = true → regN t0 r = regN s0 r) →
       NoCompiler.ISA.AArch64.mem t0 = NoCompiler.ISA.AArch64.mem s0 → Ro X.pre s0 →
       ¬ DL.mem (regN s0 30) → ¬ DR.mem (regN s0 30) → aligned (regN s0 30) 4 →
       Core.Run (StepS X.same T X.self X.pre F (SelfB X.same T X.self X.pre F ent dom n) cL)
@@ -369,11 +370,11 @@ theorem checkS_sound_two {F : Option Nat} {cL cR : Code} {DL DR : Dom} {eL eR : 
       rw [hentL, hdomL] at runL
       rw [hentR, hdomR] at runR
       have hfin := ih (callStart eL u) (callStart eR u') tL tR rfl rfl hl hl'
-        (fun r hr32 => by
+        (fun r hr32 hsi => by
           rw [regN_callStart _ _ _ hr32, regN_callStart _ _ _ hr32]
           by_cases h30 : r = 30
           · simp [h30]
-          · simp [h30]; exact (hr r hr32 h30).symm)
+          · simp [h30]; exact (hr r hr32 h30 hsi).symm)
         (show NoCompiler.ISA.AArch64.mem u' = NoCompiler.ISA.AArch64.mem u from hm.symm)
         (fun f hf o x v he => hroU f hf o x v he)
         (by rw [regN_callStart _ _ _ (by omega)]; simpa using hqL)
@@ -390,7 +391,7 @@ theorem checkS_sound_two {F : Option Nat} {cL cR : Code} {DL DR : Dom} {eL eR : 
     at most `n` deep (`SelfB n`), given the callees' `CallT` and the self calls' `SelfABI`. -/
 theorem checkS_sound {F : Option Nat} {cL cR : Code} {DL DR : Dom} {eL eR : Word} {X : Cert}
     {hs : HandRefs} (h : checkS F cL DL eL cR DR eR X hs = true) {T : Arm64.State → Arm64.State}
-    (hT : CallT X.same X.frames T) {ent : Code → Word} {dom : Code → Dom}
+    (hT : CallT X.same X.frames X.abi T) {ent : Code → Word} {dom : Code → Dom}
     (hentL : ent cL = eL) (hentR : ent cR = eR) (hdomL : dom cL = DL) (hdomR : dom cR = DR)
     (habi : ∀ n, SelfABI (SelfB X.same T X.self X.pre F ent dom n) X.self X.frames) (n : Nat)
     (hh : HandOk hs := by exact HandOk.nil) :
@@ -403,7 +404,7 @@ theorem checkS_sound {F : Option Nat} {cL cR : Code} {DL DR : Dom} {eL eR : Word
     rw [roFact_B he _ (NoCompiler.ISA.AArch64.mem s) (fun _ => rfl)] at this
     exact beq_iff_eq.mp this
   exact final_eq (checkS_sound_two h hh hT hentL hentR hdomL hdomR habi n s (s.setPC eR) sL sR hpc rfl
-    hent.live hent.live (fun _ _ => rfl) rfl hro (e ▸ hent.retL) (e ▸ hent.retR) (e ▸ hent.retAligned)
+    hent.live hent.live (fun _ _ _ => rfl) rfl hro (e ▸ hent.retL) (e ▸ hent.retR) (e ▸ hent.retAligned)
     hrL hrR)
 
 end NoCompiler.ISA.AArch64.Rel

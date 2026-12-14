@@ -186,6 +186,13 @@ The theorem is stated for every callee transformer `T` of the class `CallT X.sam
   other than `x30` and the memory before it (the same function on both sides).
 - At a named call site, the callee keeps x19–x29, sp and `[sp, sp + K)` (`CallT.frame`).
 
+`same ADDR reads R.. results R..` narrows this for one callee (`Cert.abi`). Two ends there need to
+agree only on sp, the memory and the registers `reads`. Afterwards only the `results` get a shared
+variable, and the other registers get each side's own. `CallT.det` then assumes that much and no more:
+the results and the memory after the call are a function of sp, the `reads` registers and the memory
+before it (`Gen.abiIn` / `Gen.abiOut`). For a C function with `n` arguments that is AAPCS64's
+`reads x0..x(n-1)`; the report lists it as `abi@ADDR`.
+
 The report lists these as hypotheses (`sameCallee`, `frame@RET`). That the deployed callee is such a
 `T` is not checked: it holds when its bytes are the same in both files, it follows AAPCS64, and it
 does not write the caller's frame.
@@ -205,6 +212,11 @@ are stepped over by induction on the nesting depth:
   x19–x29, sp and `[sp, sp + K)` are kept, as for `same`.
 - The two sides start from two entry states that agree on the registers and the memory (the zone
   must be 0). The inner calls start from such states too.
+- `self ADDR reads R..` (`Cert.selfReads`) weakens that: the entry states need to agree only on sp,
+  x19–x29 and the listed registers. The right side's other registers get their own variables (`64 + r`,
+  `Gen.rightS`), so the checker shows that the function does not read them before writing them. A
+  self call then needs only those equal (`Gen.selfIn`, `Calls.rel`). This adds no hypothesis: the
+  top-level theorem still starts both sides from one state.
 
 The semantics (`StepS`, ISA/AArch64/Rel/SelfCall.lean) runs a self call as the function's own run
 from its entry, nested at most `n` deep (`SelfB n`). `checkS_sound` proves `PartialEquivS` for every

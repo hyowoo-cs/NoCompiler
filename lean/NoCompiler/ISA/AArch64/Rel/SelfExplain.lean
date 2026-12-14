@@ -23,7 +23,7 @@ def whyPairS (I : NoCompiler.Rel.Gen.Isa) (dec : Path → Tm → Option Bool) (X
   | some pL, some pR =>
     if pL == pR && NoCompiler.Rel.Gen.isCallee X pL then
       let bad := (List.range 32).filter fun r =>
-        r != I.ra && !eqUnder dec 4 P (NoCompiler.Rel.Gen.get L r) (NoCompiler.Rel.Gen.get R r)
+        r != I.ra && NoCompiler.Rel.Gen.callIn X preservedRegs I.sp pL r && !eqUnder dec 4 P (NoCompiler.Rel.Gen.get L r) (NoCompiler.Rel.Gen.get R r)
       let mem := NoCompiler.Rel.Gen.memEq I (eqUnder dec 4 P) none L.mem R.mem
       s!"call of {showPc (some pL)}: differing registers {bad}; memory equal: {mem}; return addresses {tmLean (NoCompiler.Rel.Gen.get L I.ra)} / {tmLean (NoCompiler.Rel.Gen.get R I.ra)}"
     else
@@ -113,7 +113,7 @@ def explainS (F : Option Nat) (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR
   let I := isaS X.same X.self X.pre F
   let dec := decLem X.lemmas (decArithWith (refutesT X.table X.search))
   let entry := explainSegS I dec X cL DL cR DR "entry" NoCompiler.Rel.Gen.callDepth true true []
-    (NoCompiler.Rel.Gen.leftS eL) (NoCompiler.Rel.Gen.rightS eR) (factsPath X.pre)
+    (NoCompiler.Rel.Gen.leftS eL) (NoCompiler.Rel.Gen.rightS (NoCompiler.Rel.Gen.selfIn X preservedRegs 31) eR) (factsPath X.pre)
   let cuts := X.cuts.flatMap fun C =>
     explainSegS I dec X cL DL cR DR s!"cut {showPc (some C.pcL)}" NoCompiler.Rel.Gen.callDepth C.stepL C.stepR C.carry
       (cutSide false C.pcLo C.regsL C.slotsL C.mem C.xregsL)

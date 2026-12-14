@@ -23,12 +23,17 @@ open NoCompiler.Rel Arm64
     returning to a named call site `(p, K)` of `fr` keeps the callee-saved registers
     (`preservedRegs`: x19–x29 and sp) and the caller's frame `[sp, sp + K)` (AAPCS64, and the
     callee writes nothing of the caller's frame: a hypothesis per call site). -/
-structure CallT (es : List Word) (fr : List (Word × Nat)) (T : Arm64.State → Arm64.State) :
-    Prop where
+structure CallT (es : List Word) (fr : List (Word × Nat)) (ab : List (Word × List Reg × List Reg))
+    (T : Arm64.State → Arm64.State) : Prop where
   ret : ∀ s, (T s).pc = regN s 30 ∧ (T s).status = .Running
-  det : ∀ s s', (∀ r, r < 32 → r ≠ 30 → regN s r = regN s' r) →
+  /-- Two calls of the same entry that agree on the registers it reads (`Gen.abiIn`: sp and the
+      certificate's `abi` registers, or all but x30) and on the memory agree after it on the
+      registers it determines (`Gen.abiOut`) and on the memory. -/
+  det : ∀ s s', s.pc ∈ es → s'.pc = s.pc →
+    (∀ r, r < 32 → r ≠ 30 → NoCompiler.Rel.Gen.abiIn ab 31 s.pc r = true → regN s r = regN s' r) →
     NoCompiler.ISA.AArch64.mem s = NoCompiler.ISA.AArch64.mem s' →
-    (∀ r, r < 32 → r ≠ 30 → regN (T s) r = regN (T s') r) ∧
+    (∀ r, r < 32 → r ≠ 30 → NoCompiler.Rel.Gen.abiOut ab s.pc r = true →
+      regN (T s) r = regN (T s') r) ∧
       NoCompiler.ISA.AArch64.mem (T s) = NoCompiler.ISA.AArch64.mem (T s')
   frame : ∀ s K, s.pc ∈ es → (regN s 30, K) ∈ fr →
     (∀ r ∈ preservedRegs, regN (T s) r.val = regN s r.val) ∧
@@ -78,7 +83,8 @@ theorem sym_soundC (es : List Word) (T : Arm64.State → Arm64.State) :
       trivial
 
 theorem sameCalls_of (es : List Word) (fr : List (Word × Nat)) {T : Arm64.State → Arm64.State}
-    (hT : CallT es fr T) : NoCompiler.Rel.Gen.SameCalls (machC es T) 30 31 preservedRegs es fr where
+    {ab : List (Word × List Reg × List Reg)}
+    (hT : CallT es fr ab T) : NoCompiler.Rel.Gen.SameCalls (machC es T) 30 31 preservedRegs es fr ab where
   step := by
     intro c u w hu _ st
     rcases st with ⟨hn, _⟩ | ⟨_, rfl⟩
@@ -90,7 +96,7 @@ theorem sameCalls_of (es : List Word) (fr : List (Word × Nat)) {T : Arm64.State
     · exact absurd hu hn
     rcases st' with ⟨hn', _⟩ | ⟨_, rfl⟩
     · exact absurd (show u'.pc ∈ es from (show u'.pc = u.pc from hpc) ▸ hu) hn'
-    exact hT.det u u' hr hm
+    exact hT.det u u' hu hpc hr hm
   frame := by
     intro c u w K hu _ st hK
     rcases st with ⟨hn, _⟩ | ⟨_, rfl⟩
@@ -106,7 +112,7 @@ def checkC (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word)
     `CallT`, partial equivalence of the two functions whose calls of `X.same` are `T`. -/
 theorem checkC_sound {cL cR : Code} {DL DR : Dom} {eL eR : Word} {X : Cert}
     (h : checkC cL DL eL cR DR eR X = true) {T : Arm64.State → Arm64.State}
-    (hT : CallT X.same X.frames T) :
+    (hT : CallT X.same X.frames X.abi T) :
     PartialEquivC X.same T cL DL eL cR DR eR (Pre X) (obsOf X) := by
   intro s sL sR ⟨hpc, hent, hpre⟩ hrL hrR
   apply final_eq

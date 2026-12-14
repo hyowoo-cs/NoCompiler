@@ -115,6 +115,15 @@ structure Cert where
       step whose results the theorem relates by induction on the nesting depth (`zone` 0, no
       `pre`; ISA/AArch64/Rel/SelfCall.lean). -/
   self : List Word := []
+  /-- Callee ABI facts `(entry, reads, results)` for `same` entries: a call of the entry reads
+      only the registers `reads` (with sp and the memory) and leaves the registers `results` (and
+      the memory) a function of those; a hypothesis of the theorem (`CallT.det`). An entry not
+      listed reads and determines every register (but the return address). -/
+  abi : List (Word × List Reg × List Reg) := []
+  /-- The registers the function itself reads at its entry, besides sp and the callee-saved
+      ones (`Gen.selfIn`; empty: all): the theorem relates two runs from entries that agree on
+      those, and a self call needs only those equal. -/
+  selfReads : List Reg := []
   deriving Repr
 
 def entrySide (e : Word) : Side := ⟨some e, fun r => .var r, .mvar 0⟩

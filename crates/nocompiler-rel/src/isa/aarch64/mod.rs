@@ -195,8 +195,26 @@ fn same_hypotheses(cert: &str) -> Vec<Value> {
             "what": format!(
                 "a call of {} enters the function itself (each file's own definition: the PLT entry \
                  resolves to it) and returns to x30; the theorem holds for self calls nested to any \
-                 depth n (SelfB n), by induction on n",
-                ss.join(", ")
+                 depth n (SelfB n), by induction on n{}",
+                ss.join(", "),
+                match cert.find("selfReads := [") {
+                    Some(i) => {
+                        let l = &cert[i + 14..];
+                        let l = &l[..l.find(']').unwrap_or(0)];
+                        let rs: Vec<String> = l
+                            .split(", ")
+                            .filter(|t| !t.is_empty())
+                            .map(|t| format!("x{t}"))
+                            .collect();
+                        format!(
+                            "; the induction relates runs from entries that agree on sp, x19-x29 \
+                             and {} only (the function reads no other register before writing it: \
+                             checked, not assumed)",
+                            rs.join(", ")
+                        )
+                    }
+                    None => String::new(),
+                }
             ),
         }));
         if cert.contains("pre := [(") {
@@ -232,6 +250,17 @@ fn same_hypotheses(cert: &str) -> Vec<Value> {
             es.join(", ")
         ),
     }));
+    for (a, rd, rs) in abi_entries(cert) {
+        hs.push(json!({
+            "name": format!("abi@{a:#x}"),
+            "category": "environment",
+            "what": format!(
+                "CallT.det: a call of {a:#x} reads only sp, the memory and the registers {rd}, \
+                 and determines only the registers {rs} (with the memory); its other registers \
+                 are unknown afterwards"
+            ),
+        }));
+    }
     for (a, k) in frame_sites(cert) {
         hs.push(json!({
             "name": format!("frame@{a:#x}"),
@@ -245,6 +274,45 @@ fn same_hypotheses(cert: &str) -> Vec<Value> {
         }));
     }
     hs
+}
+
+/// A certificate's `abi := [(entry, reads, results), ...]` (`Cert.abi`), the register lists as
+/// written (`[0, 1]`).
+fn abi_entries(cert: &str) -> Vec<(u64, String, String)> {
+    let Some(i) = cert.find("abi := [") else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    let mut rest = &cert[i + "abi := [".len()..];
+    while let Some(r) = rest.strip_prefix('(') {
+        let Some(e) = r.find(')') else { break };
+        let body = &r[..e];
+        let mut parts = body.splitn(2, ", ");
+        let a = parts.next().unwrap_or("");
+        let lists = parts.next().unwrap_or("");
+        let a = u64::from_str_radix(a.trim_start_matches("0x").trim_end_matches("#64"), 16)
+            .unwrap_or(0);
+        let (rd, rs) = match lists.find("], [") {
+            Some(k) => (&lists[..=k], &lists[k + 3..]),
+            None => (lists, ""),
+        };
+        let x = |l: &str| {
+            let v: Vec<String> = l
+                .trim_matches(|c| c == '[' || c == ']')
+                .split(", ")
+                .filter(|t| !t.is_empty())
+                .map(|t| format!("x{t}"))
+                .collect();
+            if v.is_empty() {
+                "none".to_string()
+            } else {
+                v.join(", ")
+            }
+        };
+        out.push((a, x(rd), x(rs)));
+        rest = r[e + 1..].trim_start_matches(", ");
+    }
+    out
 }
 
 /// The entries of a certificate's `same := [...]` (same-callee calls), if any.
@@ -397,7 +465,7 @@ fn prove_cert(
              ISA.AArch64.Rel.checkS_parts rest_ok fun i => match i with{arms}\n  \
              | _ + {n} => ISA.AArch64.Rel.checkSCut_past (by have := of_decide_eq_true cuts_len; omega)\n\
              theorem partial_equiv : ∀ {{T : Arm64.State → Arm64.State}} {{ent : Code → Word}} {{dom : Code → Dom}},\n    \
-             ISA.AArch64.Rel.CallT cert.same cert.frames T → ent codeL = eL → ent codeR = eR →\n    \
+             ISA.AArch64.Rel.CallT cert.same cert.frames cert.abi T → ent codeL = eL → ent codeR = eR →\n    \
              dom codeL = DL → dom codeR = DR →\n    \
              (∀ n, ISA.AArch64.Rel.SelfABI (ISA.AArch64.Rel.SelfB cert.same T cert.self cert.pre {fr} ent dom n) cert.self cert.frames) →\n    \
              ∀ n, ISA.AArch64.Rel.PartialEquivS cert.same T cert.self cert.pre {fr}\n    \
@@ -411,7 +479,7 @@ fn prove_cert(
             "@[irreducible] def cert : Cert := {cert}\n\n\
              theorem rel_ok : ISA.AArch64.Rel.checkC codeL DL eL codeR DR eR cert = true := by nocompiler_kernel\n\
              theorem partial_equiv : ∀ {{T : Arm64.State → Arm64.State}},\n    \
-             ISA.AArch64.Rel.CallT cert.same cert.frames T →\n    \
+             ISA.AArch64.Rel.CallT cert.same cert.frames cert.abi T →\n    \
              ISA.AArch64.Rel.PartialEquivC cert.same T codeL DL eL codeR DR eR (ISA.AArch64.Rel.Pre cert)\n    \
              (ISA.AArch64.Rel.obsOf cert) := fun hT => ISA.AArch64.Rel.checkC_sound rel_ok hT\n"
         );

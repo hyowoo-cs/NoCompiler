@@ -132,6 +132,8 @@ variable {Img DomT : Type} (I : Isa Img DomT) (dec : Path → Tm → Option Bool
 def segStat (S : Stats) (name : String) (keep : List Reg) (X : Cert) (cL : Img) (DL : DomT)
     (cR : Img) (DR : DomT) (stL stR : Bool) (cr : List (Nat × Tm)) (σL σR : Side) (P : Path)
     (entry : Bool) : IO (SegStat × Option Fail) := do
+  IO.println s!"REL segstart {name}"
+  (← IO.getStdout).flush
   let c0 ← S.calls.get
   let t0 ← IO.monoNanosNow
   let outsL := callAt (fun (_ : Unit) => sideRun I (cfgL I dec X cL DL entry) X.fuel stL σL P) () t0
@@ -175,6 +177,8 @@ def checkStatsFrom (S : Stats) (keep : List Reg) (cL : Img) (DL : DomT) (cR : Im
   let (s, f) ← segStat I dec S "entry" keep X cL DL cR DR true true [] left right
     (factsPath X.pre) true
   out := out ++ [s]
+  IO.println s!"REL segdone {s.json}"
+  (← IO.getStdout).flush
   if f.isSome then return (out, f)
   for C in X.cuts do
     let (s, f) ← segStat I dec S s!"cut {hexW C.pcL}" keep X cL DL cR DR C.stepL C.stepR C.carry
@@ -182,6 +186,8 @@ def checkStatsFrom (S : Stats) (keep : List Reg) (cL : Img) (DL : DomT) (cR : Im
       (cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory C.xregsR)
       (factsPath (C.facts ++ cutFacts C)) false
     out := out ++ [s]
+    IO.println s!"REL segdone {s.json}"
+    (← IO.getStdout).flush
     if f.isSome then return (out, f)
   if let some p := X.exits.find? (fun p => !(!I.inDom DL p && !I.inDom DR p)) then
     return (out, some { what := s!"exit {hexW p} inside a domain" })

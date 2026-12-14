@@ -446,10 +446,12 @@ fn prove_cert(
         // a private frame `F` restricts the runs (`frameOk`)
         let fr = frame.map_or("none".to_string(), |f| format!("(some {f})"));
         // one theorem per cut's segment and one for the rest (`checkS_parts`): each is checked on
-        // its own, in parallel, and a rejection names its segment
+        // its own, in parallel (`Elab.async`: the proofs are elaborated as tasks), and a rejection
+        // names its segment
         let n = cert.matches("{ pcL := ").count();
         let mut parts = format!(
-            "theorem rest_ok : ISA.AArch64.Rel.checkSRest {fr} codeL DL eL codeR DR eR cert{harg} = true := by nocompiler_kernel\n\
+            "set_option Elab.async true\n\
+             theorem rest_ok : ISA.AArch64.Rel.checkSRest {fr} codeL DL eL codeR DR eR cert{harg} = true := by nocompiler_kernel\n\
              theorem cuts_len : decide (cert.cuts.length ≤ {n}) = true := by nocompiler_kernel\n"
         );
         let mut arms = String::new();

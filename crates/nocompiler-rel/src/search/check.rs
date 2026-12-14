@@ -444,7 +444,16 @@ pub(crate) fn explore(
         };
         match k.isa.sym(pc, &s, &ldf, &|a| k.exits.contains(&a)) {
             Res::Stuck => {
-                trace(|| format!("explore: stuck at {pc:#x}"));
+                trace(|| {
+                    let regs: Vec<String> = (8..12)
+                        .map(|r| format!("x{r} = {:?}", s.regs.get(r)))
+                        .collect();
+                    format!(
+                        "explore: stuck at {pc:#x}; {}; mem {:?}",
+                        regs.join("; "),
+                        s.mem
+                    )
+                });
                 return None;
             }
             Res::Dead => return Some(vec![]),

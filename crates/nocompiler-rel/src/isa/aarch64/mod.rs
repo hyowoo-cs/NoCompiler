@@ -893,8 +893,16 @@ pub fn general(
         o.kernel
     );
     // the facts every cut gets: the signatures' (typed), else the given entry facts (entry values
-    // are fixed, so the checker re-establishes them at each cut from the entry's)
-    let cut_facts = if typed(l, r) || given_pre.is_empty() {
+    // are fixed, so the checker re-establishes them at each cut from the entry's). A self-call
+    // certificate's entry facts are read-only bytes (`checkS` requires it), which its ISA gives
+    // every memory (`isaS`: `memFacts := roFacts pre`): no copies, which would lengthen every
+    // decision's path
+    let self_given = o.cert.as_ref().is_some_and(|cf| {
+        std::fs::read_to_string(cf).is_ok_and(|t| {
+            t.lines().any(|x| x.trim_start().starts_with("self ")) || !self_addrs(&t).is_empty()
+        })
+    });
+    let cut_facts = if typed(l, r) || given_pre.is_empty() || self_given {
         auto.to_string()
     } else {
         pre.clone()

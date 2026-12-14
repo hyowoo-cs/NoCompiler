@@ -129,8 +129,33 @@ pub(crate) fn jump_cases(t: &P, s: &Side) -> Option<Vec<(P, Side)>> {
             &replace_tm(&u, &lit(k), t),
         )?);
     }
-    out.push(jump_leaf(s, none_of(&u, &ks), &drop_eqs(&u, &ks, t))?);
+    out.push(jump_leaf(s, rest_of(&u, &ks), &drop_eqs(&u, &ks, t))?);
     Some(out)
+}
+
+/// `restOf`: the last case's condition, `u` none of `ks`; for a `full` range the one comparison
+/// `u - b > n - 1`; with step `w` (2, 4 or 8) that or `u - b` not a multiple of `w`.
+fn rest_of(u: &P, ks: &[u64]) -> P {
+    let Some(&b) = ks.iter().min() else {
+        return none_of(u, ks);
+    };
+    let n = ks.len() as u64;
+    let d = rop(ROp::Sub, u, &lit(b));
+    if full(1, ks) {
+        return br(BrOp::Bltu, &lit(n - 1), &d);
+    }
+    match [2u64, 4, 8].into_iter().find(|&w| full(w, ks)) {
+        Some(w) => mk(Tm::Ite(
+            br(BrOp::Bltu, &lit((n - 1) * w), &d),
+            mk(Tm::Blit(true)),
+            mk(Tm::Bnot(br(
+                BrOp::Beq,
+                &rop(ROp::And, &d, &lit(w - 1)),
+                &lit(0),
+            ))),
+        )),
+        None => none_of(u, ks),
+    }
 }
 
 /// `factOf`: a fact `ld op m (lit x) == lit v` (either order) as `(x, v)`.
@@ -204,7 +229,41 @@ pub(crate) fn table_ld_f(
         return None;
     }
     let xs: Vec<u64> = e.iter().map(|x| x.0).collect();
-    (dec.dec(p, &none_of(a, &xs)) == Some(false)).then(|| table_ite(a, &e))
+    // a full table by `covers` alone; else `noneOf`
+    let ok = if full(op.width(), &xs) {
+        covers(dec, p, a, op.width(), &xs)
+    } else {
+        dec.dec(p, &norm(&none_of(a, &xs))) == Some(false)
+    };
+    ok.then(|| table_ite(a, &e))
+}
+
+/// `full`: the entries are `b + i·w` for every `i < n` (`b` the smallest, `n` the count, `w` a
+/// power of two up to 8).
+fn full(w: u64, xs: &[u64]) -> bool {
+    let Some(&b) = xs.iter().min() else {
+        return false;
+    };
+    let n = xs.len() as u64;
+    [1, 2, 4, 8].contains(&w)
+        && (n - 1).checked_mul(w).is_some()
+        && (0..n).all(|i| xs.contains(&b.wrapping_add(i * w)))
+}
+
+/// `covers` (for a `full` table): the path bounds `a - b` by `(n - 1)·w` and makes it a multiple
+/// of `w`.
+fn covers(dec: &super::Dec, p: &[(P, bool)], a: &P, w: u64, xs: &[u64]) -> bool {
+    let Some(&b) = xs.iter().min() else {
+        return false;
+    };
+    let hi = (xs.len() as u64 - 1) * w;
+    let d = rop(ROp::Sub, a, &lit(b));
+    dec.dec(p, &norm(&br(BrOp::Bltu, &lit(hi), &d))) == Some(false)
+        && (w == 1
+            || dec.dec(
+                p,
+                &norm(&br(BrOp::Beq, &rop(ROp::And, &d, &lit(w - 1)), &lit(0))),
+            ) == Some(true))
 }
 
 /// `isTabIte`: the shape of a resolved table read.

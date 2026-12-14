@@ -76,6 +76,33 @@ theorem jumpLeaf_eq (ρ : Env) {σ : Side} {c e : Tm} {r : Tm × Side} (h : jump
     rw [← this]; rfl
   · cases h
 
+/-- The smallest of `x :: xs`. -/
+def minW (x : Word) (xs : List Word) : Word :=
+  xs.foldl (fun m y => if y.toNat < m.toNat then y else m) x
+
+/-- The entries are `b + i·w` for every `i < n` (`b` the smallest, `n` the count, `w` a power of two
+    up to 8): a table `covers` can bound. -/
+def full (w : Nat) : List Word → Bool
+  | [] => false
+  | x :: rest =>
+    (w == 1 || w == 2 || w == 4 || w == 8) && decide (((x :: rest).length - 1) * w < 2 ^ 64) &&
+      (List.range (x :: rest).length).all
+        (fun i => (x :: rest).contains (minW x rest + BitVec.ofNat 64 (i * w)))
+
+/-- The condition of a split jump's last case, `u` none of `ks`: for a `full` range of
+    constants the one comparison `u - b > n - 1`; for one with step `w` (2, 4 or 8) that or
+    `u - b` not a multiple of `w`; else one disequality per constant (`noneOf`). -/
+def restOf (u : Tm) (ks : List Word) : Tm :=
+  match ks with
+  | x :: r =>
+    let d : Tm := .rop .sub u (.lit (minW x r))
+    if full 1 (x :: r) then .br .bltu (.lit (BitVec.ofNat 64 ((x :: r).length - 1))) d
+    else match [2, 4, 8].find? (fun w => full w (x :: r)) with
+      | some w => .ite (.br .bltu (.lit (BitVec.ofNat 64 (((x :: r).length - 1) * w))) d) (.blit true)
+          (.bnot (.br .beq (.rop .and d (.lit (BitVec.ofNat 64 (w - 1)))) (.lit 0)))
+      | none => noneOf u (x :: r)
+  | [] => noneOf u []
+
 /-- A target split by value: one case per constant `u` is compared with, and the rest; `none`
     unless every case's target normalises to a literal. -/
 def jumpCases (t : Tm) (σ : Side) : Option (List (Tm × Side)) :=
@@ -88,7 +115,7 @@ def jumpCases (t : Tm) (σ : Side) : Option (List (Tm × Side)) :=
       if u.isW then
         let ks := (((eqLits t).filter (·.1 == u)).map (·.2)).eraseDups
         optAll ((ks.map fun k => jumpLeaf σ (.br .beq u (.lit k)) (replaceTm u (.lit k) t)) ++
-          [jumpLeaf σ (noneOf u ks) (dropEqs u ks t)])
+          [jumpLeaf σ (restOf u ks) (dropEqs u ks t)])
       else none
 
 theorem B_eqLit (ρ : Env) (u : Tm) (k : Word) : (Tm.br .beq u (.lit k)).B ρ = (u.W ρ == k) := rfl
@@ -140,6 +167,95 @@ theorem dropEqs_eval (ρ : Env) {u : Tm} {ks : List Word} (h : ∀ k ∈ ks, u.W
     rw [replaceTm_eval ρ (eval_eqLit_false_add ρ hk), replaceTm_eval ρ (eval_eqLit_false' ρ hk),
       replaceTm_eval ρ (eval_eqLit_false ρ hk)]
 
+theorem mod_of_and {D : Word} {k : Nat} (hk : k ≤ 3)
+    (h : D &&& BitVec.ofNat 64 (2 ^ k - 1) = 0) : D.toNat % 2 ^ k = 0 := by
+  have h2 := congrArg BitVec.toNat h
+  rw [BitVec.toNat_and, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by
+    have : 2 ^ k ≤ 2 ^ 3 := Nat.pow_le_pow_right (by decide) hk
+    omega), Nat.and_two_pow_sub_one_eq_mod] at h2
+  simpa using h2
+
+/-- In a `full` table with step `w`, an offset from the smallest entry within the range and a
+    multiple of `w` gives an entry. -/
+theorem full_mem {w : Nat} {x : Word} {r : List Word} (hf : full w (x :: r) = true) {D : Word}
+    (hle : D.toNat ≤ ((x :: r).length - 1) * w) (hmod : D.toNat % w = 0) :
+    minW x r + D ∈ x :: r := by
+  unfold full at hf
+  simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq,
+    List.all_eq_true, List.mem_range, List.contains_iff_mem] at hf
+  obtain ⟨⟨hw, _⟩, hall⟩ := hf
+  have hwpos : 0 < w := by rcases hw with ((h1 | h1) | h1) | h1 <;> omega
+  have hpos : 0 < (x :: r).length := by simp
+  have hi : D.toNat / w < (x :: r).length := by
+    have := Nat.div_le_div_right (c := w) hle
+    rw [Nat.mul_div_cancel _ hwpos] at this
+    omega
+  have hm := hall _ hi
+  have heq : BitVec.ofNat 64 (D.toNat / w * w) = D := by
+    rw [Nat.div_mul_cancel (Nat.dvd_of_mod_eq_zero hmod)]
+    apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (BitVec.isLt _)]
+  rwa [heq] at hm
+
+theorem full_bound {w : Nat} {xs : List Word} (hf : full w xs = true) : (xs.length - 1) * w < 2 ^ 64 := by
+  match xs, hf with
+  | x :: r, hf =>
+    unfold full at hf
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hf
+    exact hf.1.2
+
+theorem full_pow {w : Nat} {xs : List Word} (hf : full w xs = true) :
+    w = 1 ∨ w = 2 ∨ w = 4 ∨ w = 8 := by
+  match xs, hf with
+  | x :: r, hf =>
+    unfold full at hf
+    simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hf
+    omega
+
+theorem restOf_B (ρ : Env) {u : Tm} {ks : List Word} (h : ∀ k ∈ ks, u.W ρ ≠ k) :
+    (restOf u ks).B ρ = true := by
+  unfold restOf
+  split
+  · rename_i x r
+    simp only
+    -- `u` in the range (`¬ (n-1)·w < u - b`) and a multiple of `w` would make it an entry
+    have key : ∀ w, full w (x :: r) = true → (u.W ρ - minW x r).toNat ≤ ((x :: r).length - 1) * w →
+        (u.W ρ - minW x r).toNat % w = 0 → False := fun w hf hle hmod => by
+      have hm := full_mem hf hle hmod
+      rw [BitVec.add_comm, BitVec.sub_add_cancel] at hm
+      exact h _ hm rfl
+    have hult : ∀ w, full w (x :: r) = true →
+        ¬ (BitVec.ofNat 64 (((x :: r).length - 1) * w)).ult (u.W ρ - minW x r) = true →
+        (u.W ρ - minW x r).toNat ≤ ((x :: r).length - 1) * w := fun w hf hc => by
+      rw [Bool.not_eq_true, BitVec.ult, decide_eq_false_iff_not, BitVec.toNat_ofNat,
+        Nat.mod_eq_of_lt (full_bound hf)] at hc
+      omega
+    split
+    · rename_i hf
+      show evalBr .bltu (BitVec.ofNat 64 ((x :: r).length - 1)) (u.W ρ - minW x r) = true
+      simp only [evalBr]
+      refine Classical.byContradiction fun hc => ?_
+      have := hult 1 hf (by rw [Nat.mul_one]; exact hc)
+      exact key 1 hf this (Nat.mod_one _)
+    · split
+      · rename_i w hw
+        have hf : full w (x :: r) = true := by simpa using List.find?_some hw
+        rw [B_ite]
+        split
+        · rfl
+        · rename_i hc
+          show (!evalBr .beq ((u.W ρ - minW x r) &&& BitVec.ofNat 64 (w - 1)) 0) = true
+          simp only [evalBr, Bool.not_eq_eq_eq_not, Bool.not_true, beq_eq_false_iff_ne, ne_eq]
+          intro hz
+          have hle := hult w hf (by simpa [Tm.B, Tm.eval, evalBr, evalR] using hc)
+          rcases full_pow hf with h1 | h1 | h1 | h1 <;> subst h1
+          · exact key 1 hf hle (Nat.mod_one _)
+          · exact key 2 hf hle (mod_of_and (k := 1) (by decide) hz)
+          · exact key 4 hf hle (mod_of_and (k := 2) (by decide) hz)
+          · exact key 8 hf hle (mod_of_and (k := 3) (by decide) hz)
+      · exact (noneOf_B ρ u _).mpr h
+  · exact (noneOf_B ρ u _).mpr h
+
 /-- **The cases cover the jump.** Some case's condition holds, and its side is `σ` at the
     target's value. -/
 theorem jumpCases_sound (ρ : Env) {t : Tm} {σ : Side} {bs : List (Tm × Side)}
@@ -171,7 +287,7 @@ theorem jumpCases_sound (ρ : Env) {t : Tm} {σ : Side} {bs : List (Tm × Side)}
         refine ⟨r, hrin, ?_⟩
         have hr' := jumpLeaf_eq ρ hr
         subst hr'
-        refine ⟨by rw [norm_B]; exact (noneOf_B ρ u _).mpr hk', ?_⟩
+        refine ⟨by rw [norm_B]; exact restOf_B ρ hk', ?_⟩
         show { σ with pc := some ((dropEqs u _ t).W ρ) } = _
         rw [Tm.W, dropEqs_eval ρ hk']; rfl
 
@@ -301,12 +417,76 @@ theorem tableLd_eval {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {
   have hw := tableIte_W ρ a (loadVal op (m.M ρ)) _ (tableFacts_sound hP) hin
   rw [tableIte_eval, hw]; rfl
 
+/-- `a` is one of `xs`, shown with two simple queries instead of one disequality per entry
+    (`noneOf`): the path bounds `a - b` by `(n - 1)·w` (`b` the smallest entry, `n` the count) and
+    makes it a multiple of `w` (a power of two up to 8), and `xs` holds every `b + i·w`, `i < n`. -/
+def covers (dec : Path → Tm → Option Bool) (P : Path) (a : Tm) (w : Nat) : List Word → Bool
+  | [] => false
+  | x :: rest =>
+    let xs := x :: rest
+    let b := minW x rest
+    let n := xs.length
+    let d : Tm := .rop .sub a (.lit b)
+    (w == 1 || w == 2 || w == 4 || w == 8) && decide ((n - 1) * w < 2 ^ 64) &&
+      (List.range n).all (fun i => xs.contains (b + BitVec.ofNat 64 (i * w))) &&
+      dec P (norm (.br .bltu (.lit (BitVec.ofNat 64 ((n - 1) * w))) d)) == some false &&
+      (w == 1 || dec P (norm (.br .beq (.rop .and d (.lit (BitVec.ofNat 64 (w - 1)))) (.lit 0)))
+        == some true)
+
+theorem covers_mem {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {P : Path} {ρ : Env}
+    (hP : P.Holds ρ) {a : Tm} {w : Nat} {xs : List Word} (h : covers dec P a w xs = true) :
+    a.W ρ ∈ xs := by
+  match xs, h with
+  | x :: rest, h =>
+  unfold covers at h
+  simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq,
+    List.all_eq_true, List.mem_range, List.contains_iff_mem] at h
+  obtain ⟨⟨⟨⟨hw, hn⟩, hall⟩, hb⟩, hal⟩ := h
+  have hb' := hdec ρ P _ false hb hP
+  rw [norm_B] at hb'
+  generalize hn' : (x :: rest).length = n at hn hall hb'
+  generalize hbase : minW x rest = b at hall hb' hal
+  have hle : (a.W ρ - b).toNat ≤ (n - 1) * w := by
+    have : ¬ (BitVec.ofNat 64 ((n - 1) * w)).ult (a.W ρ - b) := by
+      simpa [Tm.B, Tm.eval, evalBr, evalR] using hb'
+    rw [BitVec.ult, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn] at this
+    simpa using this
+  have hmod : (a.W ρ - b).toNat % w = 0 := by
+    rcases hal with h1 | hal
+    · subst h1; exact Nat.mod_one _
+    · have ha' := hdec ρ P _ true hal hP
+      rw [norm_B] at ha'
+      have hz : (a.W ρ - b) &&& BitVec.ofNat 64 (w - 1) = 0 := by
+        simpa [Tm.B, Tm.eval, evalBr, evalR] using ha'
+      rcases hw with ((h1 | h1) | h1) | h1 <;> subst h1
+      · exact Nat.mod_one _
+      · exact mod_of_and (k := 1) (by decide) hz
+      · exact mod_of_and (k := 2) (by decide) hz
+      · exact mod_of_and (k := 3) (by decide) hz
+  have hwpos : 0 < w := by rcases hw with ((h1 | h1) | h1) | h1 <;> omega
+  have hn0 : 0 < n := by rw [← hn']; simp
+  have hi : (a.W ρ - b).toNat / w < n := by
+    have := Nat.div_le_div_right (c := w) hle
+    rw [Nat.mul_div_cancel _ hwpos] at this
+    omega
+  have hmem := hall _ hi
+  have heq : BitVec.ofNat 64 ((a.W ρ - b).toNat / w * w) = a.W ρ - b := by
+    rw [Nat.div_mul_cancel (Nat.dvd_of_mod_eq_zero hmod)]
+    apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (BitVec.isLt _)]
+  rw [heq, BitVec.add_comm b, BitVec.sub_add_cancel] at hmem
+  exact hmem
+
 /-- `tableLd` with the table's facts `Fs` apart from the path `P` the bound is decided under (the
-    facts need not burden the decider's other queries). -/
+    facts need not burden the decider's other queries). The address is one of the table's entries:
+    for a `full` table by `covers` alone (two simple queries; a load elsewhere, as an object's
+    field, fails them at once), else by `noneOf` (one disequality per entry). -/
 def tableLdF (dec : Path → Tm → Option Bool) (P Fs : Path) (op : LdOp) (m a : Tm) : Option Tm :=
   let e := tableFacts Fs op m
   if e.isEmpty then none
-  else if dec P (norm (noneOf a (e.map (·.1)))) == some false then some (tableIte a e) else none
+  else if (full op.width (e.map (·.1)) && covers dec P a op.width (e.map (·.1))) ||
+      (!full op.width (e.map (·.1)) && dec P (norm (noneOf a (e.map (·.1)))) == some false) then
+    some (tableIte a e) else none
 
 theorem tableLdF_eval {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {P Fs : Path} {ρ : Env}
     (hP : P.Holds ρ) (hF : Fs.Holds ρ) {op : LdOp} {m a t : Tm} (h : tableLdF dec P Fs op m a = some t) :
@@ -319,9 +499,13 @@ theorem tableLdF_eval {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
   case isFalse => cases h
   rename_i hd
   cases h
-  have hn := hdec ρ P _ false (beq_iff_eq.mp hd) hP
-  rw [norm_B] at hn
   have hin : ∃ xv ∈ tableFacts Fs op m, a.W ρ = xv.1 := by
+    simp only [Bool.or_eq_true, Bool.and_eq_true] at hd
+    rcases hd with ⟨_, hc⟩ | ⟨_, hd⟩
+    · obtain ⟨xv, hm, he⟩ := List.mem_map.mp (covers_mem hdec hP hc)
+      exact ⟨xv, hm, he.symm⟩
+    have hn := hdec ρ P _ false (beq_iff_eq.mp hd) hP
+    rw [norm_B] at hn
     refine Classical.byContradiction fun hc => ?_
     have : (noneOf a ((tableFacts Fs op m).map (·.1))).B ρ = true :=
       (noneOf_B ρ a _).mpr (fun k hk e => hc (by

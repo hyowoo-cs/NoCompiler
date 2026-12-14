@@ -1322,8 +1322,14 @@ pub fn parse_certificate(
                 }
             }
         }
-        // the entry facts hold at every cut (they speak of the entry values only)
-        let mut fs = pre.clone();
+        // the entry facts hold at every cut (they speak of the entry values only). A self-call
+        // certificate's are read-only bytes, which its ISA gives every memory (`isaS`:
+        // `memFacts := roFacts pre`): no copies, which would lengthen every decision's path
+        let mut fs = if selfs.is_empty() {
+            pre.clone()
+        } else {
+            Vec::new()
+        };
         fs.extend(cut.facts.iter().filter(|f| !pre.contains(f)).cloned());
         cut.facts = fs;
     }

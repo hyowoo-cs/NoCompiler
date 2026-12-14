@@ -798,6 +798,17 @@ theorem pin_none {C : Cut} {cr : List (Nat × Tm)} {σL σR : Side} {i : Nat} (h
     pin C cr σL σR i = none := by
   unfold pin; simp [hi]
 
+theorem rdP_W {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {P : Path} {ρ : Env}
+    (hP : P.Holds ρ) : ∀ t, (rdP dec P t).W ρ = t.W ρ
+  | .ld op m a => by unfold rdP Tm.W; rw [resolveP_eval hdec hP]
+  | .var _ | .hv .. | .lit _ | .rop .. | .rwop .. | .uop .. | .sh .. | .shw .. | .st ..
+  | .b2w _ | .blit _ | .br .. | .bnot _ | .mvar _ | .ite .. | .uf .. => rfl
+
+theorem eqP_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {P : Path} {ρ : Env}
+    (hP : P.Holds ρ) (a b : Tm) (h : eqP dec P a b = true) : a.W ρ = b.W ρ := by
+  rw [← rdP_W hdec hP a, ← rdP_W hdec hP b]
+  exact eqUnder_sound hdec 4 P _ _ h hP
+
 theorem checkCut_sound {I : Isa Img DomT} (hI : Sym M I) {dec : Path → Tm → Option Bool}
     (hdec : DecSound dec) {C : Cut}
     {cr : List (Nat × Tm)} {σL σR : Side} {P : Path} (h : checkCut I dec C cr σL σR P = true)
@@ -810,8 +821,8 @@ theorem checkCut_sound {I : Isa Img DomT} (hI : Sym M I) {dec : Path → Tm → 
   obtain ⟨hxiL, hxiR⟩ := hI.cutOk_sound ρ σL σR uL uR hcutOk hL hR
   have hθ := pin_isW (List.all_eq_true.2 hvars)
   have hsub := fun e => substUsing_eval' ρ hθ (cutMemories_isM hM hMR) e
-  have hmL := memEq_sound I ρ (fun a b h => eqUnder_sound hdec _ _ a b h hP) hmemL
-  have hmR := memEq_sound I ρ (fun a b h => eqUnder_sound hdec _ _ a b h hP) hmemR
+  have hmL := memEq_sound I ρ (eqP_sound hdec hP) hmemL
+  have hmR := memEq_sound I ρ (eqP_sound hdec hP) hmemR
   refine ⟨?_, ?_, hL.2.1, hR.2.1, hxiL, hxiR, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   rotate_right 2
   · intro q hq

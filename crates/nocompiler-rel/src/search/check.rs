@@ -274,6 +274,14 @@ pub(crate) fn resolve_p(dec: &Dec, p: &[(P, bool)], op: LdOp, m: &P, a: &P) -> P
     }
 }
 
+/// `rdP`: a word's top load read again under the path.
+fn rd_p(dec: &Dec, p: &[(P, bool)], t: &P) -> P {
+    match &**t {
+        Tm::Ld(op, m, a) => resolve_p(dec, p, *op, m, a),
+        _ => t.clone(),
+    }
+}
+
 /// `sepOf`: the parts `(a, w, s, f)` of a private frame's fact (Lean `sepT`, `Gen.disjT`).
 fn sep_of(t: &P) -> Option<(P, u64, P, u64)> {
     let Tm::Ite(c1, t1, _) = &**t else {
@@ -914,12 +922,26 @@ pub(crate) fn check_cut(
     let mu = |j: u64| memories(c, sl, sr, j);
     let su = |t: &P| subst(&thf, &mu, t);
     let eq = |a: &P, b: &P| eq_under(dec, 4, p, a, b);
+    // the memories' words read again under the path (Lean `eqP`, `rdP`)
+    let eq_p = |a: &P, b: &P| eq_under(dec, 4, p, &rd_p(dec, p, a), &rd_p(dec, p, b));
     c.vars.iter().all(|v| th.get(v).is_some_and(is_wt))
         && matches!(&*cut_base(c, sl, sr), Tm::Mvar(_) | Tm::St(..))
         && c.regs_l.iter().all(|q| eq(&su(&q.1), &sl.get(q.0)))
         && c.regs_r.iter().all(|q| eq(&su(&q.1), &sr.get(q.0)))
-        && mem_eq(isa_l, &eq, None, &su(&cut_mem(&c.slots_l, c.mem)), &sl.mem)
-        && mem_eq(isa_r, &eq, None, &su(&cut_mem(&c.slots_r, c.mem)), &sr.mem)
+        && mem_eq(
+            isa_l,
+            &eq_p,
+            None,
+            &su(&cut_mem(&c.slots_l, c.mem)),
+            &sl.mem,
+        )
+        && mem_eq(
+            isa_r,
+            &eq_p,
+            None,
+            &su(&cut_mem(&c.slots_r, c.mem)),
+            &sr.mem,
+        )
         && c.facts
             .iter()
             .all(|f| dec.dec(p, &norm(&simp_p(dec, p, &su(f)))) == Some(true))

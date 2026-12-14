@@ -9,3 +9,21 @@
 - Status: `arm_q7_to_q15_with_offset` candidate (9 instead of 11 instructions per 4 bytes, same
   pipeline) with a hand certificate (`certs/q7_to_q15.rel`); the Thumb checker's Stage 1 does not
   finish within 15 min on it yet. Needs the checker changes on `rel/thumb-dsp-pack`.
+
+## arm_nn_mat_mult_kernel_s8_s16 (candidate, not yet proved)
+
+`candidates/mat_mult_kernel_s8_s16.s`: the original reassembled byte for byte (1222 bytes), with
+the byte rotations folded into `sxtb16 …, ror #8` and the 2x2 SMLAD loop rescheduled (independent
+loads and ALU ops in the SMLAD gaps); 1210 bytes in place.
+
+| loop | instructions / iteration | llvm-mca Cortex-M7 cycles / iteration |
+|---|---|---|
+| 2x2 (4 SMLAD x 2) | 24 → 22 | 17 → 15 |
+| 1x2 (2 SMLAD x 2) | 13 → 12 | 12 → 12 |
+
+The rotation fold alone does not change mca's cycles (the M7 dual-issues the `ror`); the schedule
+does. Differential test: `test/diff_mat_mult.c` (freestanding, qemu-arm) runs the original and the
+candidate on 4000 random shapes and inputs (odd channel counts, bias or none, padded columns) and
+compares every output byte and the returned pointer: equal; a variant with one `ror #8` dropped
+differs. Build: assemble both as thumbv7em objects (symbols `mm_o`, `mm_c`), link with
+`clang --target=armv7a-linux-gnueabihf -mthumb -ffreestanding -nostdlib -static -fuse-ld=lld`.

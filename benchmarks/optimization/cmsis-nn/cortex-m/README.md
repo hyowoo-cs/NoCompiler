@@ -6,9 +6,22 @@
   `53068bf825de510009576cb1869c2272daf5df4165a80395fcabe3bcf9032df5`.
 - Candidates are written in place (`scripts/patch_inplace.py`) and proved with
   `nocompiler equiv prove ORIG.elf:F PATCHED.elf:F --in-place --cert certs/F.rel`.
-- Status: `arm_q7_to_q15_with_offset` candidate (9 instead of 11 instructions per 4 bytes, same
-  pipeline) with a hand certificate (`certs/q7_to_q15.rel`); the Thumb checker's Stage 1 does not
-  finish within 15 min on it yet. Needs the checker changes on `rel/thumb-dsp-pack`.
+- Status (2026-12-14, time box over; not proved):
+  - `arm_q7_to_q15_with_offset`: candidate 9 instead of 11 instructions per 4 bytes,
+    `certs/q7_to_q15.rel` (frame 20, one loop cut). Stage 1's open goals were the bytes the
+    candidate's `sxtab16 …, ror #8` masks to 32 bits under `2^56 *`; goals 1–7 are proved by hand
+    (`hand/q7_goals.lean`, `strip_goal`: axioms `native_decide` only). The normaliser rule
+    `hiStrip` (branch `rel/thumb-dsp-mul`) decides them without the hand goals. The run with it
+    then failed on the certificate (a cut variable not readable from registers, then r1 not masked
+    to 32 bits); both fixed. Last state: entry segment, Stage 1 ≈ 1000 s (95 % refutation tier).
+  - `arm_nn_mat_mult_kernel_s8_s16`: candidate and certificate below; with `rel/thumb-dsp-mul`
+    the entry, row-loop, 2x2 and 1x2 loop segments pass; Stage 1 times out (1500 s) in the
+    requantisation segments (`cut 0x80105f0`): their path conditions read the shift/multiplier
+    arrays through pointers loaded from the stack after the output byte stores (`strb`), and the
+    decider cannot refute the mismatched path pairs (8 goals undecided after 60 s).
+  - Next: a separation fact for the output pointer against `out_shift`/`out_mult` (or pairing
+    paths of identical code by their branch decisions) for mat_mult; for q7 the rerun with the
+    masked r1.
 
 ## arm_nn_mat_mult_kernel_s8_s16 (candidate, not yet proved)
 

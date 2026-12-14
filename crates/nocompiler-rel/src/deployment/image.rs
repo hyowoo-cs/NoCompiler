@@ -308,7 +308,10 @@ pub(crate) fn read_thumb_side(
     // else; the whole `.text` as one literal made the Lean modules, the binding's above all, slow
     // and large: a 170 KB firmware took > 10 GB)
     let span_lo = callees.iter().map(|c| c.0).fold(entry, u64::min);
-    let span_hi = callees.iter().map(|c| c.0 + c.1).fold(entry + size, u64::max);
+    let span_hi = callees
+        .iter()
+        .map(|c| c.0 + c.1)
+        .fold(entry + size, u64::max);
     let (a, b) = (
         ((span_lo - text_addr) / 2) as usize,
         ((span_hi - text_addr) / 2) as usize,

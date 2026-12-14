@@ -2,7 +2,6 @@ import NoCompiler.ISA.AArch64.Rel.SoundVecDot
 import NoCompiler.ISA.AArch64.Rel.SoundFp
 import NoCompiler.ISA.AArch64.Rel.SoundVecInterp
 import NoCompiler.ISA.AArch64.Rel.SoundVecAcross
-import NoCompiler.ISA.AArch64.Rel.SoundVecShl
 
 /-!
 Saturating and narrowing vector lanes (VecExec.lean, "Saturating and narrowing lanes"): each lane
@@ -645,25 +644,6 @@ theorem cov_vHalve (C : Ctx ld ρ σ s p) (q u : Bool) (size : BitVec 2) (rm opc
       ← getSimdLane_zext (okE_le he), ← getSimdLane_zext (okE_le he)]
   · cases hv
 
-theorem cov_vShlReg (C : Ctx ld ρ σ s p) (q u : Bool) (size : BitVec 2) (rm opc rn rd : BitVec 5)
-    {σ' : Side} (hv : vShlReg σ q u size rm opc rn rd = some σ') :
-    Cov ρ (exec (.simdThreeSame q u size rm opc rn rd) s) (.next { σ' with pc := some (p + 4) }) := by
-  unfold vShlReg at hv
-  split at hv
-  · rename_i h
-    obtain ⟨rfl, hs⟩ := h
-    cases hv
-    have he := okE_size size
-    have he3 : 8 <<< size.toNat = 8 ∨ 8 <<< size.toNat = 16 ∨ 8 <<< size.toNat = 32 := by
-      rcases bv2_cases size with rfl | rfl | rfl | rfl <;> first | exact absurd rfl hs | decide
-    rw [exec_shl q u size rm rn rd s hs]
-    apply cov_zip C rd he q
-    intro i hi _
-    rw [shlRegT_W, rdL_V C rn he hi, rdL_V C rm he hi, getSimdLane_zext (okE_le he),
-      getSimdLane_zext (okE_le he)]
-    exact shl_lane u he3 _ _ (laneN_lt _ (okE_le he) i) (laneN_lt _ (okE_le he) i)
-  · cases hv
-
 
 /-- The integer three-same operations (`vThreeSameAll`; the floating-point ones first,
     `cov_simdThreeSame`, SoundVecFp.lean). -/
@@ -687,7 +667,7 @@ theorem cov_vThreeSameAll (C : Ctx ld ρ σ s p) (q u : Bool) (size : BitVec 2) 
         · rename_i x hx
           cases hv
           exact cov_vHalve C q u size rm opc rn rd hx
-        · exact cov_vShlReg C q u size rm opc rn rd hv
+        · cases hv
   · trivial
 
 theorem bestT_fold (C : Ctx ld ρ σ s p) {op size : Nat} (ho : op < 32) (hs : size < 4) (isMin u : Bool)

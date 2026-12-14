@@ -1,5 +1,4 @@
 import NoCompiler.Rel.Certificate
-import Std.Tactic.BVDecide
 import NoCompiler.Rel.Symbolic.DecSound
 
 /-!
@@ -692,6 +691,30 @@ theorem lo32_bit (ρ : Env) (t : Tm) : ∀ (s : Nat) (m p : Tm), lo32 t = some (
     unfold lo32 at h
     split at h <;> first | exact (h1 _ _ rfl).elim | exact (h2 _ _ rfl).elim | exact (h3 _ _ rfl).elim | exact (h4 _ _ rfl).elim | exact (h5 _ _ rfl).elim | exact (h6 _ _ rfl).elim | exact (h7 _ _ _ _ rfl).elim | cases h
 
+/-- `sext_lane` for the word itself shifted. -/
+theorem sext_lane' (L : Word) (s : Nat) (hs : s = 0 ∨ s = 8 ∨ s = 16 ∨ s = 24) :
+    (((L <<< s).setWidth 32 + (0 : Word).setWidth 32).signExtend 64).sshiftRight 24 =
+      (byte L (3 - s / 8)).signExtend 64 := by
+  have z : (L <<< s).setWidth 32 + (0 : Word).setWidth 32 = (L <<< s).setWidth 32 := by
+    apply BitVec.eq_of_toNat_eq; simp
+  rw [z]
+  apply BitVec.eq_of_getLsbD_eq
+  intro j hj
+  simp only [byte, BitVec.getLsbD_sshiftRight, BitVec.getLsbD_signExtend, BitVec.getLsbD_setWidth,
+    BitVec.getLsbD_shiftLeft, BitVec.getLsbD_ushiftRight, BitVec.msb_eq_getLsbD_last]
+  have hs' : s ≤ 24 ∧ s % 8 = 0 := by omega
+  have e : 8 * (3 - s / 8) = 24 - s := by omega
+  rw [e]
+  rcases (show j < 8 ∨ (8 ≤ j ∧ j < 40) ∨ 40 ≤ j by omega) with h | h | h
+  · have : 24 + j < 32 := by omega
+    simp [h, this, hj, show ¬ 64 ≤ j by omega, show 24 + j < 64 by omega, show ¬ (24 + j < s) by omega]
+    congr 1; omega
+  · simp [show ¬ j < 8 by omega, hj, show ¬ 64 ≤ j by omega, show 24 + j < 64 by omega, show ¬ (24 + j < 32) by omega,
+      show ¬ (31 < s) by omega]
+    congr 1; omega
+  · simp [show ¬ j < 8 by omega, hj, show ¬ 64 ≤ j by omega, show ¬ (24 + j < 64) by omega, show ¬ (31 < s) by omega]
+    congr 1; omega
+
 /-- A word's byte `3 - s/8`, sign-extended, from the word shifted up by `s` into 32 bits. -/
 theorem sext_lane (x L : Word) (s : Nat) (hs : s = 0 ∨ s = 8 ∨ s = 16 ∨ s = 24)
     (hx : ∀ i < 32, x.getLsbD i = (decide (s ≤ i) && L.getLsbD (i - s))) :
@@ -702,9 +725,8 @@ theorem sext_lane (x L : Word) (s : Nat) (hs : s = 0 ∨ s = 8 ∨ s = 16 ∨ s 
     have h64 : i < 64 := by omega
     rw [BitVec.getLsbD_setWidth, BitVec.getLsbD_setWidth, BitVec.getLsbD_shiftLeft, hx i hi]
     cases h : decide (s ≤ i) <;> simp_all
-  simp only [evalSh, evalRW, w32, e, byte]
-  rcases hs with rfl | rfl | rfl | rfl <;> simp only [Nat.reduceDiv, Nat.reduceSub, Nat.reduceMul] <;>
-    bv_decide
+  simp only [evalSh, evalRW, w32, e]
+  exact sext_lane' L s hs
 
 /-- `lb` reads byte `k` of the word `lwu` reads. -/
 theorem lb_byte (M : Mem) (P : Word) {k : Nat} (hk : k < 4) :
@@ -813,7 +835,7 @@ theorem pathLits_sound {ρ : Env} {P : Path} (hP : P.Holds ρ) :
           simp only [LinW.eval, LinW.evalT] at this
           show t.W ρ = -c
           generalize Tm.W ρ t = x at this ⊢
-          bv_decide
+          bv_omega
         · cases hf
       · cases hf
     · cases hf

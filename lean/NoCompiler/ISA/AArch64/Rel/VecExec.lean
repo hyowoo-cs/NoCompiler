@@ -443,28 +443,7 @@ def vHalve (σ : Side) (q u : Bool) (size : BitVec 2) (rm : VReg) (opc : BitVec 
       halveT e (decide (opc = 0b00010#5)) (rdL σ rn.toNat e i) (rdL σ rm.toNat e i)))
   else none
 
-/-- A lane of `ushl`/`sshl` (`u`: logical): `a` shifted by the signed low byte of `b`, left when it
-    is not negative, else right; past the lane width zero (or the sign, `sshl`). -/
-def shlRegT (u : Bool) (e : Nat) (a b : Tm) : Tm :=
-  let mask := Tm.lit (BitVec.ofNat 64 (2 ^ e - 1))
-  let b8 := Tm.rop .and b (.lit 0xff)
-  let n := Tm.rop .and (.rop .sub (.lit 0) b) (.lit 0xff)
-  let L := Tm.ite (.br .bltu b8 (.lit (BitVec.ofNat 64 e))) (.rop .and (.rop .sll a b8) mask) (.lit 0)
-  let R := if u then Tm.ite (.br .bltu n (.lit (BitVec.ofNat 64 e))) (.rop .srl a n) (.lit 0)
-    else Tm.rop .and (.rop .sra (.sh .srai (.sh .slli a (64 - e)) (64 - e))
-      (.ite (.br .bltu n (.lit 64)) n (.lit 63))) mask
-  .ite (.br .bne (.rop .and b (.lit 0x80)) (.lit 0)) R L
-
-/-- Three-same `ushl`/`sshl` (`u` `01000`) by a register, 8-, 16- or 32-bit lanes. -/
-def vShlReg (σ : Side) (q u : Bool) (size : BitVec 2) (rm : VReg) (opc : BitVec 5) (rn rd : VReg) :
-    Option Side :=
-  if opc = 0b01000#5 ∧ size ≠ 3#2 then
-    let e := 8 <<< size.toNat
-    some (wrV σ rd.toNat e (lowQ q e fun i => shlRegT u e (rdL σ rn.toNat e i) (rdL σ rm.toNat e i)))
-  else none
-
-/-- Three-same: `vThreeSame`, else the saturating and min/max lanes, else the halving adds, else
-    the shifts by a register. -/
+/-- Three-same: `vThreeSame`, else the saturating and min/max lanes, else the halving adds. -/
 def vThreeSameAll (σ : Side) (q u : Bool) (size : BitVec 2) (rm : VReg) (opc : BitVec 5)
     (rn rd : VReg) : Option Side :=
   match vThreeSame σ q u size rm opc rn rd with
@@ -475,7 +454,7 @@ def vThreeSameAll (σ : Side) (q u : Bool) (size : BitVec 2) (rm : VReg) (opc : 
     | none =>
       match vHalve σ q u size rm opc rn rd with
       | some σ' => some σ'
-      | none => vShlReg σ q u size rm opc rn rd
+      | none => none
 
 /-- The best lane of `L k`, …, `L (n - 1)` from `acc`, one `vlaneT op` step per lane. -/
 def bestT (op size : Nat) (L : Nat → Tm) (acc : Tm) (k n : Nat) : Tm :=

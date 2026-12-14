@@ -8,6 +8,7 @@ library rows).
 | Library | Genre | Function | Arch | Gain | Edit distance | Precondition | Hand-written Lean (lines) | Theorem |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | TFLM person detection | ML inference | `MultiplyByQuantizedMultiplier` | RV64GC | 2.3 % (whole program) ᵠ | 34 | x, m are int32 and s ∈ [−31, 31] | 226 (12 goals) + 598 (composition) | [whole program](person/README.md) |
+| CMSIS-NN v8.0.0 | ML inference | `arm_q7_to_q15_with_offset` | Cortex-M7 (Thumb-2 DSP) | 11.1 % ᵐ | 12 | none | 182 (7 goals) | [function, in place](cmsis-nn/cortex-m/README.md) |
 | AprilTag 3.4.5 | computer vision | `do_minmax_task` | AArch64 NEON | 53.8 % | 86 | none | 0 | [function, in place](apriltag/README.md) |
 | OctoMap 2.0.1 | robotics | `ColorOcTreeNode::getAverageChildColor` | AArch64 | 52.5 % | 59 | none | 48 (1 lemma) | [function, in place](octomap/README.md) |
 | Nav2 costmap_2d (Jazzy) | robotics | `CostmapLayer::updateWithMax` ˡ | AArch64 | 16.9 % | 8 | the rows do not overlap | 0 | [function, in place](nav2/README.md) |
@@ -29,7 +30,7 @@ How to read it:
 
 - **Gain**: the reduction in llvm-mca's cycle estimate for Cortex-A78AE on the hot loop or call (each
   README says which, with the numbers), unless marked: ᵠ instructions executed under qemu, ⁿ llvm-mca for
-  Neoverse V2. "bound" is llvm-mca's resource bound, when the estimate itself does not move.
+  Neoverse V2, ᵐ llvm-mca for Cortex-M7 (per 4 bytes). "bound" is llvm-mca's resource bound, when the estimate itself does not move.
 - **Edit distance**: how many instructions were inserted, deleted or replaced (Levenshtein distance over the
   instruction sequences, original disassembled from the released binary, branch targets ignored). ˡ only
   the function's inner loop was replaced; ʳ only decEq's constructor test was replaced (the proof still
@@ -46,7 +47,8 @@ How to read it:
     bytes. So a program that loads the patched library computes what it computed before.
   - *whole program*: the same, stated for the program itself: every run of the original executable,
     from start to exit under Linux, is matched by a run of the patched one with the same results.
-  Every theorem also assumes the files' code is loaded at its link-time addresses.
+  Every theorem also assumes the files' code is loaded at its link-time addresses; q7_to_q15's also
+  that a store through a base other than sp misses its 20-byte stack frame.
 
 Not proved yet (candidates and the reason, in each README): OctoMap `isNodeCollapsible`,
 `getMaxChildLogOdds`, `computeRayKeys`; AprilTag's `uminv`/`umaxv` variant; Nav2 `updateWithMax` NEON;

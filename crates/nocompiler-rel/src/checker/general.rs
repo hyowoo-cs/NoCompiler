@@ -821,7 +821,17 @@ pub(crate) fn general(
             } else {
                 "  let X := X0\n"
             }
-            + "  let ok := chk X"
+            + if o.kernel {
+                "  let ok := chk X"
+            } else {
+                // one timed traversal (`Obs.checkStatsZ`: `checkWith`'s, the logged decider with
+                // the goals proved by hand), its numbers and first failure printed
+                "  let S ← NoCompiler.Rel.Gen.Obs.Stats.new
+  let t0 ← IO.monoNanosNow
+  let (segs, why0) ← NoCompiler.Rel.Gen.Obs.checkStatsZ NoCompiler.ISA.RV64.Rel.Lowered.isa (NoCompiler.Rel.Gen.Obs.statDec S (logDec log (decH hand (NoCompiler.Rel.Gen.Obs.statRef S (refutesT X.table X.search))))) S [] codeL DL eL codeR DR eR X Cut.uniFacts
+  NoCompiler.Rel.Gen.Obs.report S segs why0 ((← IO.monoNanosNow) - t0)
+  let ok := why0.isNone"
+            }
     } else if let Some(c) = if o.infer != "lean" && !typed && ez == 0 {
         ported_search(o, l, r, outs, zone, res)
     } else {
@@ -937,6 +947,7 @@ pub(crate) fn general(
     // Stage 1, again while a rejection leaves a new goal and `--goal-rounds` allows (the goal
     // assumed)
     let goal_secs = o.goal_secs.unwrap_or(60);
+    let observed = given.is_some() && !o.kernel;
     let watch = if goal_secs == 0 {
         String::new()
     } else {
@@ -947,7 +958,7 @@ pub(crate) fn general(
     let mut round = 0u32;
     let (lr, ok) = loop {
         let stage1 = format!(
-        "{}
+        "import NoCompiler.Rel.Checker.Gen.Observe\n{}
 #eval do
   let log ← NoCompiler.ISA.RV64.Rel.GoalLog.new
   let stop ← IO.mkRef false
@@ -960,13 +971,13 @@ pub(crate) fn general(
     if let some e ← log.last.get then IO.println s!\"REL goal {{litsLean e}}\"
   {}
   {}
-  if !X.cuts.isEmpty || ((loopCands codeL DL).isEmpty && (loopCands codeR DR).isEmpty) then
+  if {paths} && (!X.cuts.isEmpty || ((loopCands codeL DL).isEmpty && (loopCands codeR DR).isEmpty)) then
     IO.println s!\"REL paths {{pathCount X codeL DL eL codeR DR eR}}\"
   IO.println s!\"REL unis {{(X.cuts.map fun (C : Cut) => C.uniL.length + C.uniR.length).foldl (· + ·) 0}}\"
   IO.println s!\"REL cert {{X.toLean}}\"
   IO.println \"REL end\"
   -- (without cuts a loop cannot be explored: no reasons then)
-  if !ok && (!X.cuts.isEmpty || ((loopCands codeL DL).isEmpty && (loopCands codeR DR).isEmpty)) then
+  if !ok && {explain} && (!X.cuts.isEmpty || ((loopCands codeL DL).isEmpty && (loopCands codeR DR).isEmpty)) then
     for l in explain codeL DL eL codeR DR eR X do IO.println s!\"REL why {{l}}\"
 ",
         g.head,
@@ -977,6 +988,11 @@ pub(crate) fn general(
         },
         if typed { "IO.println s!\"REL weaker {sigWeaker sigL sigR}\"" } else { "pure ()" },
         if typed { "IO.println s!\"REL uniok {X.uniOkWith fnL fnR}\"" } else { "pure ()" },
+        // observed (a given certificate in native mode): the first failure is data and the
+        // segments count the paths; `explain` and `pathCount` re-explore (on request:
+        // `REL_EXPLAIN_FULL=1`)
+        explain = !observed || std::env::var_os("REL_EXPLAIN_FULL").is_some(),
+        paths = !observed,
     );
         let f1 = tmp.join("Stage1.lean");
         write(&f1, &stage1)?;
@@ -1172,12 +1188,18 @@ pub(crate) fn general(
         json!(rel_line(&lr.out, "blocks").is_some_and(|b| b.trim() == "true")),
     );
     res.insert("nodes".into(), json!(cert.matches("pcL :=").count()));
-    let why: Vec<String> = lr
+    let mut why: Vec<String> = lr
         .out
         .lines()
         .filter_map(|x| x.strip_prefix("REL why "))
         .map(|w| crate::certificate::explain_text(crate::certificate::Target::Riscv64, w))
         .collect();
+    crate::equivalence::observe::stage1(
+        &lr.out,
+        res,
+        &mut why,
+        crate::certificate::Target::Riscv64,
+    );
     res.insert("why".into(), json!(why));
     let cert_lean = tmp.join("cert.lean");
     write(&cert_lean, &format!("{cert}\n"))?;

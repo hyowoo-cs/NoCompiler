@@ -71,9 +71,9 @@ def checkCutR (C : Cut) (cr : List (Nat × Tm)) (σL σR : Side) (P : Path) : Op
   allR C.xregsR (fun q => xregOk q && I.xget σR.regs q.1 &&
       eqUnder dec 4 P (substUsing θ μ q.2) (σR.regs q.1))
     (fun q => { what := s!"right slot {q.1}", terms := [substUsing θ μ q.2, σR.regs q.1] }) <|>
-  need (memEq I (eqUnder dec 4 P) none (substUsing θ μ C.memL) σL.mem)
+  need (memEq I (eqP dec P) none (substUsing θ μ C.memL) σL.mem)
     (fun _ => { what := "left memory", terms := [substUsing θ μ C.memL, σL.mem] }) <|>
-  need (memEq I (eqUnder dec 4 P) none (substUsing θ μ C.memR) σR.mem)
+  need (memEq I (eqP dec P) none (substUsing θ μ C.memR) σR.mem)
     (fun _ => { what := "right memory", terms := [substUsing θ μ C.memR, σR.mem] }) <|>
   allR C.facts (fun f => dec P (norm (simpP dec P (substUsing θ μ f))) == some true)
     (fun f => { what := "cut fact", terms := [substUsing θ μ f] })

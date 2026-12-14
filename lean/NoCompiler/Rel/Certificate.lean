@@ -103,6 +103,27 @@ structure Cert where
       compared like two returns (results, kept registers, memory outside the zone). The checker
       rejects an exit inside either region. -/
   exits : List Word := []
+  /-- Callee entries called on both sides, unchanged (Gen/SameCall.lean): a path ends at one, two
+      ends at the same one with equal registers (but the return address) and memory continue
+      after the two calls. Only the same-callee checker (`checkWithC`) reads it. -/
+  same : List Word := []
+  /-- Named call sites `(return address, K)`: a call of a `same` callee returning there keeps the
+      callee-saved registers and the caller's frame `[sp, sp + K)` (a hypothesis of the theorem,
+      `SameCalls.frame`). -/
+  frames : List (Word × Nat) := []
+  /-- Entries of the function itself (its own PLT stub, Gen/SameCall.lean): a call there is one
+      step whose results the theorem relates by induction on the nesting depth (`zone` 0, no
+      `pre`; ISA/AArch64/Rel/SelfCall.lean). -/
+  self : List Word := []
+  /-- Callee ABI facts `(entry, reads, results)` for `same` entries: a call of the entry reads
+      only the registers `reads` (with sp and the memory) and leaves the registers `results` (and
+      the memory) a function of those; a hypothesis of the theorem (`CallT.det`). An entry not
+      listed reads and determines every register (but the return address). -/
+  abi : List (Word × List Reg × List Reg) := []
+  /-- The registers the function itself reads at its entry, besides sp and the callee-saved
+      ones (`Gen.selfIn`; empty: all): the theorem relates two runs from entries that agree on
+      those, and a self call needs only those equal. -/
+  selfReads : List Reg := []
   deriving Repr
 
 def entrySide (e : Word) : Side := ⟨some e, fun r => .var r, .mvar 0⟩
@@ -316,6 +337,37 @@ def disjP (dec : Path → Tm → Option Bool) (P : Path) (a : Tm) (ow : Nat) (b 
     -- branch per combination of the cases, and its refutation is what the kernel checks)
     (provesCases dec 3 P (disjLits a b ow w) || dec P (norm (disjT a b ow w)) == some true)
 
+/-- `[a, a + w)` and `[b, b + l)` do not wrap and are disjoint, as a condition (the shape of a
+    private frame's fact, `Gen.disjT`). -/
+def sepT (a : Tm) (w : Nat) (b : Tm) (l : Nat) : Tm :=
+  let aw := Tm.rop .add a (.lit (BitVec.ofNat 64 w))
+  let bl := Tm.rop .add b (.lit (BitVec.ofNat 64 l))
+  .ite (.bnot (.br .bltu aw a))
+    (.ite (.bnot (.br .bltu bl b)) (.ite (.bnot (.br .bltu b aw)) (.blit true) (.bnot (.br .bltu a bl)))
+      (.blit false)) (.blit false)
+
+/-- The parts of a `sepT` condition. -/
+def sepOf : Tm → Option (Tm × Nat × Tm × Nat)
+  | .ite (.bnot (.br .bltu (.rop .add a (.lit w)) _)) (.ite (.bnot (.br .bltu (.rop .add b (.lit l)) _)) _ _) _ =>
+    some (a, w.toNat, b, l.toNat)
+  | _ => none
+
+/-- `[x, x + n)` lies in `[a, a + W)`, at a constant distance from `a`. -/
+def sepRegion (x : Tm) (n : Nat) (a : Tm) (W : Nat) : Bool :=
+  match ((lin x).sub (lin a)).const? with
+  | some j => decide (j.toNat + n ≤ W)
+  | none => false
+
+/-- A path fact `sepT a W s F` puts the load `[x, x + n)` in one of its two regions and the store
+    `[b, b + w)` in the other (a private frame's slot and a store through a pointer). -/
+def sepCovers (P : Path) (x : Tm) (n : Nat) (b : Tm) (w : Nat) : Bool :=
+  P.any fun q => q.2 &&
+    match sepOf q.1 with
+    | some (a, W, s, F) =>
+      q.1 == sepT a W s F && decide (W < 2 ^ 64) && decide (F < 2 ^ 64) &&
+        (sepRegion x n a W && sepRegion b w s F || sepRegion x n s F && sepRegion b w a W)
+    | none => false
+
 /-- Resolve loads through stores using a constant distance or checked address facts. -/
 def resolveP (dec : Path → Tm → Option Bool) (P : Path) (op : LdOp) : Tm → Tm → Tm
   | .st w m b v, a =>
@@ -326,7 +378,7 @@ def resolveP (dec : Path → Tm → Option Bool) (P : Path) (op : LdOp) : Tm →
       if w ≤ k.toNat ∧ k.toNat + op.width ≤ 2 ^ 64 then resolveP dec P op m a
       else nf (.ld op (.st w m b v) a)
     | none =>
-      if disjP dec P a op.width b w then resolveP dec P op m a
+      if sepCovers P a op.width b w || disjP dec P a op.width b w then resolveP dec P op m a
       else if dec P (norm (.br .beq a b)) == some true then nf (.ld op (.st w m b v) b)
       else nf (.ld op (.st w m b v) a)
   -- a table the path gives (`tableLd`: a jump table's entries, from the precondition)

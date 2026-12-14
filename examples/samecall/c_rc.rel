@@ -1,0 +1,25 @@
+# f(p, n) decrements the count at p n times inside its 32-byte frame (rc_l: sub, rc_r: add -1). The
+# loop head is a cut; after the store through x0 its slots (saved x29, x30, x19) are read back,
+# which needs the private frame (`frame 32`: a store through a base other than sp misses it).
+outs x0
+zone 0
+frame 32
+
+cut L 0x10018 R 0x10018
+  vars a b
+  L x0 = a
+  R x0 = a
+  L x19 = b
+  R x19 = b
+  L sp = sp - 32
+  R sp = sp - 32
+  L x29 = sp - 32
+  R x29 = sp - 32
+  slot L sp - 32 8 = x29
+  slot L sp - 24 8 = x30
+  slot L sp - 16 8 = x19
+  slot R sp - 32 8 = x29
+  slot R sp - 24 8 = x30
+  slot R sp - 16 8 = x19
+  L free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30
+  R free x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x30

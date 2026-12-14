@@ -102,6 +102,9 @@ structure Sym (I : Isa Img DomT) : Prop where
   /-- A slot `Isa.xget` lets a cut bind holds the machine's word `xw`. -/
   xget_sound : ∀ ρ σ s r, Rep M I.ra ρ σ s → I.xget σ.regs r = true → (σ.regs r).W ρ = M.xw s r := by
     intro _ _ _ _ _ h; exact absurd h Bool.false_ne_true
+  /-- The facts `Isa.memFacts` gives about a represented state's memory term hold. -/
+  memFacts_sound : ∀ ρ σ s, Rep M I.ra ρ σ s → (I.memFacts σ.mem).Holds ρ := by
+    intro _ _ _ _ q hq; cases hq
   /-- `Isa.atCut` keeps what a state represents. -/
   atCut_sound : ∀ ρ σ s, Rep M I.ra ρ σ s → Rep M I.ra ρ (I.atCut σ) s := by
     intro _ _ _ h; exact h
@@ -494,10 +497,18 @@ theorem explore_sound {I : Isa Img DomT} (hI : Sym M I) (K : Cfg Img DomT)
             (.step hdm hst hrun')
           obtain ⟨o, ho, hp, v, k, hv, hrunv, hk', pathToEnd⟩ := arrive_sound hk h h1 hP h2
           exact ⟨o, ho, hp, v, k, hv, hrunv, by omega, h4.trans pathToEnd⟩
-        have hcov := hI.sound K.c (K.ldf P) ρ σ s _ pc (fun op m a => hld ρ P op m a hP) hr hpc
+        have hF := hI.memFacts_sound ρ σ s hr
+        have hcov := hI.sound K.c (ldT K (I.memFacts σ.mem) P) ρ σ s _ pc
+          (fun op m a => by
+            unfold ldT
+            split
+            · exact hld ρ _ op m a hP
+            cases ht : tableLdF K.dec P (I.memFacts σ.mem) op m a with
+            | none => exact hld ρ _ op m a hP
+            | some t => exact tableLdF_eval hdec hP hF ht) hr hpc
           hra hu hst
         revert hcov h
-        generalize I.sym K.c (K.ldf P) pc σ = R
+        generalize I.sym K.c (ldT K (I.memFacts σ.mem) P) pc σ = R
         intro h hcov
         cases R with
         | stuck => cases h
@@ -787,6 +798,17 @@ theorem pin_none {C : Cut} {cr : List (Nat × Tm)} {σL σR : Side} {i : Nat} (h
     pin C cr σL σR i = none := by
   unfold pin; simp [hi]
 
+theorem rdP_W {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {P : Path} {ρ : Env}
+    (hP : P.Holds ρ) : ∀ t, (rdP dec P t).W ρ = t.W ρ
+  | .ld op m a => by unfold rdP Tm.W; rw [resolveP_eval hdec hP]
+  | .var _ | .hv .. | .lit _ | .rop .. | .rwop .. | .uop .. | .sh .. | .shw .. | .st ..
+  | .b2w _ | .blit _ | .br .. | .bnot _ | .mvar _ | .ite .. | .uf .. => rfl
+
+theorem eqP_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {P : Path} {ρ : Env}
+    (hP : P.Holds ρ) (a b : Tm) (h : eqP dec P a b = true) : a.W ρ = b.W ρ := by
+  rw [← rdP_W hdec hP a, ← rdP_W hdec hP b]
+  exact eqUnder_sound hdec 4 P _ _ h hP
+
 theorem checkCut_sound {I : Isa Img DomT} (hI : Sym M I) {dec : Path → Tm → Option Bool}
     (hdec : DecSound dec) {C : Cut}
     {cr : List (Nat × Tm)} {σL σR : Side} {P : Path} (h : checkCut I dec C cr σL σR P = true)
@@ -799,8 +821,8 @@ theorem checkCut_sound {I : Isa Img DomT} (hI : Sym M I) {dec : Path → Tm → 
   obtain ⟨hxiL, hxiR⟩ := hI.cutOk_sound ρ σL σR uL uR hcutOk hL hR
   have hθ := pin_isW (List.all_eq_true.2 hvars)
   have hsub := fun e => substUsing_eval' ρ hθ (cutMemories_isM hM hMR) e
-  have hmL := memEq_sound I ρ (fun a b h => eqUnder_sound hdec _ _ a b h hP) hmemL
-  have hmR := memEq_sound I ρ (fun a b h => eqUnder_sound hdec _ _ a b h hP) hmemR
+  have hmL := memEq_sound I ρ (eqP_sound hdec hP) hmemL
+  have hmR := memEq_sound I ρ (eqP_sound hdec hP) hmemR
   refine ⟨?_, ?_, hL.2.1, hR.2.1, hxiL, hxiR, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   rotate_right 2
   · intro q hq

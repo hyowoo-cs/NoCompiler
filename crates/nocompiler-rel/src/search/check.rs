@@ -54,6 +54,16 @@ pub(crate) struct Cert {
     pub fuel: usize,
     /// `Cert.exits`: addresses outside both regions where a path ends (compared like a return).
     pub exits: Vec<u64>,
+    /// `Cert.same` / `Cert.self`: callee entries a path ends at, continued after the call
+    /// (Lean `callNext`, Gen/SameCall.lean).
+    pub same: Vec<u64>,
+    pub selfs: Vec<u64>,
+    /// `Cert.frames`: named call sites (return address, frame bytes kept).
+    pub frames: Vec<(u64, u64)>,
+    /// `Cert.abi`: per `same` entry, the registers it reads and the results it determines.
+    pub abi: Vec<(u64, Vec<usize>, Vec<usize>)>,
+    /// `Cert.selfReads`: the function's own entry registers besides sp and x19–x29.
+    pub self_reads: Vec<usize>,
 }
 
 impl Cert {
@@ -65,7 +75,50 @@ impl Cert {
             cuts: vec![],
             fuel: 4096,
             exits: vec![],
+            same: vec![],
+            selfs: vec![],
+            frames: vec![],
+            abi: vec![],
+            self_reads: vec![],
         }
+    }
+
+    /// The registers two calls of `p` must agree on (Lean `callIn`: `abiIn` for a `same` entry,
+    /// `selfIn` for the function itself).
+    fn call_in(&self, keep: &[usize], ra: usize, sp: usize, p: u64, r: usize) -> bool {
+        if self.same.contains(&p) {
+            match self.abi.iter().find(|a| a.0 == p) {
+                None => true,
+                Some((_, rd, _)) => r == sp || rd.contains(&r),
+            }
+        } else {
+            self.self_in(keep, ra, sp, r)
+        }
+    }
+
+    /// Lean `selfIn`.
+    pub fn self_in(&self, keep: &[usize], ra: usize, sp: usize, r: usize) -> bool {
+        self.self_reads.is_empty()
+            || r == ra
+            || r == sp
+            || keep.contains(&r)
+            || self.self_reads.contains(&r)
+    }
+
+    /// The registers two calls of `p` leave equal (Lean `callShared`).
+    fn call_shared(&self, p: u64, r: usize) -> bool {
+        if self.same.contains(&p) {
+            match self.abi.iter().find(|a| a.0 == p) {
+                None => true,
+                Some((_, _, rs)) => rs.contains(&r),
+            }
+        } else {
+            self.outs.contains(&r)
+        }
+    }
+
+    fn is_callee(&self, p: u64) -> bool {
+        self.same.contains(&p) || self.selfs.contains(&p)
     }
 
     /// `Cert.toLean` (no table: Lean builds it for the kernel).
@@ -206,7 +259,7 @@ pub(crate) fn resolve_p(dec: &Dec, p: &[(P, bool)], op: LdOp, m: &P, a: &P) -> P
                 }
             }
             None => {
-                if disj_p(dec, p, a, op.width(), b, *w) {
+                if sep_covers(p, a, op.width(), b, *w) || disj_p(dec, p, a, op.width(), b, *w) {
                     resolve_p(dec, p, op, m2, a)
                 } else if dec.dec(p, &br(BrOp::Beq, a, b)) == Some(true) {
                     nf(&ld(op, m, b))
@@ -219,6 +272,56 @@ pub(crate) fn resolve_p(dec: &Dec, p: &[(P, bool)], op: LdOp, m: &P, a: &P) -> P
         // a table the path gives (`tableLd`)
         super::jump::table_ld(dec, p, op, m, a).unwrap_or_else(|| nf(&ld(op, m, a)))
     }
+}
+
+/// `rdP`: a word's top load read again under the path.
+fn rd_p(dec: &Dec, p: &[(P, bool)], t: &P) -> P {
+    match &**t {
+        Tm::Ld(op, m, a) => resolve_p(dec, p, *op, m, a),
+        _ => t.clone(),
+    }
+}
+
+/// `sepOf`: the parts `(a, w, s, f)` of a private frame's fact (Lean `sepT`, `Gen.disjT`).
+fn sep_of(t: &P) -> Option<(P, u64, P, u64)> {
+    let Tm::Ite(c1, t1, _) = &**t else {
+        return None;
+    };
+    let Tm::Ite(c2, _, _) = &**t1 else {
+        return None;
+    };
+    let part = |c: &P| -> Option<(P, u64)> {
+        let Tm::Bnot(x) = &**c else { return None };
+        let Tm::Br(BrOp::Bltu, l, _) = &**x else {
+            return None;
+        };
+        let Tm::Rop(ROp::Add, a, k) = &**l else {
+            return None;
+        };
+        Some((a.clone(), k.as_lit()?))
+    };
+    let (a, w) = part(c1)?;
+    let (s, f) = part(c2)?;
+    Some((a, w, s, f))
+}
+
+/// `sepRegion`: `[x, x + n)` in `[a, a + w)` at a constant distance from `a`.
+fn sep_region(x: &P, n: u64, a: &P, w: u64) -> bool {
+    lin(x)
+        .sub(&lin(a))
+        .constant()
+        .is_some_and(|j| (j as u128) + (n as u128) <= w as u128)
+}
+
+/// `sepCovers`: a path fact of the private frame's shape puts the load `[x, x + n)` in one of its
+/// regions and the store `[b, b + w)` in the other.
+fn sep_covers(p: &[(P, bool)], x: &P, n: u64, b: &P, w: u64) -> bool {
+    p.iter().any(|q| {
+        q.1 && sep_of(&q.0).is_some_and(|(a, aw, s, f)| {
+            sep_region(x, n, &a, aw) && sep_region(b, w, &s, f)
+                || sep_region(x, n, &s, f) && sep_region(b, w, &a, aw)
+        })
+    })
 }
 
 /// `andP`.
@@ -398,7 +501,20 @@ pub(crate) struct Cfg<'a> {
     pub isa: &'a dyn Isa,
     pub cuts: Vec<(u64, usize)>,
     pub exits: Vec<u64>,
+    /// the read-only facts (Lean `Isa.memFacts`, self calls' `roFacts`): stated about the
+    /// current memory, for table reads (`ldT`)
+    pub ro: Vec<P>,
 }
+
+/// Whether the certificate's read-only `pre` facts hold in every state (self calls: Lean
+/// `isaS`'s `memFacts`).
+/// How many calls in a row a segment continues after (Lean `callDepth`).
+const CALL_DEPTH: usize = 16;
+
+/// The next block of fresh variables after a call (far above the slots' and cuts' variables).
+static FRESH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1 << 40);
+
+pub(crate) static RO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// The most path ends one exploration may return.
 const PATH_CAP: usize = 4096;
@@ -435,7 +551,16 @@ pub(crate) fn explore(
             trace(|| format!("explore: {pc:#x} outside the code"));
             return None;
         }
-        let ldf = |op: LdOp, m: &P, a: &P| resolve_p(dec, &p, op, m, a);
+        // `ldT`: a table the read-only facts give on the load's own memory term, else `ldf`
+        let fs = super::jump::ro_facts(&k.ro, &s.mem);
+        let ldf = |op: LdOp, m: &P, a: &P| {
+            if !fs.is_empty()
+                && let Some(t) = super::jump::table_ld_f(dec, &p, &fs, op, m, a)
+            {
+                return t;
+            }
+            resolve_p(dec, &p, op, m, a)
+        };
         // `arrive`: stop at a return or the visit of a cut point that ends the segment
         let arrive = |cnt: &Vec<(u64, usize)>, s: &Side| -> Option<Vec<(u64, usize)>> {
             let q = s.pc?;
@@ -458,7 +583,22 @@ pub(crate) fn explore(
         };
         match k.isa.sym(pc, &s, &ldf, &|a| k.exits.contains(&a)) {
             Res::Stuck => {
-                trace(|| format!("explore: stuck at {pc:#x} (x30 {:?})", s.get(30)));
+                if std::env::var("REL_SEARCH_TRACE").as_deref() == Ok("2") {
+                    for (c, b) in &p {
+                        eprintln!("  path {b}: {}", tm_lean(c));
+                    }
+                }
+                trace(|| {
+                    let regs: Vec<String> = [0usize, 1, 29, 30, 31]
+                        .into_iter()
+                        .map(|r| format!("x{r} = {:?}", s.regs.get(r)))
+                        .collect();
+                    format!(
+                        "explore: stuck at {pc:#x}; {}; mem {:?}",
+                        regs.join("; "),
+                        s.mem
+                    )
+                });
                 return None;
             }
             Res::Dead => return Some(vec![]),
@@ -558,7 +698,12 @@ pub(crate) fn cfg_l<'a>(isa: &'a dyn Isa, x: &Cert) -> Cfg<'a> {
     Cfg {
         isa,
         cuts: x.cuts.iter().map(|c| (c.pc_l, c.k_l)).collect(),
-        exits: x.exits.clone(),
+        exits: [&x.exits[..], &x.same[..], &x.selfs[..]].concat(),
+        ro: if RO.load(std::sync::atomic::Ordering::Relaxed) {
+            x.pre.clone()
+        } else {
+            vec![]
+        },
     }
 }
 
@@ -566,7 +711,12 @@ pub(crate) fn cfg_r<'a>(isa: &'a dyn Isa, x: &Cert) -> Cfg<'a> {
     Cfg {
         isa,
         cuts: x.cuts.iter().map(|c| (c.pc_r, c.k_r)).collect(),
-        exits: x.exits.clone(),
+        exits: [&x.exits[..], &x.same[..], &x.selfs[..]].concat(),
+        ro: if RO.load(std::sync::atomic::Ordering::Relaxed) {
+            x.pre.clone()
+        } else {
+            vec![]
+        },
     }
 }
 
@@ -605,12 +755,16 @@ impl Pair<'_> {
     /// The starts of the segments: the entry, then each cut.
     pub fn starts(&self, x: &Cert) -> Vec<(Side, Side, Path, usize)> {
         let (nl, nr) = (self.l.nslots(), self.r.nslots());
-        let mut v = vec![(
-            entry_side(nl, self.el),
-            entry_side(nr, self.er),
-            facts_path(&x.pre),
-            usize::MAX,
-        )];
+        // the right entry's registers the function need not read get their own variables
+        // (Lean `rightS (selfIn X keep sp)`)
+        let mut er = entry_side(nr, self.er);
+        let keep = self.l.keep();
+        for (r, t) in er.regs.iter_mut().enumerate().take(32) {
+            if !x.self_in(&keep, self.l.ra(), self.l.sp(), r) {
+                *t = var((1 << 39) + r as u64);
+            }
+        }
+        let mut v = vec![(entry_side(nl, self.el), er, facts_path(&x.pre), usize::MAX)];
         for (i, c) in x.cuts.iter().enumerate() {
             v.push((
                 cut_side(nl, false, Some(c.pc_l), &c.regs_l, &c.slots_l, c.mem),
@@ -768,12 +922,26 @@ pub(crate) fn check_cut(
     let mu = |j: u64| memories(c, sl, sr, j);
     let su = |t: &P| subst(&thf, &mu, t);
     let eq = |a: &P, b: &P| eq_under(dec, 4, p, a, b);
+    // the memories' words read again under the path (Lean `eqP`, `rdP`)
+    let eq_p = |a: &P, b: &P| eq_under(dec, 4, p, &rd_p(dec, p, a), &rd_p(dec, p, b));
     c.vars.iter().all(|v| th.get(v).is_some_and(is_wt))
         && matches!(&*cut_base(c, sl, sr), Tm::Mvar(_) | Tm::St(..))
         && c.regs_l.iter().all(|q| eq(&su(&q.1), &sl.get(q.0)))
         && c.regs_r.iter().all(|q| eq(&su(&q.1), &sr.get(q.0)))
-        && mem_eq(isa_l, &eq, None, &su(&cut_mem(&c.slots_l, c.mem)), &sl.mem)
-        && mem_eq(isa_r, &eq, None, &su(&cut_mem(&c.slots_r, c.mem)), &sr.mem)
+        && mem_eq(
+            isa_l,
+            &eq_p,
+            None,
+            &su(&cut_mem(&c.slots_l, c.mem)),
+            &sl.mem,
+        )
+        && mem_eq(
+            isa_r,
+            &eq_p,
+            None,
+            &su(&cut_mem(&c.slots_r, c.mem)),
+            &sr.mem,
+        )
         && c.facts
             .iter()
             .all(|f| dec.dec(p, &norm(&simp_p(dec, p, &su(f)))) == Some(true))
@@ -854,6 +1022,84 @@ pub(crate) fn cut_why(
 impl Pair<'_> {
     /// `checkPair` with the default checks (results, kept registers, memory outside the zone).
     pub fn check_pair(&self, dec: &Dec, x: &Cert, sl: &Side, sr: &Side, p: &Path) -> bool {
+        self.check_pair_d(dec, x, sl, sr, p, CALL_DEPTH)
+    }
+
+    /// Lean `callNext`: two ends at the same listed callee entry, agreeing on the registers it
+    /// reads and on the memory, with literal return addresses: the two sides after the calls; or
+    /// why not.
+    pub fn call_next(
+        &self,
+        dec: &Dec,
+        x: &Cert,
+        sl: &Side,
+        sr: &Side,
+        p: &Path,
+    ) -> Result<(Side, Side), String> {
+        let (Some(a), Some(b)) = (sl.pc, sr.pc) else {
+            return Err("not a call".into());
+        };
+        let (ra, sp, keep) = (self.l.ra(), self.l.sp(), self.l.keep());
+        let (Tm::Lit(rl), Tm::Lit(rr)) = (&*sl.get(ra), &*sr.get(ra)) else {
+            return Err("return addresses not literals".into());
+        };
+        if a != b || !x.is_callee(a) {
+            return Err("not the same listed callee".into());
+        }
+        let eq = |u: &P, v: &P| eq_under(dec, 4, p, u, v);
+        let bad: Vec<usize> = (0..32)
+            .filter(|&r| r != ra && x.call_in(&keep, ra, sp, a, r) && !eq(&sl.get(r), &sr.get(r)))
+            .collect();
+        let mem = mem_eq(self.l, &eq, None, &sl.mem, &sr.mem);
+        if !bad.is_empty() || !mem {
+            return Err(format!(
+                "call of {a:#x}: differing registers {bad:?}; memory equal: {mem}"
+            ));
+        }
+        // fresh variables above every variable of the two sides and the path
+        let base = FRESH.fetch_add(1 << 12, std::sync::atomic::Ordering::Relaxed);
+        let after = |s: &Side, own: u64, ret: u64| -> Side {
+            let k = x.frames.iter().find(|f| f.0 == ret).map(|f| f.1);
+            let n = s.regs.len();
+            let regs: Vec<P> = (0..n)
+                .map(|r| {
+                    if r < 32 && k.is_some() && keep.contains(&r) {
+                        s.get(r)
+                    } else if r < 32 && r != ra && x.call_shared(a, r) {
+                        var(base + 2 * r as u64)
+                    } else {
+                        var(base + 2 * r as u64 + own)
+                    }
+                })
+                .collect();
+            // the caller's frame words, read under the path, over the unknown memory (Lean
+            // `frameMem` with `resolveP`)
+            let spv = s.get(sp);
+            let mut m = mvar(base);
+            for i in 0..k.unwrap_or(0) / 8 {
+                let at = rop(ROp::Add, &spv, &lit(8 * i));
+                m = st(8, &m, &at, &resolve_p(dec, p, LdOp::Ld, &s.mem, &at));
+            }
+            Side {
+                pc: Some(ret),
+                regs,
+                tags: vec![None; n],
+                mem: m,
+            }
+        };
+        Ok((after(sl, 0, *rl), after(sr, 1, *rr)))
+    }
+
+    fn check_pair_d(&self, dec: &Dec, x: &Cert, sl: &Side, sr: &Side, p: &Path, d: usize) -> bool {
+        if d > 0
+            && let Ok((a, b)) = self.call_next(dec, x, sl, sr, p)
+            && let Some(es) = self.seg_ends(dec, x, &a, &b, p, true, true)
+            && es
+                .iter()
+                .all(|(u, v, q)| self.check_pair_d(dec, x, u, v, q, d - 1))
+        {
+            return true;
+        }
         let final_ = || {
             let eq = |a: &P, b: &P| eq_under(dec, 4, p, a, b);
             x.outs
@@ -867,7 +1113,7 @@ impl Pair<'_> {
             (Some(a), Some(b)) => match x.cuts.iter().find(|c| c.pc_l == a && c.pc_r == b) {
                 Some(c) => check_cut(self.l, self.r, dec, c, sl, sr, p),
                 // two ends at the same exit address: compared like two returns
-                None => a == b && x.exits.contains(&a) && final_(),
+                None => a == b && x.exits.contains(&a) && !x.is_callee(a) && final_(),
             },
             _ => false,
         }
@@ -891,6 +1137,38 @@ impl Pair<'_> {
             && x.exits
                 .iter()
                 .all(|&a| !self.l.in_dom(a) && !self.r.in_dom(a))
+    }
+
+    /// Every segment's first failing pair of path ends, in words (`REL_EXPLAIN_ALL`).
+    pub fn explain_all(&self, dec: &Dec, x: &Cert) -> Vec<String> {
+        let mut out = Vec::new();
+        // `REL_EXPLAIN_SEG=I,J`: only those cuts' segments
+        let only: Option<Vec<usize>> = std::env::var("REL_EXPLAIN_SEG")
+            .ok()
+            .map(|v| v.split(',').filter_map(|t| t.trim().parse().ok()).collect());
+        for (sl, sr, p, i) in self.starts(x) {
+            if let Some(o) = &only
+                && !o.contains(&i)
+            {
+                continue;
+            }
+            let nm = if i == usize::MAX {
+                "entry".to_string()
+            } else {
+                x.cuts
+                    .get(i)
+                    .map_or(format!("cut {i}"), |c| format!("cut {i} {:#x}", c.pc_l))
+            };
+            let t = std::time::Instant::now();
+            let w = self.explain_from(dec, x, &nm, &sl, &sr, &p);
+            eprintln!(
+                "rust seg {nm}: {} ({:.1} s)",
+                w.as_deref().unwrap_or("ok"),
+                t.elapsed().as_secs_f64()
+            );
+            out.extend(w);
+        }
+        out
     }
 
     /// The first failing pair of path ends, in words (for reports).
@@ -932,6 +1210,22 @@ impl Pair<'_> {
             Some(es) => {
                 for (a, b, q) in es {
                     if !self.check_pair(dec, x, &a, &b, &q) {
+                        if let (Some(pa), Some(pb)) = (a.pc, b.pc)
+                            && pa == pb
+                            && x.is_callee(pa)
+                        {
+                            // a call: why it does not continue, or the continuation's failure
+                            match self.call_next(dec, x, &a, &b, &q) {
+                                Err(e) => return Some(format!("{nm}: {e}")),
+                                Ok((u, v)) => {
+                                    let nm2 = format!("{nm} > after call of {pa:#x}");
+                                    if let Some(w) = self.explain_from(dec, x, &nm2, &u, &v, &q) {
+                                        return Some(w);
+                                    }
+                                    continue;
+                                }
+                            }
+                        }
                         let part = match (a.pc, b.pc) {
                             (Some(pa), Some(pb)) => x
                                 .cuts
@@ -970,4 +1264,23 @@ fn wf(c: &Cut) -> bool {
 #[allow(dead_code)]
 fn _unused(c: &P) -> P {
     nf_not(c)
+}
+
+#[cfg(test)]
+mod sep_tests {
+    use super::*;
+
+    /// The private frame's fact with sp written as `sp - 96` covers a slot load at `sp + (-96)`
+    /// past a 4-byte store through a heap pointer.
+    #[test]
+    fn sep_covers_sub_form() {
+        let sp = rop(ROp::Sub, &var(31), &lit(0x60));
+        let a = var(416);
+        let fact = crate::isa::aarch64::search::disj_t(&a, 4, &sp, 0x60);
+        let load = rop(ROp::Add, &var(31), &lit(0u64.wrapping_sub(96)));
+        assert!(sep_of(&fact).is_some(), "shape");
+        assert!(sep_region(&load, 8, &sp, 0x60), "load region");
+        assert!(sep_region(&a, 4, &a, 4), "store region");
+        assert!(sep_covers(&[(fact, true)], &load, 8, &a, 4));
+    }
 }

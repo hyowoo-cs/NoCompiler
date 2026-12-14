@@ -46,6 +46,7 @@ theorem sym_withInvariant {I : Isa Img DomT} (hI : Sym M I) {Inv : M.S → Prop}
   inDom_iff := hI.inDom_iff
   calls_ok h := ⟨(hI.calls_ok h).1, fun ρ regs regs' s hx => ⟨(hI.calls_ok h).2 ρ regs regs' s hx.1, hx.2⟩⟩
   xget_sound := fun ρ σ s r hr hg => hI.xget_sound ρ σ s r (rep_withInvariant.mp hr).1 hg
+  memFacts_sound := fun ρ σ s hr => hI.memFacts_sound ρ σ s (rep_withInvariant.mp hr).1
   atCut_sound := fun ρ σ s hr =>
     rep_withInvariant.mpr ⟨hI.atCut_sound ρ σ s (rep_withInvariant.mp hr).1, (rep_withInvariant.mp hr).2⟩
   cutOk_sound := by

@@ -1,0 +1,3 @@
+outs x0
+same 0x10030
+frame 0x10018 16

@@ -39,6 +39,45 @@ pub(crate) fn stage1(out: &str, res: &mut Map<String, Value>, why: &mut Vec<Stri
     if let Some(s) = line("REL stats ") {
         res.insert("stage1_stats".into(), s);
     }
+    // a self-call certificate's parts (`REL seg I PC OK MS`): each segment's verdict and time, its
+    // decider's numbers (`REL segstats I JSON`) if printed, the failing ones first in `why`
+    let stats: std::collections::HashMap<&str, Value> = out
+        .lines()
+        .filter_map(|l| l.strip_prefix("REL segstats "))
+        .filter_map(|l| {
+            let (i, j) = l.split_once(' ')?;
+            Some((i, serde_json::from_str::<Value>(j.trim()).ok()?))
+        })
+        .collect();
+    let segs: Vec<Value> = out
+        .lines()
+        .filter_map(|l| l.strip_prefix("REL seg "))
+        .filter_map(|l| {
+            let w: Vec<&str> = l.split_whitespace().collect();
+            let pc = w.get(1)?.parse::<u64>().ok();
+            let seg = *w.first()?;
+            Some(json!({
+                "seg": seg,
+                "pc": pc.map(|p| format!("{p:#x}")),
+                "ok": *w.get(2)? == "true",
+                "ms": w.get(3)?.parse::<u64>().ok()?,
+                "decider": stats.get(seg),
+            }))
+        })
+        .collect();
+    if !segs.is_empty() {
+        for g in segs.iter().filter(|g| g["ok"] == json!(false)) {
+            why.insert(
+                0,
+                format!(
+                    "segment {} (cut at {}) rejected",
+                    g["seg"].as_str().unwrap_or("?"),
+                    g["pc"].as_str().unwrap_or("-")
+                ),
+            );
+        }
+        res.insert("stage1_segments".into(), Value::Array(segs));
+    }
     if let Some(f) = line("REL fail ") {
         why.insert(0, fail_text(&f, isa));
         res.insert("first_failure".into(), f);

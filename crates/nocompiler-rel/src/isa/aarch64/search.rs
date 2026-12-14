@@ -8,8 +8,9 @@
 use crate::equivalence::Side as Func;
 use crate::search::ir::{Layout, step};
 use crate::search::{Isa, Res, Side};
+use crate::symbolic::arithmetic::norm::lin;
 use crate::symbolic::term::{BrOp, ROp, ShOp, blit, bnot, br, lit, rop, sh};
-use crate::symbolic::term::{LdOp, P};
+use crate::symbolic::term::{LdOp, P, Tm};
 use nocompiler_arch::{Extend, Flow, Insn, Operand, RegClass, Width};
 use nocompiler_core::{Addr, Arch};
 use nocompiler_ir::lift::aarch64::{
@@ -17,6 +18,7 @@ use nocompiler_ir::lift::aarch64::{
 };
 use nocompiler_ir::op::IrOp;
 use std::collections::BTreeMap;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 struct Ins {
@@ -32,31 +34,36 @@ pub(crate) struct A64 {
     code: BTreeMap<u64, Ins>,
 }
 
-/// The certificate's `frame F` (Lean `checkF F`, `Gen.Isa.framed`), `0` for none: a store
-/// through a base other than sp adds to the path that its bytes miss `[sp, sp + F)`.
+/// The certificate's `frame F` (Lean `checkF F`, `Gen.Isa.framed`), `0` for none: a load or
+/// store through a base other than sp adds to the path that its bytes miss `[sp, sp + F)`.
 pub(crate) static FRAME: AtomicU64 = AtomicU64::new(0);
 
-/// The address and width of a general-purpose `str*` / `stp` through a base other than sp
+/// The address and width of a load or store (`ldr*`/`str*`/`ldp`/`stp`, general or SIMD) through
+/// a base other than sp
 /// (Lean `frameWrT`: `addrT`'s address). `None` also for an index extension the port does not
 /// build (Lean then has a fact the port lacks: the port only decides less).
-fn frame_wr(insn: &Insn, s: &Side) -> Option<(P, u64)> {
+fn frame_acc(insn: &Insn, s: &Side) -> Option<(P, u64)> {
     let ops = insn.operands();
     let Operand::Reg(rt) = ops.first()? else {
         return None;
     };
-    if !matches!(rt.class, RegClass::Gpr | RegClass::Zr) {
-        return None;
-    }
-    let rw = match rt.width {
-        Width::W32 => 4,
-        Width::W64 => 8,
+    // the register's bytes: general (w/x) or SIMD (b/h/s/d/q)
+    let rw = match (rt.class, rt.width) {
+        (RegClass::Gpr | RegClass::Zr, Width::W32) => 4,
+        (RegClass::Gpr | RegClass::Zr, Width::W64) => 8,
+        (RegClass::Vec, w) => w.bytes(),
         _ => return None,
     };
+    let vec = rt.class == RegClass::Vec;
+    // loads and stores (Lean `frameSt`): `ldr`/`str` (and the unscaled, byte, half and
+    // sign-extending forms), `ldp`/`stp`, `ldpsw`
     let (w, mem) = match insn.mnemonic {
-        "strb" | "sturb" => (1, ops.get(1)?),
-        "strh" | "sturh" => (2, ops.get(1)?),
-        "str" | "stur" => (rw, ops.get(1)?),
-        "stp" => (2 * rw, ops.get(2)?),
+        "strb" | "sturb" | "ldrb" | "ldurb" | "ldrsb" | "ldursb" if !vec => (1, ops.get(1)?),
+        "strh" | "sturh" | "ldrh" | "ldurh" | "ldrsh" | "ldursh" if !vec => (2, ops.get(1)?),
+        "ldrsw" | "ldursw" if !vec => (4, ops.get(1)?),
+        "str" | "stur" | "ldr" | "ldur" => (rw, ops.get(1)?),
+        "stp" | "ldp" => (2 * rw, ops.get(2)?),
+        "ldpsw" if !vec => (8, ops.get(2)?),
         _ => return None,
     };
     let Operand::Mem(m) = mem else {
@@ -89,6 +96,28 @@ fn frame_wr(insn: &Insn, s: &Side) -> Option<(P, u64)> {
         }
     };
     Some((ea, w))
+}
+
+/// The memory term without its stores into `[s, s + F)` at a constant distance from `s` (Lean
+/// `Gen.dropFrame`, `inFrameT`).
+fn drop_frame(s: &P, f: u64, m: &P) -> P {
+    match &**m {
+        Tm::St(w, m2, b, v) => {
+            let inner = drop_frame(s, f, m2);
+            let in_frame = lin(b)
+                .sub(&lin(s))
+                .constant()
+                .is_some_and(|k| (k as u128) + (*w as u128) <= f as u128);
+            if in_frame {
+                inner
+            } else if Rc::ptr_eq(&inner, m2) {
+                m.clone()
+            } else {
+                crate::search::st(*w, &inner, b, v)
+            }
+        }
+        _ => m.clone(),
+    }
 }
 
 /// `a ≤ b` unsigned (Lean `Gen.uleT`).
@@ -267,6 +296,35 @@ impl Isa for A64 {
         let Some(ops) = &i.ops else {
             return Res::Stuck;
         };
+        // with `frame F`, the step's own access `[a, a + w)` (Lean `Isa.framed`): its loads skip
+        // the frame's stores (`ldFrame`), and its fact joins the path after the step
+        let f = FRAME.load(Ordering::Relaxed);
+        let acc = i
+            .insn
+            .as_ref()
+            .and_then(|x| frame_acc(x, s))
+            .filter(|_| f != 0);
+        let sp = s.get(31);
+        let ld_frame = |op: LdOp, m: &P, x: &P| -> P {
+            match &acc {
+                Some((a, w))
+                    if lin(x)
+                        .sub(&lin(a))
+                        .constant()
+                        .is_some_and(|j| (j as u128) + (op.width() as u128) <= *w as u128) =>
+                {
+                    // a table read the path gives on the memory as it is stays (`ldFrame`)
+                    let r = ld(op, m, x);
+                    if crate::search::jump::is_tab_ite(&r) {
+                        r
+                    } else {
+                        ld(op, &drop_frame(&sp, f, m), x)
+                    }
+                }
+                _ => ld(op, m, x),
+            }
+        };
+        let ld: &dyn Fn(LdOp, &P, &P) -> P = if acc.is_some() { &ld_frame } else { ld };
         let r = match step(
             &layout(),
             ops,
@@ -287,9 +345,13 @@ impl Isa for A64 {
             },
             r => r,
         };
-        let f = FRAME.load(Ordering::Relaxed);
-        match i.insn.as_ref().and_then(|x| frame_wr(x, s)) {
-            Some((a, w)) if f != 0 => add_fact(&disj_t(&a, w, &s.get(31), f), r),
+        // the fact only for a store (Lean `frameStore`)
+        let store = i
+            .insn
+            .as_ref()
+            .is_some_and(|x| x.mnemonic.starts_with("st"));
+        match acc {
+            Some((a, w)) if store => add_fact(&disj_t(&a, w, &sp, f), r),
             _ => r,
         }
     }

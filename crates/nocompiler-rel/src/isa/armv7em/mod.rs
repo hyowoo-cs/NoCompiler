@@ -113,6 +113,7 @@ fn code_def(name: &str, s: &Side) -> String {
 fn header(l: &Side, r: &Side) -> String {
     format!(
         "import NoCompiler.ISA.Armv7EM.Rel.Infer\n\
+         import NoCompiler.ISA.Armv7EM.Rel.Frame\n\
          import NoCompiler.Tactic\n\
          set_option maxRecDepth 200000\n\
          set_option maxHeartbeats 0\n\
@@ -133,6 +134,7 @@ fn prove_cert(
     l: &Side,
     r: &Side,
     cert: &str,
+    frame: Option<u64>,
     tmp: &Path,
     res: &mut Map<String, Value>,
 ) -> Result<u8, String> {
@@ -141,7 +143,15 @@ fn prove_cert(
     } else {
         "set_option nocompiler.native true\n".to_string()
     };
-    if o.kernel {
+    if let Some(f) = frame {
+        // a private frame (`frame F`, native mode): `checkF`, the theorem `PartialEquivF F`
+        thms += &format!(
+            "@[irreducible] def cert : Cert := {cert}\n\n\
+             theorem rel_ok : ISA.Armv7EM.Rel.checkF prof {f} codeL DL eL codeR DR eR cert = true := by nocompiler_kernel\n\
+             theorem partial_equiv : ISA.Armv7EM.Rel.PartialEquivF prof {f} codeL DL eL codeR DR eR (ISA.Armv7EM.Rel.Pre prof cert)\n    \
+             (ISA.Armv7EM.Rel.obsOf cert) := ISA.Armv7EM.Rel.checkF_sound rel_ok\n"
+        );
+    } else if o.kernel {
         let (main, ents) = crate::equivalence::split_table(cert)?;
         for (k, e) in ents.iter().enumerate() {
             thms += &format!("def ref_{k} : List (Tm × Bool) × List Logic.Cert := {e}\n");
@@ -244,6 +254,9 @@ pub fn general(
             format!(", cuts := X.cuts.map fun (C : Cut) => {{ C with facts := {pre} ++ C.facts }}")
         }
     );
+    // `frame F` in a given certificate: `checkF`, the theorem `PartialEquivF F`, its assumption
+    // listed in the report
+    let mut frame: Option<u64> = None;
     let make = if let Some(cf) = &o.cert {
         let text = std::fs::read_to_string(cf)
             .map_err(|e| format!("{cf}: {e}"))?
@@ -252,15 +265,26 @@ pub fn general(
         let gv = if text.starts_with('{') {
             text
         } else {
-            match crate::certificate::parse_certificate_lean(
-                crate::certificate::Target::Thumb,
+            match crate::certificate::parse_certificate(
                 &text,
+                crate::certificate::Target::Thumb,
                 Some(outs64),
                 Some(zone),
                 Some(&l.labels),
                 Some(&r.labels),
             ) {
-                Ok(c) => c,
+                Ok(c) => {
+                    if c.frame.is_some() && o.kernel {
+                        res.insert("verdict".into(), json!("cert-error"));
+                        res.insert(
+                            "error".into(),
+                            json!("Thumb-2: `frame` needs native mode (not --kernel)"),
+                        );
+                        return Ok(2);
+                    }
+                    frame = c.frame;
+                    c.cert
+                }
                 Err(e) => {
                     res.insert("verdict".into(), json!("cert-error"));
                     res.insert("error".into(), json!(e));
@@ -268,9 +292,21 @@ pub fn general(
                 }
             }
         };
+        if let Some(f) = frame {
+            res.insert(
+                "assumptions".into(),
+                json!([format!(
+                    "frame {f}: a str/strh/strb/strd through a base other than sp misses [sp, sp + {f}) (the function's own frame after its prologue)"
+                )]),
+            );
+        }
+        let chk = match frame {
+            Some(f) => format!("ISA.Armv7EM.Rel.checkF prof {f}"),
+            None => "ISA.Armv7EM.Rel.check prof".into(),
+        };
         format!(
             "let X0 : Cert := {gv}\n  let X0 := ({prepare}) X0\n  \
-             let ok0 := ISA.Armv7EM.Rel.check prof codeL DL eL codeR DR eR X0\n  \
+             let ok0 := {chk} codeL DL eL codeR DR eR X0\n  \
              let X := if ok0 && {k} then ISA.Armv7EM.Rel.withTable prof codeL DL eL codeR DR eR X0 else X0\n  \
              let ok := ok0",
             k = o.kernel
@@ -447,5 +483,5 @@ pub fn general(
         }
         return Ok(if ok { 0 } else { 1 });
     }
-    prove_cert(o, l, r, &cert, tmp, res)
+    prove_cert(o, l, r, &cert, frame, tmp, res)
 }

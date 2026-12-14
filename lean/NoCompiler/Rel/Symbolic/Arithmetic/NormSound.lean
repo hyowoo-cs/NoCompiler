@@ -602,6 +602,38 @@ theorem low32_eval (ρ : Env) (t : Tm) : ((low32 t).eval ρ).setWidth 32 = (t.W 
 theorem strip32_eval (ρ : Env) (l : LinW) : ((strip32 l).eval ρ).setWidth 32 = (l.eval ρ).setWidth 32 :=
   strip32F_of_low ρ 2 (low32F_eval ρ 2) l
 
+/-- A multiple of `2^32` times a word reads only the word's low 32 bits. -/
+theorem mul_hi_low {c x y : Word} (hc : c.toNat % 4294967296 = 0)
+    (h : x.setWidth 32 = y.setWidth 32) : c * x = c * y := by
+  apply BitVec.eq_of_toNat_eq
+  have hx : x.toNat % 2 ^ 32 = y.toNat % 2 ^ 32 := by
+    have := congrArg BitVec.toNat h; simpa [BitVec.toNat_setWidth] using this
+  obtain ⟨q, hq⟩ : ∃ q, c.toNat = 2 ^ 32 * q := ⟨c.toNat / 2 ^ 32, by omega⟩
+  simp only [BitVec.toNat_mul, hq]
+  rw [show (2 : Nat) ^ 64 = 2 ^ 32 * 2 ^ 32 from rfl, Nat.mul_assoc, Nat.mul_assoc,
+    Nat.mul_mod_mul_left, Nat.mul_mod_mul_left, Nat.mul_mod q x.toNat, Nat.mul_mod q y.toNat, hx]
+
+theorem hiStrip_eval (ρ : Env) (l : LinW) : (hiStrip l).eval ρ = l.eval ρ := by
+  unfold hiStrip; split
+  · have key : ∀ ts : List (Word × Tm),
+        ((ts.foldr (fun t acc => acc.add
+          ((if t.1.toNat % 4294967296 == 0 then low32 t.2 else LinW.atom t.2).smul t.1))
+          (LinW.lit l.c)).eval ρ) = l.c + LinW.evalT ρ ts := by
+      intro ts
+      induction ts with
+      | nil => simp [LinW.evalT]
+      | cons t r ih =>
+        rw [List.foldr_cons, LinW.eval_add, LinW.eval_smul, ih, LinW.evalT]
+        have e : t.1 * ((if t.1.toNat % 4294967296 == 0 then low32 t.2 else LinW.atom t.2).eval ρ)
+            = t.1 * t.2.W ρ := by
+          split
+          · rename_i hc
+            exact mul_hi_low (by simpa using hc) (low32_eval ρ t.2)
+          · rw [LinW.eval_atom]
+        rw [e]; grind
+    exact key l.ts
+  · rfl
+
 theorem sw32_shift6 {y y' : Word} (h : y.setWidth 32 = y'.setWidth 32) : y.toNat % 64 = y'.toNat % 64 := by
   have := congrArg BitVec.toNat h
   simp only [BitVec.toNat_setWidth] at this
@@ -664,8 +696,8 @@ theorem nfRop_eval (ρ : Env) (op : ROp) (a b : Tm) :
       | exact nfLin_eval rfl ρ
       | skip
     · split
-      · exact nfLin_eval rfl ρ
-      · exact nfLin_eval rfl ρ
+      · rw [LinW.eval_toTm, hiStrip_eval, lin_eval]; rfl
+      · rw [LinW.eval_toTm, hiStrip_eval, lin_eval]; rfl
       · split
         · rw [LinW.eval_toTm, LinW.eval_mulL, lin_eval, lin_eval]; rfl
         · show Tm.eval ρ (.rop .mul (order a b).1 (order a b).2) = _

@@ -90,6 +90,28 @@ pub fn shape(side: &Side) -> Option<Shape> {
         _ => None,
     })?;
     let mut s = Shape::default();
+    // registers written before the loop: a `mov` copy of another register, or computed
+    let mut pre: Vec<(u8, Option<u8>)> = Vec::new();
+    for i in insns.iter().filter(|i| i.addr.get() < lo) {
+        let ops = i.operands();
+        let Some(d) = ops.first().and_then(gpr) else {
+            continue;
+        };
+        if matches!(
+            i.mnemonic,
+            "cmp" | "cmn" | "tst" | "str" | "stur" | "stp" | "cbz" | "cbnz"
+        ) {
+            continue;
+        }
+        let src = match (i.mnemonic, ops.get(1).and_then(gpr)) {
+            ("mov", Some(a)) if ops.len() == 2 => {
+                pre.iter().rev().find(|q| q.0 == a).map_or(Some(a), |q| q.1)
+            }
+            _ => None,
+        };
+        pre.push((d, src));
+    }
+    let entry_reg = |b: u8| pre.iter().rev().find(|q| q.0 == b).map_or(Some(b), |q| q.1);
     let start = ((side.entry - side.base) / 4) as usize;
     for k in ((lo - side.entry) / 4)..=((hi - side.entry) / 4) {
         if let Some(acc) = side.words.get(start + k as usize).and_then(|w| vec_acc(*w)) {
@@ -115,9 +137,13 @@ pub fn shape(side: &Side) -> Option<Shape> {
                 if ops.first().and_then(vreg).is_some() {
                     for op in ops {
                         if let Operand::Mem(m) = op {
-                            if let Some(b) = m.base.filter(|b| b.class == RegClass::Gpr) {
-                                if !s.arrays.contains(&b.num) {
-                                    s.arrays.push(b.num);
+                            if let Some(b) = m
+                                .base
+                                .filter(|b| b.class == RegClass::Gpr)
+                                .and_then(|b| entry_reg(b.num))
+                            {
+                                if !s.arrays.contains(&b) {
+                                    s.arrays.push(b);
                                 }
                             }
                         }

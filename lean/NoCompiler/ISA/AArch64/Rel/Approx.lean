@@ -146,8 +146,8 @@ def checkWithF (dec : Path → Tm → Option Bool) (cL : Code) (DL : Dom) (eL : 
 /-- What the proof keeps about each segment's valuation. -/
 def AInv (X : Cert) (S : AFull) (s : Arm64.State) (env : Env) : Prop :=
   env.u = fpU ∧ RangesOk env S.dbl S.normed.rng ∧ (∀ i, i < 32 → env.w i = mach.reg s i) ∧
-    env.m 0 = mach.mem s ∧ (∀ L C, S.loop = some L → X.cuts = [C] → LInv S L C env) ∧
-    ∀ L C, S.loop = some L → X.cuts = [C] → MInv S L C env
+    env.m 0 = mach.mem s ∧ (∀ L C, S.loop = some L → C ∈ X.cuts → LInv S L C env) ∧
+    ∀ L C, S.loop = some L → C ∈ X.cuts → MInv S L C env
 
 theorem checkWithF_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {cL cR : Code}
     {DL DR : Dom} {eL eR : Word} {X : Cert} {S : AFull}
@@ -179,34 +179,44 @@ theorem checkWithF_sound {dec : Path → Tm → Option Bool} (hdec : DecSound de
   have hck0 := hck
   simp only [checkWithChecks, Bool.and_eq_true, List.all_eq_true] at hck0
   have hwfAll := hck0.1.1.1
-  -- the static loop conditions, for the one cut
-  have hloop : ∀ C, C ∈ X.cuts → ∃ L, S.loop = some L ∧ X.cuts = [C] ∧ loopStatic S L C = true := by
+  -- the static loop conditions, for each cut (all with the same memories)
+  have hloop : ∀ C, C ∈ X.cuts → ∃ L, S.loop = some L ∧ loopStatic S L C = true ∧
+      ∀ C' ∈ X.cuts, C'.mem = C.mem ∧ C'.memRight = C.memRight := by
     intro C hC
     unfold cutsOk at hcuts
     split at hcuts
     · rename_i hx; rw [hx] at hC; cases hC
-    · rename_i L C0 hl hx
-      rw [hx] at hC; simp at hC; subst hC
-      simp only [Bool.and_eq_true] at hcuts
-      exact ⟨L, hl, hx, hcuts.1⟩
+    · rename_i L C0 Cs hl hx
+      rw [hx] at hC ⊢
+      simp only [List.all_eq_true, Bool.and_eq_true, beq_iff_eq] at hcuts
+      obtain ⟨⟨⟨hs, hm⟩, hmr⟩, -⟩ := hcuts C hC
+      refine ⟨L, hl, hs, fun C' hC' => ?_⟩
+      obtain ⟨⟨⟨-, hm'⟩, hmr'⟩, -⟩ := hcuts C' hC'
+      exact ⟨by rw [hm, hm'], by rw [hmr, hmr']⟩
     · cases hcuts
   -- the inputs' terms, kept by the cut
-  have hfix : ∀ L C, S.loop = some L → X.cuts = [C] → ∀ p ∈ S.normed.rng,
+  have hfix : ∀ L C, S.loop = some L → C ∈ X.cuts → ∀ p ∈ S.normed.rng,
       cutFixed C.vars p.1 = true := by
     intro L C hl hx p hp
-    simp only [cutsOk, hl, hx, Bool.and_eq_true, List.all_eq_true] at hcuts
-    exact hcuts.2 p hp
+    unfold cutsOk at hcuts
+    split at hcuts
+    · rename_i hx'; rw [hx'] at hx; cases hx
+    · rename_i L0 C0 Cs hl0 hx'
+      rw [hx'] at hx
+      simp only [List.all_eq_true, Bool.and_eq_true] at hcuts
+      exact (hcuts C hx).2 p hp
+    · cases hcuts
   have hentry : AInv X S s (entryEnv (M := mach) s) := by
     refine ⟨rfl, AFull.normed_ok hrng.1, fun i hi => by simp [entryEnv, Gen.regN, hi], rfl,
       fun L C hl hx => ?_, fun L C hl hx => ?_⟩
-    · obtain ⟨L', hl', hx', hs⟩ := hloop C (by rw [hx]; simp)
+    · obtain ⟨L', hl', hs, -⟩ := hloop C hx
       rw [hl] at hl'; cases hl'
       exact LInv_entry hs (hrng.2.1 L hl) (entry_zero s)
-    · obtain ⟨L', hl', hx', hs⟩ := hloop C (by rw [hx]; simp)
+    · obtain ⟨L', hl', hs, -⟩ := hloop C hx
       rw [hl] at hl'; cases hl'
       exact MInv_entry hs (entry_zero s)
   -- the invariant at an arrival at the cut
-  have hLM : ∀ L C {cr a b path ρ}, S.loop = some L → X.cuts = [C] → loopStatic S L C = true →
+  have hLM : ∀ L C {cr a b path ρ}, S.loop = some L → C ∈ X.cuts → loopStatic S L C = true →
       (approxFinal (decLem X.lemmas dec) X S.normed).cut C cr a b path = true →
       checkCut isa (decLem X.lemmas dec) C cr a b path = true → AInv X S s ρ → path.Holds ρ →
       LInv S L C (ρ.cutUsing (pin C cr a b) (C.memories a b)) ∧
@@ -231,8 +241,8 @@ theorem checkWithF_sound {dec : Path → Tm → Option Bool} (hdec : DecSound de
     (Observation := ObsEq (obsOf X) S s) sym_sound hdec' hck
     (fun _ _ _ _ _ h => h)
     (fun C cr a b path ρ uL uR hC inv hpath hcheck hcut => by
-      obtain ⟨L, hl, hx, hs⟩ := hloop C hC
-      have hLM' := hLM L C hl hx hs hcut hcheck inv hpath
+      obtain ⟨L, hl, hs, hsame⟩ := hloop C hC
+      have hLM' := hLM L C hl hC hs hcut hcheck inv hpath
       obtain ⟨hu, hr0, hw, hm0, -, -⟩ := inv
       have hcc := hcheck
       unfold checkCut at hcc
@@ -246,7 +256,7 @@ theorem checkWithF_sound {dec : Path → Tm → Option Bool} (hdec : DecSound de
         (ρ' := Gen.startEnv (M := mach) (ρ.cutUsing (pin C cr a b) (C.memories a b)) uL uR)
         (vs := C.vars) (fun i hi => by simp only [Gen.startEnv, Env.cutUsing, pin_none hi])
         (by simp only [Gen.startEnv, Env.cutUsing, memories_zero (mapStatic_ne hms).2 hmem]) rfl
-        (hfix L C hl hx) hr0
+        (hfix L C hl hC) hr0
       refine ⟨hu, hR0, fun i hi => ?_, ?_, ?_, ?_⟩
       · show (ρ.cutUsing (pin C cr a b) (C.memories a b)).w i = _
         simp only [Env.cutUsing, pin_none (hn32 i hi)]; exact hw i hi
@@ -254,13 +264,11 @@ theorem checkWithF_sound {dec : Path → Tm → Option Bool} (hdec : DecSound de
         simp only [Env.cutUsing, memories_zero (mapStatic_ne hms).2 hmem]; exact hm0
       · intro L' C' hl' hx'
         rw [hl] at hl'; cases hl'
-        rw [hx] at hx'; cases hx'
-        exact LInv_h _ (loopStatic_parts hs).2.2.2.2.2.2.2.2.2.1
-          (loopStatic_parts hs).2.2.2.2.2.2.2.2.2.2.2 hLM'.1
+        exact LInv_mem (hsame C' hx').1 (LInv_h _ (loopStatic_parts hs).2.2.2.2.2.2.2.2.2.1
+          (loopStatic_parts hs).2.2.2.2.2.2.2.2.2.2.2 hLM'.1)
       · intro L' C' hl' hx'
         rw [hl] at hl'; cases hl'
-        rw [hx] at hx'; cases hx'
-        exact MInv_h _ hs hLM'.2)
+        exact MInv_mem (hsame C' hx').1 (hsame C' hx').2 (MInv_h _ hs hLM'.2))
     hctx hL hR rfl rfl (factsPath_holds hpre) hentry
     (fun env a b path u v inv hpath checked ctx left right hpcab _ => by
       obtain ⟨hu, hr, -, -, hI, hJ⟩ := inv
@@ -279,19 +287,20 @@ theorem checkWithF_sound {dec : Path → Tm → Option Bool} (hdec : DecSound de
         rcases ho with ho | ho
         · exact approxOk_sound hr (ufOk_of hu) (uf1Ok_of hu) ho
         · split at ho
-          · rename_i L C hl hx
+          · rename_i L C Cs hl hx
             have hl' : S.loop = some L := by simpa [AFull.normed] using hl
-            obtain ⟨L', hl2, -, hs⟩ := hloop C (by rw [hx]; simp)
+            have hC : C ∈ X.cuts := by rw [hx]; exact List.mem_cons_self
+            obtain ⟨L', hl2, hs, -⟩ := hloop C hC
             rw [hl'] at hl2; cases hl2
             exact pairOut_sound hdec' (S := S.normed) (by rw [loopStatic_normed]; exact hs)
-              (hI L C hl' hx) (ufSpec_of hu) hr hpath ho
+              (hI L C hl' hC) (ufSpec_of hu) hr hpath ho
           · cases ho
       have hE : ∀ t, regOnly t = true → t.W env = t.W (entryEnv (M := mach) s) := fun t ht =>
         regOnly_W (fun i hi => by rw [ctx.regs i hi]; simp [entryEnv, Gen.regN, hi]) t ht
       simp only [memOk, Bool.or_eq_true, Bool.and_eq_true] at hmem
       -- a map loop's last iteration: the memories but for the output array, its elements
       have hlastF : (match S.normed.loop, X.cuts with
-          | some L, [C] => lastOk (decLem X.lemmas dec) S.normed L C path a.mem b.mem
+          | some L, C :: _ => lastOk (decLem X.lemmas dec) S.normed L C path a.mem b.mem
           | _, _ => false) = true →
           ∃ p, S.aout = some p ∧
             (∀ x, ¬ inArr S.w (p.2.W (entryEnv (M := mach) s)).toNat (p.1.W (entryEnv (M := mach) s)) x →
@@ -300,9 +309,10 @@ theorem checkWithF_sound {dec : Path → Tm → Option Bool} (hdec : DecSound de
               (b.mem.M env) (p.1.W (entryEnv (M := mach) s) + BitVec.ofNat 64 (S.w * i)) := by
         intro hl0
         split at hl0
-        · rename_i L C hl hx
+        · rename_i L C Cs hl hx
           have hl' : S.loop = some L := by simpa [AFull.normed] using hl
-          obtain ⟨L', hl2, -, hs⟩ := hloop C (by rw [hx]; simp)
+          have hx : C ∈ X.cuts := by rw [hx]; exact List.mem_cons_self
+          obtain ⟨L', hl2, hs, -⟩ := hloop C hx
           rw [hl'] at hl2; cases hl2
           obtain ⟨-, -, hms, -, -, -, -, -, -, hn, harr, -⟩ := loopStatic_parts hs
           cases hpa : S.aout with
@@ -353,12 +363,13 @@ theorem checkWithF_sound {dec : Path → Tm → Option Bool} (hdec : DecSound de
           rcases ho with ho | ho
           · exact approxOk_sound hr (ufOk_of hu) (uf1Ok_of hu) ho
           · split at ho
-            · rename_i L C hl hx
+            · rename_i L C Cs hl hx
               have hl' : S.loop = some L := by simpa [AFull.normed] using hl
-              obtain ⟨L', hl2, -, hs⟩ := hloop C (by rw [hx]; simp)
+              have hC : C ∈ X.cuts := by rw [hx]; exact List.mem_cons_self
+              obtain ⟨L', hl2, hs, -⟩ := hloop C hC
               rw [hl'] at hl2; cases hl2
               exact pairOut_sound hdec' (S := S.normed) (by rw [loopStatic_normed]; exact hs)
-                (hI L C hl' hx) (ufSpec_of hu) hr hpath ho
+                (hI L C hl' hC) (ufSpec_of hu) hr hpath ho
             · cases ho
         obtain ⟨vL, vR, h1, h2, h3⟩ := hO
         change valW S.dbl ((low32 S.dbl _).W env) = _ at h1

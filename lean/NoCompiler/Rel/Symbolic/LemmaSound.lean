@@ -70,6 +70,54 @@ theorem mulw_exact (x y : Word) (h : x.toNat * y.toNat < 2 ^ 31) : evalRW .mulw 
 
 theorem eqT_B (ρ : Env) (a b : Tm) : (eqT a b).B ρ = (a.W ρ == b.W ρ) := rfl
 
+/-- Clearing the low `k` bits of a word: `a & (2^64 - 2^k)` is `a` rounded down to a multiple of
+    `2^k`. -/
+theorem and_high (a k : Nat) (ha : a < 2 ^ 64) (hk : k ≤ 64) :
+    a &&& (2 ^ 64 - 2 ^ k) = a >>> k <<< k := by
+  have hM : 2 ^ 64 - 2 ^ k = (2 ^ 64 - 1) >>> k <<< k := by
+    rw [Nat.shiftLeft_eq, Nat.shiftRight_eq_div_pow]
+    have h1 : 2 ^ 64 = 2 ^ (64 - k) * 2 ^ k := by rw [← Nat.pow_add]; congr 1; omega
+    have h2 : (2 ^ 64 - 1) / 2 ^ k = 2 ^ (64 - k) - 1 := by
+      rw [h1]
+      have hp : 0 < 2 ^ k := Nat.two_pow_pos _
+      have hq : 0 < 2 ^ (64 - k) := Nat.two_pow_pos _
+      have hP : 2 ^ k ≤ 2 ^ (64 - k) * 2 ^ k := Nat.le_mul_of_pos_left _ hq
+      apply Nat.div_eq_of_lt_le
+      · rw [Nat.sub_mul, Nat.one_mul]; omega
+      · rw [Nat.sub_add_cancel hq]; omega
+    rw [h2, Nat.sub_mul, Nat.one_mul, ← h1]
+  rw [hM]
+  apply Nat.eq_of_testBit_eq
+  intro i
+  simp only [Nat.testBit_and, Nat.testBit_shiftLeft, Nat.testBit_shiftRight, Nat.testBit_two_pow_sub_one]
+  by_cases hi : k ≤ i
+  · simp only [hi, decide_true, Bool.true_and]
+    have e : k + (i - k) = i := by omega
+    rw [e]
+    by_cases h64 : i < 64
+    · simp [h64]
+    · have : a.testBit i = false :=
+        Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le ha (Nat.pow_le_pow_right (by decide) (by omega)))
+      simp [this]
+  · simp [hi]
+
+/-- A word with its low `k` bits cleared (`m = 2^64 - 2^k`): at most the word, the difference its
+    remainder mod `2^k`, and 0 for a word below `2^k`. -/
+theorem maskW (n m : Word) (k : Nat) (hk : k ≤ 64) (hm : m.toNat = 2 ^ 64 - 2 ^ k) :
+    (n &&& m).toNat ≤ n.toNat ∧ (n - (n &&& m)).toNat = n.toNat % 2 ^ k ∧
+      (n.toNat < 2 ^ k → (n &&& m).toNat = 0) ∧ (n &&& m).toNat % 2 ^ k = 0 := by
+  have e := and_high n.toNat k n.isLt hk
+  rw [Nat.shiftLeft_eq, Nat.shiftRight_eq_div_pow] at e
+  have hp : 0 < 2 ^ k := Nat.two_pow_pos _
+  have h1 : n.toNat / 2 ^ k * 2 ^ k ≤ n.toNat := Nat.div_mul_le_self _ _
+  have h2 := Nat.div_add_mod n.toNat (2 ^ k)
+  rw [BitVec.toNat_and, hm, e]
+  refine ⟨h1, ?_, fun h => by rw [Nat.div_eq_of_lt h, Nat.zero_mul], Nat.mul_mod_left _ _⟩
+  rw [BitVec.toNat_sub_of_le (BitVec.le_def.2 (by rw [BitVec.toNat_and, hm, e]; exact h1)),
+    BitVec.toNat_and, hm, e]
+  rw [Nat.mul_comm] at h2
+  omega
+
 private theorem sumFits {a b : Nat} (ha : a < 2 ^ 64) (hb : b < 2 ^ 64)
     (h : a ≤ (a + b) % 2 ^ 64) : a + b < 2 ^ 64 := by
   apply Classical.byContradiction
@@ -366,6 +414,57 @@ theorem inst_sound {l : NLemma} {args : List Tm} {ps cs : List Tm} (h : l.inst a
     simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq,
       ltT_B, lit, decide_eq_true_eq] at hp ⊢
     exact Nat.lt_of_le_of_lt (Nat.zero_le _) hp
+  | .maskRem, [n, .lit m], h =>
+    simp only [inst] at h
+    split at h
+    · rename_i hm
+      cases h
+      simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq,
+        leT_B, ltT_B, decide_eq_true_eq]
+      have ek : (Tm.rop .and n (.lit m)).W ρ = n.W ρ &&& m := rfl
+      have es : (Tm.rop .sub n (.rop .and n (.lit m))).W ρ = n.W ρ - (n.W ρ &&& m) := rfl
+      rw [ek, es, lit]
+      have hk : ∃ k, k ≤ 2 ∧ m.toNat = 2 ^ 64 - 2 ^ k ∧ 2 ^ 64 - m.toNat = 2 ^ k := by
+        rcases hm with hm | hm
+        · exact ⟨1, by decide, hm, by rw [hm]⟩
+        · exact ⟨2, by decide, hm, by rw [hm]⟩
+      obtain ⟨k, hk, hm', hu⟩ := hk
+      have M := maskW (n.W ρ) m k (by omega) hm'
+      have hu' : (BitVec.ofNat 64 (2 ^ 64 - m.toNat)).toNat = 2 ^ k := by
+        rw [BitVec.toNat_ofNat, hu, Nat.mod_eq_of_lt (Nat.pow_lt_pow_right (by decide) (by omega))]
+      refine ⟨M.1, ?_, ?_⟩
+      · rw [M.2.1, hu']
+        exact Nat.mod_lt _ (Nat.two_pow_pos _)
+      · rw [eqT_B, beq_iff_eq]
+        apply BitVec.eq_of_toNat_eq
+        show ((n.W ρ &&& m) &&& BitVec.ofNat 64 (2 ^ 64 - m.toNat - 1)).toNat = (0#64).toNat
+        rw [BitVec.toNat_and, BitVec.toNat_ofNat, hu,
+          Nat.mod_eq_of_lt (by have := Nat.pow_lt_pow_right (a := 2) (m := k) (n := 64) (by decide) (by omega); omega),
+          Nat.and_two_pow_sub_one_eq_mod, M.2.2.2]
+        rfl
+    · cases h
+  | .maskLow, [n, .lit m], h =>
+    simp only [inst] at h
+    split at h
+    · rename_i hm
+      cases h
+      simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq,
+        eqT_B, ltT_B, beq_iff_eq, decide_eq_true_eq] at hp ⊢
+      have ek : (Tm.rop .and n (.lit m)).W ρ = n.W ρ &&& m := rfl
+      rw [ek, lit]
+      rw [lit] at hp
+      have hk : ∃ k, k ≤ 2 ∧ m.toNat = 2 ^ 64 - 2 ^ k ∧ 2 ^ 64 - m.toNat = 2 ^ k := by
+        rcases hm with hm | hm
+        · exact ⟨1, by decide, hm, by rw [hm]⟩
+        · exact ⟨2, by decide, hm, by rw [hm]⟩
+      obtain ⟨k, hk, hm', hu⟩ := hk
+      have M := maskW (n.W ρ) m k (by omega) hm'
+      apply BitVec.eq_of_toNat_eq
+      rw [M.2.2.1 (by
+        rw [BitVec.toNat_ofNat, hu, Nat.mod_eq_of_lt (Nat.pow_lt_pow_right (by decide) (by omega))] at hp
+        exact hp)]
+      rfl
+    · cases h
   | .ltRightEq, [a, b, c], h =>
     cases h
     simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq,

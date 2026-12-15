@@ -253,8 +253,10 @@ def loopRng (S : AFull) (L : ALoop) (C : Cut) : List (Tm × Range) :=
 /-- The counter is not 0 (an iteration is left). -/
 def ALoop.live (L : ALoop) : Tm := .br .bne (.var L.c) (.lit 0)
 
-/-- The remainder `n mod u` (`u` a power of two). -/
-def ALoop.remT (L : ALoop) : Tm := .rop .and L.n (.lit (BitVec.ofNat 64 (L.u - 1)))
+/-- The remainder `n mod u` (`u` a power of two), as `n - (n & ~(u - 1))`: the code computes the
+    vector loop's elements as `n & ~(u - 1)`, so the counters' relations stay linear. -/
+def ALoop.remT (L : ALoop) : Tm :=
+  .rop .sub L.n (.rop .and L.n (.lit (BitVec.ofNat 64 (2 ^ 64 - L.u))))
 
 /-- An iteration of `u` elements is left: the counter is not the remainder (without a remainder,
     not 0: `live`). -/
@@ -429,14 +431,14 @@ def outNeed (dec : Path → Tm → Option Bool) (X : Cert) (S : AFull) (P : Path
     Option Rat :=
   minO (inferDiff S.rng S.dbl tL tR)
     (match S.loop, X.cuts with
-     | some L, [C] => pairNeed dec S L C P tL tR
+     | some L, C :: _ => pairNeed dec S L C P tL tR
      | _, _ => none)
 
 /-- An output: within `ε` from the inputs' ranges, or after the loop. -/
 def outOk (dec : Path → Tm → Option Bool) (X : Cert) (S : AFull) (P : Path) (tL tR : Tm) : Bool :=
   approxOk S.rng S.dbl S.eps tL tR ||
     match S.loop, X.cuts with
-    | some L, [C] => pairOut dec S L C P tL tR
+    | some L, C :: _ => pairOut dec S L C P tL tR
     | _, _ => false
 
 /-- A map loop's last iteration: `u` elements left, stored on each side (`storeOk`). -/
@@ -458,7 +460,7 @@ def memOk (dec : Path → Tm → Option Bool) (X : Cert) (S : AFull) (P : Path) 
       | none => true
       | some p => proves dec P (.br .beq p.2 (.lit 0))) ||
     match S.loop, X.cuts with
-    | some L, [C] => lastOk dec S L C P ML MR
+    | some L, C :: _ => lastOk dec S L C P ML MR
     | _, _ => false
 
 /-- The inputs in the checker's canonical form (the terms the symbolic states hold). -/
@@ -498,11 +500,14 @@ theorem loopStatic_normed (S : AFull) (L : ALoop) (C : Cut) :
   obtain ⟨⟨dbl, rng, outs, eps, vouts⟩, loop, aout⟩ := S
   cases rng <;> rfl
 
-/-- Straight-line code (no cuts), or one reduction loop (`ALoop`). -/
+/-- Straight-line code (no cuts), or one loop (`ALoop`) with its cuts: one, or more with the same
+    memories (a vector loop and its scalar remainder), whose invariants are then the same. -/
 def cutsOk (X : Cert) (S : AFull) : Bool :=
   match S.loop, X.cuts with
   | none, [] => true
-  | some L, [C] => loopStatic S L C && S.normed.rng.all (fun p => cutFixed C.vars p.1)
+  | some L, C0 :: Cs => (C0 :: Cs).all fun C =>
+    loopStatic S L C && C.mem == C0.mem && C.memRight == C0.memRight &&
+      S.normed.rng.all (fun p => cutFixed C.vars p.1)
   | _, _ => false
 
 /-! ## Soundness -/
@@ -704,6 +709,15 @@ theorem LInv_entry {S : AFull} {L : ALoop} {C : Cut} (h : loopStatic S L C = tru
     sumV_zero _ _ _ (fun a ha => z _ ⟨(hab a (List.mem_append_right _ ha)).1, (hab a (List.mem_append_right _ ha)).2.1⟩)]
   exact Rat.le_trans (show ((0:Rat) - 0).abs ≤ 0 by rw [Rat.sub_self]; decide) (add_nn L.D0_nonneg (nat_mul_nonneg _ hd))
 
+/-- Two cuts with the same memories have the same invariants. -/
+theorem LInv_mem {S : AFull} {L : ALoop} {C C' : Cut} {ρ : Env} (h : C'.mem = C.mem)
+    (hI : LInv S L C ρ) : LInv S L C' ρ := by
+  unfold LInv at *; rw [h]; exact hI
+
+theorem MInv_mem {S : AFull} {L : ALoop} {C C' : Cut} {ρ : Env} (h : C'.mem = C.mem)
+    (h' : C'.memRight = C.memRight) (hJ : MInv S L C ρ) : MInv S L C' ρ := by
+  unfold MInv at *; rw [h, h']; exact hJ
+
 /-- The invariant does not read the start registers (`hv`). -/
 theorem LInv_h {S : AFull} {L : ALoop} {C : Cut} {ρ : Env} (h' : Bool → Nat → Word)
     (hnr : regOnly L.n = true)
@@ -777,13 +791,11 @@ theorem left_ge {L : ALoop} {ρ : Env} (hmod : L.ModR ρ) (hu : 0 < L.u) (hc : �
   have := Nat.le_of_dvd this (Nat.dvd_of_mod_eq_zero h2)
   omega
 
-theorem and_mask_mod (n : Word) {u : Nat} (hu : u = 2 ∨ u = 4) :
-    (n &&& BitVec.ofNat 64 (u - 1)).toNat = n.toNat % u := by
+theorem rem_mask (n : Word) {u : Nat} (hu : u = 2 ∨ u = 4) :
+    (n - (n &&& BitVec.ofNat 64 (2 ^ 64 - u))).toNat = n.toNat % u := by
   rcases hu with rfl | rfl
-  · rw [BitVec.toNat_and, show (BitVec.ofNat 64 (2 - 1)).toNat = 2 ^ 1 - 1 by decide,
-      Nat.and_two_pow_sub_one_eq_mod]
-  · rw [BitVec.toNat_and, show (BitVec.ofNat 64 (4 - 1)).toNat = 2 ^ 2 - 1 by decide,
-      Nat.and_two_pow_sub_one_eq_mod]
+  · exact (NLemma.maskW n _ 1 (by decide) (by decide)).2.1
+  · exact (NLemma.maskW n _ 2 (by decide) (by decide)).2.1
 
 /-- `remLive`: the counter is not the remainder. -/
 theorem remLive_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {L : ALoop} {P : Path}
@@ -795,7 +807,7 @@ theorem remLive_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
   · simp only [hr, Bool.not_true, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq] at h
     obtain ⟨hu, hp⟩ := h
     have := proves_sound hdec hp hP
-    have e : ¬ ρ.w L.c = (L.n.W ρ &&& BitVec.ofNat 64 (L.u - 1)) := by
+    have e : ¬ ρ.w L.c = L.n.W ρ - (L.n.W ρ &&& BitVec.ofNat 64 (2 ^ 64 - L.u)) := by
       intro he
       simp only [Tm.B, Tm.eval, ALoop.remT, V.B_b, V.W_w] at this
       rw [show (Tm.eval ρ L.n).W = L.n.W ρ from rfl] at this
@@ -803,7 +815,7 @@ theorem remLive_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
     intro heq
     apply e
     apply BitVec.eq_of_toNat_eq
-    rw [and_mask_mod _ hu]; exact heq
+    rw [rem_mask _ hu]; exact heq
 
 /-- The leaves' ranges hold at the cut while an iteration is left. -/
 theorem loopRng_ok {S : AFull} {L : ALoop} {C : Cut} {ρ : Env} (hI : LInv S L C ρ) (hm : 0 ≤ L.m)

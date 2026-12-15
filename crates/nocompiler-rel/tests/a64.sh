@@ -303,6 +303,14 @@ run accept fp_map_off.s:fma3 fp_map2.s:fma3v --outs "" --approx 1e-15 "${MAP2[@]
 run accept fp_map_off.s:sqadd fp_map2.s:sqaddu --outs "" --approx 1e-15 "${MAP2[@]}"
 run reject fp_map_off.s:fma3 fp_map2.s:fma3swap --outs "" --approx 1 "${MAP2[@]}"
 run reject fp_map_off.s:fma3 fp_map2.s:fma3u --outs "" --approx 1e-15 --fp-aout x0 --fp-trip 1000 --fp-elem 1 --fp-lanes 1:2
+# a vector loop with a scalar remainder (fp_map3.s, clang -O2: any trip count; two cuts, the
+# remainder's at its own head, the last segment storing the n mod 2 element)
+MAP3=(--fp-aout x0 --fp-trip 1000 --fp-elem 1 --fp-lanes 1:2)
+run accept fp_map_off.s:fma3 fp_map3.s:fma3 --outs "" --approx 1e-15 "${MAP3[@]}"
+run accept fp_map_fast.s:fma3 fp_map3.s:fma3 --outs "" --approx 1e-15 "${MAP3[@]}"
+run reject fp_map_fast.s:fma3 fp_map3.s:fma3 --outs "" --approx 1e-16 "${MAP3[@]}"
+run reject fp_map_off.s:fma3 fp_map3.s:fma3sub --outs "" --approx 1 "${MAP3[@]}"
+run reject fp_map_off.s:fma3 fp_map3.s:fma3skip --outs "" --approx 1 "${MAP3[@]}"
 run accept fp_map_off.s:axpy fp_map_fast.s:axpy --outs "" --approx 1e-15 --fp-aout x0 --fp-in d0:1 "${INF[@]}"
 run reject fp_map_off.s:axpy fp_map_fast.s:axpy --outs "" --approx 1e-17 --fp-aout x0 --fp-in d0:1 "${INF[@]}"
 # an accumulator update with a factor (fp_damp.s, Horner's rule s = s * x + c[i] with |x| <= 1):

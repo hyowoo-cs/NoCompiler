@@ -30,7 +30,7 @@ def ratLean (q : Rat) : String := s!"(({q.num} : Rat) / {q.den})"
 def AHint.toLean (H : AHint) : String :=
   "{ ptrs := " ++ listLean (fun (q : Tm × Tm) => s!"({tmLean q.1}, {tmLean q.2})") H.ptrs ++
   s!", c := {H.c}, as := {H.as}, bs := {H.bs}, u := {H.u}, m := {ratLean H.m}, d := {ratLean H.d}" ++
-  s!", m0 := {ratLean H.m0}, d0 := {ratLean H.d0}" ++
+  s!", m0 := {ratLean H.m0}, d0 := {ratLean H.d0}, rem := {H.rem}" ++
   (match H.po with
    | some (pl, pr) => s!", po := some ({tmLean pl}, {tmLean pr})"
    | none => "") ++ " }"
@@ -73,9 +73,68 @@ def growths (S : AFull) (L : ALoop) (C : Cut) (ps : List (Nat → Option Tm)) : 
   let gs ← ps.mapM (growth S L C)
   pure (gs.foldl (fun acc g => (max acc.1 g.1, max acc.2.1 g.2.1, max acc.2.2 g.2.2)) (0, 0, 0))
 
+/-- Whether a register's term at a cut mentions variable `v`. -/
+def mentions (v : Nat) : Tm → Bool
+  | .var w => w == v
+  | .rop _ a b => mentions v a || mentions v b
+  | _ => false
+
+/-- A mask in a register's term (`n & ~(u - 1)`: the vector loop's elements). -/
+def andPart : Tm → Option (Tm × Tm)
+  | .rop .and a b => some (a, b)
+  | .rop _ a b => (andPart a).orElse fun _ => andPart b
+  | _ => none
+
+/-- A loop against a vector loop with a scalar remainder on the right (`kL` left iterations per
+    vector iteration): two cuts at the left loop's head, one at each right loop's head. The
+    vector counter is bound as `c - n + (n & ~(u - 1))` (linear in the mask, the checker's
+    arithmetic), and at the remainder's cut each right register the inference left free is bound
+    to the first of the left's terms at the vector cut (the counter, the pointers) that holds at
+    every arrival there (`fits`). -/
+def remCert (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) (base : Cert)
+    (kL : Nat) : Option Cert := do
+  let (hl, hv, hr) ← match loopCands cL DL, loopCands cR DR with
+    | [hl :: _], [hv :: _, hr :: _] => some (hl, hv, hr)
+    | _, _ => none
+  let A : Cut := { pcL := hl, pcR := hv, kL := kL, kR := 1, k0L := 1, mem := 1 }
+  let B : Cut := { pcL := hl, pcR := hr, kL := kL, kR := 1, k0L := 1, mem := 1 }
+  let X0 := { base with cuts := [A, B] }
+  guard (endsAlign X0 cL DL eL cR DR eR)
+  let X1 := propose cL DL eL cR DR eR X0
+  let (A1, B1) ← match X1.cuts with | [a, b] => some (a, b) | _ => none
+  let c ← A1.vars.head?
+  let vecR := fun (q : Reg × Tm) =>
+    if mentions c q.2 then
+      match andPart q.2 with
+      | some (n, m) => (q.1, Tm.rop .add (.rop .sub (.var c) n) (.rop .and n m))
+      | none => q
+    else q
+  let A2 := { A1 with regsR := A1.regsR.map vecR }
+  let X2 := { X1 with cuts := [A2, B1] }
+  let ends := (segEnds X2 cL DL cR DR (entrySide eL) (X2.rightEntry eR) (factsPath X2.pre)
+      (entry := true)).getD [] ++
+    (segEnds X2 cL DL cR DR (cutSide false A2.pcLo A2.regsL A2.slotsL A2.mem A2.xregsL)
+      (cutSide true (some A2.pcR) A2.regsR A2.slotsR A2.rightMemory A2.xregsR) (factsPath A2.facts)
+      A2.stepL A2.stepR).getD []
+  let atB := ends.filter fun e => e.1.pc == some B1.pcL && e.2.1.pc == some B1.pcR
+  let fits := fun (r : Nat) (t : Tm) => !atB.isEmpty && atB.all fun e =>
+    eqUnder decInfer 4 e.2.2 (substUsing (pin B1 B1.carry e.1 e.2.1) (fun _ => none) t) (get e.2.1 r)
+  let cands := (A2.regsL.map (·.2)).eraseDups
+  let regsR := B1.regsR.map fun q =>
+    match q.2 with
+    | .var v =>
+      if v == c then q else
+      match cands.find? (fits q.1.val) with
+      | some t => (q.1, t)
+      | none => q
+    | _ => q
+  let used := (B1.regsL ++ regsR).filterMap fun q => match q.2 with | .var v => some v | _ => none
+  let B2 := { B1 with regsR := regsR, vars := B1.vars.filter fun v => v == c || used.contains v }
+  pure { X1 with cuts := [A2, B2] }
+
 /-- The exact inference's cut at the loop's head on each side (the back edge's target: a
     segment from it runs a whole iteration, the comparison and the branch included), with its
-    registers and facts (`propose`). -/
+    registers and facts (`propose`); or a vector loop's and its remainder's (`remCert`). -/
 def headCert (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) (base : Cert)
     (kL kR : Nat := 1) : Cert :=
   match (loopCands cL DL).head?.bind List.head?, (loopCands cR DR).head?.bind List.head? with
@@ -84,7 +143,9 @@ def headCert (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Wor
     let C : Cut := { pcL := hL, pcR := hR, kL := kL, kR := kR, mem := 1,
                      k0L := if kL > 1 then 1 else 0, k0R := if kR > 1 then 1 else 0 }
     let X := { base with cuts := [C] }
-    if endsAlign X cL DL eL cR DR eR then propose cL DL eL cR DR eR X else base
+    if endsAlign X cL DL eL cR DR eR then propose cL DL eL cR DR eR X
+    else if kL > 1 then (remCert cL DL eL cR DR eR base kL).getD base
+    else base
   | _, _ => base
 
 /-- The loop's certificate and hints, from the exact inference's one cut; or why not. -/
@@ -93,15 +154,24 @@ def approxLoop (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (S : ASp
   let some' {α} (o : Option α) (msg : String) : Except String α :=
     match o with | some x => pure x | none => throw msg
   let sp ← some' S.loop "no loop specified"
-  let C ← some' (match X.cuts with | [C] => some C | _ => none)
-    s!"the loop inference found {X.cuts.length} cuts (one expected)"
+  let (C, Bo) ← match X.cuts with
+    | [C] => pure (C, none)
+    | [C, B] => pure (C, some B)
+    | cs => throw s!"the loop inference found {cs.length} cuts (one, or a vector loop's and its remainder's, expected)"
+  let rem := Bo.isSome
   let r ← some' (match sp.n with | .var r => some r | _ => none) "the trip count is not a register"
   let c ← some' ((regVar C.regsL r).orElse fun _ => regVar C.regsR r)
     s!"the cut does not bind the trip-count register x{r} to a variable"
+  -- the right's pointer: the same register, or (a copy moved instead, as before a vector loop)
+  -- the register holding the left's pointer term
+  let rightPtr := fun (rb : Nat) (pl : Tm) => do
+    let pr ← some' (regTm C.regsR rb) s!"the cut does not bind x{rb} on the right"
+    if mentions c pr then pure pr
+    else pure ((C.regsR.find? fun q => q.2 == pl).map (·.2) |>.getD pr)
   let ptrs ← sp.arrs.mapM fun q => do
     let rb ← some' (match q.1 with | .var rb => some rb | _ => none) "an array base is not a register"
     let pl ← some' (regTm C.regsL rb) s!"the cut does not bind x{rb} on the left"
-    let pr ← some' (regTm C.regsR rb) s!"the cut does not bind x{rb} on the right"
+    let pr ← rightPtr rb pl
     pure (pl, pr)
   -- a map loop (`ASpec.aout`): the output pointers, a memory per side at the cut, no accumulator
   let po ← match S.aout with
@@ -109,7 +179,7 @@ def approxLoop (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (S : ASp
     | some A => do
       let rb ← some' (match A with | .var rb => some rb | _ => none) "the output array's base is not a register"
       let pl ← some' (regTm C.regsL rb) s!"the cut does not bind x{rb} on the left"
-      let pr ← some' (regTm C.regsR rb) s!"the cut does not bind x{rb} on the right"
+      let pr ← rightPtr rb pl
       pure (some (pl, pr))
   let isMap := po.isSome
   let fresh := fun (used : List Nat) (k : Nat) =>
@@ -122,7 +192,9 @@ def approxLoop (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (S : ASp
   let as := if isMap then [] else fresh C.vars (halves R.lanesL)
   let bs := if isMap then [] else fresh (C.vars ++ as) (halves R.lanesR)
   let u := max R.lanesL R.lanesR
-  if sp.mul % u != 0 then throw s!"{u} elements per iteration: the trip count must be specified a multiple of {u} (--fp-trip-multiple {u})"
+  if rem && !(isMap && u == 2) then
+    throw "a vector loop with a scalar remainder: only a map loop with 2 elements per iteration"
+  if !rem && sp.mul % u != 0 then throw s!"{u} elements per iteration: the trip count must be specified a multiple of {u} (--fp-trip-multiple {u})"
   let slot := 64 + 17 * R.acc + 1
   let xl : List (Nat × Tm) := as.zipIdx.map fun (a, i) => (slot + i, Tm.var a)
   let xr : List (Nat × Tm) := bs.zipIdx.map fun (b, i) => (slot + i, Tm.var b)
@@ -137,16 +209,26 @@ def approxLoop (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (S : ASp
     if (xl ++ xr).any (·.1 == k) then none else some (k, .var k)
   let live : Tm := .br .bne (.var c) (.lit 0)
   let par : List Tm :=
-    if u = 1 then [] else [.br .beq (.rop .and (.var c) (.lit (BitVec.ofNat 64 (u - 1)))) (.lit 0)]
-  let C' : Cut := if isMap then
-      { C with memRight := some (C.mem + 1), keepMemR := false, xregsL := C.xregsL ++ keep,
-               xregsR := C.xregsR ++ keep, facts := C.facts ++ [live] ++ par }
+    if u = 1 then []
+    else if rem then
+      [.bnot (.br .beq (.var c) (.rop .sub sp.n (.rop .and sp.n (.lit (BitVec.ofNat 64 (2 ^ 64 - u)))))),
+       .br .beq (.rop .and (.rop .sub (.var c) sp.n) (.lit (BitVec.ofNat 64 (u - 1)))) (.lit 0)]
+    else [.br .beq (.rop .and (.var c) (.lit (BitVec.ofNat 64 (u - 1)))) (.lit 0)]
+  let mapCut := fun (C : Cut) (fs : List Tm) =>
+    { C with memRight := some (C.mem + 1), keepMemR := false, xregsL := C.xregsL ++ keep,
+             xregsR := C.xregsR ++ keep, facts := C.facts ++ [live] ++ fs }
+  let C' : Cut := if isMap then mapCut C par
     else { C with
       vars := C.vars ++ as ++ bs, xregsL := xl ++ keep, xregsR := xr ++ keep,
       facts := C.facts ++ [live] ++ par }
-  let X' : Cert := { X with cuts := [C'] }
+  let remT : Tm := .rop .sub sp.n (.rop .and sp.n (.lit (BitVec.ofNat 64 (2 ^ 64 - u))))
+  let X' : Cert := { X with
+    cuts := [C'] ++ (Bo.map (mapCut · [.br .beq (.var c) remT])).toList,
+    lemmas := X.lemmas ++ (if rem then
+      [{ lem := .maskRem, args := [sp.n, .lit (BitVec.ofNat 64 (2 ^ 64 - u))] },
+       { lem := .maskLow, args := [sp.n, .lit (BitVec.ofNat 64 (2 ^ 64 - u))] }] else []) }
   let H0 : AHint := { ptrs := ptrs, c := c, as := items as R.lanesL, bs := items bs R.lanesR, u := u,
-                      m := 0, d := 0, po := po }
+                      m := 0, d := 0, po := po, rem := rem }
   let L0 := sp.withHint H0
   let F := S.toF
   let ps := stepPins X' C' cL DL cR DR

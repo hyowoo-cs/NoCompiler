@@ -229,7 +229,7 @@ def approxLoop (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (S : ASp
   -- variable of its own counts `u` elements per iteration, `u · v = c`, at most `N` (the trip
   -- count a multiple of `u`, so no remainder is left)
   let leftVs : List Nat := C.regsL.filterMap fun q => match q.2 with | .var v => some v | _ => none
-  let ctrsR : List Nat := if R.unroll ≤ 1 then [] else
+  let ctrsR : List Nat := if u ≤ 1 || rem then [] else
     match R.ctrR.bind (regVar C.regsR) with
     | some v => if v != c && !leftVs.contains v then [v] else []
     | none => []

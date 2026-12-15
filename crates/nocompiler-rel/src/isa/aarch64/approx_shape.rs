@@ -12,6 +12,8 @@ use crate::equivalence::Side;
 pub struct Shape {
     /// The register `subs xN, xN, #k` counts down.
     pub counter: Option<u8>,
+    /// The counter's step `k`.
+    pub step: Option<u64>,
     /// The base registers of the floating-point loads (in order of first use).
     pub arrays: Vec<u8>,
     /// The accumulator: its vector register and its lanes (1: scalar, 2: `.2d`/`.2s`, 4: `.4s`).
@@ -128,8 +130,13 @@ pub fn shape(side: &Side) -> Option<Shape> {
                 if let (Some(d), Some(a), Operand::Imm(_) | Operand::UImm(_)) =
                     (gpr(&ops[0]), gpr(&ops[1]), &ops[2])
                 {
-                    if d == a {
-                        s.counter.get_or_insert(d);
+                    if d == a && s.counter.is_none() {
+                        s.counter = Some(d);
+                        s.step = match &ops[2] {
+                            Operand::Imm(k) => u64::try_from(*k).ok(),
+                            Operand::UImm(k) => Some(*k),
+                            _ => None,
+                        };
                     }
                 }
             }

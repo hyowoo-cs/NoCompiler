@@ -380,6 +380,12 @@ run approx-total fp_typed_map_l.s:mapf fp_typed_map_r.s:mapf --outs "" --fp32 --
 # that conflicts with it is an error
 run approx-total fp_typed_c.s:dotf fp_typed_r.s:dotf --outs "" --approx 1e-2
 run cert-error fp_typed_c.s:dotf fp_typed_r.s:dotf --outs "" --approx 1e-2 --fp-elem 2
+# an unrolled right loop (counter n >> 2, no remainder): the multiple 4 from the signature's
+# `4 | n` (entailed); without it in the left signature the loops do not pair (n mod 4 left over)
+run approx-total fp_typed_u_l.s:dotf fp_typed_u_r.s:dotf --outs "" --fp32 --fp-out x3 --fp-elem 1 \
+    --approx 1e-2 --fp-trip x2:sig --fp-unroll 4
+run reject fp_typed_l.s:dotf fp_typed_u_r.s:dotf --outs "" --fp32 --fp-out x3 --fp-elem 1 \
+    --approx 1e-2 --fp-trip x2:sig --fp-unroll 4
 
 echo "a64: $ok ok, $bad failed"
 [ "$bad" -eq 0 ]

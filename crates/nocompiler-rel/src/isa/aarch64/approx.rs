@@ -140,14 +140,7 @@ pub fn fill(a: &mut ApproxArgs, l: &Side, r: &Side) -> Result<Map<String, Value>
         }
         return Ok(inf);
     };
-    // an unrolled right loop: its counter (the iterations, not the elements)
-    if a.unroll.unwrap_or(1) > 1 && a.ctr_r.is_none() {
-        let c = super::approx_shape::shape(r)
-            .and_then(|sr| sr.counter)
-            .ok_or("--fp-unroll: no counter (subs xN, xN, #1) in the right loop")?;
-        a.ctr_r = Some(c);
-        inf.insert("unroll_counter".into(), json!(format!("x{c}")));
-    }
+    iter_counter(a, r, &mut inf)?;
     let need_trip = !t.contains(':');
     let need_arrays = a.elem.is_some() && a.arrays.is_empty();
     let need_acc = a.aout.is_none() && a.acc.is_none() && a.lanes.is_none();
@@ -198,7 +191,30 @@ pub fn fill(a: &mut ApproxArgs, l: &Side, r: &Side) -> Result<Map<String, Value>
             inf.insert("lanes".into(), json!(format!("{ll}:{lr}")));
         }
     }
+    iter_counter(a, r, &mut inf)?;
     Ok(inf)
+}
+
+/// The right loop's counter when it counts iterations, not elements (`subs xN, xN, #1`): an
+/// unrolled loop (`--fp-unroll`), or a vector loop counting `n >> 2` (ARM_MATH_NEON). A hint.
+fn iter_counter(a: &mut ApproxArgs, r: &Side, inf: &mut Map<String, Value>) -> Result<(), String> {
+    // an unrolled right loop: its counter (the iterations, not the elements); also a vector loop
+    // counting its iterations (`subs w9, w9, #1` against `n >> 2`, ARM_MATH_NEON)
+    let (ll, lr) = lanes(a).unwrap_or((1, 1));
+    if a.ctr_r.is_none() && (a.unroll.unwrap_or(1) > 1 || lr > ll) {
+        let sr = super::approx_shape::shape(r);
+        match sr.as_ref().map(|s| (s.counter, s.step)) {
+            Some((Some(c), Some(1))) => {
+                a.ctr_r = Some(c);
+                inf.insert("iteration_counter".into(), json!(format!("x{c}")));
+            }
+            _ if a.unroll.unwrap_or(1) > 1 => {
+                return Err("--fp-unroll: no counter (subs xN, xN, #1) in the right loop".into());
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 /// The accumulator lanes on each side (`L:R`), each 1 or 2.
@@ -590,6 +606,16 @@ pub fn run(
             };
             filled.trip = Some(format!("{reg}:{n}"));
             res.insert("trip_from_sig".into(), json!(n));
+            // and the multiple (`where 4 | n`), unless given
+            if filled.trip_mul.is_none() {
+                let k = std::fs::read_to_string(&l.src).ok().and_then(|src| {
+                    crate::checker::sigpre::reg_dvd_asm(&src, Some(&l.func), xreg(reg).ok()? as u8)
+                });
+                if let Some(k) = k {
+                    filled.trip_mul = Some(k);
+                    res.insert("trip_multiple_from_sig".into(), json!(k));
+                }
+            }
         }
     }
     let a = &filled;

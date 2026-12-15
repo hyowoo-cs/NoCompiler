@@ -20,10 +20,16 @@ FLAGS = {
     'map1': f'--fp-aout x1 --fp-trip x2:{N} --fp-array x0:1',
 }
 CANDS = ['ref', 'fma', 'unroll', 'o3', 'o3fast', 'neon', 'vec2', 'vec2fast', 'vec4fast']
+if os.environ.get('CANDS'):
+    CANDS = os.environ['CANDS'].split(',')
+# per candidate: the unrolled loop (ARM_MATH_LOOPUNROLL) pairs with the plain one when the trip
+# count is a multiple of 4 (an assumption of the theorem, listed in the report; with a typed
+# signature `where 4 | n` it is entailed)
+EXTRA = {'unroll': ['--fp-trip-multiple', '4', '--fp-unroll', '4']}
 
 def prove(f, v, eps, lanes, bound):
     args = [BIN, 'prove', f'{SDIR}/{f}.ref.s:arm_{f}_f32', f'{SDIR}/{f}.{v}.s:arm_{f}_f32',
-            '--outs', '', '--approx', eps, '--fp32'] + FLAGS[KIND[f]].split()
+            '--outs', '', '--approx', eps, '--fp32'] + FLAGS[KIND[f]].split() + EXTRA.get(v, [])
     if lanes:
         args += ['--fp-lanes', lanes]
     if bound:

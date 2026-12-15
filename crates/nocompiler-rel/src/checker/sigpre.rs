@@ -174,6 +174,41 @@ pub fn from_asm(src: &str, name: Option<&str>) -> Result<SigPre, String> {
 /// int(v)` with `v ≤ K` among the `where` facts): a candidate, which the checker verifies
 /// against the signature (the approximate checker's `typedOk`).
 pub fn reg_bound_asm(src: &str, name: Option<&str>, r: u8) -> Option<u128> {
+    let (s, v) = sig_reg_var(src, name, r)?;
+    let (_, hi) = var_bounds(&s.pre);
+    let h = *hi.get(&v)?;
+    (h >= 0).then_some(h as u128)
+}
+
+/// The largest power of two the left signature's precondition says divides the value of
+/// register `r` (an `in` register bound to a bare variable): `where 4 | n` gives 4. A candidate:
+/// the Lean check proves the signature entails it (`typedOk`).
+pub fn reg_dvd_asm(src: &str, name: Option<&str>, r: u8) -> Option<u64> {
+    let (s, v) = sig_reg_var(src, name, r)?;
+    let mut facts = Vec::new();
+    for f in &s.pre {
+        flatten(f, &mut facts);
+    }
+    facts
+        .iter()
+        .filter_map(|f| match f {
+            Formula::Dvd(k, e)
+                if *k > 1
+                    && e.konst == 0
+                    && matches!(e.terms.iter().collect::<Vec<_>>().as_slice(),
+                                [(w, c)] if **w == v && (**c == 1 || **c == -1)) =>
+            {
+                // the power of two in k
+                Some(1u64 << (*k as u128).trailing_zeros().min(32))
+            }
+            _ => None,
+        })
+        .filter(|&p| p > 1)
+        .max()
+}
+
+/// The left signature (AArch64) and the variable an `in` register is bound to (with offset 0).
+fn sig_reg_var(src: &str, name: Option<&str>, r: u8) -> Option<(Sig, Var)> {
     // the AArch64 front end (the RISC-V one does not read AArch64 instructions)
     let prog = nocompiler_typed::a64::parse::parse(src).ok()?;
     let (ss, line) = match name {
@@ -189,14 +224,12 @@ pub fn reg_bound_asm(src: &str, name: Option<&str>, r: u8) -> Option<u128> {
         nocompiler_typed::target::Target::Aarch64,
     )
     .ok()?;
-    let (_, hi) = var_bounds(&s.pre);
     let (v, c) = s
         .ins
         .iter()
         .find(|(rr, _)| rr.0 == r)
         .and_then(|(_, e)| var_plus(e))?;
-    let h = *hi.get(&v)?;
-    (c == 0 && h >= 0).then_some(h as u128)
+    (c == 0).then_some((s, v))
 }
 
 fn sig_asm(src: &str, name: Option<&str>) -> Result<Sig, String> {

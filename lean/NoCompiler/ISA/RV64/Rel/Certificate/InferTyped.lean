@@ -73,6 +73,39 @@ def uniAt (side : Bool) (f : Fn) (pc : Word) (cap : Bool) : List Tm :=
 def uniFor (fL fR : Fn) (cap : Bool) : Bool → Word → List Tm :=
   fun side pc => if side then uniAt true fR pc cap else uniAt false fL pc cap
 
+/-- A segment term over a cut's variables as a unary term at the cut: each cut variable a
+    register holds (`regs`) as that register (`hv side r`); the entry registers stay. None for
+    memory and the other variables. -/
+def atCut (side : Bool) (regs : List (Reg × Tm)) : Tm → Option Tm
+  | .var i => if i < 32 then some (.var i)
+      else (regs.find? (·.2 == .var i)).map fun q => .hv side q.1.val
+  | .lit w => some (.lit w)
+  | .blit b => some (.blit b)
+  | .rop op a b => return .rop op (← atCut side regs a) (← atCut side regs b)
+  | .rwop op a b => return .rwop op (← atCut side regs a) (← atCut side regs b)
+  | .uop op a => return .uop op (← atCut side regs a)
+  | .sh op a n => return .sh op (← atCut side regs a) n
+  | .shw op a n => return .shw op (← atCut side regs a) n
+  | .br op a b => return .br op (← atCut side regs a) (← atCut side regs b)
+  | .bnot c => return .bnot (← atCut side regs c)
+  | _ => none
+
+/-- The point type asked about an undecided condition `c` (query-driven unary facts): at each
+    cut, `c` or its negation over the cut's registers, added to the side's unary facts when the
+    side's point type entails it (`styEntails`; `uniOkWith` checks them again). -/
+def uniAsk (fL fR : Fn) (X : Cert) (c : Tm) : Cert :=
+  let ask := fun (side : Bool) (f : Fn) (pc : Word) (regs : List (Reg × Tm)) (known : List Tm) =>
+    let k := ptOf f pc
+    if k < f.size && f.pcOf k == pc then
+      match f.tyAt k with
+      | some S => ([c, .bnot c].filterMap (atCut side regs)).filter fun t =>
+          !known.contains t && styEntails side f S t
+      | none => []
+    else []
+  { X with cuts := X.cuts.map fun C =>
+      { C with uniL := C.uniL ++ (if C.retL then [] else ask false fL C.pcL C.regsL C.uniL),
+               uniR := C.uniR ++ ask true fR C.pcR C.regsR C.uniR } }
+
 /-- The separation of a signature's byte capabilities, over the entry registers. -/
 def sigCapSeps (σ : Sig) : List Tm :=
   let tm := fun (e : IExpr) => iexprTm σ e

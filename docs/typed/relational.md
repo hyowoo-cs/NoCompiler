@@ -38,6 +38,14 @@ and `--export-json` (the same content as data). Rust inference reads the JSON
   The relational invariants at the cuts remain the samples' affine fit (the point types give
   the same relations on the example pairs).
 
+- **Unary facts on demand (RV64).** When a candidate fails without unary facts, the point types
+  are asked about the goal the checker left undecided and the conditions of its path: at each
+  cut, the condition or its negation over the cut's registers (`atCut`), kept when the side's
+  point type entails it (`uniAsk`, `styEntails`; `uniOkWith` checks them again), then the check
+  again (8 rounds). Only then every unary candidate (`uniFor`, a power-of-two bound per register,
+  …). `REL_UNI_ASK=0` skips the first step; the report's `uni_from` says which step accepted.
+  The unroll pair: 13 facts, total 9.6 s, against 43 facts, 39.8 s; the other pairs need none.
+
 `--no-sty` turns the first two off. Regression pairs: `crates/nocompiler-rel/tests/typed-hints/`
 (`typed-hints.sh`, no Lean).
 

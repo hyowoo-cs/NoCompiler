@@ -14,6 +14,7 @@ use crate::{
     certificate::inference::{
         Registers, Rng, Run, buffer_facts_for, buffers_of, loop_candidates, loop_points,
     },
+    certificate::typed::Sig,
     equivalence::Side,
     isa::rv64::emu::Mark,
 };
@@ -312,6 +313,38 @@ fn sample_input(rng: &mut Rng) -> ([u64; 32], MemoryMap) {
     (entry, mem)
 }
 
+/// Where the signature-guided sampler puts the buffers: above the untyped sampler's regions
+/// (buffers, rows, arena, return addresses).
+const TYPED_BASE: i128 = 0x1_0000_0000;
+/// The bytes of a signature's buffer seeded at most.
+const TYPED_BUFFER: u64 = 1 << 20;
+
+/// An entry state that meets the left signature's precondition (and the right one's, as far as
+/// the registers determine it): the untyped state with the input registers and the
+/// capabilities' buffers the signature gives.
+fn typed_input(rng: &mut Rng, sl: &Sig, sr: Option<&Sig>) -> Option<([u64; 32], MemoryMap)> {
+    let (mut entry, mut mem) = sample_input(rng);
+    let env = sl.sample_at(rng, TYPED_BASE)?;
+    for (q, v) in sl.registers(&env) {
+        if (q as usize) < SP {
+            entry[q as usize] = v;
+        }
+    }
+    if sr.is_some_and(|sr| sr.admits(&|q| entry[q as usize & 31]) == Some(false)) {
+        return None;
+    }
+    for (b, n) in sl.buffers(&env) {
+        let n = n.min(TYPED_BUFFER).div_ceil(8) * 8;
+        let bytes: Vec<u8> = (0..n)
+            .step_by(8)
+            .flat_map(|_| rng.next().to_le_bytes())
+            .collect();
+        let range = AddrRange::sized(Addr(b), n)?;
+        mem.add(Segment::new(range, Perms::new(true, true, false), "typed", 0, bytes).ok()?);
+    }
+    Some((entry, mem))
+}
+
 /// Pointers stored in memory (a struct of pointers, `task->im->buf`) point into an arena whose
 /// 4 KiB pages are seeded when a run first reads them; the run is then repeated on both sides.
 const ARENA: u64 = 0x2000_0000;
@@ -406,6 +439,7 @@ pub(crate) fn propose(
 ) -> Result<Vec<String>, InferenceFailure> {
     let inspect =
         |side| Cfg::new(side).map_err(|err| InferenceFailure::new("unsupported_cfg", err));
+    let (l_types, r_types) = (l.types.as_ref(), r.types.as_ref());
     let (l, r) = (inspect(l)?, inspect(r)?);
     let (ll, lr) = (l.loops(), r.loops());
     if ll.len() != lr.len() {
@@ -434,7 +468,8 @@ pub(crate) fn propose(
             format!("sampling supports a stack zone of at most {STACK} bytes"),
         ));
     }
-    let runs = sample_runs(&l, &r, &ll, &lr, outs, zone)?;
+    let sigs = (l_types.map(|t| &t.1.sig), r_types.map(|t| &t.1.sig));
+    let runs = sample_runs(&l, &r, &ll, &lr, outs, zone, sigs)?;
     // the buffers the samples access: entry facts (no wrap, no overlap with each other or the
     // stack), as on RV64 (`infer::buffer_facts`)
     let mut head = head;
@@ -459,8 +494,12 @@ fn sample_runs(
     lr: &[Vec<u64>],
     outs: &[u8],
     zone: u64,
+    sigs: (Option<&Sig>, Option<&Sig>),
 ) -> Result<Vec<Run>, InferenceFailure> {
     let (ll, lr) = (ll.to_vec(), lr.to_vec());
+    // a typed pair: entry states that meet the signatures, while some can be drawn
+    let mut typed = sigs.0;
+    let mut typed_misses = 0;
     let lift =
         |cfg| Program::new(cfg).map_err(|err| InferenceFailure::new("unsupported_sampling", err));
     let (l, r) = (lift(l)?, lift(r)?);
@@ -478,7 +517,19 @@ fn sample_runs(
             break;
         }
         attempts += 1;
-        let (entry, memory) = sample_input(&mut rng);
+        let (entry, memory) = match typed {
+            Some(sl) => match typed_input(&mut rng, sl, sigs.1) {
+                Some(x) => x,
+                None => {
+                    typed_misses += 1;
+                    if typed_misses >= 256 && runs.is_empty() {
+                        typed = None;
+                    }
+                    continue;
+                }
+            },
+            None => sample_input(&mut rng),
+        };
         match (
             l.trace(&entry, &memory, &ll, zone),
             r.trace(&entry, &memory, &lr, zone),
@@ -583,6 +634,10 @@ fn a64_buffers(runs: &[Run], zone: u64) -> Vec<(usize, u64, bool)> {
 /// The buffer entry facts of a pair (certificate notation), from sample runs; none when the
 /// pair has no loops or cannot be sampled. For the Lean proposer, which takes them as `pre`.
 pub(crate) fn buffer_pre(l: &Side, r: &Side, outs: &[u8], zone: u64) -> Vec<String> {
+    let sigs = (
+        l.types.as_ref().map(|t| &t.1.sig),
+        r.types.as_ref().map(|t| &t.1.sig),
+    );
     let (Ok(l), Ok(r)) = (Cfg::new(l), Cfg::new(r)) else {
         return vec![];
     };
@@ -590,7 +645,7 @@ pub(crate) fn buffer_pre(l: &Side, r: &Side, outs: &[u8], zone: u64) -> Vec<Stri
     if ll.is_empty() && lr.is_empty() || zone > STACK {
         return vec![];
     }
-    match sample_runs(&l, &r, &ll, &lr, outs, zone) {
+    match sample_runs(&l, &r, &ll, &lr, outs, zone, sigs) {
         Ok(runs) => buffer_facts_for(&a64_buffers(&runs, zone), zone, ABI.names),
         Err(_) => vec![],
     }

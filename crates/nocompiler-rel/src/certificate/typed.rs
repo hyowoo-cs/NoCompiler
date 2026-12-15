@@ -184,6 +184,9 @@ impl FnTypes {
     /// The function `name` of an RV64 export (`--export-json`); `None` when the export is of
     /// another format or does not hold the function.
     pub fn from_json(j: &Value, name: &str) -> Option<FnTypes> {
+        if j.get("target").and_then(Value::as_str) == Some("aarch64") {
+            return Self::from_a64_json(j, name);
+        }
         if j.get("format")?.as_str()? != "nocompiler-typed export v0" {
             return None;
         }
@@ -248,6 +251,45 @@ impl FnTypes {
             loops,
             thetas,
             entry: f.get("entry").and_then(Value::as_u64),
+        })
+    }
+
+    /// The function `name` of an AArch64 export (`--export-json`: per function its `sig`,
+    /// `regVar` and loops; no edge substitutions).
+    fn from_a64_json(j: &Value, name: &str) -> Option<FnTypes> {
+        let f = j
+            .get("functions")?
+            .as_array()?
+            .iter()
+            .find(|f| f.get("name").and_then(Value::as_str) == Some(name))?;
+        if !f.get("error").is_none_or(Value::is_null) {
+            return None;
+        }
+        Some(FnTypes {
+            name: name.to_string(),
+            names: vec![],
+            sig: sig(f.get("sig")?)?,
+            reg_var: f
+                .get("regVar")?
+                .as_array()?
+                .iter()
+                .map(|p| Some((p.get(0)?.as_u64()? as u8, p.get(1)?.as_u64()? as u32)))
+                .collect::<Option<_>>()?,
+            loops: f
+                .get("loops")?
+                .as_array()?
+                .iter()
+                .map(|l| {
+                    Some(Loop {
+                        head: l.get("head")?.as_u64()? as usize,
+                        last: l.get("last")?.as_u64()? as usize,
+                        vars: vec![],
+                        meas: None,
+                    })
+                })
+                .collect::<Option<_>>()?,
+            thetas: vec![],
+            entry: None,
         })
     }
 
@@ -457,6 +499,24 @@ impl Sig {
 
     /// One assignment of the parameters that meets the precondition, if a few tries find one.
     pub fn sample(&self, rng: &mut Rng) -> Option<Env> {
+        self.sample_at(rng, BUF_BASE)
+    }
+
+    /// The byte buffers of an assignment: `(base, len)` of each unguarded capability whose
+    /// extent the assignment determines.
+    pub fn buffers(&self, env: &Env) -> Vec<(u64, u64)> {
+        self.caps
+            .iter()
+            .filter(|c| c.guard == Fm::True)
+            .filter_map(|c| {
+                let (b, n) = (c.base.eval(env)?, c.len.eval(env)?);
+                (b >= 0 && n > 0 && b + n <= 1 << 64).then_some((b as u64, n as u64))
+            })
+            .collect()
+    }
+
+    /// `sample` with the buffers above `buf_base` (an ISA's sampler keeps its own regions).
+    pub fn sample_at(&self, rng: &mut Rng, buf_base: i128) -> Option<Env> {
         let addr = self.address_params();
         let defs = self.definitions(&addr);
         let free: Vec<u32> = self
@@ -471,7 +531,7 @@ impl Sig {
                 let x = if let Some(slot) = addr.iter().position(|a| a == v) {
                     // a slot of its own, the slots' group drawn (no address is a constant)
                     let group = addr.len() as i128 * rng.below(1 << 20) as i128;
-                    BUF_BASE + BUF_SLOT * (group + slot as i128)
+                    buf_base + BUF_SLOT * (group + slot as i128)
                 } else {
                     pick(rng, d)
                 };

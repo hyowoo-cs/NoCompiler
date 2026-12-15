@@ -692,7 +692,7 @@ pub(crate) fn general(
                 if let Some((_, t)) = &s.types {
                     for f in t.sig.entry_facts(&crate::certificate::inference::ABI) {
                         if let Ok(tm) =
-                            crate::certificate::pre_term(&f, crate::certificate::Target::Riscv64)
+                            crate::certificate::fact_term(&f, crate::certificate::Target::Riscv64)
                             && !rel.contains(&tm)
                         {
                             rel.push(tm);

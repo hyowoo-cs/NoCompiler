@@ -1465,7 +1465,7 @@ fn j_regs(v: &[(Reg, Lin)]) -> Value {
     )
 }
 
-fn j_sig(s: &Sig) -> Value {
+pub(crate) fn j_sig(s: &Sig) -> Value {
     let cap = |c: &SigCap| json!({"guard": j_formula(&c.guard), "kind": j_kind(&c.kind)});
     json!({
         "kind": format!("{:?}", s.kind).to_lowercase(),

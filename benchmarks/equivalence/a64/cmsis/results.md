@@ -1,4 +1,4 @@
-# CMSIS-DSP f32 (AArch64 clang) — approximate equivalence, partial run (43 pairs; scale..abs still running)
+# CMSIS-DSP f32 (AArch64 clang) — approximate equivalence, 90 pairs
 
 Each candidate against the portable reference (ref: -O2, no vectorization, no contraction), N = 1000, elements in [-1, 1]; observed error: qemu, 2000 random trials. Regenerate: build.sh, run.py, table.py.
 
@@ -49,10 +49,57 @@ Causes seen: 32-bit trip counters (fixed: loopFacts); unroll = quotient counter 
 | scale | o3fast | lean-error |  |  |  | 0 | 0 | timeout (300 s) |
 | scale | neon | lean-error |  |  |  | 0 | 0 | timeout (300 s) |
 | scale | vec2 | lean-error |  |  |  | 0 | 0 | timeout (300 s) |
+| scale | vec2fast | lean-error |  |  |  | 0 | 0 | timeout (300 s) |
+| scale | vec4fast | lean-error |  |  |  | 0 | 0 | timeout (300 s) |
+| offset | ref | accept |  | 6.8e-49 | 2.9 | 0 | 0 |  |
+| offset | fma | accept |  | 6.8e-49 | 2.9 | 0 | 0 |  |
+| offset | unroll | cert-error |  |  |  | 0 | 0 | loop shapes do not match (no cut pair) |
+| offset | o3 | lean-error |  |  |  | 0 | 0 | timeout (300 s) |
+| offset | o3fast | lean-error |  |  |  | 0 | 0 | timeout (300 s) |
+| offset | neon | lean-error |  |  |  | 0 | 0 | timeout (300 s) |
+| offset | vec2 | lean-error |  |  |  | 0 | 0 | timeout (300 s) |
+| offset | vec2fast | lean-error |  |  |  | 0 | 0 | timeout (300 s) |
+| offset | vec4fast | lean-error |  |  |  | 0 | 0 | timeout (300 s) |
+| add | ref | accept |  | 6.8e-49 | 3 | 0 | 0 |  |
+| add | fma | accept |  | 6.8e-49 | 2.9 | 0 | 0 |  |
+| add | unroll | cert-error |  |  |  | 0 | 0 | loop shapes do not match (no cut pair) |
+| add | o3 | lean-error |  |  |  | 0 | 0 | timeout (300 s) |
+| add | o3fast | lean-error |  |  |  | 0 | 0 | timeout (300 s) |
+| add | neon | cert-error |  |  |  | 0 | 0 | loop shapes do not match (no cut pair) |
+| add | vec2 | lean-error |  |  |  | 0 | 0 | timeout (300 s) |
+| add | vec2fast | lean-error |  |  |  | 0 | 0 | timeout (300 s) |
+| add | vec4fast | lean-error |  |  |  | 0 | 0 | timeout (300 s) |
+| mult | ref | accept |  | 6.8e-49 | 3 | 0 | 0 |  |
+| mult | fma | accept |  | 6.8e-49 | 3 | 0 | 0 |  |
+| mult | unroll | cert-error |  |  |  | 0 | 0 | loop shapes do not match (no cut pair) |
+| mult | o3 | lean-error |  |  |  | 0 | 0 | timeout (300 s) |
+| mult | o3fast | lean-error |  |  |  | 0 | 0 | timeout (300 s) |
+| mult | neon | cert-error |  |  |  | 0 | 0 | loop shapes do not match (no cut pair) |
+| mult | vec2 | lean-error |  |  |  | 0 | 0 | timeout (300 s) |
+| mult | vec2fast | lean-error |  |  |  | 0 | 0 | timeout (300 s) |
+| mult | vec4fast | lean-error |  |  |  | 0 | 0 | timeout (300 s) |
+| negate | ref | accept |  | 6.8e-49 | 3 | 0 | 0 |  |
+| negate | fma | accept |  | 6.8e-49 | 2.9 | 0 | 0 |  |
+| negate | unroll | cert-error |  |  |  | 0 | 0 | loop shapes do not match (no cut pair) |
+| negate | o3 | lean-error |  |  |  | 0 | 0 | timeout (300 s) |
+| negate | o3fast | lean-error |  |  |  | 0 | 0 | timeout (300 s) |
+| negate | neon | lean-error |  |  |  | 0 | 0 | timeout (300 s) |
+| negate | vec2 | lean-error |  |  |  | 0 | 0 | timeout (300 s) |
+| negate | vec2fast | lean-error |  |  |  | 0 | 0 | timeout (300 s) |
+| negate | vec4fast | lean-error |  |  |  | 0 | 0 | timeout (300 s) |
+| abs | ref | accept |  | 6.8e-49 | 2.9 | 0 | 0 |  |
+| abs | fma | accept |  | 6.8e-49 | 3 | 0 | 0 |  |
+| abs | unroll | cert-error |  |  |  | 0 | 0 | loop shapes do not match (no cut pair) |
+| abs | o3 | lean-error |  |  |  | 0 | 0 | timeout (300 s) |
+| abs | o3fast | lean-error |  |  |  | 0 | 0 | timeout (300 s) |
+| abs | neon | cert-error |  |  |  | 0 | 0 | loop shapes do not match (no cut pair) |
+| abs | vec2 | lean-error |  |  |  | 0 | 0 | timeout (300 s) |
+| abs | vec2fast | lean-error |  |  |  | 0 | 0 | timeout (300 s) |
+| abs | vec4fast | lean-error |  |  |  | 0 | 0 | timeout (300 s) |
 
-- loop shapes do not match (no cut pair): 25
-- proved: 6
+- loop shapes do not match (no cut pair): 33
+- timeout (300 s): 33
+- proved: 16
 - reduction with a vector loop and a scalar remainder: 4
-- timeout (300 s): 4
 - rejected at stage 1: 2
 - two accumulators (unrolled reduction): 2

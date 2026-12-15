@@ -713,6 +713,19 @@ pub fn run(
     if typed {
         res.insert("typed_total".into(), json!(total));
     }
+    // the total theorem assumes only the floating-point part (`ASpec.PreFP`): the trip count's
+    // bound and multiple and the arrays' separation are entailed by the left signature
+    if total {
+        if let Some(Value::Array(xs)) = res.get_mut("assumptions") {
+            for x in xs.iter_mut() {
+                if let Some(t) = x.as_str() {
+                    if t.starts_with("trip count ") || t.starts_with("arrays read are ") {
+                        *x = json!(format!("{t} (entailed by the left signature)"));
+                    }
+                }
+            }
+        }
+    }
     if total {
         thms += "
 theorem chkL : fnL.check codeL = true := by nocompiler_check

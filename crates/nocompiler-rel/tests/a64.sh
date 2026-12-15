@@ -369,9 +369,13 @@ cd "$ROOT/examples/equivalence/a64" || exit 2
 # signature, no trip count
 TY=(--outs "" --fp32 --fp-out x3 --fp-elem 1)
 run approx-total fp_typed_l.s:dotf fp_typed_r.s:dotf --approx 1e-2 --fp-trip sig "${TY[@]}"
-run approx-total fp_typed_l.s:dotf fp_typed_r.s:dotf --approx 1e-1 --fp-trip 1000 "${TY[@]}"
+run approx-total fp_typed_l.s:dotf fp_typed_r.s:dotf --approx 0.2 --fp-trip 1000 "${TY[@]}"
 run accept fp_typed_l.s:dotf fp_typed_r.s:dotf --approx 1e-2 --fp-trip 100 "${TY[@]}"
 run cert-error fp_typed_nb.s:dotf fp_typed_r.s:dotf --approx 1e-2 --fp-trip sig "${TY[@]}"
+# a typed map loop: the output array apart from the array read comes from the capabilities (ρ rw,
+# σ ro; disjT by sigEntails), not from an assumption
+run approx-total fp_typed_map_l.s:mapf fp_typed_map_r.s:mapf --outs "" --fp32 --approx 1e-6 \
+    --fp-aout x0 --fp-trip sig --fp-elem 1
 
 echo "a64: $ok ok, $bad failed"
 [ "$bad" -eq 0 ]

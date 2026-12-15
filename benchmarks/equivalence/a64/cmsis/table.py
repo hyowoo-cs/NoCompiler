@@ -14,7 +14,7 @@ def cause(r):
     if 'accumulators are' in w:
         return 'two accumulators (unrolled reduction)'
     if 'timed out' in w:
-        return 'timeout (300 s)'
+        return 'timeout (REL_TIMEOUT)'
     if 'stage 1' in w:
         return 'rejected at stage 1'
     return w[:80]

@@ -39,6 +39,19 @@ pub struct ApproxArgs {
     pub trip_mul: Option<u64>,
     /// `--approx-bound`: also search the least bound the check accepts (a report, `minEps`).
     pub bound: bool,
+    /// `--approx-rel R`: the default tolerance's relative part.
+    pub rel: Option<String>,
+}
+
+/// An output and its own tolerance (`OUT@ABS[,REL]`).
+fn out_tol(x: &str) -> Result<(&str, Option<(String, String)>), String> {
+    match x.split_once('@') {
+        None => Ok((x, None)),
+        Some((o, t)) => {
+            let (a, r) = t.split_once(',').unwrap_or((t, "0"));
+            Ok((o, Some((rat(a)?, rat(r)?))))
+        }
+    }
 }
 
 /// What the options leave out, from the loop's instructions (`approx_shape`, not trusted): the
@@ -369,12 +382,33 @@ pub fn spec(a: &ApproxArgs) -> Result<String, String> {
     // `dJ`/`sJ`/`vJ.I`: a register output (a vector register's lane); else an address
     let mut outs = Vec::new();
     let mut vouts = Vec::new();
+    let mut tols = Vec::new();
+    let mut vtols = Vec::new();
     for x in &a.outs {
+        let (x, tol) = out_tol(x).map_err(|e| format!("--fp-out {e}"))?;
         match vreg_out(x, a.fp32) {
-            Some((j, i)) => vouts.push(format!("({j}, {i})")),
-            None => outs.push(addr(x)?),
+            Some((j, i)) => {
+                vouts.push(format!("({j}, {i})"));
+                if let Some((ab, r)) = tol {
+                    vtols.push(format!("(({j}, {i}), {ab}, {r})"));
+                }
+            }
+            None => {
+                let t = addr(x)?;
+                if let Some((ab, r)) = tol {
+                    tols.push(format!("({t}, {ab}, {r})"));
+                }
+                outs.push(t);
+            }
         }
     }
+    let rel = match &a.rel {
+        Some(r) => format!(
+            ", rel := {}",
+            rat(r).map_err(|e| format!("--approx-rel {e}"))?
+        ),
+        None => String::new(),
+    };
     let lp = match loop_spec(a)? {
         Some(l) => format!(", loop := some {l}"),
         None => String::new(),
@@ -387,12 +421,14 @@ pub fn spec(a: &ApproxArgs) -> Result<String, String> {
         None => String::new(),
     };
     Ok(format!(
-        "{{ dbl := {}, rng := [{}], outs := [{}], eps := {}{lp}, vouts := [{}]{ao} }}",
+        "{{ dbl := {}, rng := [{}], outs := [{}], eps := {}{lp}, vouts := [{}]{ao}{rel}, tols := [{}], vtols := [{}] }}",
         !a.fp32,
         rng.join(", "),
         outs.join(", "),
         rat(&a.eps)?,
-        vouts.join(", ")
+        vouts.join(", "),
+        tols.join(", "),
+        vtols.join(", ")
     ))
 }
 

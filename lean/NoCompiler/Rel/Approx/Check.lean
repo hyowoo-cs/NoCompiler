@@ -84,6 +84,23 @@ structure AOut where
       size (64 or 32 bits); `(0, 0)` is `d0` (`s0`), a C function's `double` (`float`) result,
       `(0, 1)` the second lane of a returned `float64x2_t`. -/
   vouts : List (Nat × Nat) := []
+  /-- The relative part of the default tolerance: outputs within `eps + rel · |left|`. -/
+  rel : Rat := 0
+  /-- Per-output tolerances `(abs, rel)` overriding the default (`outs`, `vouts`). -/
+  tols : List (Tm × Rat × Rat) := []
+  vtols : List ((Nat × Nat) × Rat × Rat) := []
+
+/-- A memory output's tolerance. -/
+def AOut.tolM (S : AOut) (A : Tm) : Tol :=
+  match S.tols.find? (·.1 == A) with
+  | some q => ⟨q.2.1, q.2.2⟩
+  | none => ⟨S.eps, S.rel⟩
+
+/-- A register output's tolerance. -/
+def AOut.tolV (S : AOut) (q : Nat × Nat) : Tol :=
+  match S.vtols.find? (·.1 == q) with
+  | some p => ⟨p.2.1, p.2.2⟩
+  | none => ⟨S.eps, S.rel⟩
 
 /-- An output's width in bytes. -/
 def AOut.w (S : AOut) : Nat := if S.dbl then 8 else 4
@@ -434,12 +451,15 @@ def outNeed (dec : Path → Tm → Option Bool) (X : Cert) (S : AFull) (P : Path
      | some L, C :: _ => pairNeed dec S L C P tL tR
      | _, _ => none)
 
-/-- An output: within `ε` from the inputs' ranges, or after the loop. -/
-def outOk (dec : Path → Tm → Option Bool) (X : Cert) (S : AFull) (P : Path) (tL tR : Tm) : Bool :=
-  approxOk S.rng S.dbl S.eps tL tR ||
-    match S.loop, X.cuts with
-    | some L, C :: _ => pairOut dec S L C P tL tR
-    | _, _ => false
+/-- An output: within its tolerance from the inputs' ranges, or after the loop (within `ε`, at
+    most the tolerance's absolute part). -/
+def outOk (dec : Path → Tm → Option Bool) (X : Cert) (S : AFull) (P : Path) (t : Tol) (tL tR : Tm) :
+    Bool :=
+  tolOk S.rng S.dbl t tL tR ||
+    (decide (0 ≤ t.rel) && decide (S.eps ≤ t.abs)) &&
+      match S.loop, X.cuts with
+      | some L, C :: _ => pairOut dec S L C P tL tR
+      | _, _ => false
 
 /-- A map loop's last iteration: `u` elements left, stored on each side (`storeOk`). -/
 def lastOk (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : Cut) (P : Path)
@@ -497,7 +517,7 @@ def loopStatic (S : AFull) (L : ALoop) (C : Cut) : Bool :=
 
 theorem loopStatic_normed (S : AFull) (L : ALoop) (C : Cut) :
     loopStatic S.normed L C = loopStatic S L C := by
-  obtain ⟨⟨dbl, rng, outs, eps, vouts⟩, loop, aout⟩ := S
+  obtain ⟨⟨dbl, rng, outs, eps, vouts, rel, tols, vtols⟩, loop, aout⟩ := S
   cases rng <;> rfl
 
 /-- Straight-line code (no cuts), or one loop (`ALoop`) with its cuts: one, or more with the same

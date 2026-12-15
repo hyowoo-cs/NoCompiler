@@ -205,9 +205,14 @@ pub struct FunctionOptions {
     #[arg(long, value_name = "EPS")]
     approx: Option<String>,
     /// With --approx: a floating-point output, its address over the entry registers or a register
-    /// `dJ` (`sJ` with --fp32) or a lane `vJ.I`, e.g. d0 for a returned double (repeatable).
-    #[arg(long, value_name = "ADDR|dJ")]
+    /// `dJ` (`sJ` with --fp32) or a lane `vJ.I`, e.g. d0 for a returned double (repeatable);
+    /// `OUT@ABS` or `OUT@ABS,REL` gives it its own tolerance `|L - R| <= ABS + REL·|L|`.
+    #[arg(long, value_name = "ADDR|dJ[@ABS[,REL]]")]
     fp_out: Vec<String>,
+    /// With --approx: a relative part of the default tolerance, `|L - R| <= EPS + REL·|L|`
+    /// (outputs after a loop and output arrays use EPS alone).
+    #[arg(long, value_name = "REL")]
+    approx_rel: Option<String>,
     /// With --approx: an input and the bound of its magnitude, `dJ:B` or `[ADDR]:B` (repeatable).
     #[arg(long, value_name = "TERM:BOUND")]
     fp_in: Vec<String>,
@@ -478,6 +483,7 @@ impl EquivArgs {
                 ("--fp-elem", f.fp_elem.is_some()),
                 ("--fp-trip-multiple", f.fp_trip_multiple.is_some()),
                 ("--approx-bound", f.approx_bound),
+                ("--approx-rel", f.approx_rel.is_some()),
             ];
             let set: Vec<&str> = given.iter().filter(|g| g.1).map(|g| g.0).collect();
             if !set.is_empty() {
@@ -528,6 +534,7 @@ impl EquivArgs {
                 elem: f.fp_elem,
                 trip_mul: f.fp_trip_multiple,
                 bound: f.approx_bound,
+                rel: f.approx_rel,
             }),
         };
         let (mut report, code) = prove_functions(&o, f.target);

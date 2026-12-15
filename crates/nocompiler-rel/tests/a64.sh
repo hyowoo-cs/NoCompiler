@@ -259,6 +259,15 @@ run reject fp_rel.s:divs_l fp_rel.s:divs_r --outs "" --approx 8e-16 --fp-out d0 
 run reject fp_rel.s:divs_l fp_rel.s:divs_r --outs "" --approx 1 --fp-out d0 --fp-in d0:1 --fp-in d1:1 --fp-in d2:1
 run accept fp_rel.s:divf_l fp_rel.s:divf_r --outs "" --approx 2.1e-15 --fp-out d0 --fp-in d0:1 --fp-in d1:1 --fp-in d2:1 --fp-in d3:0.5..4
 run reject fp_rel.s:divf_l fp_rel.s:divf_r --outs "" --approx 1.9e-15 --fp-out d0 --fp-in d0:1 --fp-in d1:1 --fp-in d2:1 --fp-in d3:0.5..4
+# relative and mixed tolerances, |L - R| <= EPS + REL·|L| (--approx-rel; per output OUT@ABS,REL):
+# the relative part is taken from the left output's least magnitude over the inputs' ranges
+DIVB=(--fp-in d0:1000..2000 --fp-in d1:1000..2000 --fp-in d2:1000..2000 --fp-in d3:1..2)
+run accept fp_rel.s:divf_l fp_rel.s:divf_r --outs "" --approx 0 --approx-rel 5e-15 --fp-out d0 "${DIVB[@]}"
+run reject fp_rel.s:divf_l fp_rel.s:divf_r --outs "" --approx 0 --approx-rel 4e-15 --fp-out d0 "${DIVB[@]}"
+run accept fp_rel.s:divf_l fp_rel.s:divf_r --outs "" --approx 1e-9 --approx-rel 3e-15 --fp-out d0 "${DIVB[@]}"
+run reject fp_rel.s:divf_l fp_rel.s:divf_r --outs "" --approx 1e-9 --approx-rel 2e-15 --fp-out d0 "${DIVB[@]}"
+run accept fp_rel.s:divf_l fp_rel.s:divf_r --outs "" --approx 1 --fp-out d0@0,5e-15 "${DIVB[@]}"
+run reject fp_rel.s:divf_l fp_rel.s:divf_r --outs "" --approx 1 --fp-out d0@0,4e-15 "${DIVB[@]}"
 # FSQRT on both sides (|sqrt x1 - sqrt x2| <= |x1 - x2| / (2s), x1, x2 >= s^2; in squares):
 # sqrt(a*b + c) against sqrt(fma(a, b, c)) with a*b + c in [1.25, 5] (1.17e-15); an operand range
 # reaching 0 is rejected

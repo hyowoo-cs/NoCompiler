@@ -159,7 +159,8 @@ nocompiler equiv check examples/equivalence/sum.s examples/equivalence/sum_wrong
 | `--strategy auto\|dag\|path\|bitvector` | the checker: `auto` (default) tries the shared-graph checker, then the path checker; `dag` only the shared graph; `path` only the path checker; `bitvector` the RV64 loop-free bit-vector checker |
 | `--region REG:OFF:LEN[:ro]` | memory regions for the shared-graph checker |
 | `--approx EPS` | AArch64: error-bounded equivalence; the `--fp-out` outputs may differ by at most `EPS` (`1e-9`, `3/4`, `2^-30`); every `--fp-*` option needs it (a usage error otherwise). Its Lean jobs run under `--timeout` and `--mem`, like the exact path's |
-| `--fp-out ADDR\|dJ\|vJ.I` | with `--approx`: a floating-point output, its address over the entry registers, a register `dJ` (`sJ` with `--fp32`; `d0`: a returned `double`) or a lane `vJ.I` (a returned `float64x2_t` / `float32x4_t`) (repeatable) |
+| `--fp-out ADDR\|dJ\|vJ.I` | with `--approx`: a floating-point output, its address over the entry registers, a register `dJ` (`sJ` with `--fp32`; `d0`: a returned `double`) or a lane `vJ.I` (a returned `float64x2_t` / `float32x4_t`) (repeatable); `OUT@ABS` or `OUT@ABS,REL` gives that output its own tolerance `\|L - R\| <= ABS + REL·\|L\|` |
+| `--approx-rel REL` | with `--approx`: the default tolerance becomes `\|L - R\| <= EPS + REL·\|L\|` (relative or mixed). The relative part is checked against the left output's least magnitude over the input ranges (so it suits outputs whose range is narrow against their size); outputs after a loop and output arrays use `EPS` alone |
 | `--fp-in TERM:B` | with `--approx`: an input (`d0`, `[x1+8]`) and the bound of its magnitude (repeatable) |
 | `--fp32` | with `--approx`: binary32 values (`s0`) instead of binary64 |
 | `--fp-trip xR:N` | with `--approx`: one reduction loop; its trip-count register, assumed at most `N` (the bound grows with `N`) |
@@ -219,3 +220,4 @@ The JSON report has:
 - `status`: `proved`, `generated` (`proof export --modules`), or a failure status (`invalid-input`, `not-established`, `unsupported`, …).
 
 On the `typed-replacement` route (two typed RV64 functions with total signatures) the theorem `RelCheck.verified_replacement` assumes only the original's entry condition and gives: the candidate's precondition holds; both runs finish and all finished runs agree; the candidate runs under the original's permissions and meets the original's postcondition. The proof is about the decoded words of the selected symbols; the CLI hashes those bytes and re-checks them before reporting success. Relinking, deployment and the loader are out of scope.
+

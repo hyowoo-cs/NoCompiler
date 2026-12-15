@@ -1588,4 +1588,64 @@ theorem approxOk_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Range)} {ε : 
     exact ⟨va, vb, hva, hvb, Rat.le_trans hle (of_decide_eq_true h)⟩
   · cases h
 
+/-! ## Relative and mixed tolerances -/
+
+/-- A tolerance: the outputs may differ by `abs + rel · |left|` (absolute: `rel = 0`). -/
+structure Tol where
+  abs : Rat
+  rel : Rat := 0
+  deriving Repr
+
+/-- Two values within a tolerance. -/
+def Tol.Ok (t : Tol) (vL vR : Rat) : Prop := (vL - vR).abs ≤ t.abs + t.rel * vL.abs
+
+theorem Tol.ok_of_abs {t : Tol} {vL vR : Rat} (hr : 0 ≤ t.rel) (h : (vL - vR).abs ≤ t.abs) :
+    t.Ok vL vR := by
+  have : 0 ≤ t.rel * vL.abs := Rat.mul_nonneg hr (abs_nonneg' _)
+  unfold Tol.Ok; grind
+
+/-- A lower bound of a computed value's magnitude: its exact value's least magnitude over its
+    range, less the rounding error (`inferK`). -/
+def magLo (rng : List (Tm × Range)) (dbl : Bool) (t : Tm) : Rat :=
+  match inferK rng dbl [] t with
+  | some (I, e) => max 0 (I.minAbs - e)
+  | none => 0
+
+theorem magLo_le {ρ : Env} {dbl : Bool} {rng : List (Tm × Range)} {t : Tm} {v : Rat}
+    (hr : RangesOk ρ dbl rng) (hu : UfOk ρ.u) (hu1 : UfOk1 ρ.u) (hv : valW dbl (t.W ρ) = some v) :
+    magLo rng dbl t ≤ v.abs := by
+  unfold magLo
+  split
+  · rename_i I e h
+    obtain ⟨v', hv', hI, he, -⟩ := inferK_sound hr hu hu1 t h
+    rw [hv] at hv'; cases hv'
+    have m := Range.minAbs_le hI
+    have t1 := abs_sub_tri (exK ρ dbl [] t) v 0
+    have t2 : (exK ρ dbl [] t - v).abs = (v - exK ρ dbl [] t).abs := by
+      rw [← abs_neg', show -(exK ρ dbl [] t - v) = v - exK ρ dbl [] t by grind]
+    rw [show exK ρ dbl [] t - 0 = exK ρ dbl [] t by grind, show v - 0 = v by grind] at t1
+    have := abs_nonneg' v
+    grind
+  · exact abs_nonneg' v
+
+/-- Two outputs within a tolerance: the difference's bound (`inferDiff`) at most
+    `abs + rel · magLo`. -/
+def tolOk (rng : List (Tm × Range)) (dbl : Bool) (t : Tol) (a b : Tm) : Bool :=
+  match inferDiff rng dbl a b with
+  | some d => decide (0 ≤ t.rel) && decide (d ≤ t.abs + t.rel * magLo rng dbl a)
+  | none => false
+
+theorem tolOk_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Range)} {t : Tol} {a b : Tm}
+    (hr : RangesOk ρ dbl rng) (hu : UfOk ρ.u) (hu1 : UfOk1 ρ.u) (h : tolOk rng dbl t a b = true) :
+    ∃ va vb, valW dbl (a.W ρ) = some va ∧ valW dbl (b.W ρ) = some vb ∧ t.Ok va vb := by
+  unfold tolOk at h
+  split at h
+  · rename_i d hd
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    obtain ⟨va, vb, hva, hvb, hle⟩ := inferDiff_sound hr hu hu1 hd
+    have m := magLo_le hr hu hu1 hva
+    have := Rat.mul_le_mul_of_nonneg_left m h.1
+    exact ⟨va, vb, hva, hvb, by unfold Tol.Ok; grind⟩
+  · cases h
+
 end NoCompiler.Rel.Approx

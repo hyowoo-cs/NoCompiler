@@ -147,7 +147,8 @@ def intOk (S : ASpec) : Bool :=
 
 /-- The rest of `ASpec.Pre`: the inputs' ranges, the arrays' elements finite and bounded. -/
 def ASpec.PreFP (S : ASpec) (s : Arm64.State) : Prop :=
-  RangesOk (NoCompiler.Rel.Gen.entryEnv (M := mach) s) S.dbl S.rng ∧
+  (RangesOk (NoCompiler.Rel.Gen.entryEnv (M := mach) s) S.dbl S.rng ∧
+    ProxOk (NoCompiler.Rel.Gen.entryEnv (M := mach) s) S.dbl S.prox) ∧
     (∀ L, S.loop = some L → ∀ q ∈ L.arrs, ∀ i, i < (L.n.W (NoCompiler.Rel.Gen.entryEnv (M := mach) s)).toNat →
       finAt S.dbl S.w (mach.mem s) (q.1.W (NoCompiler.Rel.Gen.entryEnv (M := mach) s) + BitVec.ofNat 64 (S.w * i)) q.2)
 

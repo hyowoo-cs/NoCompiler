@@ -395,6 +395,14 @@ run cert-error fp_typed_t.s:dotf fp_typed_r.s:dotf --outs "" --approx 1e-2 --fp-
 run approx-total fp_recip_l.s:recip fp_recip_r.s:recip --target aarch64 --outs "" --approx 1e-6
 run reject fp_recip_l.s:recip fp_recip_r.s:recip --target aarch64 --outs "" --approx 3e-7
 run reject fp_recip_z.s:recip fp_recip_r.s:recip --target aarch64 --outs "" --approx 1
+# a Lipschitz-style contract: g against g on a perturbed argument (|d0 - d1| <= 1/1000, lipDiff:
+# bound 5e-3 = K·δ, K = 5); below it, and without the gap, rejected
+run accept fp_lip_l.s:g fp_lip_r.s:g --target aarch64 --outs "" --fp-out d0 \
+    --fp-in d0:-1..1 --fp-in d1:-1..1 --fp-near d0:d1:1/1000 --approx 1e-2
+run reject fp_lip_l.s:g fp_lip_r.s:g --target aarch64 --outs "" --fp-out d0 \
+    --fp-in d0:-1..1 --fp-in d1:-1..1 --fp-near d0:d1:1/1000 --approx 4e-3
+run reject fp_lip_l.s:g fp_lip_r.s:g --target aarch64 --outs "" --fp-out d0 \
+    --fp-in d0:-1..1 --fp-in d1:-1..1 --approx 1e-2
 
 echo "a64: $ok ok, $bad failed"
 [ "$bad" -eq 0 ]

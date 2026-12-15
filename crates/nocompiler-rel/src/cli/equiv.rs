@@ -216,6 +216,11 @@ pub struct FunctionOptions {
     /// With --approx: an input and the bound of its magnitude, `dJ:B` or `[ADDR]:B` (repeatable).
     #[arg(long, value_name = "TERM:BOUND")]
     fp_in: Vec<String>,
+    /// With --approx: two inputs the sides read differently and the bound of their difference,
+    /// `A:B:DELTA` (`|A - B| <= DELTA`; repeatable): a Lipschitz-style contract of one function
+    /// against a perturbed argument, straight-line code only.
+    #[arg(long, value_name = "A:B:DELTA")]
+    fp_near: Vec<String>,
     /// With --approx: binary32 values instead of binary64.
     #[arg(long)]
     fp32: bool,
@@ -478,6 +483,7 @@ impl EquivArgs {
             let given = [
                 ("--fp-out", !f.fp_out.is_empty()),
                 ("--fp-in", !f.fp_in.is_empty()),
+                ("--fp-near", !f.fp_near.is_empty()),
                 ("--fp32", f.fp32),
                 ("--fp-trip", f.fp_trip.is_some()),
                 ("--fp-array", !f.fp_array.is_empty()),
@@ -530,6 +536,7 @@ impl EquivArgs {
                 eps,
                 outs: f.fp_out,
                 ins: f.fp_in,
+                near: f.fp_near,
                 fp32: f.fp32,
                 trip: f.fp_trip,
                 arrays: f.fp_array,

@@ -21,6 +21,8 @@ pub struct ApproxArgs {
     pub eps: String,
     pub outs: Vec<String>,
     pub ins: Vec<String>,
+    /// Inputs the two sides read differently: `A:B:DELTA`, `|A - B| <= DELTA` (`prox`).
+    pub near: Vec<String>,
     pub fp32: bool,
     /// A reduction loop: trip-count register and its bound (`xR:N`).
     pub trip: Option<String>,
@@ -111,10 +113,11 @@ pub fn contract(a: &mut ApproxArgs, src: &str, func: &str) -> Result<Vec<String>
             .ok_or(format!("#~ fp {func}: {k} needs a value"))?
             .clone();
         match k {
-            "--fp-in" | "--fp-out" | "--fp-array" => {
+            "--fp-in" | "--fp-out" | "--fp-array" | "--fp-near" => {
                 let xs = match k {
                     "--fp-in" => &mut a.ins,
                     "--fp-out" => &mut a.outs,
+                    "--fp-near" => &mut a.near,
                     _ => &mut a.arrays,
                 };
                 // the same term with another value conflicts; a term the command line leaves out
@@ -523,6 +526,27 @@ pub fn spec(a: &ApproxArgs) -> Result<String, String> {
             Ok(format!("({}, {})", input(t, a.fp32)?, range(b)?))
         })
         .collect::<Result<Vec<_>, String>>()?;
+    let prox = a
+        .near
+        .iter()
+        .map(|x| {
+            let p: Vec<&str> = x.split(':').collect();
+            match p.as_slice() {
+                [l, r, d] => Ok(format!(
+                    "({}, {}, {})",
+                    input(l, a.fp32)?,
+                    input(r, a.fp32)?,
+                    rat(d).map_err(|e| format!("--fp-near {e}"))?
+                )),
+                _ => Err(format!("--fp-near {x}: A:B:DELTA expected")),
+            }
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    let prox = if prox.is_empty() {
+        String::new()
+    } else {
+        format!(", prox := [{}]", prox.join(", "))
+    };
     // `dJ`/`sJ`/`vJ.I`: a register output (a vector register's lane); else an address
     let mut outs = Vec::new();
     let mut vouts = Vec::new();
@@ -565,7 +589,7 @@ pub fn spec(a: &ApproxArgs) -> Result<String, String> {
         None => String::new(),
     };
     Ok(format!(
-        "{{ dbl := {}, rng := [{}], outs := [{}], eps := {}{lp}, vouts := [{}]{ao}{rel}, tols := [{}], vtols := [{}] }}",
+        "{{ dbl := {}, rng := [{}], outs := [{}], eps := {}{lp}, vouts := [{}]{ao}{rel}, tols := [{}], vtols := [{}]{prox} }}",
         !a.fp32,
         rng.join(", "),
         outs.join(", "),
@@ -662,6 +686,7 @@ pub fn run(
     let a = &filled;
     // what the theorem assumes beyond the code (the specification; hints assume nothing)
     let mut assumptions: Vec<String> = a.ins.iter().map(|x| format!("input {x}")).collect();
+    assumptions.extend(a.near.iter().map(|x| format!("input gap {x}")));
     if let Some(t) = &a.trip {
         if let Some((reg, n)) = t.rsplit_once(':') {
             assumptions.push(format!("trip count {reg} <= {n}"));

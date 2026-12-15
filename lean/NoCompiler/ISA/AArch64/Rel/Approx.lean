@@ -90,7 +90,7 @@ def _root_.NoCompiler.Rel.Approx.ALoop.Pre (L : ALoop) (dbl : Bool) (w : Nat) (s
 
 /-- The input precondition, on the entry state. -/
 def _root_.NoCompiler.Rel.Approx.AFull.Pre (S : AFull) (s : Arm64.State) : Prop :=
-  RangesOk (entryEnv (M := mach) s) S.dbl S.rng ∧ (∀ L, S.loop = some L → L.Pre S.dbl S.w s) ∧
+  (RangesOk (entryEnv (M := mach) s) S.dbl S.rng ∧ ProxOk (entryEnv (M := mach) s) S.dbl S.prox) ∧ (∀ L, S.loop = some L → L.Pre S.dbl S.w s) ∧
     ∀ p L, S.aout = some p → S.loop = some L → ∀ q ∈ L.arrs,
       disjOk S.w (p.2.W (entryEnv (M := mach) s)).toNat (p.1.W (entryEnv (M := mach) s))
         (q.1.W (entryEnv (M := mach) s))
@@ -154,7 +154,8 @@ def checkWithF (dec : Path → Tm → Option Bool) (cL : Code) (DL : Dom) (eL : 
 def AInv (X : Cert) (S : AFull) (s : Arm64.State) (env : Env) : Prop :=
   env.u = fpU ∧ RangesOk env S.dbl S.normed.rng ∧ (∀ i, i < 32 → env.w i = mach.reg s i) ∧
     env.m 0 = mach.mem s ∧ (∀ L C, S.loop = some L → C ∈ X.cuts → LInv S L C env) ∧
-    ∀ L C, S.loop = some L → C ∈ X.cuts → MInv S L C env
+    (∀ L C, S.loop = some L → C ∈ X.cuts → MInv S L C env) ∧
+    (X.cuts = [] → ProxOk env S.dbl S.normed.prox)
 
 theorem checkWithF_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {cL cR : Code}
     {DL DR : Dom} {eL eR : Word} {X : Cert} {S : AFull}
@@ -214,8 +215,8 @@ theorem checkWithF_sound {dec : Path → Tm → Option Bool} (hdec : DecSound de
       exact (hcuts C hx).2 p hp
     · cases hcuts
   have hentry : AInv X S s (entryEnv (M := mach) s) := by
-    refine ⟨rfl, AFull.normed_ok hrng.1, fun i hi => by simp [entryEnv, Gen.regN, hi], rfl,
-      fun L C hl hx => ?_, fun L C hl hx => ?_⟩
+    refine ⟨rfl, AFull.normed_ok hrng.1.1, fun i hi => by simp [entryEnv, Gen.regN, hi], rfl,
+      fun L C hl hx => ?_, fun L C hl hx => ?_, fun _ => AFull.normed_prox hrng.1.2⟩
     · obtain ⟨L', hl', hs, -⟩ := hloop C hx
       rw [hl] at hl'; cases hl'
       exact LInv_entry hs (hrng.2.1 L hl) (entry_zero s)
@@ -229,7 +230,7 @@ theorem checkWithF_sound {dec : Path → Tm → Option Bool} (hdec : DecSound de
       LInv S L C (ρ.cutUsing (pin C cr a b) (C.memories a b)) ∧
         MInv S L C (ρ.cutUsing (pin C cr a b) (C.memories a b)) := by
     intro L C cr a b path ρ hl hx hs hcut hcheck inv hpath
-    obtain ⟨hu, hr0, hw, hm0, hI, hJ⟩ := inv
+    obtain ⟨hu, hr0, hw, hm0, hI, hJ, -⟩ := inv
     have hcc := hcheck
     unfold checkCut at hcc
     simp only [Bool.and_eq_true] at hcc
@@ -250,7 +251,7 @@ theorem checkWithF_sound {dec : Path → Tm → Option Bool} (hdec : DecSound de
     (fun C cr a b path ρ uL uR hC inv hpath hcheck hcut => by
       obtain ⟨L, hl, hs, hsame⟩ := hloop C hC
       have hLM' := hLM L C hl hC hs hcut hcheck inv hpath
-      obtain ⟨hu, hr0, hw, hm0, -, -⟩ := inv
+      obtain ⟨hu, hr0, hw, hm0, -, -, -⟩ := inv
       have hcc := hcheck
       unfold checkCut at hcc
       simp only [Bool.and_eq_true] at hcc
@@ -264,7 +265,7 @@ theorem checkWithF_sound {dec : Path → Tm → Option Bool} (hdec : DecSound de
         (vs := C.vars) (fun i hi => by simp only [Gen.startEnv, Env.cutUsing, pin_none hi])
         (by simp only [Gen.startEnv, Env.cutUsing, memories_zero (mapStatic_ne hms).2 hmem]) rfl
         (hfix L C hl hC) hr0
-      refine ⟨hu, hR0, fun i hi => ?_, ?_, ?_, ?_⟩
+      refine ⟨hu, hR0, fun i hi => ?_, ?_, ?_, ?_, fun h0 => absurd hC (by rw [h0]; simp)⟩
       · show (ρ.cutUsing (pin C cr a b) (C.memories a b)).w i = _
         simp only [Env.cutUsing, pin_none (hn32 i hi)]; exact hw i hi
       · show (ρ.cutUsing (pin C cr a b) (C.memories a b)).m 0 = _
@@ -278,7 +279,7 @@ theorem checkWithF_sound {dec : Path → Tm → Option Bool} (hdec : DecSound de
         exact MInv_mem (hsame C' hx').1 (hsame C' hx').2 (MInv_h _ hs hLM'.2))
     hctx hL hR rfl rfl (factsPath_holds hpre) hentry
     (fun env a b path u v inv hpath checked ctx left right hpcab _ => by
-      obtain ⟨hu, hr, -, -, hI, hJ⟩ := inv
+      obtain ⟨hu, hr, -, -, hI, hJ, hP⟩ := inv
       simp only [approxFinal, Bool.and_eq_true, List.all_eq_true] at checked
       obtain ⟨_, hregs, ⟨⟨hmem, hout⟩, hvout⟩, hcs⟩ := checked
       have eqs (x y : Tm) (h : eqUnder (decLem X.lemmas dec) 4 path x y = true) :=
@@ -291,8 +292,10 @@ theorem checkWithF_sound {dec : Path → Tm → Option Bool} (hdec : DecSound de
             t.Ok vL vR := by
         intro t tL tR ho
         simp only [outOk, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at ho
-        rcases ho with ho | ⟨⟨hrel, heps⟩, ho⟩
+        rcases ho with (ho | ⟨hx0, ho⟩) | ⟨⟨hrel, heps⟩, ho⟩
         · exact tolOk_sound hr (ufOk_of hu) (uf1Ok_of hu) ho
+        · simp only [List.isEmpty_iff] at hx0
+          exact tolLip_sound hr (hP hx0) (ufOk_of hu) (uf1Ok_of hu) ho
         · split at ho
           · rename_i L C Cs hl hx
             have hl' : S.loop = some L := by simpa [AFull.normed] using hl
@@ -460,7 +463,7 @@ def ALoopSpec.Pre (L : ALoopSpec) (dbl : Bool) (w : Nat) (s : Arm64.State) : Pro
 
 /-- The input precondition, on the entry state: specification fields only. -/
 def ASpec.Pre (S : ASpec) (s : Arm64.State) : Prop :=
-  RangesOk (entryEnv (M := mach) s) S.dbl S.rng ∧ (∀ L, S.loop = some L → L.Pre S.dbl S.w s) ∧
+  (RangesOk (entryEnv (M := mach) s) S.dbl S.rng ∧ ProxOk (entryEnv (M := mach) s) S.dbl S.prox) ∧ (∀ L, S.loop = some L → L.Pre S.dbl S.w s) ∧
     ∀ A L, S.aout = some A → S.loop = some L → ∀ q ∈ L.arrs,
       disjOk S.w (L.n.W (entryEnv (M := mach) s)).toNat (A.W (entryEnv (M := mach) s))
         (q.1.W (entryEnv (M := mach) s))

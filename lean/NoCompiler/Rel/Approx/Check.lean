@@ -1,5 +1,5 @@
 import NoCompiler.Rel.Approx.Mem
-import NoCompiler.Rel.Approx.Diff
+import NoCompiler.Rel.Approx.Lip
 import NoCompiler.Rel.Approx.Factor
 import NoCompiler.Rel.Checker.Gen.Sound
 
@@ -89,6 +89,10 @@ structure AOut where
   /-- Per-output tolerances `(abs, rel)` overriding the default (`outs`, `vouts`). -/
   tols : List (Tm × Rat × Rat) := []
   vtols : List ((Nat × Nat) × Rat × Rat) := []
+  /-- Inputs the two sides read differently (`(a, b, δ)`: `|a − b| ≤ δ`, e.g. a function's
+      argument and a perturbed one, the left reading `a`, the right `b`); used without a loop
+      (`tolLip`). -/
+  prox : List (Tm × Tm × Rat) := []
 
 /-- A memory output's tolerance. -/
 def AOut.tolM (S : AOut) (A : Tm) : Tol :=
@@ -446,7 +450,7 @@ def pairNeed (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : Cu
 /-- The least `ε` `outOk` accepts for an output (a report, not trusted). -/
 def outNeed (dec : Path → Tm → Option Bool) (X : Cert) (S : AFull) (P : Path) (tL tR : Tm) :
     Option Rat :=
-  minO (inferDiff S.rng S.dbl tL tR)
+  minO (minO (inferDiff S.rng S.dbl tL tR) (if X.cuts.isEmpty then lipDiff S.rng S.prox S.dbl tL tR else none))
     (match S.loop, X.cuts with
      | some L, C :: _ => pairNeed dec S L C P tL tR
      | _, _ => none)
@@ -455,7 +459,7 @@ def outNeed (dec : Path → Tm → Option Bool) (X : Cert) (S : AFull) (P : Path
     most the tolerance's absolute part). -/
 def outOk (dec : Path → Tm → Option Bool) (X : Cert) (S : AFull) (P : Path) (t : Tol) (tL tR : Tm) :
     Bool :=
-  tolOk S.rng S.dbl t tL tR ||
+  tolOk S.rng S.dbl t tL tR || (X.cuts.isEmpty && tolLip S.rng S.prox S.dbl t tL tR) ||
     (decide (0 ≤ t.rel) && decide (S.eps ≤ t.abs)) &&
       match S.loop, X.cuts with
       | some L, C :: _ => pairOut dec S L C P tL tR
@@ -484,7 +488,17 @@ def memOk (dec : Path → Tm → Option Bool) (X : Cert) (S : AFull) (P : Path) 
     | _, _ => false
 
 /-- The inputs in the checker's canonical form (the terms the symbolic states hold). -/
-def AFull.normed (S : AFull) : AFull := { S with rng := S.rng.map fun p => (norm p.1, p.2) }
+def AFull.normed (S : AFull) : AFull :=
+  { S with rng := S.rng.map fun p => (norm p.1, p.2),
+           prox := S.prox.map fun p => (norm p.1, norm p.2.1, p.2.2) }
+
+theorem AFull.normed_prox {ρ : Env} {S : AFull} (h : ProxOk ρ S.dbl S.prox) :
+    ProxOk ρ S.dbl S.normed.prox := by
+  intro p hp
+  simp only [AFull.normed, List.mem_map] at hp
+  obtain ⟨q, hq, rfl⟩ := hp
+  obtain ⟨v, w, hv, hw, hb⟩ := h q hq
+  exact ⟨v, w, by rw [norm_W]; exact hv, by rw [norm_W]; exact hw, hb⟩
 
 theorem AFull.normed_ok {ρ : Env} {S : AFull} (h : RangesOk ρ S.dbl S.rng) : RangesOk ρ S.dbl S.normed.rng := by
   intro p hp

@@ -542,6 +542,7 @@ impl EquivArgs {
                 rel: f.approx_rel,
                 unroll: f.fp_unroll,
                 ctr_r: None,
+                two_entry: false,
             }),
         };
         let (mut report, code) = prove_functions(&o, f.target);

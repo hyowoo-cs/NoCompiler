@@ -46,6 +46,8 @@ pub struct ApproxArgs {
     pub unroll: Option<u32>,
     /// With `unroll`: the right loop's counter register (`subs`, found by `fill`).
     pub ctr_r: Option<u8>,
+    /// The right's remainder loop entered also from before its vector loop (`second_entry`).
+    pub two_entry: bool,
 }
 
 /// The left file's floating-point contract for function `func`: `#~ fp FUNC OPTIONS` lines (read
@@ -201,6 +203,14 @@ fn iter_counter(a: &mut ApproxArgs, r: &Side, inf: &mut Map<String, Value>) -> R
     // an unrolled right loop: its counter (the iterations, not the elements); also a vector loop
     // counting its iterations (`subs w9, w9, #1` against `n >> 2`, ARM_MATH_NEON)
     let (ll, lr) = lanes(a).unwrap_or((1, 1));
+    if lr > ll && !a.two_entry {
+        if let Some(sr) = super::approx_shape::shape(r) {
+            if sr.second_entry {
+                a.two_entry = true;
+                inf.insert("remainder_second_entry".into(), json!(true));
+            }
+        }
+    }
     if a.ctr_r.is_none() && (a.unroll.unwrap_or(1) > 1 || lr > ll) {
         let sr = super::approx_shape::shape(r);
         match sr.as_ref().map(|s| (s.counter, s.step)) {
@@ -462,8 +472,9 @@ pub fn loop_req(a: &ApproxArgs) -> Result<Option<String>, String> {
         return Err("--fp-unroll: 1..16 expected".into());
     }
     Ok(Some(format!(
-        "{{ acc := {acc}, lanesL := {ll}, lanesR := {lr}, unroll := {k}, ctrR := {} }}",
-        a.ctr_r.map_or("none".to_string(), |c| format!("some {c}"))
+        "{{ acc := {acc}, lanesL := {ll}, lanesR := {lr}, unroll := {k}, ctrR := {}, twoEntry := {} }}",
+        a.ctr_r.map_or("none".to_string(), |c| format!("some {c}")),
+        a.two_entry
     )))
 }
 
@@ -746,7 +757,7 @@ pub fn run(
             "def req : ISA.AArch64.Rel.Approx.LoopReq := {req}
 #eval show IO Unit from do
   let X0 := ISA.AArch64.Rel.Approx.headCert codeL DL eL codeR DR eR
-    {{ outs := [{outs_l}], zone := {zone}, pre := [{pre}] }} {kl} {kr}
+    {{ outs := [{outs_l}], zone := {zone}, pre := [{pre}] }} {kl} {kr} {two}
   match ISA.AArch64.Rel.Approx.approxLoop codeL DL codeR DR X0 spec req with
   | .ok (X1, H) =>
     let X := {wt}
@@ -760,6 +771,7 @@ pub fn run(
   IO.println \"REL end\"
 ",
             pre = pre.join(", "),
+            two = a.two_entry,
             wt = with_table("X1", "(some H)"),
             bound_h = bound_line("(some H)", "    "),
             typed_h = typed_line("    "),

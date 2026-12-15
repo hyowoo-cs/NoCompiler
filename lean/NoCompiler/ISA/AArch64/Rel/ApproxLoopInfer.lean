@@ -29,6 +29,8 @@ structure LoopReq where
   unroll : Nat := 1
   /-- With `unroll`: the right loop's counter register (its iterations). -/
   ctrR : Option Nat := none
+  /-- The right's remainder loop entered also from before its vector loop. -/
+  twoEntry : Bool := false
 
 def ratLean (q : Rat) : String := s!"(({q.num} : Rat) / {q.den})"
 
@@ -97,14 +99,19 @@ def andPart : Tm → Option (Tm × Tm)
     to the first of the left's terms at the vector cut (the counter, the pointers) that holds at
     every arrival there (`fits`). -/
 def remCert (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) (base : Cert)
-    (kL : Nat) : Option Cert := do
+    (kL : Nat) (twoEntry : Bool := false) : Option Cert := do
   let (hl, hv, hr) ← match loopCands cL DL, loopCands cR DR with
     | [hl :: _], [hv :: _, hr :: _] => some (hl, hv, hr)
     | _, _ => none
   let A : Cut := { pcL := hl, pcR := hv, kL := kL, kR := 1, k0L := 1, mem := 1 }
-  let B : Cut := { pcL := hl, pcR := hr, kL := kL, kR := 1, k0L := 1, mem := 1 }
+  -- the remainder loop entered also before the vector loop (all the elements, one per
+  -- iteration): run as many times per segment as the left one, so each segment is `u` elements
+  let B : Cut := if twoEntry then { pcL := hl, pcR := hr, kL := kL, kR := kL, k0L := 1, k0R := 1, mem := 1 }
+    else { pcL := hl, pcR := hr, kL := kL, kR := 1, k0L := 1, mem := 1 }
   let X0 := { base with cuts := [A, B] }
-  guard (endsAlign X0 cL DL eL cR DR eR)
+  -- (with a second entry the bare cuts leave the counters unrelated, so some ends pair only
+  -- under the facts `propose` finds: the check decides)
+  guard (twoEntry || endsAlign X0 cL DL eL cR DR eR)
   let X1 := propose cL DL eL cR DR eR X0
   let (A1, B1) ← match X1.cuts with | [a, b] => some (a, b) | _ => none
   let c ← A1.vars.head?
@@ -141,7 +148,13 @@ def remCert (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word
     segment from it runs a whole iteration, the comparison and the branch included), with its
     registers and facts (`propose`); or a vector loop's and its remainder's (`remCert`). -/
 def headCert (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) (base : Cert)
-    (kL kR : Nat := 1) : Cert :=
+    (kL kR : Nat := 1) (twoEntry : Bool := false) : Cert :=
+  -- a vector loop and its remainder against one loop: the two cuts at once (one cut leaves the
+  -- remainder loop uncut, its paths explored to the fuel)
+  match (if kL > 1 && (loopCands cL DL).length == 1 && (loopCands cR DR).length == 2 then
+    remCert cL DL eL cR DR eR base kL twoEntry else none) with
+  | some X => X
+  | none =>
   match (loopCands cL DL).head?.bind List.head?, (loopCands cR DR).head?.bind List.head? with
   | some hL, some hR =>
     -- a side run twice per segment reaches the head from the entry after none of its iterations
@@ -242,7 +255,10 @@ def approxLoop (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (S : ASp
       facts := C.facts ++ [live] ++ par ++ cle ++ ufs }
   let remT : Tm := .rop .sub sp.n (.rop .and sp.n (.lit (BitVec.ofNat 64 (2 ^ 64 - u))))
   let X' : Cert := { X with
-    cuts := [C'] ++ (Bo.map (mapCut · [.br .beq (.var c) remT])).toList,
+    -- at the remainder's cut: the vector loop's remainder, or (a second entry: too few elements,
+    -- or the arrays overlapping, `x1 - x0 < 16`) all of them, the scalar loop run alone
+    cuts := [C'] ++ (Bo.map (mapCut · [if R.twoEntry then orT (.br .beq (.var c) remT) (.br .beq (.var c) sp.n)
+      else .br .beq (.var c) remT])).toList,
     lemmas := X.lemmas ++ (if rem then
       [{ lem := .maskRem, args := [sp.n, .lit (BitVec.ofNat 64 (2 ^ 64 - u))] },
        { lem := .maskLow, args := [sp.n, .lit (BitVec.ofNat 64 (2 ^ 64 - u))] }] else []) }

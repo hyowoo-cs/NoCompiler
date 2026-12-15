@@ -18,6 +18,10 @@ pub struct Shape {
     pub arrays: Vec<u8>,
     /// The accumulator: its vector register and its lanes (1: scalar, 2: `.2d`/`.2s`, 4: `.4s`).
     pub acc: Option<(u8, u32)>,
+    /// A second loop (a remainder) entered also from before the first one: a branch there to
+    /// between the first loop's end and the second's head (too few elements, a runtime check of
+    /// the arrays overlapping).
+    pub second_entry: bool,
 }
 
 fn decode_all(side: &Side) -> Vec<Insn> {
@@ -92,6 +96,17 @@ pub fn shape(side: &Side) -> Option<Shape> {
         _ => None,
     })?;
     let mut s = Shape::default();
+    let lo2 = insns.iter().find_map(|i| match i.flow {
+        Flow::CondBranch(t) if t.get() < i.addr.get() && t.get() > hi => Some(t.get()),
+        _ => None,
+    });
+    if let Some(lo2) = lo2 {
+        s.second_entry = insns.iter().any(|i| {
+            i.addr.get() < lo
+                && matches!(i.flow, Flow::CondBranch(t) | Flow::Branch(t)
+                    if hi < t.get() && t.get() <= lo2)
+        });
+    }
     // registers written before the loop: a `mov` copy of another register, or computed
     let mut pre: Vec<(u8, Option<u8>)> = Vec::new();
     for i in insns.iter().filter(|i| i.addr.get() < lo) {

@@ -43,8 +43,11 @@ pub struct ApproxArgs {
     pub rel: Option<String>,
 }
 
+/// A tolerance's absolute and relative parts, as Lean rationals.
+type TolText = (String, String);
+
 /// An output and its own tolerance (`OUT@ABS[,REL]`).
-fn out_tol(x: &str) -> Result<(&str, Option<(String, String)>), String> {
+fn out_tol(x: &str) -> Result<(&str, Option<TolText>), String> {
     match x.split_once('@') {
         None => Ok((x, None)),
         Some((o, t)) => {

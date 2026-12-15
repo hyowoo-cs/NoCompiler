@@ -331,6 +331,7 @@ pub(crate) fn read_thumb_side(
         labels,
         callees,
         export: None,
+        types: None,
         signed: false,
     })
 }
@@ -485,6 +486,7 @@ fn read_side(spec: &str, path: &str) -> Result<Side, String> {
         labels,
         callees: Vec::new(),
         export: None,
+        types: None,
         signed: false,
     })
 }

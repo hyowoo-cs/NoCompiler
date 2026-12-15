@@ -684,7 +684,32 @@ pub(crate) fn general(
         } else {
             " ++ sigCapSeps sigL ++ sigCapSeps sigR"
         };
-        let sig = format!("(sigBounds sigL ++ sigBounds sigR{caps}).eraseDups");
+        // the precondition's own atoms and the input registers' relations (`m = 8n`, `a1 = ρ +
+        // 8n`), over the entry registers: kept when a signature entails them (`sigPreOk2`)
+        let mut rel: Vec<String> = Vec::new();
+        if !o.no_sty {
+            for s in [l, r] {
+                if let Some((_, t)) = &s.types {
+                    for f in t.sig.entry_facts(&crate::certificate::inference::ABI) {
+                        if let Ok(tm) =
+                            crate::certificate::pre_term(&f, crate::certificate::Target::Riscv64)
+                            && !rel.contains(&tm)
+                        {
+                            rel.push(tm);
+                        }
+                    }
+                }
+            }
+        }
+        let rel = if rel.is_empty() {
+            String::new()
+        } else {
+            format!(
+                " ++ ([{}] : List Tm).filter (fun f => sigEntails sigL f || sigEntails sigR f)",
+                rel.join(", ")
+            )
+        };
+        let sig = format!("(sigBounds sigL ++ sigBounds sigR{caps}{rel}).eraseDups");
         pre = format!("({pre} ++ {sig})");
         // (a typed pair's certificate precondition must follow from the signatures: sigPreOk2)
         auto_pre = sig;
@@ -873,6 +898,14 @@ pub(crate) fn general(
             // a typed pair's precondition must follow from the signatures (sigPreOk2): no
             // sample-based buffer facts, the signatures' bounds instead
             cmd.arg("--no-buffer-facts");
+        }
+        // the signatures guide the sampling (entry states that meet both preconditions)
+        if typed && !o.no_sty {
+            for (flag, s) in [("--left-typed", l), ("--right-typed", r)] {
+                if let Some((p, t)) = &s.types {
+                    cmd.arg(flag).arg(format!("{}:{}", p.display(), t.name));
+                }
+            }
         }
         let rr = run(&mut cmd)?;
         res.insert(

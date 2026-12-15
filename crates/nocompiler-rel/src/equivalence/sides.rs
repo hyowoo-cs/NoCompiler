@@ -41,6 +41,8 @@ pub struct Side {
     pub callees: Vec<(u64, u64, String)>,
     /// The typed export: module text (imports dropped), namespace, identifier.
     pub export: Option<(String, String, String)>,
+    /// The typed export as data (`--export-json`, RV64): the file and the function's types.
+    pub types: Option<(PathBuf, crate::certificate::typed::FnTypes)>,
     pub signed: bool,
 }
 
@@ -295,6 +297,7 @@ pub fn side(spec: &str, tag: &str, tmp: &Path) -> Result<Side, String> {
     }
     let is_signed = signed(&text, &f);
     let mut export = None;
+    let mut types = None;
     if is_signed {
         if let Err(missing) = typed_command() {
             eprintln!(
@@ -303,6 +306,7 @@ pub fn side(spec: &str, tag: &str, tmp: &Path) -> Result<Side, String> {
             );
         } else if let Ok(mut ck) = typed_command() {
             let exp = tmp.join(format!("{tag}.export.lean"));
+            let exp_json = tmp.join(format!("{tag}.export.json"));
             // the AArch64 checker reads the source as written (the extra `__rl_` labels
             // would start new functions there); the image is the same either way
             let checked = if nocompiler_typed::target::Target::detect(&text)
@@ -312,15 +316,19 @@ pub fn side(spec: &str, tag: &str, tmp: &Path) -> Result<Side, String> {
             } else {
                 local.clone()
             };
-            match std::fs::remove_file(&exp) {
-                Ok(()) => {}
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => return Err(format!("{}: {e}", exp.display())),
+            for p in [&exp, &exp_json] {
+                match std::fs::remove_file(p) {
+                    Ok(()) => {}
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(format!("{}: {e}", p.display())),
+                }
             }
             ck.arg("check")
                 .arg(&checked)
                 .arg("--export-lean")
                 .arg(&exp)
+                .arg("--export-json")
+                .arg(&exp_json)
                 .arg("--image")
                 .arg(&elf);
             // `REL_EXPORT_REJECTED=1` (l4 with a hand-written region proof): the definitions of
@@ -329,6 +337,11 @@ pub fn side(spec: &str, tag: &str, tmp: &Path) -> Result<Side, String> {
                 ck.arg("--export-rejected");
             }
             let check = ck.output();
+            types = std::fs::read_to_string(&exp_json)
+                .ok()
+                .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+                .and_then(|j| crate::certificate::typed::FnTypes::from_json(&j, &f))
+                .map(|t| (exp_json.clone(), t));
             if let Ok(body) = std::fs::read_to_string(&exp) {
                 let ident: String = f
                     .chars()
@@ -381,6 +394,7 @@ pub fn side(spec: &str, tag: &str, tmp: &Path) -> Result<Side, String> {
         labels,
         callees,
         export,
+        types,
         signed: is_signed,
     })
 }

@@ -32,6 +32,10 @@ pub struct Opts {
     /// typed pair, whose precondition must follow from the signatures (`sigPreOk2`), turns them
     /// off (`--no-buffer-facts`) and takes the signatures' own bounds instead.
     pub buffer_facts: bool,
+    /// The two signatures (typed pairs): the entry states are drawn to meet both
+    /// preconditions (`typed::Sig::sample`); the untyped sampler when none is found.
+    pub sig_l: Option<super::typed::Sig>,
+    pub sig_r: Option<super::typed::Sig>,
 }
 
 /// A tiny deterministic generator (xorshift64*).
@@ -194,6 +198,33 @@ fn entry_state(rng: &mut Rng) -> [u64; 32] {
     regs
 }
 
+/// Entry states that meet both signatures' preconditions: the left signature's sample, the
+/// right signature's precondition checked on the registers (`None`: untyped, or no such state
+/// found, and the untyped sampler draws them).
+fn typed_inputs(o: &Opts, n: usize, rng: &mut Rng) -> Option<Vec<([u64; 32], u64)>> {
+    let sl = o.sig_l.as_ref()?;
+    let mut out = Vec::new();
+    for _ in 0..n {
+        let mut regs = entry_state(rng);
+        let seed = rng.next();
+        let Some(env) = sl.sample(rng) else {
+            continue;
+        };
+        for (q, v) in sl.registers(&env) {
+            if (q as usize) < 32 && q != 0 {
+                regs[q as usize] = v;
+            }
+        }
+        if let Some(sr) = &o.sig_r
+            && sr.admits(&|q| regs[q as usize & 31]) == Some(false)
+        {
+            continue;
+        }
+        out.push((regs, seed));
+    }
+    (!out.is_empty()).then_some(out)
+}
+
 /// The two runs from the same entry state, if both return with the same observation.
 /// A sample run whose observations differ: the entry registers and both results.
 pub struct Differ {
@@ -214,11 +245,17 @@ pub fn runs(
 ) -> (Vec<Run>, Option<Differ>) {
     // the entry states, drawn in order (the result does not depend on the threads)
     let mut rng = Rng(o.seed | 1);
-    let inputs: Vec<([u64; 32], u64)> = (0..o.runs * 8)
-        .map(|_| {
-            let regs = entry_state(&mut rng);
-            (regs, rng.next())
+    let typed = typed_inputs(o, o.runs * 8, &mut rng);
+    let inputs: Vec<([u64; 32], u64)> = typed
+        .unwrap_or_else(|| {
+            (0..o.runs * 8)
+                .map(|_| {
+                    let regs = entry_state(&mut rng);
+                    (regs, rng.next())
+                })
+                .collect()
         })
+        .into_iter()
         .filter(|(regs, _)| !l.contains(regs[1]) && !r.contains(regs[1]))
         .collect();
     let threads = std::thread::available_parallelism()

@@ -63,6 +63,7 @@ use std::collections::BTreeMap;
 
 pub mod edit;
 pub mod inference;
+pub mod typed;
 
 /// An entry fact given with `--pre`, as a Lean `Tm`: a parenthesized Lean term is taken as it is;
 /// anything else is the certificate notation (`a1 <u 2**32`, `x0 + 8*x1 <=u sp`, entry registers

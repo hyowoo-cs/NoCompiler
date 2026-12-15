@@ -49,7 +49,7 @@ structure ALoop where
   /-- Arrays: the base address (over the entry registers), the bound on each of its `n`
       elements, and the left and right pointers into it at the cut (terms over the cut's
       variables and the entry registers). -/
-  arrs : List (Tm × Rat × Tm × Tm) := []
+  arrs : List (Tm × Range × Tm × Tm) := []
   /-- Cut variables: the counter, the left and right accumulators (their sums compared). -/
   c : Nat
   /-- An accumulator `(v, k)`: the word of variable `v` (`k = 0`), or its low / high 32-bit
@@ -265,7 +265,7 @@ def loopRng (S : AFull) (L : ALoop) (C : Cut) : List (Tm × Range) :=
   L.as.map (fun a => (accT a, .sym (L.M0 + (L.N : Rat) * L.m))) ++
     L.bs.map (fun b => (accT b, .sym (L.M0 + (L.N : Rat) * L.m))) ++
     L.arrs.flatMap (fun q => (List.range L.u).flatMap fun i =>
-      [(elemAt S C q.2.2.1 i, .sym q.2.1), (elemAt S C q.2.2.2 i, .sym q.2.1)]) ++ S.rng
+      [(elemAt S C q.2.2.1 i, q.2.1), (elemAt S C q.2.2.2 i, q.2.1)]) ++ S.rng
 
 /-- The counter is not 0 (an iteration is left). -/
 def ALoop.live (L : ALoop) : Tm := .br .bne (.var L.c) (.lit 0)
@@ -300,7 +300,7 @@ def chain (S : AFull) (m0 : Nat) : Nat → Tm → Option (List (Tm × Tm × Tm))
     memory at the cut (`elemAt`; the stores before it are of output elements before `i`, the
     right memory equal to the left there by `MInv`). -/
 def fixLd (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : Cut) (P : Path)
-    (ptr : (Tm × Rat × Tm × Tm) → Tm) (ch : List (Tm × Tm × Tm)) (op : LdOp) (m x : Tm) :
+    (ptr : (Tm × Range × Tm × Tm) → Tm) (ch : List (Tm × Tm × Tm)) (op : LdOp) (m x : Tm) :
     Option Tm :=
   if op == ldOfWidth S.w then
     match (List.range ch.length).find? (fun l => ch[l]?.map (·.1) == some m) with
@@ -858,10 +858,10 @@ theorem loopRng_ok {S : AFull} {L : ALoop} {C : Cut} {ρ : Env} (hI : LInv S L C
       have := nat_sub_le_rat L.N (ρ.w L.c).toNat hm; show A.abs ≤ L.M0 + (L.N : Rat) * L.m; grind)⟩
   · obtain ⟨v, hv, hb⟩ := (harr q hq i (by omega)).1
     exact ⟨v, by show valW S.dbl ((elemAt S C q.2.2.1 i).W ρ) = some v; rw [elemAt_W]; exact hv,
-      Range.sym_mem hb⟩
+      hb⟩
   · obtain ⟨v, hv, hb⟩ := (harr q hq i (by omega)).2
     exact ⟨v, by show valW S.dbl ((elemAt S C q.2.2.2 i).W ρ) = some v; rw [elemAt_W]; exact hv,
-      Range.sym_mem hb⟩
+      hb⟩
 
 theorem memories_mem {C : Cut} {σL σR : Side} (hr : C.memRight ≠ some C.mem) (hk : C.keepMemL = false) :
     C.memories σL σR C.mem = some (C.base σL σR) := by
@@ -1010,7 +1010,7 @@ theorem addrAt_W (ρ : Env) (S : AFull) (p : Tm) (i : Nat) :
 
 /-- A load `fixLd` replaces reads what its replacement reads. -/
 theorem fixLd_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {S : AFull} {L : ALoop}
-    {C : Cut} {P : Path} {ρ : Env} {ptr : (Tm × Rat × Tm × Tm) → Tm} {ch : List (Tm × Tm × Tm)}
+    {C : Cut} {P : Path} {ρ : Env} {ptr : (Tm × Range × Tm × Tm) → Tm} {ch : List (Tm × Tm × Tm)}
     {m0 : Nat} {B : Word} {K n : Nat} (hP : P.Holds ρ) (hw0 : 0 < S.w) (hn : S.w * n ≤ 2 ^ 64)
     (hKn : K + L.u ≤ n) (hlen : ch.length = L.u)
     (hpre : ∀ l e, ch[l]? = some e → e.1.M ρ = writeN (ρ.m m0) B S.w K ((ch.take l).map (·.2.2.W ρ)))
@@ -1344,7 +1344,7 @@ theorem loop_preserve {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
         rwa [hnE, hE _ hp1, hE _ (harr q hq)]
       have hnN : (L.n.W ρ).toNat ≤ L.N := by rw [hnE]; exact hpre.1
       -- the left memory keeps the elements still to be read
-      have hfin : ∀ q ∈ L.arrs, ∀ j, L.u ≤ j → j < (ρ.w L.c).toNat → ∀ (y : Word) (X : Rat),
+      have hfin : ∀ q ∈ L.arrs, ∀ j, L.u ≤ j → j < (ρ.w L.c).toNat → ∀ (y : Word) (X : Range),
           y = q.1.W ρ + BitVec.ofNat 64 (S.w * L.done ρ) + BitVec.ofNat 64 (S.w * j) →
           finAt S.dbl S.w (ρ.m C.mem) y X → finAt S.dbl S.w (ρ'.m C.mem) y X := by
         intro q hq j hj hjc y X hy hf

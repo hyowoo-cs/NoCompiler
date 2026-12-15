@@ -386,6 +386,10 @@ run approx-total fp_typed_u_l.s:dotf fp_typed_u_r.s:dotf --outs "" --fp32 --fp-o
     --approx 1e-2 --fp-trip x2:sig --fp-unroll 4
 run reject fp_typed_l.s:dotf fp_typed_u_r.s:dotf --outs "" --fp32 --fp-out x3 --fp-elem 1 \
     --approx 1e-2 --fp-trip x2:sig --fp-unroll 4
+# FP refinement types on the signature's regions in the contract (`ρ:f32[-1,1]`: the elements of
+# the array x0 points to), intervals as element ranges; an option against the type is an error
+run approx-total fp_typed_t.s:dotf fp_typed_r.s:dotf --outs "" --approx 1e-2
+run cert-error fp_typed_t.s:dotf fp_typed_r.s:dotf --outs "" --approx 1e-2 --fp-array x0:2
 
 echo "a64: $ok ok, $bad failed"
 [ "$bad" -eq 0 ]

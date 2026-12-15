@@ -207,6 +207,24 @@ pub fn reg_dvd_asm(src: &str, name: Option<&str>, r: u8) -> Option<u64> {
         .max()
 }
 
+/// The `in` register holding the base of the signature's borrowed region `name` (`in x0:
+/// int(ρ)`, `borrow ρ ↦ bytes[…]`): the array an FP refinement type `ρ: f32[lo, hi]` is about.
+pub fn region_reg_asm(src: &str, name: Option<&str>, region: &str) -> Option<u8> {
+    use nocompiler_typed::language::syntax::SCapKind;
+    let prog = nocompiler_typed::a64::parse::parse(src).ok()?;
+    let (ss, _) = match name {
+        Some(n) => prog.sigs.iter().find(|(s, _)| s.name == n)?,
+        None => prog.sigs.first()?,
+    };
+    ss.borrow.iter().find(
+        |c| matches!(&c.kind, SCapKind::Bytes { base, .. } if base.as_var() == Some(region)),
+    )?;
+    ss.ins
+        .iter()
+        .find(|t| t.expr.as_ref().and_then(|e| e.as_var()) == Some(region))
+        .map(|t| t.reg.0)
+}
+
 /// The left signature (AArch64) and the variable an `in` register is bound to (with offset 0).
 fn sig_reg_var(src: &str, name: Option<&str>, r: u8) -> Option<(Sig, Var)> {
     // the AArch64 front end (the RISC-V one does not read AArch64 instructions)

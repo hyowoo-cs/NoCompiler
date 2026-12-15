@@ -72,6 +72,35 @@ pub fn contract(a: &mut ApproxArgs, src: &str, func: &str) -> Result<Vec<String>
     };
     while i < toks.len() {
         let k = toks[i].as_str();
+        // an FP refinement type: `sJ:f32[LO,HI]` (an input), `ρ:f32[LO,HI]` (the elements of the
+        // signature's region ρ, an array read by the loop)
+        if let Some((name, ty)) = k
+            .split_once(':')
+            .filter(|(_, t)| t.starts_with("f32[") || t.starts_with("f64["))
+        {
+            let iv = ty[4..]
+                .strip_suffix(']')
+                .and_then(|x| x.split_once(','))
+                .ok_or(format!("#~ fp {func}: {k}: f32[LO,HI] expected"))?;
+            let (lo, hi) = (iv.0.trim(), iv.1.trim());
+            if ty.starts_with("f32") {
+                a.fp32 = true;
+            }
+            let is_vreg = name.len() > 1
+                && (name.starts_with('s') || name.starts_with('d'))
+                && name[1..].parse::<u8>().is_ok();
+            let (k2, v) = if is_vreg {
+                ("--fp-in", format!("{name}:{lo}..{hi}"))
+            } else {
+                let r = crate::checker::sigpre::region_reg_asm(src, Some(func), name).ok_or(
+                    format!("#~ fp {func}: {name} is no borrowed region bound to an in register"),
+                )?;
+                ("--fp-array", format!("x{r}:{lo}..{hi}"))
+            };
+            toks[i] = k2.to_string();
+            toks.insert(i + 1, v);
+            continue;
+        }
         if k == "--fp32" {
             a.fp32 = true;
             i += 1;
@@ -442,10 +471,11 @@ pub fn loop_spec(a: &ApproxArgs) -> Result<Option<String>, String> {
         .arrays
         .iter()
         .map(|x| {
+            // `xR:B` (`[-B, B]`) or `xR:LO..HI` (an FP refinement type's interval)
             let (b, bound) = x
-                .rsplit_once(':')
-                .ok_or(format!("--fp-array {x}: xR:BOUND expected"))?;
-            Ok(format!("(Tm.var {}, {})", xreg(b)?, rat(bound)?))
+                .split_once(':')
+                .ok_or(format!("--fp-array {x}: xR:BOUND or xR:LO..HI expected"))?;
+            Ok(format!("(Tm.var {}, {})", xreg(b)?, range(bound)?))
         })
         .collect::<Result<Vec<_>, String>>()?;
     lanes(a)?;

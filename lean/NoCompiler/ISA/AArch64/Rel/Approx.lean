@@ -420,7 +420,7 @@ theorem checkWithF_sound {dec : Path → Tm → Option Bool} (hdec : DecSound de
 structure ALoopSpec where
   N : Nat
   n : Tm
-  arrs : List (Tm × Rat) := []
+  arrs : List (Tm × Range) := []
   mul : Nat := 1
 
 /-- What is approximate, and how much: the outputs (addresses over the entry registers) within

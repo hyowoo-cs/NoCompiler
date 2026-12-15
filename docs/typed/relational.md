@@ -46,6 +46,12 @@ and `--export-json` (the same content as data). Rust inference reads the JSON
   …). `REL_UNI_ASK=0` skips the first step; the report's `uni_from` says which step accepted.
   The unroll pair: 13 facts, total 9.6 s, against 43 facts, 39.8 s; the other pairs need none.
 
+- **AArch64: the typed Lean proposer after the Rust one.** When the Rust candidates of a typed
+  pair fail (or there are none), `inferT` (the point types' unary facts, `equiv_of_sigU`)
+  instead of a rejection; its precondition is the signatures' bounds, not the sampled buffers
+  (which `sigPreOk2` would reject). `a64_unroll` (`2 ∣ n`, unrolled twice): proved (total-left,
+  16 s), rejected before.
+
 `--no-sty` turns the first two off. Regression pairs: `crates/nocompiler-rel/tests/typed-hints/`
 (`typed-hints.sh`, no Lean).
 

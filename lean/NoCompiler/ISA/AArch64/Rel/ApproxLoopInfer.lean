@@ -217,10 +217,13 @@ def approxLoop (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (S : ASp
   let mapCut := fun (C : Cut) (fs : List Tm) =>
     { C with memRight := some (C.mem + 1), keepMemR := false, xregsL := C.xregsL ++ keep,
              xregsR := C.xregsR ++ keep, facts := C.facts ++ [live] ++ fs }
-  let C' : Cut := if isMap then mapCut C par
+  -- the counter at most the trip count's bound (an entry fact, `loopFacts`): with a 32-bit
+  -- counter the step's `c - 1` is the low word's
+  let cle : List Tm := if sp.N < 2 ^ 64 then [.bnot (.br .bltu (.lit (BitVec.ofNat 64 sp.N)) (.var c))] else []
+  let C' : Cut := if isMap then mapCut C (par ++ cle)
     else { C with
       vars := C.vars ++ as ++ bs, xregsL := xl ++ keep, xregsR := xr ++ keep,
-      facts := C.facts ++ [live] ++ par }
+      facts := C.facts ++ [live] ++ par ++ cle }
   let remT : Tm := .rop .sub sp.n (.rop .and sp.n (.lit (BitVec.ofNat 64 (2 ^ 64 - u))))
   let X' : Cert := { X with
     cuts := [C'] ++ (Bo.map (mapCut · [.br .beq (.var c) remT])).toList,

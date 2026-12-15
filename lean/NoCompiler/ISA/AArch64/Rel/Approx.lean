@@ -546,10 +546,40 @@ theorem combine_obs {S : ASpec} {H : Option AHint} {F : AFull} (hc : combine S H
     · cases hc; rfl
     · cases hc
 
+/-- The trip count's bound `n ≤ N` (part of `ALoop.PreE`) as an entry fact for the decision
+    procedure (a 32-bit counter, `subs w2, w2, #1`, needs `n < 2^32`). It is not an assumption of
+    the statement: `AFull.Pre` implies it (`loopFacts_holds`). -/
+def loopFacts (S : AFull) : List Tm :=
+  match S.loop with
+  | some L => if L.N < 2 ^ 64 then [.bnot (.br .bltu (.lit (BitVec.ofNat 64 L.N)) L.n)] else []
+  | none => []
+
+theorem loopFacts_holds {S : AFull} {s : Arm64.State} (h : S.Pre s) :
+    ∀ f ∈ loopFacts S, f.B (entryEnv (M := mach) s) = true := by
+  unfold loopFacts
+  split
+  · rename_i L hL
+    split
+    · rename_i hN
+      intro f hf
+      simp only [List.mem_singleton] at hf
+      subst hf
+      rw [ule_B]
+      have h1 := (h.2.1 L hL).1
+      rw [BitVec.le_def]
+      show _ ≤ (BitVec.ofNat 64 L.N).toNat
+      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hN]
+      exact h1
+    · intro f hf; cases hf
+  · intro f hf; cases hf
+
+/-- The certificate with the loop's entry facts. -/
+def withLoopFacts (X : Cert) (S : AFull) : Cert := { X with pre := X.pre ++ loopFacts S }
+
 def checkWithA (dec : Path → Tm → Option Bool) (cL : Code) (DL : Dom) (eL : Word) (cR : Code)
     (DR : Dom) (eR : Word) (X : Cert) (S : ASpec) (H : Option AHint) : Bool :=
   match combine S H with
-  | some F => checkWithF dec cL DL eL cR DR eR X F
+  | some F => checkWithF dec cL DL eL cR DR eR (withLoopFacts X F) F
   | none => false
 
 def checkA (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) (X : Cert)
@@ -596,7 +626,7 @@ def boundA (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word)
   | some F =>
     if F.aout.isSome then none else
     let S := F.normed
-    let needs := (finalsA dec cL DL eL cR DR eR X).flatMap fun (L, R, P) =>
+    let needs := (finalsA dec cL DL eL cR DR eR (withLoopFacts X F)).flatMap fun (L, R, P) =>
       S.outs.map (fun A => outNeed dec X S P (low32 S.dbl (nf (.ld (ldOfWidth S.w) L.mem A)))
           (low32 S.dbl (nf (.ld (ldOfWidth S.w) R.mem A)))) ++
         S.vouts.map fun q => outNeed dec X S P (low32 S.dbl (rdL L q.1 S.e q.2))
@@ -614,7 +644,13 @@ theorem checkWithA_sound {dec : Path → Tm → Option Bool} (hdec : DecSound de
   · rename_i F hF
     intro s sL sR ⟨hpc, hent, hpre, hS⟩ hrL hrR
     rw [← combine_obs hF]
-    exact checkWithF_sound hdec h s sL sR ⟨hpc, hent, hpre, combine_pre hF hS⟩ hrL hrR
+    have hS' := combine_pre hF hS
+    have hpre' : Rel.Pre (withLoopFacts X F) s := by
+      intro f hf
+      rcases List.mem_append.1 hf with hf | hf
+      · exact hpre f hf
+      · exact loopFacts_holds hS' f hf
+    exact checkWithF_sound hdec h s sL sR ⟨hpc, hent, hpre', hS'⟩ hrL hrR
   · cases h
 
 /-- **Soundness**: an accepted certificate proves error-bounded equivalence. -/

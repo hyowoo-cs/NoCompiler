@@ -280,6 +280,16 @@ run reject fp_rel.s:sqrtf_l fp_rel.s:sqrtf_r --outs "" --approx 1 --fp-out d0 --
 run accept fp_rel.s:mixf_l fp_rel.s:mixf_r --outs "" --approx 3e-7 --fp-out d0 --fp-in d0:1 --fp-in d1:1 --fp-in d2:1
 run reject fp_rel.s:mixf_l fp_rel.s:mixf_r --outs "" --approx 2.9e-7 --fp-out d0 --fp-in d0:1 --fp-in d1:1 --fp-in d2:1
 run reject fp_rel.s:mixf_l fp_rel.s:mixf_r --outs "" --approx 1 --fp-out d0 --fp-in d0:1e40 --fp-in d1:1 --fp-in d2:1
+# FMAX/FMIN (fp_minmax.s): relu(a*b + c) against relu(fma(a, b, c)) (compared through the
+# operands: 5u); FMIN on the right rejected; min(a + b, 1) against min(b + a, 1) (4u); a
+# denominator max(c, 0.5) with c in [-1, 1] (its range [0.5, 1] from FMAX; 16u)
+MM=(--fp-in d0:1 --fp-in d1:1 --fp-in d2:1)
+run accept fp_minmax.s:relu_l fp_minmax.s:relu_r --outs "" --approx 6e-16 --fp-out d0 "${MM[@]}"
+run reject fp_minmax.s:relu_l fp_minmax.s:relu_r --outs "" --approx 5e-16 --fp-out d0 "${MM[@]}"
+run reject fp_minmax.s:relu_l fp_minmax.s:relumin_r --outs "" --approx 1e-15 --fp-out d0 "${MM[@]}"
+run accept fp_minmax.s:clamp_l fp_minmax.s:clamp_r --outs "" --approx 5e-16 --fp-out d0 "${MM[@]}"
+run accept fp_minmax.s:safediv_l fp_minmax.s:safediv_r --outs "" --approx 1.8e-15 --fp-out d0 "${MM[@]}"
+run reject fp_minmax.s:safediv_l fp_minmax.s:safediv_r --outs "" --approx 1.7e-15 --fp-out d0 "${MM[@]}"
 # vector results (fp_ret.c: float64x2_t lanes from v0..v2, float32x4_t from memory)
 VIN=(--fp-in v0.0:1 --fp-in v0.1:1 --fp-in v1.0:1 --fp-in v1.1:1 --fp-in v2.0:1 --fp-in v2.1:1)
 run accept fp_ret_off.s:mlav fp_ret_fast.s:mlav --outs "" --approx 1e-15 --fp-out v0.0 --fp-out v0.1 "${VIN[@]}"

@@ -69,9 +69,16 @@ theorem fpU_ok1 : UfOk1 fpU := by
   · intro h
     cases dbl <;> simp only [sqrtOf, beq_iff_eq] at h <;> subst h <;>
       simp [fpU, Approx.view, fmtOf, evalFp1Op64, evalFp1Op32] <;> (try erw [trunc_zext]) <;> rfl
+  constructor
   · intro h
     cases dbl <;> simp only [cvtOf, beq_iff_eq, Bool.false_eq_true, ↓reduceIte] at h <;> subst h <;>
       simp [fpU, Approx.view, fmtOf, evalFpCvt32To64, evalFpCvt64To32] <;> (try erw [trunc_zext]) <;> rfl
+  · intro p h
+    obtain ⟨j, hj, rfl⟩ := mmOf_k h
+    cases dbl <;> rcases (show j = 0 ∨ j = 1 ∨ j = 2 ∨ j = 3 by omega) with rfl | rfl | rfl | rfl <;>
+      simp (config := { decide := true }) only [mmOf, ↓reduceIte, Option.some.injEq, reduceCtorEq, Bool.false_eq_true] at h <;> subst h <;>
+      simp [fpU, Approx.view, fmtOf, evalFp2Op64, evalFp2Op32, fp2Op, fpMinMax] <;>
+      (try erw [trunc_zext]) <;> rfl
 
 theorem uf1Ok_of {ρ : Env} (hu : ρ.u = fpU) : UfOk1 ρ.u := hu ▸ fpU_ok1
 

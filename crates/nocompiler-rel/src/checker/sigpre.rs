@@ -167,6 +167,39 @@ pub fn of_sig(s: &Sig) -> SigPre {
 
 /// Read the signature of function `name` (or of the only/first one) from an assembly file.
 pub fn from_asm(src: &str, name: Option<&str>) -> Result<SigPre, String> {
+    Ok(of_sig(&sig_asm(src, name)?))
+}
+
+/// The upper bound an AArch64 signature's precondition gives the value an `in` register holds at entry (`in xR:
+/// int(v)` with `v ≤ K` among the `where` facts): a candidate, which the checker verifies
+/// against the signature (the approximate checker's `typedOk`).
+pub fn reg_bound_asm(src: &str, name: Option<&str>, r: u8) -> Option<u128> {
+    // the AArch64 front end (the RISC-V one does not read AArch64 instructions)
+    let prog = nocompiler_typed::a64::parse::parse(src).ok()?;
+    let (ss, line) = match name {
+        Some(n) => prog.sigs.iter().find(|(s, _)| s.name == n)?,
+        None => prog.sigs.first()?,
+    };
+    let mut names = nocompiler_logic::integer::checked::lin::Names::default();
+    let s = nocompiler_typed::language::sig::resolve_for(
+        ss,
+        *line,
+        &mut names,
+        &Default::default(),
+        nocompiler_typed::target::Target::Aarch64,
+    )
+    .ok()?;
+    let (_, hi) = var_bounds(&s.pre);
+    let (v, c) = s
+        .ins
+        .iter()
+        .find(|(rr, _)| rr.0 == r)
+        .and_then(|(_, e)| var_plus(e))?;
+    let h = *hi.get(&v)?;
+    (c == 0 && h >= 0).then_some(h as u128)
+}
+
+fn sig_asm(src: &str, name: Option<&str>) -> Result<Sig, String> {
     let prog = nocompiler_typed::rv64::asm::parse(src).map_err(|e| format!("{e:?}"))?;
     let (ss, line) = match name {
         Some(n) => prog
@@ -177,6 +210,20 @@ pub fn from_asm(src: &str, name: Option<&str>) -> Result<SigPre, String> {
         None => prog.sigs.first().ok_or("no signature")?,
     };
     let mut names = nocompiler_logic::integer::checked::lin::Names::default();
-    let s = nocompiler_typed::language::sig::resolve(ss, *line, &mut names)?;
-    Ok(of_sig(&s))
+    nocompiler_typed::language::sig::resolve(ss, *line, &mut names)
+}
+
+#[cfg(test)]
+mod reg_bound_tests {
+    /// `in x2: int(n)` with `n ≤ 256` (examples/equivalence/a64/fp_typed_l.s)
+    #[test]
+    fn dotf_bound() {
+        let src = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../examples/equivalence/a64/fp_typed_l.s"
+        ))
+        .unwrap();
+        assert_eq!(super::reg_bound_asm(&src, Some("dotf"), 2), Some(256));
+        assert_eq!(super::reg_bound_asm(&src, Some("dotf"), 0), None);
+    }
 }

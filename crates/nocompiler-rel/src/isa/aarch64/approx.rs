@@ -447,10 +447,12 @@ pub fn run(
     tmp: &Path,
     res: &mut Map<String, Value>,
 ) -> Result<u8, String> {
-    if super::typed(l, r) {
-        return Err("--approx: untyped pairs only for now".into());
-    }
+    // a typed pair: the approximate theorem, and with the signatures a total one
+    // (`ApproxSig.lean`, `approx_of_sig`: both finish and meet their signatures; the trip count's
+    // bound and multiple come from the left signature, `typedOk`)
+    let typed = super::typed(l, r);
     res.insert("approx".into(), json!(true));
+    res.insert("typed".into(), json!(typed));
     res.insert("zone".into(), json!(zone));
     let mut filled = a.clone();
     match fill(&mut filled, l, r) {
@@ -462,6 +464,35 @@ pub fn run(
             res.insert("verdict".into(), json!("cert-error"));
             res.insert("error".into(), json!(e));
             return Ok(2);
+        }
+    }
+    // `--fp-trip sig` (`xR:sig`): the bound from the left signature's precondition on the
+    // register's value, a candidate the Lean check verifies (`typedOk`: the signature entails it)
+    if let Some(t) = filled.trip.clone() {
+        if let Some(reg) = t.strip_suffix(":sig") {
+            let n = if typed {
+                std::fs::read_to_string(&l.src).ok().and_then(|src| {
+                    crate::checker::sigpre::reg_bound_asm(
+                        &src,
+                        Some(&l.func),
+                        xreg(reg).ok()? as u8,
+                    )
+                })
+            } else {
+                None
+            };
+            let Some(n) = n else {
+                res.insert("verdict".into(), json!("cert-error"));
+                res.insert(
+                    "error".into(),
+                    json!(format!(
+                        "--fp-trip {t}: no bound on {reg} in the left signature's precondition"
+                    )),
+                );
+                return Ok(2);
+            };
+            filled.trip = Some(format!("{reg}:{n}"));
+            res.insert("trip_from_sig".into(), json!(n));
         }
     }
     let a = &filled;
@@ -550,9 +581,19 @@ pub fn run(
         }
     };
     let header = format!(
-        "import NoCompiler.ISA.AArch64.Rel.ApproxLoopInfer\n{}",
+        "import NoCompiler.ISA.AArch64.Rel.ApproxLoopInfer\nimport NoCompiler.ISA.AArch64.Rel.ApproxSig\n{}",
         super::header(l, r)
     );
+    // whether the signatures give the total theorem (stage 1 reports it)
+    let typed_line = |ind: &str| {
+        if typed {
+            format!(
+                "{ind}IO.println s!\"REL typed {{ISA.AArch64.Rel.Approx.typedOk sigL sigR X spec}}\"\n"
+            )
+        } else {
+            String::new()
+        }
+    };
     // the refutations the approximate checker itself asks for (`withTableA`)
     let with_table = |x: &str, h: &str| {
         format!(
@@ -586,7 +627,7 @@ pub fn run(
   | .ok (X1, H) =>
     let X := {wt}
     IO.println s!\"REL verdict {{ISA.AArch64.Rel.Approx.checkA codeL DL eL codeR DR eR X spec (some H)}}\"
-{bound_h}    IO.println s!\"REL hint {{ISA.AArch64.Rel.Approx.AHint.toLean H}}\"
+{bound_h}{typed_h}    IO.println s!\"REL hint {{ISA.AArch64.Rel.Approx.AHint.toLean H}}\"
     IO.println s!\"REL cert {{X.toLean}}\"
   | .error e =>
     IO.println \"REL verdict false\"
@@ -597,17 +638,19 @@ pub fn run(
             pre = pre.join(", "),
             wt = with_table("X1", "(some H)"),
             bound_h = bound_line("(some H)", "    "),
+            typed_h = typed_line("    "),
         ),
         None => format!(
             "def cert0 : Cert := {cert}
 #eval show IO Unit from do
   let X := {wt}
   IO.println s!\"REL verdict {{ISA.AArch64.Rel.Approx.checkA codeL DL eL codeR DR eR X spec none}}\"
-{bound_n}  IO.println s!\"REL cert {{X.toLean}}\"
+{bound_n}{typed_n}  IO.println s!\"REL cert {{X.toLean}}\"
   IO.println \"REL end\"
 ",
             wt = with_table("cert0", "none"),
             bound_n = bound_line("none", "  "),
+            typed_n = typed_line("  "),
         ),
     };
     let stage1 =
@@ -665,6 +708,36 @@ pub fn run(
          theorem approx_equiv : ISA.AArch64.Rel.Approx.ApproxEquiv codeL DL eL codeR DR eR\n    \
          (ISA.AArch64.Rel.Pre cert) (ISA.AArch64.Rel.obsOf cert) spec := {snd}\n"
     );
+    let total =
+        typed && crate::equivalence::rel_line(&lr.out, "typed").is_some_and(|t| t.trim() == "true");
+    if typed {
+        res.insert("typed_total".into(), json!(total));
+    }
+    if total {
+        thms += "
+theorem chkL : fnL.check codeL = true := by nocompiler_check
+theorem chkR : fnR.check codeR = true := by nocompiler_check
+theorem typed_ok : ISA.AArch64.Rel.Approx.typedOk sigL sigR cert spec = true := by nocompiler_kernel
+/-- Both functions finish, meet their signatures, and agree on what the caller observes up to the
+    tolerances, from every state both signatures admit with the floating-point inputs in range. -/
+theorem total_approx (T : Typed.TokEnv) (s : Arm64.State) (a b : Logic.Val × Typed.TokFp)
+    (heL : ISA.AArch64.Entry DL eL s) (hpL : (ISA.AArch64.Typed.Sig.spec sigL T).pre a s)
+    (hmL : ISA.AArch64.Mapped ((ISA.AArch64.Typed.Sig.spec sigL T).perm a s) s.mem)
+    (heR : ISA.AArch64.Entry DR eR (s.setPC eR)) (hpR : (ISA.AArch64.Typed.Sig.spec sigR T).pre b (s.setPC eR))
+    (hmR : ISA.AArch64.Mapped ((ISA.AArch64.Typed.Sig.spec sigR T).perm b (s.setPC eR)) (s.setPC eR).mem)
+    (hkL : ISA.AArch64.Protected codeL ((ISA.AArch64.Typed.Sig.spec sigL T).perm a s))
+    (hkR : ISA.AArch64.Protected codeR ((ISA.AArch64.Typed.Sig.spec sigR T).perm b (s.setPC eR)))
+    (hfp : spec.PreFP s) :
+    (∃ sL sR, ISA.AArch64.Rel.Run codeL DL s sL ∧ ISA.AArch64.Rel.Run codeR DR (s.setPC eR) sR) ∧
+    (∀ sL, ISA.AArch64.Rel.Run codeL DL s sL → (ISA.AArch64.Typed.Sig.spec sigL T).Done a s sL) ∧
+    (∀ sR, ISA.AArch64.Rel.Run codeR DR (s.setPC eR) sR → (ISA.AArch64.Typed.Sig.spec sigR T).Done b (s.setPC eR) sR) ∧
+    (∀ sL sR, ISA.AArch64.Rel.Run codeL DL s sL → ISA.AArch64.Rel.Run codeR DR (s.setPC eR) sR →
+      ISA.AArch64.Rel.Approx.ObsEq (ISA.AArch64.Rel.obsOf cert) spec.toF s sL sR) :=
+  ISA.AArch64.Rel.Approx.approx_of_sig (ISA.AArch64.Typed.Fn.check_sound fnL codeL T chkL)
+    (ISA.AArch64.Typed.Fn.check_sound fnR codeR T chkR) approx_equiv typed_ok s a b heL hpL hmL heR hpR
+    hmR hkL hkR hfp
+";
+    }
     // the hints (not part of the statement: `approx_equiv` mentions `spec` only)
     let hint = match crate::equivalence::rel_line(&lr.out, "hint") {
         Some(t) if req.is_some() => format!("some {}", t.trim()),
@@ -684,7 +757,11 @@ pub fn run(
     )?;
     res.insert(
         "proof".into(),
-        json!(if p.good { "approx-partial" } else { "failed" }),
+        json!(match (p.good, total) {
+            (true, true) => "approx-total",
+            (true, false) => "approx-partial",
+            _ => "failed",
+        }),
     );
     Ok(if p.good {
         0

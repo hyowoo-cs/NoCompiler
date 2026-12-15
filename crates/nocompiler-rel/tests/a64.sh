@@ -47,7 +47,9 @@ run() {
     v=$(printf '%s' "$j" | jq -r '.verdict // "none"' 2> /dev/null)
     p=$(printf '%s' "$j" | jq -r '.proof // "-"' 2> /dev/null)
     local got=$v
-    if [ "$v" = accept ] && [ "$p" != partial ] && [ "$p" != total ] && [ "$p" != total-left ] && [ "$p" != approx-partial ]; then got="accept-unproved"; fi
+    if [ "$v" = accept ] && [ "$p" != partial ] && [ "$p" != total ] && [ "$p" != total-left ] && [ "$p" != approx-partial ] && [ "$p" != approx-total ]; then got="accept-unproved"; fi
+    # `approx-total`: accepted with the typed total theorem (ApproxSig.lean, approx_of_sig)
+    if [ "$expect" = approx-total ] && [ "$v" = accept ] && [ "$p" = approx-total ]; then got=approx-total; fi
     if [ "$got" = "$expect" ]; then
         ok=$((ok + 1))
         echo "ok   $name: $got ($p, $((SECONDS - t0)) s)"
@@ -360,6 +362,16 @@ run accept fp_loop_off.s:dotnf fp_vloop.s:dotv2f --outs "" --fp32 --approx 0.2 "
 run reject fp_loop_off.s:dotn fp_vloop.s:dotv --outs "" --approx 1e-9 --fp-out x0 --fp-trip x3:1000 \
     --fp-array x1:1 --fp-array x2:1 --fp-lanes 1:2
 cd "$ROOT/examples/equivalence/a64" || exit 2
+# typed FP pairs (ApproxSig.lean): both type-checked, the approximate theorem made total by the
+# signatures (`approx_of_sig`: both finish and meet their signatures); the trip count's bound from
+# the left signature (`--fp-trip sig`: n ≤ 256, checked by sigEntails), or given and entailed
+# (1000); a bound the signature does not entail (100) leaves the partial theorem; no bound in the
+# signature, no trip count
+TY=(--outs "" --fp32 --fp-out x3 --fp-elem 1)
+run approx-total fp_typed_l.s:dotf fp_typed_r.s:dotf --approx 1e-2 --fp-trip sig "${TY[@]}"
+run approx-total fp_typed_l.s:dotf fp_typed_r.s:dotf --approx 1e-1 --fp-trip 1000 "${TY[@]}"
+run accept fp_typed_l.s:dotf fp_typed_r.s:dotf --approx 1e-2 --fp-trip 100 "${TY[@]}"
+run cert-error fp_typed_nb.s:dotf fp_typed_r.s:dotf --approx 1e-2 --fp-trip sig "${TY[@]}"
 
 echo "a64: $ok ok, $bad failed"
 [ "$bad" -eq 0 ]

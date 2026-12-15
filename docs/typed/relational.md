@@ -28,3 +28,18 @@ and `--export-json` (the same content as data). Rust inference reads the JSON
 
 `--no-sty` turns both off. Regression pairs: `crates/nocompiler-rel/tests/typed-hints/`
 (`typed-hints.sh`, no Lean).
+
+### Measurements (2026-12-15, `equiv prove`, one run each)
+
+Hints on / `REL_TYPED_HINTS=0` / `--no-sty`; verdict, Rust proposal and total seconds.
+
+| pair | hints | no hints | `--no-sty` |
+|---|---|---|---|
+| RV64 sum ~ sum_endptr | proved 2.5 / 10.6 | proved 2.9 / 11.1 | proved 4.0 / 12.4 |
+| RV64 sum ~ sum_spill | proved 2.5 / 16.9 | proved 2.0 / 14.2 | proved 2.1 / 17.3 |
+| RV64 sumalign | proved 2.5 / 9.3 | proved 1.7 / 7.3 | proved 1.7 / 7.1 |
+| RV64 copysum (needs its certificate) | reject | reject | reject |
+| RV64 sumrel (`m = 8n`) | **proved** 2.1 / 8.7 | reject (samples differ) | reject |
+| AArch64 sum ~ sum_idx | proved 0.3 / 5.7 | proved 0.4 / 5.9 | proved 0.3 / 5.7 |
+| AArch64 sumalign | proved 0.3 / 5.8 | proved 0.7 / 6.5 | proved 0.3 / 5.8 |
+| AArch64 sumrel (`m = 8n`) | **proved** 0.2 / 7.9 | reject (entry relation) | reject |

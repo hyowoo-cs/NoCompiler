@@ -613,7 +613,7 @@ pub fn run(
     // never the lanes')
     let (ll, lr) = lanes(a).unwrap_or((1, 1));
     let mul = trip_mul(a).unwrap_or(1);
-    if ll != lr || a.aout.is_some() || mul > 1 {
+    if ll != lr || a.aout.is_some() || mul > 1 || std::env::var("NC_FP_UNROLL").is_ok() {
         if let Some(t) = &a.trip {
             if let Some((reg, n)) = t.rsplit_once(':') {
                 let r = xreg(reg).map_err(|e| format!("--fp-trip {e}"))?;
@@ -629,6 +629,10 @@ pub fn run(
         }
     }
     let (kl, kr) = (lr.max(ll) / ll, lr.max(ll) / lr);
+    let (kl, kr) = match std::env::var("NC_FP_UNROLL").ok().and_then(|v| v.split_once(':').map(|(a, b)| (a.parse::<u32>().ok(), b.parse::<u32>().ok()))) {
+        Some((Some(a), Some(b))) => (a, b),
+        _ => (kl, kr),
+    };
     let outs_l = outs
         .iter()
         .map(|x| x.to_string())

@@ -2,7 +2,7 @@
 #: fn sumrel_l [ρ, n, m]
 #:   in     a0: int(ρ), a1: int(n), a2: int(m)
 #:   borrow ρ ↦ bytes[8n] ro
-#:   where  8 ∣ ρ, m = 8n
+#:   where  8 ∣ ρ, n < 2^60, m = 8n
 #:   out    a0: int
 #:   stack  0
 	.text

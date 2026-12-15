@@ -337,8 +337,11 @@ pub fn side(spec: &str, tag: &str, tmp: &Path) -> Result<Side, String> {
                 ck.arg("--export-rejected");
             }
             let check = ck.output();
+            // `REL_TYPED_HINTS=0`: the search without the typed hints (the ablation of
+            // docs/typed/relational.md); the theorem is the same either way
             types = std::fs::read_to_string(&exp_json)
                 .ok()
+                .filter(|_| env_or("REL_TYPED_HINTS", "1") != "0")
                 .and_then(|t| serde_json::from_str::<Value>(&t).ok())
                 .and_then(|j| crate::certificate::typed::FnTypes::from_json(&j, &f))
                 .map(|t| (exp_json.clone(), t));

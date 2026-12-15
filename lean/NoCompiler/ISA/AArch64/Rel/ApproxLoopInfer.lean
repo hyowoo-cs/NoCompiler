@@ -24,6 +24,11 @@ structure LoopReq where
       as many times per iteration). -/
   lanesL : Nat := 1
   lanesR : Nat := 1
+  /-- The right loop unrolled: as many of its lanes' elements per iteration, one after the other
+      (a scalar accumulator added to `unroll` times, the left loop run `unroll` times). -/
+  unroll : Nat := 1
+  /-- With `unroll`: the right loop's counter register (its iterations). -/
+  ctrR : Option Nat := none
 
 def ratLean (q : Rat) : String := s!"(({q.num} : Rat) / {q.den})"
 
@@ -191,7 +196,7 @@ def approxLoop (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (S : ASp
     else (List.range n).filterMap fun i => vs[i / 2]?.map (·, i % 2 + 1)
   let as := if isMap then [] else fresh C.vars (halves R.lanesL)
   let bs := if isMap then [] else fresh (C.vars ++ as) (halves R.lanesR)
-  let u := max R.lanesL R.lanesR
+  let u := max R.lanesL R.lanesR * R.unroll
   if rem && !(isMap && u == 2) then
     throw "a vector loop with a scalar remainder: only a map loop with 2 elements per iteration"
   if !rem && sp.mul % u != 0 then throw s!"{u} elements per iteration: the trip count must be specified a multiple of {u} (--fp-trip-multiple {u})"
@@ -220,10 +225,21 @@ def approxLoop (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (S : ASp
   -- the counter at most the trip count's bound (an entry fact, `loopFacts`): with a 32-bit
   -- counter the step's `c - 1` is the low word's
   let cle : List Tm := if sp.N < 2 ^ 64 then [.bnot (.br .bltu (.lit (BitVec.ofNat 64 sp.N)) (.var c))] else []
-  let C' : Cut := if isMap then mapCut C (par ++ cle)
+  -- an unrolled right loop counting its iterations (`n >> 2`): each right register bound to a
+  -- variable of its own counts `u` elements per iteration, `u · v = c`, at most `N` (the trip
+  -- count a multiple of `u`, so no remainder is left)
+  let leftVs : List Nat := C.regsL.filterMap fun q => match q.2 with | .var v => some v | _ => none
+  let ctrsR : List Nat := if R.unroll ≤ 1 then [] else
+    match R.ctrR.bind (regVar C.regsR) with
+    | some v => if v != c && !leftVs.contains v then [v] else []
+    | none => []
+  let ufs : List Tm := ctrsR.flatMap fun v =>
+    [.br .beq (.rop .mul (.lit (BitVec.ofNat 64 u)) (.var v)) (.var c),
+     .bnot (.br .bltu (.lit (BitVec.ofNat 64 sp.N)) (.var v))]
+  let C' : Cut := if isMap then mapCut C (par ++ cle ++ ufs)
     else { C with
       vars := C.vars ++ as ++ bs, xregsL := xl ++ keep, xregsR := xr ++ keep,
-      facts := C.facts ++ [live] ++ par ++ cle }
+      facts := C.facts ++ [live] ++ par ++ cle ++ ufs }
   let remT : Tm := .rop .sub sp.n (.rop .and sp.n (.lit (BitVec.ofNat 64 (2 ^ 64 - u))))
   let X' : Cert := { X with
     cuts := [C'] ++ (Bo.map (mapCut · [.br .beq (.var c) remT])).toList,

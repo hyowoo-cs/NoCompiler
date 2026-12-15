@@ -158,14 +158,14 @@ def invOf (zone : Nat) (ss : List Sample) :
   let mut deps : List (Nat × Tm) := []
   for o in fresh do
     let others := indep.erase o
-    match affine (others.map (linsL ·.1)) (linsL o.1) with
+    match affine (others.map (linsL ·.1)) (linsL o.1) (canon := true) with
     | some (cs, D) =>
       indep := others
       deps := deps ++ [(o.2.1, combo (others.map (·.2.1)) cs D)]
     | none => pure ()
   deps := deps.map fun (v, e) =>
     match (fresh.find? (·.2.1 == v)) with
-    | some o => match affine (indep.map (linsL ·.1)) (linsL o.1) with
+    | some o => match affine (indep.map (linsL ·.1)) (linsL o.1) (canon := true) with
       | some (cs, D) => (v, combo (indep.map (·.2.1)) cs D)
       | none => (v, e)
     | none => (v, e)
@@ -185,7 +185,7 @@ def invOf (zone : Nat) (ss : List Sample) :
     match constant vs with
     | some v => exprsR := exprsR ++ [v]
     | none =>
-      match affine basis (vs.map lin) with
+      match affine basis (vs.map lin) (canon := true) with
       | some (cs, D) => exprsR := exprsR ++ [combo (indep.map (·.2.1)) cs D]
       | none =>
         exprsR := exprsR ++ [.var o.2.2]; vars := vars ++ [o.2.2]

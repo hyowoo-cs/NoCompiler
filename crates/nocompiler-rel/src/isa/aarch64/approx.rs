@@ -41,6 +41,11 @@ pub struct ApproxArgs {
     pub bound: bool,
     /// `--approx-rel R`: the default tolerance's relative part.
     pub rel: Option<String>,
+    /// `--fp-unroll K`: the right loop unrolled `K` times (K of its lanes' elements per
+    /// iteration, the left loop run `K` times per iteration).
+    pub unroll: Option<u32>,
+    /// With `unroll`: the right loop's counter register (`subs`, found by `fill`).
+    pub ctr_r: Option<u8>,
 }
 
 /// The left file's floating-point contract for function `func`: `#~ fp FUNC OPTIONS` lines (read
@@ -135,6 +140,14 @@ pub fn fill(a: &mut ApproxArgs, l: &Side, r: &Side) -> Result<Map<String, Value>
         }
         return Ok(inf);
     };
+    // an unrolled right loop: its counter (the iterations, not the elements)
+    if a.unroll.unwrap_or(1) > 1 && a.ctr_r.is_none() {
+        let c = super::approx_shape::shape(r)
+            .and_then(|sr| sr.counter)
+            .ok_or("--fp-unroll: no counter (subs xN, xN, #1) in the right loop")?;
+        a.ctr_r = Some(c as u8);
+        inf.insert("unroll_counter".into(), json!(format!("x{c}")));
+    }
     let need_trip = !t.contains(':');
     let need_arrays = a.elem.is_some() && a.arrays.is_empty();
     let need_acc = a.aout.is_none() && a.acc.is_none() && a.lanes.is_none();
@@ -428,8 +441,13 @@ pub fn loop_req(a: &ApproxArgs) -> Result<Option<String>, String> {
         return Err("--fp-acc: 0..31 expected".into());
     }
     let (ll, lr) = lanes(a)?;
+    let k = a.unroll.unwrap_or(1);
+    if !(1..=16).contains(&k) {
+        return Err("--fp-unroll: 1..16 expected".into());
+    }
     Ok(Some(format!(
-        "{{ acc := {acc}, lanesL := {ll}, lanesR := {lr} }}"
+        "{{ acc := {acc}, lanesL := {ll}, lanesR := {lr}, unroll := {k}, ctrR := {} }}",
+        a.ctr_r.map_or("none".to_string(), |c| format!("some {c}"))
     )))
 }
 
@@ -613,7 +631,7 @@ pub fn run(
     // never the lanes')
     let (ll, lr) = lanes(a).unwrap_or((1, 1));
     let mul = trip_mul(a).unwrap_or(1);
-    if ll != lr || a.aout.is_some() || mul > 1 || std::env::var("NC_FP_UNROLL").is_ok() {
+    if ll != lr || a.aout.is_some() || mul > 1 || a.unroll.is_some() {
         if let Some(t) = &a.trip {
             if let Some((reg, n)) = t.rsplit_once(':') {
                 let r = xreg(reg).map_err(|e| format!("--fp-trip {e}"))?;
@@ -629,10 +647,7 @@ pub fn run(
         }
     }
     let (kl, kr) = (lr.max(ll) / ll, lr.max(ll) / lr);
-    let (kl, kr) = match std::env::var("NC_FP_UNROLL").ok().and_then(|v| v.split_once(':').map(|(a, b)| (a.parse::<u32>().ok(), b.parse::<u32>().ok()))) {
-        Some((Some(a), Some(b))) => (a, b),
-        _ => (kl, kr),
-    };
+    let kl = kl * a.unroll.unwrap_or(1);
     let outs_l = outs
         .iter()
         .map(|x| x.to_string())

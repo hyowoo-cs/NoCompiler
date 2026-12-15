@@ -236,6 +236,10 @@ pub struct FunctionOptions {
     /// --fp-trip-multiple's.
     #[arg(long, value_name = "L:R")]
     fp_lanes: Option<String>,
+    /// With --fp-trip: the right loop unrolled K times (K of its lanes' elements one after the
+    /// other per iteration, the left loop run K times per iteration). A hint, like --fp-lanes.
+    #[arg(long, value_name = "K")]
+    fp_unroll: Option<u32>,
     /// With --fp-trip: a map loop's output array, its base register `xR`: each of its trip-count
     /// elements within EPS of the other side's (each array the loop reads is assumed to be this
     /// one or disjoint from it).
@@ -479,6 +483,7 @@ impl EquivArgs {
                 ("--fp-array", !f.fp_array.is_empty()),
                 ("--fp-acc", f.fp_acc.is_some()),
                 ("--fp-lanes", f.fp_lanes.is_some()),
+                ("--fp-unroll", f.fp_unroll.is_some()),
                 ("--fp-aout", f.fp_aout.is_some()),
                 ("--fp-elem", f.fp_elem.is_some()),
                 ("--fp-trip-multiple", f.fp_trip_multiple.is_some()),
@@ -535,6 +540,8 @@ impl EquivArgs {
                 trip_mul: f.fp_trip_multiple,
                 bound: f.approx_bound,
                 rel: f.approx_rel,
+                unroll: f.fp_unroll,
+                ctr_r: None,
             }),
         };
         let (mut report, code) = prove_functions(&o, f.target);

@@ -31,9 +31,42 @@ def cutIdx (X : Cert) (σL σR : Side) : Option Nat :=
   | some pL, some pR => X.cuts.findIdx? fun C => C.pcL == pL && C.pcR == pR
   | _, _ => none
 
+/-- Each unknown of a solution replaced by the first of its low `j` bits sign-extended
+    (`j = 1, 2, …`) that still solves every row: the samples may fix a coefficient only modulo a
+    power of two (a pointer always 16·k bytes on: `1` and `2^60 + 1` fit alike), and the smallest
+    one is the one that also holds off the samples. -/
+def canonMod (n : Nat) (rows : List (Array Word)) (x : Array Word) : Array Word := Id.run do
+  let fits := fun (y : Array Word) => rows.all fun r =>
+    (List.range n).foldl (fun s i => s + r.getD i 0 * y.getD i 0) 0 == r.getD n 0
+  -- magnitude as a signed word
+  let mag := fun (c : Word) => if c.msb then (-c).toNat else c.toNat
+  let mut y := x
+  for i in [0:n] do
+    let c := y.getD i 0
+    -- only a large coefficient (a small one is what the code computes)
+    if mag c < 2 ^ 32 then continue
+    let found := (List.range 63).findSome? fun j =>
+      let c' : Word := BitVec.signExtend 64 (c.setWidth (j + 1))
+      if c' == c then none else
+      let y1 := y.set! i c'
+      if fits y1 then some y1 else
+      -- with another unknown making up for the change (`(2^60 + 1)·(v − x1)` for `v − x1`)
+      (List.range n).findSome? fun k =>
+        if k == i then none else
+        [c' - c, c - c'].findSome? fun d =>
+          let ck := y.getD k 0
+          let y2 := y1.set! k (ck - d)
+          if mag (ck - d) ≤ mag ck && fits y2 then some y2 else none
+    match found with
+    | some y' => y := y'
+    | none => pure ()
+  return y
+
 /-- Express `target k` as `D + Σ c_q · basis_q k` for every sample `k`, with a fixed linear
-    form `D` (a term over the entry values): the coefficients and `D`. -/
-def affine (basis : List (List LinW)) (target : List LinW) : Option (List Word × LinW) := do
+    form `D` (a term over the entry values): the coefficients and `D` (with `canon`, each the
+    smallest that fits, `canonMod`). -/
+def affine (basis : List (List LinW)) (target : List LinW) (canon : Bool := false) :
+    Option (List Word × LinW) := do
   let atoms : List Tm := ((target ++ basis.flatten).flatMap fun l => l.ts.map (·.2)).eraseDups
   let slots : List (Option Tm) := none :: atoms.map some
   let nb := basis.length
@@ -44,6 +77,7 @@ def affine (basis : List (List LinW)) (target : List LinW) : Option (List Word �
       let ds := (List.range slots.length).map fun j' => if j' = j then (1 : Word) else 0
       (cs ++ ds ++ [coeffOf (target.getD k ⟨0, []⟩) a]).toArray
   let x ← solveMod n rows
+  let x := if canon then canonMod n rows x else x
   let D : LinW := (atoms.zipIdx.foldl (fun acc (t, j) => acc.add ((LinW.atom t).smul (x.getD (nb + 1 + j) 0)))
     (.lit (x.getD nb 0)))
   pure (x.toList.take nb, D)

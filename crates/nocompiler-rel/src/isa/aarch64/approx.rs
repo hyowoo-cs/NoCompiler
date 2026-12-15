@@ -755,26 +755,37 @@ pub fn run(
         // the exact inference's cut at the loop head, then the loop's hints (ApproxLoopInfer.lean)
         Some(req) => format!(
             "def req : ISA.AArch64.Rel.Approx.LoopReq := {req}
-#eval show IO Unit from do
+-- one try: the certificate with the remainder loop's second entry or without; printed when it
+-- is accepted or the last try
+def run1 (two final : Bool) : IO Bool := do
   let X0 := ISA.AArch64.Rel.Approx.headCert codeL DL eL codeR DR eR
-    {{ outs := [{outs_l}], zone := {zone}, pre := [{pre}] }} {kl} {kr} {two}
-  match ISA.AArch64.Rel.Approx.approxLoop codeL DL codeR DR X0 spec req with
+    {{ outs := [{outs_l}], zone := {zone}, pre := [{pre}] }} {kl} {kr} two (!{two})
+  match ISA.AArch64.Rel.Approx.approxLoop codeL DL codeR DR X0 spec {{ req with twoEntry := two }} eL eR with
   | .ok (X1, H) =>
     let X := {wt}
-    IO.println s!\"REL verdict {{ISA.AArch64.Rel.Approx.checkA codeL DL eL codeR DR eR X spec (some H)}}\"
-{bound_h}{typed_h}    IO.println s!\"REL hint {{ISA.AArch64.Rel.Approx.AHint.toLean H}}\"
-    IO.println s!\"REL cert {{X.toLean}}\"
+    let v := ISA.AArch64.Rel.Approx.checkA codeL DL eL codeR DR eR X spec (some H)
+    if v || final then
+      IO.println s!\"REL verdict {{v}}\"
+{bound_h}{typed_h}      IO.println s!\"REL hint {{ISA.AArch64.Rel.Approx.AHint.toLean H}}\"
+      IO.println s!\"REL cert {{X.toLean}}\"
+    pure v
   | .error e =>
-    IO.println \"REL verdict false\"
-    IO.println s!\"REL why {{e}}\"
-    IO.println s!\"REL cert {{X0.toLean}}\"
+    if final then
+      IO.println \"REL verdict false\"
+      IO.println s!\"REL why {{e}}\"
+      IO.println s!\"REL cert {{X0.toLean}}\"
+    pure false
+#eval show IO Unit from do
+  let ok ← if {two} then run1 false false else pure false
+  if !ok then
+    let _ ← run1 {two} true
   IO.println \"REL end\"
 ",
             pre = pre.join(", "),
             two = a.two_entry,
             wt = with_table("X1", "(some H)"),
-            bound_h = bound_line("(some H)", "    "),
-            typed_h = typed_line("    "),
+            bound_h = bound_line("(some H)", "      "),
+            typed_h = typed_line("      "),
         ),
         None => format!(
             "def cert0 : Cert := {cert}

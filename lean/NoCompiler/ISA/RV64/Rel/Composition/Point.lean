@@ -185,17 +185,110 @@ The RV64 adapter to the shared view (`Rel/TypeView.lean`): `styView` reads a poi
 `PointFact` and `styView_holds` proves its content from the point invariant `Inv`; the entailment
 check and its soundness are the shared ones. -/
 
+/-- `0 ≤ x ≤ 2^64 − 1`. -/
+def wordRangeC (x : Var) : Constr :=
+  .and (.le (.lit 0) (IExpr.var x)) (.le (IExpr.var x) (.lit (2 ^ 64 - 1)))
+
+/-- The ranges the entry's unguarded byte capabilities give their base and length
+    (`0 ≤ base`, `0 ≤ len`, `base + len ≤ 2^64`: `Cap.valid`). -/
+def entryRange (σ : Sig) : List Constr :=
+  σ.borrow.flatMap fun b =>
+    match b.cap.kind with
+    | .bytes bc =>
+      if b.cap.guard == .tt then
+        [.le (.lit 0) bc.base, .le (.lit 0) bc.len, .le (bc.base.add bc.len) (.lit (2 ^ 64))]
+      else []
+    | .token _ => []
+
+theorem entryRange_holds {σ : Sig} {T : TokEnv} {ι : Val} {F : TokFp} {m : Word → Byte}
+    (h : ∀ c ∈ σ.entryCaps, c.valid T ι F m) : ∀ p ∈ entryRange σ, p.holds ι := by
+  intro p hp
+  obtain ⟨b, hb, hp⟩ := List.mem_flatMap.1 hp
+  have hv := h b.cap (List.mem_append_left _ (List.mem_map_of_mem hb))
+  unfold Cap.valid at hv
+  split at hp
+  · rename_i bc hk
+    split at hp
+    · rename_i hg
+      have hg : b.cap.guard = .tt := by simpa using hg
+      rw [hg, hk] at hv
+      obtain ⟨h0, h1, h2, -⟩ := hv (by simp [Constr.holds, Constr.eval])
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+      rcases hp with rfl | rfl | rfl <;>
+        simp [Constr.holds, Constr.eval, IExpr.eval_add] <;> omega
+    · cases hp
+  · cases hp
+
+/-- The parameters an input register holds exactly: `r : int(x)` for a parameter `x` the
+    precondition and the entry capabilities' ranges bound to a word, so `x` is the register's
+    entry value (the point facts can name `x` by `var r` after `r` is overwritten). -/
+def _root_.NoCompiler.ISA.RV64.Typed.Fn.argEnt (f : Fn) : List (Reg × Var) :=
+  f.sig.inRegs.filterMap fun p =>
+    match p.2.terms with
+    | [(c, x)] =>
+      if c = 1 ∧ p.2.const = 0 ∧ x ∈ f.sig.params ∧
+          Query.decide ⟨f.sig.pre :: entryRange f.sig, wordRangeC x⟩ = true
+      then some (p.1, x) else none
+    | _ => none
+
+theorem _root_.NoCompiler.ISA.RV64.Typed.Fn.argEnt_spec {f : Fn} {r : Reg} {x : Var}
+    (h : (r, x) ∈ f.argEnt) :
+    (r, IExpr.var x) ∈ f.sig.inRegs ∧ x ∈ f.sig.params ∧
+      Query.decide ⟨f.sig.pre :: entryRange f.sig, wordRangeC x⟩ = true := by
+  unfold Fn.argEnt at h
+  obtain ⟨⟨r', e⟩, hm, he⟩ := List.mem_filterMap.1 h
+  simp only at he
+  split at he
+  · rename_i c y ht
+    split at he
+    · rename_i hc
+      obtain ⟨h1, h0, hp, hd⟩ := hc
+      cases he
+      have : e = IExpr.var x := by
+        cases e; simp only at ht h0; subst ht h0 h1; rfl
+      exact ⟨this ▸ hm, hp, hd⟩
+    · cases he
+  · cases he
+
+/-- Under the precondition, an `argEnt` parameter is its register's entry value. -/
+theorem _root_.NoCompiler.ISA.RV64.Typed.Fn.argEnt_val {f : Fn} {T : TokEnv} {ι : Val}
+    {F : TokFp} {s0 : State} (hregs : Sig.RegsHave ι s0 f.sig.inRegs) (hpre : f.sig.pre.holds ι)
+    (hcaps : ∀ c ∈ f.sig.entryCaps, c.valid T ι F s0.mem) {r : Reg} {x : Var}
+    (h : (r, x) ∈ f.argEnt) : ι x = ((s0.reg r).toNat : Int) := by
+  obtain ⟨hm, -, hd⟩ := Fn.argEnt_spec h
+  have hr := Query.decide_sound hd ι (by
+    intro p hp
+    rcases List.mem_cons.1 hp with rfl | hp
+    · exact hpre
+    · exact entryRange_holds hcaps p hp)
+  have hi := hregs _ hm
+  simp only [wordRangeC, Constr.holds, Constr.eval, IExpr.eval_var, IExpr.eval_lit,
+    Bool.and_eq_true, decide_eq_true_eq] at hr
+  simp only [HasInt, IExpr.eval_var] at hi
+  have hlt := (s0.reg r).isLt
+  omega
+
+/-- The `argEnt` parameters of the run's arguments are the entry registers' values. -/
+def ArgsAt (f : Fn) (a : Val × TokFp) (s0 : State) : Prop :=
+  ∀ r x, (r, x) ∈ f.argEnt → a.1 x = ((s0.reg r).toNat : Int)
+
+theorem argsAt_of_pre {f : Fn} {T : TokEnv} {a : Val × TokFp} {s0 : State}
+    (hpre : f.sig.Pre T a.1 a.2 s0) : ArgsAt f a s0 :=
+  fun _ _ h => Fn.argEnt_val hpre.1 hpre.2.1 hpre.2.2.1 h
+
 /-- The view of a point type: its registers, facts and byte capabilities, and the entry registers
-    of the function's register variables. -/
+    of the function's register variables and of its `argEnt` parameters. -/
 def styView (f : Fn) (S : STy) : PointFact :=
-  { PointFact.ofTyped 64 (·.val) S.toTy f.regVar [] with
+  { PointFact.ofTyped 64 (·.val) S.toTy (f.regVar ++ f.argEnt) [] with
   caps := S.caps.filterMap fun c => (bytesOf c.cap).map fun b => (c.id, c.cap.exclusive, b) }
 
 theorem styView_holds {f : Fn} {T : TokEnv} {P : Perm} {s0 : State} {ι0 : Val} {S : STy}
     {u : State} {ι : Val} {F : TokFp}
     (hι0 : ∀ r x, (r, x) ∈ f.regVar → ι0 x = (s0.reg r).toNat)
+    (hι0a : ∀ r x, (r, x) ∈ f.argEnt → ι0 x = (s0.reg r).toNat)
     (hI : Inv f T P s0 ι0 S u ι F) : (styView f S).Holds (regN s0) (regN u) ι := by
-  have scalar : (PointFact.ofTyped 64 (·.val) S.toTy f.regVar []).Holds (regN s0) (regN u) ι := by
+  have scalar : (PointFact.ofTyped 64 (·.val) S.toTy (f.regVar ++ f.argEnt) []).Holds
+      (regN s0) (regN u) ι := by
     apply PointFact.ofTyped_holds (read := u.reg) hI.regs
     · intro p _
       simp [regN, p.1.isLt]
@@ -205,7 +298,11 @@ theorem styView_holds {f : Fn} {T : TokEnv} {P : Perm} {s0 : State} {ι0 : Val} 
     · rintro ⟨r, x⟩ hrx
       have actual : regN s0 r.val = s0.reg r := by simp [regN, r.isLt]
       change ι x = ((regN s0 r.val).toNat : Int)
-      rw [actual, hI.prot x (by simp [Fn.protectedVars]; exact Or.inr ⟨r, hrx⟩), hι0 r x hrx]
+      rw [actual]
+      rcases List.mem_append.1 hrx with hrx | hrx
+      · rw [hI.prot x (by simp [Fn.protectedVars]; exact Or.inr ⟨r, hrx⟩), hι0 r x hrx]
+      · rw [hI.prot x (by simp [Fn.protectedVars]; exact Or.inl (Fn.argEnt_spec hrx).2.1),
+          hι0a r x hrx]
   refine ⟨scalar.facts, scalar.regs, scalar.ent, ?_, ?_⟩
   · intro c hc
     obtain ⟨c', hc', hb⟩ := List.mem_filterMap.1 hc
@@ -255,8 +352,9 @@ def styEntails (side : Bool) (f : Fn) (S : STy) (t : Tm) : Bool :=
 theorem styEntails_sound {f : Fn} {T : TokEnv} {P : Perm} {s0 : State} {ι0 : Val} {S : STy}
     {u : State} {ι : Val} {F : TokFp} {side : Bool} {t : Tm} (h : styEntails side f S t = true)
     (hι0 : ∀ r x, (r, x) ∈ f.regVar → ι0 x = (s0.reg r).toNat)
+    (hι0a : ∀ r x, (r, x) ∈ f.argEnt → ι0 x = (s0.reg r).toNat)
     (hI : Inv f T P s0 ι0 S u ι F) : t.B (uniEnv side s0 u) = true :=
-  PointFact.entails_sound h (styView_holds hι0 hI) s0.mem
+  PointFact.entails_sound h (styView_holds hι0 hι0a hI) s0.mem
 
 /-! ## The cuts' unary facts -/
 
@@ -304,6 +402,9 @@ theorem points_of_closed_program {c : Code} {T : TokEnv} {fs : List Fn}
   cases ht
   subst V'
   have view := styView_holds (fun _ _ h => active.fn.entryVal_reg structureOk active.args.1 active.entry h)
+    (fun r x h => by
+      rw [active.fn.entryVal_param structureOk _ _ (Fn.argEnt_spec h).2.1]
+      exact argsAt_of_pre activeReady.pre r x h)
     holds
   have current : Gen.regN (M := NoCompiler.ISA.RV64.Rel.Lowered.mach) u = regN u := by
     funext r
@@ -345,7 +446,8 @@ def _root_.NoCompiler.Rel.Cert.uniOkWith (fL fR : Fn) (X : Cert) : Bool :=
 
 theorem uniCheck_sound {side : Bool} {f : Fn} {pc : Word} {fs : List Tm}
     (h : uniCheck side f pc fs = true) (hst : f.StructSpec) {T : TokEnv} {a : Val × TokFp}
-    {s0 u : State} (hpt : PtInv f T a s0 u) (hpc : u.pc = pc) (hx : u.exit = none) :
+    {s0 u : State} (hargs : ArgsAt f a s0) (hpt : PtInv f T a s0 u) (hpc : u.pc = pc)
+    (hx : u.exit = none) :
     ∀ t ∈ fs, t.B (uniEnv side s0 u) = true := by
   intro t ht
   unfold uniCheck Gen.viewCheck at h
@@ -360,7 +462,8 @@ theorem uniCheck_sound {side : Bool} {f : Fn} {pc : Word} {fs : List Tm}
       obtain ⟨k, S, hk, hpcf, hS, rfl⟩ := PointFact.atPc_some found
       obtain ⟨ι, F, hI⟩ := hpt hx k hk (hpc.trans hpcf.symm) S hS
       exact styEntails_sound (List.all_eq_true.1 entails t ht)
-        (fun r x hr => f.entryVal_reg hst a.1 s0 hr) hI
+        (fun r x hr => f.entryVal_reg hst a.1 s0 hr)
+        (fun r x hr => by rw [f.entryVal_param hst _ _ (Fn.argEnt_spec hr).2.1]; exact hargs r x hr) hI
 
 theorem check_struct {f : Fn} {c : Code} (h : f.check c = true) : f.StructSpec := by
   unfold Fn.check at h
@@ -384,9 +487,9 @@ theorem uni_sound {cL cR : Code} {fL fR : Fn} {X : Cert} {T : TokEnv}
   obtain ⟨h1, h2⟩ := h
   refine ⟨fun hret u hs hpc hx t ht _ => ?_, fun u hs hpc hx t ht _ => ?_⟩
   · rw [hret] at h1
-    exact uniCheck_sound (by simpa using h1) hsL
+    exact uniCheck_sound (by simpa using h1) hsL (argsAt_of_pre hpL)
       (reach_inv hcL hpL' hnL (fun k hk => fL.pcOf_mem hsL hk) heL hpL u hs) hpc hx t ht
-  · exact uniCheck_sound h2 hsR
+  · exact uniCheck_sound h2 hsR (argsAt_of_pre hpR)
       (reach_inv hcR hpR' hnR (fun k hk => fR.pcOf_mem hsR hk) heR hpR u hs) hpc hx t ht
 
 /-- **Total equivalence of two typed functions, with the types at the cuts.** Both functions are
@@ -523,6 +626,7 @@ theorem uni_soundZ_of_points {cL cR : Code} {fL fR : Fn} {X : Cert} {T : TokEnv}
     {s t : State} {a b : Val × TokFp}
     (hPL : PointsHold fL T a s cL [(fL.entry, 4 * fL.size)])
     (hPR : PointsHold fR T b t cR [(fR.entry, 4 * fR.size)])
+    (hAL : ArgsAt fL a s) (hAR : ArgsAt fR b t)
     (hr : ∀ r, t.reg r = s.reg r) :
     X.UniFrom cL [(fL.entry, 4 * fL.size)] cR [(fR.entry, 4 * fR.size)] s t := by
   intro C hC
@@ -531,8 +635,8 @@ theorem uni_soundZ_of_points {cL cR : Code} {fL fR : Fn} {X : Cert} {T : TokEnv}
   obtain ⟨h1, h2⟩ := h
   refine ⟨fun hret u hs hpc hx f hf _ => ?_, fun u hs hpc hx f hf hok => ?_⟩
   · rw [hret] at h1
-    exact uniCheck_sound (by simpa using h1) hsL (hPL u hs) hpc hx f hf
-  · have := uniCheck_sound h2 hsR (hPR u hs) hpc hx f hf
+    exact uniCheck_sound (by simpa using h1) hsL hAL (hPL u hs) hpc hx f hf
+  · have := uniCheck_sound h2 hsR hAR (hPR u hs) hpc hx f hf
     rw [Tm.B, uni_eval (ρ := uniEnv true s u) (ρ' := uniEnv true t u) (fun i hi => by
       simp [uniEnv, regN, hi, hr]) (fun _ => rfl) f hok]
     exact this
@@ -551,7 +655,8 @@ theorem uni_soundZ {cL cR : Code} {fL fR : Fn} {X : Cert} {T : TokEnv}
   have hsR := check_struct hcR
   exact uni_soundZ_of_points hsL hsR hu
     (pointsHold_of_check hcL hpL' hnL (fun k hk => fL.pcOf_mem hsL hk) heL hpL)
-    (pointsHold_of_check hcR hpR' hnR (fun k hk => fR.pcOf_mem hsR hk) heR hpR) hr
+    (pointsHold_of_check hcR hpR' hnR (fun k hk => fR.pcOf_mem hsR hk) heR hpR)
+    (argsAt_of_pre hpL) (argsAt_of_pre hpR) hr
 
 /-- What an accepted relational certificate with an entry zone says (semantic): from a left
     entry `s` and a right entry `t` equal to it outside the zone, with the certificate's entry

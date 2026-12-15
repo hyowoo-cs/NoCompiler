@@ -25,7 +25,7 @@ def iexprAt (side : Bool) (f : Fn) (S : STy) (e : IExpr) : Option Tm := do
   let ts ← e.terms.mapM fun (k, v) => do
     let a ← match S.regs.find? (fun q => q.2 == IExpr.var v && q.1.val != 0) with
       | some q => some (Tm.hv side q.1.val)
-      | none => (f.regVar.find? (·.2 == v)).map fun q => Tm.var q.1.val
+      | none => ((f.regVar ++ f.argEnt).find? (·.2 == v)).map fun q => Tm.var q.1.val
     pure (Tm.rop .mul (.lit (BitVec.ofInt 64 k)) a)
   pure (ts.foldl (fun acc t => .rop .add acc t) (.lit (BitVec.ofInt 64 e.const)))
 
@@ -40,7 +40,10 @@ def capCands (tm : IExpr → Option Tm) (cs : List Cap) : List Tm :=
 /-- The candidate unary facts at a point of type `S`. -/
 def uniCands (side : Bool) (f : Fn) (S : STy) (cap : Bool) : List Tm :=
   let cur := ((S.regs.map (·.1.val)).filter (· != 0)).eraseDups.map (Tm.hv side)
-  let ent := (f.regVar.map (·.1.val)).eraseDups.map Tm.var
+  -- the entry registers of the register variables, and of the parameters no register holds
+  -- at the point any more (`argEnt`: named by their entry registers after being overwritten)
+  let gone := f.argEnt.filter fun q => !S.regs.any (·.2 == IExpr.var q.2)
+  let ent := ((f.regVar ++ gone).map (·.1.val)).eraseDups.map Tm.var
   let atoms := cur ++ ent
   let bounds := cur.flatMap fun x =>
     let le := fun (j : Nat) => Tm.bnot (.br .bltu (.lit (BitVec.ofNat 64 (2 ^ j))) x)

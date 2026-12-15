@@ -25,8 +25,13 @@ and `--export-json` (the same content as data). Rust inference reads the JSON
   divisibility) and the relations between input registers that share a variable are written
   over the entry registers and appended to the signatures' bounds, filtered by the ISA's
   `sigEntails` (so `sigPreOk2` holds): `a2 = 8·a1` for `m = 8n`, not only power-of-two bounds.
+- **Overwritten arguments (RV64).** The point facts name a parameter `x` by its entry register `r`
+  when `r : int(x)` is an input and the precondition with the borrows' ranges (`0 ≤ base`,
+  `0 ≤ len`, `base + len ≤ 2^64`) bounds `x` to a word (`Fn.argEnt`, proved by `Fn.argEnt_val`
+  from `Sig.Pre`): `k ≤ n` at `sum`'s loop head, where `a1` holds `k` and no register holds `n`
+  (`lean/Tests/Rel/PointArgs.lean`).
 
-`--no-sty` turns both off. Regression pairs: `crates/nocompiler-rel/tests/typed-hints/`
+`--no-sty` turns the first two off. Regression pairs: `crates/nocompiler-rel/tests/typed-hints/`
 (`typed-hints.sh`, no Lean).
 
 ### Measurements (2026-12-15, `equiv prove`, one run each)

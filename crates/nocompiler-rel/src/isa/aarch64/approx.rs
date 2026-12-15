@@ -145,7 +145,7 @@ pub fn fill(a: &mut ApproxArgs, l: &Side, r: &Side) -> Result<Map<String, Value>
         let c = super::approx_shape::shape(r)
             .and_then(|sr| sr.counter)
             .ok_or("--fp-unroll: no counter (subs xN, xN, #1) in the right loop")?;
-        a.ctr_r = Some(c as u8);
+        a.ctr_r = Some(c);
         inf.insert("unroll_counter".into(), json!(format!("x{c}")));
     }
     let need_trip = !t.contains(':');

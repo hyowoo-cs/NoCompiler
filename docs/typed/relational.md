@@ -31,6 +31,13 @@ and `--export-json` (the same content as data). Rust inference reads the JSON
   from `Sig.Pre`): `k ≤ n` at `sum`'s loop head, where `a1` holds `k` and no register holds `n`
   (`lean/Tests/Rel/PointArgs.lean`).
 
+- **Loop ratios (RV64).** A loop's trip count from its measure and the edges into and back to
+  its head (`thetas`), over the entry registers (`FnTypes::trips`); the two sides' counts
+  predict the visit ratio of a loop pair (`n / 1` against `n / 2`: 2:1), tried first among
+  the ratios the samples allow. A hint only: the samples still decide which ratios are tried.
+  The relational invariants at the cuts remain the samples' affine fit (the point types give
+  the same relations on the example pairs).
+
 `--no-sty` turns the first two off. Regression pairs: `crates/nocompiler-rel/tests/typed-hints/`
 (`typed-hints.sh`, no Lean).
 

@@ -36,6 +36,9 @@ pub struct Opts {
     /// preconditions (`typed::Sig::sample`); the untyped sampler when none is found.
     pub sig_l: Option<super::typed::Sig>,
     pub sig_r: Option<super::typed::Sig>,
+    /// The visit ratios the typed loops' trip counts predict, `(left head, right head, kl, kr)`:
+    /// tried first among the ratios the samples allow (`typed::predicted_ratio`).
+    pub ratio_hints: Vec<(u64, u64, usize, usize)>,
 }
 
 /// A tiny deterministic generator (xorshift64*).
@@ -1317,7 +1320,10 @@ pub fn infer(l: &Code, el: u64, r: &Code, er: u64, o: &Opts) -> (Vec<String>, Op
     } else {
         head
     };
-    (loop_candidates(&rs, &ll, &lr, &head, RV64), note)
+    (
+        loop_candidates(&rs, &ll, &lr, &head, RV64, &o.ratio_hints),
+        note,
+    )
 }
 
 /// The most visits of a loop head in any run for the loop to be left without a cut: the checker
@@ -1391,12 +1397,16 @@ fn ratios(rs: &[Run], pl: u64, pr: u64) -> Vec<(usize, usize)> {
     out
 }
 
+/// (`MAX_RATIO` for the typed hints.)
+pub(crate) const MAX_RATIO_HINT: usize = MAX_RATIO;
+
 pub(crate) fn loop_candidates(
     rs: &[Run],
     ll: &[Vec<u64>],
     lr: &[Vec<u64>],
     head: &str,
     abi: Registers,
+    hints: &[(u64, u64, usize, usize)],
 ) -> Vec<String> {
     let mut out = Vec::new();
     // the loops to cut: as many on each side; the others are bounded and run inside a segment
@@ -1431,8 +1441,20 @@ pub(crate) fn loop_candidates(
     // pair's further ratios
     let mut tries: Vec<Vec<(u64, u64, usize, usize)>> = Vec::new();
     for choice in &choices {
-        let rats: Vec<Vec<(usize, usize)>> =
-            choice.iter().map(|&(pl, pr)| ratios(rs, pl, pr)).collect();
+        let rats: Vec<Vec<(usize, usize)>> = choice
+            .iter()
+            .map(|&(pl, pr)| {
+                let mut r = ratios(rs, pl, pr);
+                // the ratio the typed trip counts predict first (when the samples allow it)
+                if let Some(&(_, _, kl, kr)) = hints.iter().find(|h| (h.0, h.1) == (pl, pr))
+                    && let Some(i) = r.iter().position(|&x| x == (kl, kr))
+                {
+                    let x = r.remove(i);
+                    r.insert(0, x);
+                }
+                r
+            })
+            .collect();
         if std::env::var("REL_DEBUG").is_ok() {
             eprintln!("choice {choice:x?} ratios {rats:?}");
         }

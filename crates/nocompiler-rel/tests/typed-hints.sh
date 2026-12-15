@@ -17,9 +17,9 @@ ok=0
 bad=0
 fail() { bad=$((bad + 1)); echo "FAIL $*"; }
 
-# NAME LEFT RIGHT NEEDS(1: rejected untyped)
+# NAME LEFT RIGHT NEEDS(1: rejected untyped) [RATIO: the loop ratio the trip counts predict]
 pair() {
-    local name=$1 l=$2 r=$3 needs=$4 sides=() specs=()
+    local name=$1 l=$2 r=$3 needs=$4 ratio=${5:-} sides=() specs=()
     for s in L:"$l" R:"$r"; do
         local tag=${s%%:*} f=${s#*:}
         local fn
@@ -36,9 +36,13 @@ pair() {
         specs+=("$TMP/$name$tag.json:$fn")
     done
     local base=(cert infer --left "${sides[0]}" --right "${sides[1]}" --zone 0 --no-buffer-facts)
-    if ! timeout "$CASE" "$REL" "${base[@]}" --left-typed "${specs[0]}" --right-typed "${specs[1]}" \
-        > "$TMP/typed" 2> "$TMP/err"; then
-        fail "$name: no candidate with the typed exports: $(tail -1 "$TMP/err")"; return
+    if ! REL_DEBUG=1 timeout "$CASE" "$REL" "${base[@]}" --left-typed "${specs[0]}" \
+        --right-typed "${specs[1]}" > "$TMP/typed" 2> "$TMP/err"; then
+        fail "$name: no candidate with the typed exports: $(grep -v '^[a-z]' "$TMP/err" | tail -1)"
+        return
+    fi
+    if [ -n "$ratio" ] && ! grep -q "^typed ratio hints .*, $ratio)" "$TMP/err"; then
+        fail "$name: trip counts do not predict $ratio: $(grep '^typed ratio' "$TMP/err")"; return
     fi
     if [ "$needs" = 1 ] && timeout "$CASE" "$REL" "${base[@]}" > /dev/null 2>&1; then
         fail "$name: proposes a candidate without the typed exports (the pair no longer tests them)"
@@ -48,6 +52,7 @@ pair() {
 }
 
 pair sumrel sumrel_l.s sumrel_r.s 1
+pair unroll unroll_l.s unroll_r.s 0 "2, 1"
 
 echo "typed-hints: $ok ok, $bad failed"
 [ $bad = 0 ]

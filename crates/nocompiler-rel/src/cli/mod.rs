@@ -546,16 +546,35 @@ impl InferArgs {
         };
         let load = |t: &Option<String>| -> Result<Option<_>, String> {
             t.as_deref()
-                .map(|t| crate::certificate::typed::FnTypes::load(t).map(|f| f.sig))
+                .map(crate::certificate::typed::FnTypes::load)
                 .transpose()
         };
-        let (sig_l, sig_r) = match (load(&self.left_typed), load(&self.right_typed)) {
+        let (tl, tr) = match (load(&self.left_typed), load(&self.right_typed)) {
             (Ok(a), Ok(b)) => (a, b),
             (Err(e), _) | (_, Err(e)) => return input_error(e),
         };
+        let mut ratio_hints = vec![];
+        if let (Some(a), Some(b)) = (&tl, &tr) {
+            for x in a.trips() {
+                for y in b.trips() {
+                    if let Some((kl, kr)) = crate::certificate::typed::predicted_ratio(
+                        &x,
+                        &y,
+                        inference::MAX_RATIO_HINT,
+                    ) {
+                        ratio_hints.push((x.head, y.head, kl, kr));
+                    }
+                }
+            }
+        }
+        if std::env::var_os("REL_DEBUG").is_some() {
+            eprintln!("typed ratio hints {ratio_hints:x?}");
+        }
+        let (sig_l, sig_r) = (tl.map(|t| t.sig), tr.map(|t| t.sig));
         let o = inference::Opts {
             sig_l,
             sig_r,
+            ratio_hints,
             outs: self.pair.outs.0.into_iter().map(usize::from).collect(),
             zone: self.pair.zone.unwrap_or(0),
             zone_auto: self.zone_auto,

@@ -306,6 +306,130 @@ impl FnTypes {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Loop trip counts (hints for the loop alignment)
+
+impl Lin {
+    /// `self[θ]`: each variable θ binds replaced by its expression.
+    fn subst(&self, theta: &[(u32, Lin)]) -> Lin {
+        let mut out = Lin {
+            k: self.k,
+            terms: vec![],
+        };
+        for &(c, v) in &self.terms {
+            match theta.iter().find(|b| b.0 == v) {
+                Some((_, e)) => {
+                    out.k += c * e.k;
+                    for &(d, w) in &e.terms {
+                        out.add_term(c * d, w);
+                    }
+                }
+                None => out.add_term(c, v),
+            }
+        }
+        out
+    }
+    fn add_term(&mut self, c: i128, v: u32) {
+        match self.terms.iter_mut().find(|t| t.1 == v) {
+            Some(t) => t.0 += c,
+            None => self.terms.push((c, v)),
+        }
+        self.terms.retain(|t| t.0 != 0);
+    }
+}
+
+/// A loop's iterations from its entry: `start / step` with `start` over the entry registers
+/// (`(register, coefficient)`, the constant dropped).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Trips {
+    pub head: u64,
+    pub start: Vec<(u8, i128)>,
+    pub step: i128,
+}
+
+impl FnTypes {
+    /// Each loop's trip count, from its measure, the edge into its head (the start) and its back
+    /// edge (the decrease per iteration), over the entry registers (the inputs' parameters and
+    /// the registers' entry variables). Loops without a measure, a constant decrease or a start
+    /// over the entry registers are left out. Needs the linked entry (`entry`).
+    pub fn trips(&self) -> Vec<Trips> {
+        let Some(entry) = self.entry else {
+            return vec![];
+        };
+        let reg_of = |v: u32| -> Option<u8> {
+            self.sig
+                .ins
+                .iter()
+                .find(|(_, e)| e.k == 0 && e.terms == [(1, v)])
+                .map(|p| p.0)
+                .or_else(|| self.reg_var.iter().find(|p| p.1 == v).map(|p| p.0))
+        };
+        let mut out = vec![];
+        for l in &self.loops {
+            let Some(m) = &l.meas else { continue };
+            let back = self
+                .thetas
+                .iter()
+                .find(|t| t.to == l.head && t.from == Some(l.last));
+            let into = self
+                .thetas
+                .iter()
+                .find(|t| t.to == l.head && t.from != Some(l.last));
+            let (Some(back), Some(into)) = (back, into) else {
+                continue;
+            };
+            let dec = m.sub(&m.subst(&back.theta));
+            if !dec.terms.is_empty() || dec.k <= 0 {
+                continue;
+            }
+            let start = m.subst(&into.theta);
+            let regs: Option<Vec<(u8, i128)>> = start
+                .terms
+                .iter()
+                .map(|&(c, v)| reg_of(v).map(|r| (r, c)))
+                .collect();
+            let Some(mut regs) = regs else { continue };
+            if regs.is_empty() {
+                continue;
+            }
+            regs.sort();
+            out.push(Trips {
+                head: entry + 4 * l.head as u64,
+                start: regs,
+                step: dec.k,
+            });
+        }
+        out
+    }
+}
+
+/// The visit ratio `(kl, kr)` (`ratios`' form: `k:1` or `1:k`, `k ≤ max`) the trip counts of a
+/// left and a right loop predict: the left head is visited `kl / kr` times as often, when the two
+/// starts are proportional over the same entry registers.
+pub fn predicted_ratio(l: &Trips, r: &Trips, max: usize) -> Option<(usize, usize)> {
+    if l.start.len() != r.start.len() || l.start.iter().zip(&r.start).any(|(a, b)| a.0 != b.0) {
+        return None;
+    }
+    // visits_L / visits_R = (cL / stepL) / (cR / stepR), the same for every register
+    let (num, den) = (l.start[0].1 * r.step, r.start[0].1 * l.step);
+    if den == 0
+        || l.start
+            .iter()
+            .zip(&r.start)
+            .any(|(a, b)| a.1 * r.step * den != b.1 * l.step * num)
+    {
+        return None;
+    }
+    let max = max as i128;
+    if num > 0 && den > 0 && num % den == 0 && num / den <= max {
+        Some(((num / den) as usize, 1))
+    } else if num > 0 && den > 0 && den % num == 0 && den / num <= max {
+        Some((1, (den / num) as usize))
+    } else {
+        None
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
 // Evaluation over a (partial) assignment
 
 /// A partial assignment of the export's variables.
@@ -814,5 +938,54 @@ mod tests {
         assert_eq!(s.admits(&ok(0x1000_0000 + 8 * 7)), Some(true));
         assert_eq!(s.admits(&ok(0x1000_0000 + 8 * 101)), Some(false));
         assert_eq!(s.admits(&ok(0x1000_0000 + 3)), Some(false));
+    }
+
+    /// Trip counts from the measure and the edges: `k` from `n` by 1 against `j` from `n` by 2
+    /// predict the left head visited twice as often (2:1).
+    #[test]
+    fn trip_counts_predict_the_ratio() {
+        let lin = |k: i128, terms: &[(i128, u32)]| Lin {
+            k,
+            terms: terms.to_vec(),
+        };
+        let f = |step: i128| FnTypes {
+            name: "f".into(),
+            names: vec![],
+            sig: Sig {
+                params: vec![0, 1],
+                ins: vec![(10, lin(0, &[(1, 0)])), (11, lin(0, &[(1, 1)]))],
+                pre: vec![],
+                caps: vec![],
+                outs: vec![],
+                stack: 0,
+            },
+            reg_var: vec![],
+            loops: vec![Loop {
+                head: 2,
+                last: 6,
+                vars: vec![9],
+                meas: Some(lin(0, &[(1, 9)])),
+            }],
+            thetas: vec![
+                Theta {
+                    from: Some(1),
+                    to: 2,
+                    theta: vec![(9, lin(0, &[(1, 1)]))],
+                },
+                Theta {
+                    from: Some(6),
+                    to: 2,
+                    theta: vec![(9, lin(-step, &[(1, 9)]))],
+                },
+            ],
+            entry: Some(0x1000),
+        };
+        let (l, r) = (f(1).trips(), f(2).trips());
+        assert_eq!(l.len(), 1);
+        assert_eq!(l[0].head, 0x1008);
+        assert_eq!(l[0].start, vec![(11, 1)]);
+        assert_eq!(predicted_ratio(&l[0], &r[0], 16), Some((2, 1)));
+        assert_eq!(predicted_ratio(&r[0], &l[0], 16), Some((1, 2)));
+        assert_eq!(predicted_ratio(&l[0], &l[0], 16), Some((1, 1)));
     }
 }

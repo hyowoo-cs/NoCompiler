@@ -134,6 +134,56 @@ theorem swapM_eq (ρ : Env) (a b : Nat) (good : LdOp → Tm → Bool)
   unfold Tm.W
   rw [swapM_eval, ← ldsOnly_eval ρ a good (ρ.m b) hg t h]
 
+/-- Loads replaced by equal terms (`f`: a load's replacement, if any), elsewhere the term kept. -/
+def ldRw (f : LdOp → Tm → Tm → Option Tm) : Tm → Tm
+  | .ld op m x =>
+    match f op m x with
+    | some t => t
+    | none => .ld op (ldRw f m) (ldRw f x)
+  | .rop op x y => .rop op (ldRw f x) (ldRw f y)
+  | .rwop op x y => .rwop op (ldRw f x) (ldRw f y)
+  | .uop op x => .uop op (ldRw f x)
+  | .sh op x n => .sh op (ldRw f x) n
+  | .shw op x n => .shw op (ldRw f x) n
+  | .uf k x y z => .uf k (ldRw f x) (ldRw f y) (ldRw f z)
+  | .b2w c => .b2w (ldRw f c)
+  | .br op x y => .br op (ldRw f x) (ldRw f y)
+  | .bnot c => .bnot (ldRw f c)
+  | .ite c x y => .ite (ldRw f c) (ldRw f x) (ldRw f y)
+  | .st w m x v => .st w (ldRw f m) (ldRw f x) (ldRw f v)
+  | t => t
+
+theorem ldRw_eval (ρ : Env) (f : LdOp → Tm → Tm → Option Tm)
+    (hf : ∀ op m x t, f op m x = some t → t.eval ρ = (Tm.ld op m x).eval ρ) :
+    ∀ t : Tm, (ldRw f t).eval ρ = t.eval ρ := by
+  intro t
+  induction t with
+  | ld op m x ihm ihx =>
+    cases h : f op m x with
+    | some t => simp only [ldRw, h]; exact hf op m x t h
+    | none => simp only [ldRw, h, Tm.eval, ihm, ihx]
+  | rop _ _ _ ih1 ih2 => simp only [ldRw, Tm.eval, ih1, ih2]
+  | rwop _ _ _ ih1 ih2 => simp only [ldRw, Tm.eval, ih1, ih2]
+  | uop _ _ ih => simp only [ldRw, Tm.eval, ih]
+  | sh _ _ _ ih => simp only [ldRw, Tm.eval, ih]
+  | shw _ _ _ ih => simp only [ldRw, Tm.eval, ih]
+  | uf _ _ _ _ ih1 ih2 ih3 => simp only [ldRw, Tm.eval, ih1, ih2, ih3]
+  | b2w _ ih => simp only [ldRw, Tm.eval, ih]
+  | br _ _ _ ih1 ih2 => simp only [ldRw, Tm.eval, ih1, ih2]
+  | bnot _ ih => simp only [ldRw, Tm.eval, ih]
+  | ite _ _ _ ih1 ih2 ih3 => simp only [ldRw, Tm.eval, ih1, ih2, ih3]
+  | st _ _ _ _ ih1 ih2 ih3 => simp only [ldRw, Tm.eval, ih1, ih2, ih3]
+  | mvar _ => rfl
+  | var _ => rfl
+  | hv _ _ => rfl
+  | lit _ => rfl
+  | blit _ => rfl
+
+theorem ldRw_W (ρ : Env) (f : LdOp → Tm → Tm → Option Tm)
+    (hf : ∀ op m x t, f op m x = some t → t.eval ρ = (Tm.ld op m x).eval ρ) (t : Tm) :
+    (ldRw f t).W ρ = t.W ρ := by
+  unfold Tm.W; rw [ldRw_eval ρ f hf]
+
 /-! ## Arrays written by a map loop -/
 
 /-- `x` is a byte of the first `n` elements of `w` bytes from `A`. -/
@@ -209,7 +259,7 @@ theorem cutFixed_eval {ρ ρ' : Env} {vs : List Nat} (hw : ∀ i, i ∉ vs → �
   | _ => intro h; simp_all [cutFixed, Tm.eval, ← Tm.eval_W, ← Tm.eval_B, ← Tm.eval_M]
 
 /-- The inputs' ranges hold at a cut that keeps their terms. -/
-theorem rangesOk_cut {ρ ρ' : Env} {dbl : Bool} {rng : List (Tm × Rat)} {vs : List Nat}
+theorem rangesOk_cut {ρ ρ' : Env} {dbl : Bool} {rng : List (Tm × Range)} {vs : List Nat}
     (hw : ∀ i, i ∉ vs → ρ'.w i = ρ.w i) (hm : ρ'.m 0 = ρ.m 0) (hu : ρ'.u = ρ.u)
     (hf : ∀ p ∈ rng, cutFixed vs p.1 = true) (h : RangesOk ρ dbl rng) : RangesOk ρ' dbl rng := by
   intro p hp
@@ -302,5 +352,69 @@ theorem prefix_store {dbl : Bool} {w K : Nat} {eps : Rat} {B : Word} {mL mR : Me
       refine ⟨a, b, ?_, ?_, hab⟩
       · rw [store_hit _ _ _ hw8, valW_store hw]; exact ha
       · rw [store_hit _ _ _ hw8, valW_store hw]; exact hb
+
+
+/-! ## Several elements stored per iteration -/
+
+/-- Elements `K, K + 1, …` of `w` bytes from `B` written with `vs`, in order. -/
+def writeN (m : Mem) (B : Word) (w K : Nat) : List Word → Mem
+  | [] => m
+  | v :: vs => writeN (writeLE m (B + BitVec.ofNat 64 (w * K)) v.toNat w) B w (K + 1) vs
+
+theorem writeN_snoc (m : Mem) (B : Word) (w : Nat) :
+    ∀ (vs : List Word) (K : Nat) (v : Word), writeN m B w K (vs ++ [v]) =
+      writeLE (writeN m B w K vs) (B + BitVec.ofNat 64 (w * (K + vs.length))) v.toNat w
+  | [], K, v => by simp [writeN]
+  | x :: vs, K, v => by
+    simp only [List.cons_append, writeN, List.length_cons]
+    rw [writeN_snoc _ B w vs (K + 1) v, show K + 1 + vs.length = K + (vs.length + 1) by omega]
+
+/-- A byte at or past element `K + len` of the output, or of an array disjoint from it, is
+    untouched by `writeN`. -/
+theorem writeN_miss {w n : Nat} {B : Word} (hw0 : 0 < w) (hn : w * n ≤ 2 ^ 64) :
+    ∀ (vs : List Word) (m : Mem) (K : Nat) (x : Word), K + vs.length ≤ n →
+      w * (K + vs.length) ≤ (x - B).toNat → writeN m B w K vs x = m x
+  | [], m, K, x, _, _ => rfl
+  | v :: vs, m, K, x, hK, h => by
+    simp only [List.length_cons] at hK h
+    simp only [writeN]
+    have e : K + 1 + vs.length = K + (vs.length + 1) := by omega
+    rw [writeN_miss hw0 hn vs _ (K + 1) x (by omega) (by rw [e]; exact h)]
+    have h1 : w * (K + 1) ≤ w * (K + (vs.length + 1)) := Nat.mul_le_mul_left w (by omega)
+    apply store_miss m v.toNat hw0 (Nat.le_trans h1 (Nat.le_trans (Nat.mul_le_mul_left w hK) hn))
+    exact Or.inr (Nat.le_trans h1 h)
+
+/-- A read of an array's element `j ≥ K + len` (the output array, or one disjoint from it)
+    through `writeN`. -/
+theorem readN {w n j : Nat} {A B : Word} (hw0 : 0 < w) (hn : w * n ≤ 2 ^ 64) (hj : j < n)
+    (hd : disjOk w n B A) (vs : List Word) (m : Mem) (K : Nat) (hKj : K + vs.length ≤ j) :
+    readLE (writeN m B w K vs) (A + BitVec.ofNat 64 (w * j)) w =
+      readLE m (A + BitVec.ofNat 64 (w * j)) w :=
+  NoCompiler.Machine.readLE_congr fun b hb => writeN_miss hw0 hn vs m K _ (by omega)
+    (by have := disj_off hd hj hb hn; have := Nat.mul_le_mul_left w hKj; omega)
+
+/-- The output elements after `len` more stores on each side (`ps`: the pairs stored). -/
+theorem prefix_storeN {dbl : Bool} {w : Nat} {eps : Rat} {B : Word}
+    (hw : (w = 8 ∧ dbl = true) ∨ (w = 4 ∧ dbl = false)) :
+    ∀ (ps : List (Word × Word)),
+      (∀ p ∈ ps, ∃ a b, valW dbl p.1 = some a ∧ valW dbl p.2 = some b ∧ (a - b).abs ≤ eps) →
+      ∀ {K : Nat} {mL mR : Mem}, w * (K + ps.length) ≤ 2 ^ 64 →
+      (∀ x, ¬ inArr w K B x → mL x = mR x) →
+      (∀ i, i < K → ElemOk dbl w eps mL mR (B + BitVec.ofNat 64 (w * i))) →
+      (∀ x, ¬ inArr w (K + ps.length) B x →
+          writeN mL B w K (ps.map (·.1)) x = writeN mR B w K (ps.map (·.2)) x) ∧
+        ∀ i, i < K + ps.length →
+          ElemOk dbl w eps (writeN mL B w K (ps.map (·.1))) (writeN mR B w K (ps.map (·.2)))
+            (B + BitVec.ofNat 64 (w * i))
+  | [], _, K, mL, mR, _, heq, hpre => ⟨heq, hpre⟩
+  | p :: ps, hv, K, mL, mR, hK, heq, hpre => by
+    simp only [List.length_cons] at hK ⊢
+    obtain ⟨h1, h2⟩ := prefix_store hw (K := K) (B := B) (mL := mL) (mR := mR)
+      (Nat.le_trans (Nat.mul_le_mul_left w (by omega)) hK) heq hpre (hv p (by simp))
+    have := prefix_storeN hw ps (fun q hq => hv q (by simp [hq])) (K := K + 1)
+      (by rw [show K + 1 + ps.length = K + (ps.length + 1) by omega]; exact hK) h1 h2
+    simp only [List.map_cons, writeN]
+    rw [show K + (ps.length + 1) = K + 1 + ps.length by omega]
+    exact this
 
 end NoCompiler.Rel.Approx

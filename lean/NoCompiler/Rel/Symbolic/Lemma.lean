@@ -64,6 +64,12 @@ inductive NLemma
   | signedLtToUnsigned
   | nextIndexLt
   | zeroLtUpper
+  /-- A vector loop's elements `n & ~(u - 1)` (`u` = 2, 4) are at most `n`, and the remainder
+      `n - (n & ~(u - 1))` is below `u`, and `n & ~(u - 1)` is a multiple of `u`. Terms `n m`,
+      `m = 2^64 - u`. -/
+  | maskRem
+  /-- `n < u` ⊢ `n & ~(u - 1) = 0` (`u` = 2, 4). Terms `n m`, `m = 2^64 - u`. -/
+  | maskLow
   deriving DecidableEq, Repr
 
 /-- A hint: a lemma and its terms. -/
@@ -160,6 +166,16 @@ def inst : NLemma → List Tm → Option (List Tm × List Tm)
     some ([eqT addr (addT base offset), ltT offset size, leT base finish, leT finish limit],
       [leT addr next, leT next limit, ltT addr limit])
   | .zeroLtUpper, [a, b] => some ([ltT a b], [ltT (.lit 0) b])
+  | .maskRem, [n, .lit m] =>
+    if m.toNat = 2 ^ 64 - 2 ∨ m.toNat = 2 ^ 64 - 4 then
+      let k := Tm.rop .and n (.lit m)
+      some ([], [leT k n, ltT (.rop .sub n k) (.lit (BitVec.ofNat 64 (2 ^ 64 - m.toNat))),
+        eqT (.rop .and k (.lit (BitVec.ofNat 64 (2 ^ 64 - m.toNat - 1)))) (.lit 0)])
+    else none
+  | .maskLow, [n, .lit m] =>
+    if m.toNat = 2 ^ 64 - 2 ∨ m.toNat = 2 ^ 64 - 4 then
+      some ([ltT n (.lit (BitVec.ofNat 64 (2 ^ 64 - m.toNat)))], [eqT (.rop .and n (.lit m)) (.lit 0)])
+    else none
   | .ltRightEq, [a, b, c] => some ([ltT a b, eqT b c], [ltT a c])
   | .doubleLt, [i, n, .lit cap] =>
     if cap.toNat ≤ 2 ^ 63 then
@@ -228,6 +244,7 @@ def mulAtoms : Tm → List Tm
     (match a, b with | .lit _, _ | _, .lit _ => [] | _, _ => [.rop .mul a b]) ++
       mulAtoms a ++ mulAtoms b
   | .rwop op a b => .rwop op a b :: (mulAtoms a ++ mulAtoms b)
+  | .rop .and a (.lit m) => .rop .and a (.lit m) :: mulAtoms a
   | .rop _ a b | .br _ a b | .ld _ a b => mulAtoms a ++ mulAtoms b
   | .uop _ a | .sh _ a _ | .shw _ a _ | .b2w a | .bnot a => mulAtoms a
   | .ite c a b => mulAtoms c ++ mulAtoms a ++ mulAtoms b

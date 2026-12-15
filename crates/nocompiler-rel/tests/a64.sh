@@ -230,6 +230,47 @@ run accept fp_ret_off.s:axpyrf fp_ret_fast.s:axpyrf --outs "" --fp32 --approx 1e
     --fp-in s0:1 --fp-in s1:1 --fp-in s2:1
 run accept fp_ret_off.s:dotr fp_ret_fast.s:dotr --outs "" --approx 1e-9 --fp-out d0 --fp-trip x2:1000 \
     --fp-array x0:1 --fp-array x1:1
+# the relational bound (fp_rel.s, Rel/Approx/Diff.lean): (a + b) - b against a (monomials merge;
+# bound 5u), (1 - x)*y against y - x*y with x in [0, 1] (intervals: 4u; [-1, 1] gives 6u), a
+# product shared by both sides counted once (5u; 9u counted twice); too small bounds rejected
+run accept fp_rel.s:cancel_l fp_rel.s:cancel_r --outs "" --approx 6e-16 --fp-out d0 --fp-in d0:1 --fp-in d1:1
+run reject fp_rel.s:cancel_l fp_rel.s:cancel_r --outs "" --approx 5e-16 --fp-out d0 --fp-in d0:1 --fp-in d1:1
+run accept fp_rel.s:omx_l fp_rel.s:omx_r --outs "" --approx 5e-16 --fp-out d0 --fp-in d0:0..1 --fp-in d1:1
+run reject fp_rel.s:omx_l fp_rel.s:omx_r --outs "" --approx 5e-16 --fp-out d0 --fp-in d0:1 --fp-in d1:1
+run accept fp_rel.s:shared_l fp_rel.s:shared_r --outs "" --approx 6e-16 --fp-out d0 --fp-in d0:1 --fp-in d1:1 --fp-in d2:1
+run reject fp_rel.s:shared_l fp_rel.s:shared_r --outs "" --approx 5e-16 --fp-out d0 --fp-in d0:1 --fp-in d1:1 --fp-in d2:1
+# a nonzero algorithmic difference: 1 + x + x*x/2 against 1 + x, x in [0, 2^-10] (at most 2^-21
+# apart exactly, plus the roundings)
+run accept fp_rel.s:taylor_l fp_rel.s:taylor_r --outs "" --approx 5e-7 --fp-out d0 --fp-in d0:0..2^-10
+run reject fp_rel.s:taylor_l fp_rel.s:taylor_r --outs "" --approx 4.7e-7 --fp-out d0 --fp-in d0:0..2^-10
+# FNEG exact ((-a)*c against -(a*c): 2u); FABS: |a - b| against |b - a| (4u), |a*b + c| against
+# |fma(a, b, c)| (5u)
+run accept fp_rel.s:neg_l fp_rel.s:neg_r --outs "" --approx 3e-16 --fp-out d0 --fp-in d0:1 --fp-in d2:1
+run reject fp_rel.s:neg_l fp_rel.s:neg_r --outs "" --approx 2e-16 --fp-out d0 --fp-in d0:1 --fp-in d2:1
+run accept fp_rel.s:absd_l fp_rel.s:absd_r --outs "" --approx 5e-16 --fp-out d0 --fp-in d0:1 --fp-in d1:1
+run reject fp_rel.s:absd_l fp_rel.s:absd_r --outs "" --approx 4e-16 --fp-out d0 --fp-in d0:1 --fp-in d1:1
+run accept fp_rel.s:absf_l fp_rel.s:absf_r --outs "" --approx 6e-16 --fp-out d0 --fp-in d0:1 --fp-in d1:1 --fp-in d2:1
+run reject fp_rel.s:absf_l fp_rel.s:absf_r --outs "" --approx 5e-16 --fp-out d0 --fp-in d0:1 --fp-in d1:1 --fp-in d2:1
+# FDIV by the same denominator (|n1/d - n2/d| <= |n1 - n2| / min |d|, two roundings): (a + b)/c
+# against (b + a)/c with c in [1, 2] (8u), (a*b + c)/d against fma(a, b, c)/d with d in [0.5, 4]
+# (18u); a denominator range containing 0 is rejected
+run accept fp_rel.s:divs_l fp_rel.s:divs_r --outs "" --approx 9e-16 --fp-out d0 --fp-in d0:1 --fp-in d1:1 --fp-in d2:1..2
+run reject fp_rel.s:divs_l fp_rel.s:divs_r --outs "" --approx 8e-16 --fp-out d0 --fp-in d0:1 --fp-in d1:1 --fp-in d2:1..2
+run reject fp_rel.s:divs_l fp_rel.s:divs_r --outs "" --approx 1 --fp-out d0 --fp-in d0:1 --fp-in d1:1 --fp-in d2:1
+run accept fp_rel.s:divf_l fp_rel.s:divf_r --outs "" --approx 2.1e-15 --fp-out d0 --fp-in d0:1 --fp-in d1:1 --fp-in d2:1 --fp-in d3:0.5..4
+run reject fp_rel.s:divf_l fp_rel.s:divf_r --outs "" --approx 1.9e-15 --fp-out d0 --fp-in d0:1 --fp-in d1:1 --fp-in d2:1 --fp-in d3:0.5..4
+# FSQRT on both sides (|sqrt x1 - sqrt x2| <= |x1 - x2| / (2s), x1, x2 >= s^2; in squares):
+# sqrt(a*b + c) against sqrt(fma(a, b, c)) with a*b + c in [1.25, 5] (1.17e-15); an operand range
+# reaching 0 is rejected
+run accept fp_rel.s:sqrtf_l fp_rel.s:sqrtf_r --outs "" --approx 1.2e-15 --fp-out d0 --fp-in d0:0.5..1 --fp-in d1:0.5..1 --fp-in d2:1..4
+run reject fp_rel.s:sqrtf_l fp_rel.s:sqrtf_r --outs "" --approx 1.1e-15 --fp-out d0 --fp-in d0:0.5..1 --fp-in d1:0.5..1 --fp-in d2:1..4
+run reject fp_rel.s:sqrtf_l fp_rel.s:sqrtf_r --outs "" --approx 1 --fp-out d0 --fp-in d0:1 --fp-in d1:1 --fp-in d2:1..4
+# FCVT, mixed precision (the analysis changes precision at each conversion; the conversions round):
+# a*b + c in double against the inputs converted to single, fma in single, converted back (5u_s,
+# 2.98e-7); a range overflowing single is rejected
+run accept fp_rel.s:mixf_l fp_rel.s:mixf_r --outs "" --approx 3e-7 --fp-out d0 --fp-in d0:1 --fp-in d1:1 --fp-in d2:1
+run reject fp_rel.s:mixf_l fp_rel.s:mixf_r --outs "" --approx 2.9e-7 --fp-out d0 --fp-in d0:1 --fp-in d1:1 --fp-in d2:1
+run reject fp_rel.s:mixf_l fp_rel.s:mixf_r --outs "" --approx 1 --fp-out d0 --fp-in d0:1e40 --fp-in d1:1 --fp-in d2:1
 # vector results (fp_ret.c: float64x2_t lanes from v0..v2, float32x4_t from memory)
 VIN=(--fp-in v0.0:1 --fp-in v0.1:1 --fp-in v1.0:1 --fp-in v1.1:1 --fp-in v2.0:1 --fp-in v2.1:1)
 run accept fp_ret_off.s:mlav fp_ret_fast.s:mlav --outs "" --approx 1e-15 --fp-out v0.0 --fp-out v0.1 "${VIN[@]}"
@@ -252,8 +293,39 @@ run accept fp_loop_off.s:dotn fp_vloop.s:dotv --outs "" --approx 1e-9 --fp-out x
 run accept fp_loop_off.s:dotnf fp_vloop.s:dotvf --outs "" --fp32 --approx 0.2 --fp-out x0 "${INF[@]}" --fp-trip-multiple 4
 run accept fp_map_off.s:sqadd fp_map_fast.s:sqadd --outs "" --approx 1e-15 --fp-aout x0 "${INF[@]}"
 # a scalar input inside the loop (axpy's a, kept at the cut): within 1e-15, not 1e-17
+# map loops with two elements per iteration (fp_map2.s; the scalar side run twice per segment, its
+# second loads read through its first store): fma3 unrolled by 2 (ldp/stp) and with fmla v.2d,
+# sqadd in place unrolled by 2; the two stores swapped rejected; the trip count must be specified even
+MAP2=(--fp-aout x0 --fp-trip 1000 --fp-elem 1 --fp-trip-multiple 2 --fp-lanes 1:2)
+run accept fp_map_off.s:fma3 fp_map2.s:fma3u --outs "" --approx 1e-15 "${MAP2[@]}"
+run reject fp_map_off.s:fma3 fp_map2.s:fma3u --outs "" --approx 1e-16 "${MAP2[@]}"
+run accept fp_map_off.s:fma3 fp_map2.s:fma3v --outs "" --approx 1e-15 "${MAP2[@]}"
+run accept fp_map_off.s:sqadd fp_map2.s:sqaddu --outs "" --approx 1e-15 "${MAP2[@]}"
+run reject fp_map_off.s:fma3 fp_map2.s:fma3swap --outs "" --approx 1 "${MAP2[@]}"
+run reject fp_map_off.s:fma3 fp_map2.s:fma3u --outs "" --approx 1e-15 --fp-aout x0 --fp-trip 1000 --fp-elem 1 --fp-lanes 1:2
+# a vector loop with a scalar remainder (fp_map3.s, clang -O2: any trip count; two cuts, the
+# remainder's at its own head, the last segment storing the n mod 2 element)
+MAP3=(--fp-aout x0 --fp-trip 1000 --fp-elem 1 --fp-lanes 1:2)
+run accept fp_map_off.s:fma3 fp_map3.s:fma3 --outs "" --approx 1e-15 "${MAP3[@]}"
+run accept fp_map_fast.s:fma3 fp_map3.s:fma3 --outs "" --approx 1e-15 "${MAP3[@]}"
+run reject fp_map_fast.s:fma3 fp_map3.s:fma3 --outs "" --approx 1e-16 "${MAP3[@]}"
+run reject fp_map_off.s:fma3 fp_map3.s:fma3sub --outs "" --approx 1 "${MAP3[@]}"
+run reject fp_map_off.s:fma3 fp_map3.s:fma3skip --outs "" --approx 1 "${MAP3[@]}"
 run accept fp_map_off.s:axpy fp_map_fast.s:axpy --outs "" --approx 1e-15 --fp-aout x0 --fp-in d0:1 "${INF[@]}"
 run reject fp_map_off.s:axpy fp_map_fast.s:axpy --outs "" --approx 1e-17 --fp-aout x0 --fp-in d0:1 "${INF[@]}"
+# an accumulator update with a factor (fp_damp.s, Horner's rule s = s * x + c[i] with |x| <= 1):
+# fmul; fadd against fmadd within 1e-9 (bound 3.3e-10), not 1e-10; a factor of up to 2 and a
+# different factor (s + c[i]) rejected; exponential smoothing (a * s + x[i], a in [0, 0.5]):
+# a constant bound (1.7e-15) for any trip count
+HORN=(--outs "" --fp-out x0 --fp-trip x2:1000 --fp-array x1:1 --fp-acc 1)
+run accept fp_damp.s:horner_l fp_damp.s:horner_r "${HORN[@]}" --fp-in d0:-1..1 --approx 1e-9
+run reject fp_damp.s:horner_l fp_damp.s:horner_r "${HORN[@]}" --fp-in d0:-1..1 --approx 1e-10
+run reject fp_damp.s:horner_l fp_damp.s:horner_r "${HORN[@]}" --fp-in d0:-2..2 --approx 1
+run reject fp_damp.s:horner_l fp_damp.s:horner_w "${HORN[@]}" --fp-in d0:-1..1 --approx 1
+run accept fp_damp.s:horner_l fp_damp.s:smooth_r "${HORN[@]}" --fp-in d0:0..0.5 --approx 1e-14
+run reject fp_damp.s:horner_l fp_damp.s:smooth_r "${HORN[@]}" --fp-in d0:0..0.5 --approx 1e-15
+run accept fp_damp.s:horner_l fp_damp.s:smooth_r --outs "" --fp-out x0 --fp-trip x2:1000000 --fp-array x1:1 \
+    --fp-acc 1 --fp-in d0:0..0.5 --approx 1e-14
 # vectorized reductions (fp_vloop.c: a .2d accumulator, two elements per iteration, faddp at the end)
 # against the scalar loop; n even and <= 1000 assumed
 VDOT=(--fp-out x0 --fp-trip x3:1000 --fp-array x1:1 --fp-array x2:1 --fp-lanes 1:2 --fp-trip-multiple 2)

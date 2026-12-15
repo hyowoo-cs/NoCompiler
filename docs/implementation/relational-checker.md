@@ -77,6 +77,8 @@ On rejection the reasons come back in the same notation.
 | `use mulLe a, b, c, d, B, D` | `a ≤ b`, `c ≤ d`, `b ≤ B`, `d ≤ D` | `a·c ≤ b·d` |
 | `use rowMajor a, b, c, d, B, D` | `a < b`, `c < d`, `b ≤ B`, `d ≤ D` | `a·d + c < b·d` |
 | `use mulBound a, b, A, B` | `a ≤ A`, `b ≤ B` | `a·b ≤ A·B` |
+| `maskRem n, m` (`m = 2^64 - u`, `u` = 2, 4; approx loops) | — | `n & m ≤ n`, `n - (n & m) < u` |
+| `maskLow n, m` | `n < u` | `n & m = 0` |
 | `use addwExact a, b, A, B` | `a ≤ A`, `b ≤ B` | `addw(a, b) = a + b` |
 | `use mulwExact a, b, A, B` | `a ≤ A`, `b ≤ B` | `mulw(a, b) = a·b` |
 

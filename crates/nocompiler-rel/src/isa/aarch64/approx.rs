@@ -43,6 +43,72 @@ pub struct ApproxArgs {
     pub rel: Option<String>,
 }
 
+/// The left file's floating-point contract for function `func`: `#~ fp FUNC OPTIONS` lines (read
+/// by this tool only; the type checker ignores them), in the options' syntax (`--fp-in`,
+/// `--fp-out`, `--fp-array`, `--fp-elem`, `--fp-aout`, `--fp-trip`, `--fp32`). An option the
+/// command line leaves out is taken from the contract; one it gives must agree with it (a
+/// conflict is an error). Returns the contract's options, for the report.
+pub fn contract(a: &mut ApproxArgs, src: &str, func: &str) -> Result<Vec<String>, String> {
+    let mut toks: Vec<String> = Vec::new();
+    for line in src.lines() {
+        let Some(rest) = line.trim_start().strip_prefix("#~ fp ") else {
+            continue;
+        };
+        let mut it = rest.split_whitespace();
+        if it.next() == Some(func) {
+            toks.extend(it.map(str::to_owned));
+        }
+    }
+    let mut i = 0;
+    let conflict = |k: &str, cli: &str, c: &str| {
+        format!("{k} {cli} conflicts with the contract's {k} {c} (#~ fp {func})")
+    };
+    while i < toks.len() {
+        let k = toks[i].as_str();
+        if k == "--fp32" {
+            a.fp32 = true;
+            i += 1;
+            continue;
+        }
+        let v = toks
+            .get(i + 1)
+            .ok_or(format!("#~ fp {func}: {k} needs a value"))?
+            .clone();
+        match k {
+            "--fp-in" | "--fp-out" | "--fp-array" => {
+                let xs = match k {
+                    "--fp-in" => &mut a.ins,
+                    "--fp-out" => &mut a.outs,
+                    _ => &mut a.arrays,
+                };
+                // the same term with another value conflicts; a term the command line leaves out
+                // is added
+                let key = |x: &str| x.rsplit_once(':').map_or(x.to_owned(), |p| p.0.to_owned());
+                match xs.iter().find(|x| key(x) == key(&v)) {
+                    Some(x) if *x != v => return Err(conflict(k, x, &v)),
+                    Some(_) => {}
+                    None => xs.push(v),
+                }
+            }
+            "--fp-elem" | "--fp-aout" | "--fp-trip" => {
+                let slot = match k {
+                    "--fp-elem" => &mut a.elem,
+                    "--fp-aout" => &mut a.aout,
+                    _ => &mut a.trip,
+                };
+                match slot {
+                    Some(x) if *x != v => return Err(conflict(k, x, &v)),
+                    Some(_) => {}
+                    None => *slot = Some(v),
+                }
+            }
+            _ => return Err(format!("#~ fp {func}: unknown option {k}")),
+        }
+        i += 2;
+    }
+    Ok(toks)
+}
+
 /// A tolerance's absolute and relative parts, as Lean rationals.
 type TolText = (String, String);
 
@@ -455,6 +521,19 @@ pub fn run(
     res.insert("typed".into(), json!(typed));
     res.insert("zone".into(), json!(zone));
     let mut filled = a.clone();
+    // the left file's floating-point contract (`#~ fp`), merged with the options
+    let src = std::fs::read_to_string(&l.src).unwrap_or_default();
+    match contract(&mut filled, &src, &l.func) {
+        Ok(c) if !c.is_empty() => {
+            res.insert("fp_contract".into(), json!(c.join(" ")));
+        }
+        Ok(_) => {}
+        Err(e) => {
+            res.insert("verdict".into(), json!("cert-error"));
+            res.insert("error".into(), json!(e));
+            return Ok(2);
+        }
+    }
     match fill(&mut filled, l, r) {
         Ok(inf) if !inf.is_empty() => {
             res.insert("inferred".into(), Value::Object(inf));

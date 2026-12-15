@@ -376,6 +376,10 @@ run cert-error fp_typed_nb.s:dotf fp_typed_r.s:dotf --approx 1e-2 --fp-trip sig 
 # σ ro; disjT by sigEntails), not from an assumption
 run approx-total fp_typed_map_l.s:mapf fp_typed_map_r.s:mapf --outs "" --fp32 --approx 1e-6 \
     --fp-aout x0 --fp-trip sig --fp-elem 1
+# the floating-point contract in the left file (`#~ fp dotf ...`) instead of options; an option
+# that conflicts with it is an error
+run approx-total fp_typed_c.s:dotf fp_typed_r.s:dotf --outs "" --approx 1e-2
+run cert-error fp_typed_c.s:dotf fp_typed_r.s:dotf --outs "" --approx 1e-2 --fp-elem 2
 
 echo "a64: $ok ok, $bad failed"
 [ "$bad" -eq 0 ]

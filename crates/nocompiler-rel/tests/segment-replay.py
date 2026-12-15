@@ -283,7 +283,7 @@ theorem automatic_typed_replay {T : TokEnv} {a : Val × TokFp} {s : State}
   have structureOk := check_struct boundCheck
   have points := pointsHold_of_check boundCheck rfl rfl
     (fun k hk => boundFn.pcOf_mem structureOk hk) entry pre
-  have seed := pointSeed_of_point points (.refl s) structureOk entry.pc entry.live
+  have seed := pointSeed_of_point points (argsAt_of_pre pre) (.refl s) structureOk entry.pc entry.live
     (side := false) (entry := Tm.var) (facts := boundFacts) (by decide) (by decide)
     (by simp [boundFacts, tmVars])
   refine consume_replayWith Automatic.decision_sound Automatic.loads_sound [] Automatic.checked

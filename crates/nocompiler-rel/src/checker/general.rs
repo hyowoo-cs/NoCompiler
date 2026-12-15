@@ -954,7 +954,12 @@ pub(crate) fn general(
             })
             .collect();
         res.insert("candidates".into(), json!(cands.len()));
-        if cands.is_empty() {
+        if cands.is_empty() && typed && differs.is_empty() && o.infer.is_empty() && ez == 0 {
+            // a typed pair (the samples met both signatures, none disagreed) whose loops the
+            // Rust proposer did not align: the Lean proposer, which reads the types at the cuts
+            res.insert("inference".into(), json!("lean (no rust candidate)"));
+            lean_make()
+        } else if cands.is_empty() {
             res.insert("inference".into(), json!("rust"));
             // nothing to check: the sample runs disagree, or no alignment of the loops was found
             res.insert("verdict".into(), json!("reject"));

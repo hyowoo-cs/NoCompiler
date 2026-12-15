@@ -1516,6 +1516,165 @@ theorem divCongr_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Range)} {a b :
     · cases h
   · cases h
 
+/-- `t` is the literal 1 in the precision (`fmov s2, #1.0`). -/
+def isOne (dbl : Bool) : Tm → Bool
+  | .lit w => valW dbl w == some 1
+  | _ => false
+
+theorem isOne_val {ρ : Env} {dbl : Bool} {t : Tm} (h : isOne dbl t = true) :
+    valW dbl (t.W ρ) = some 1 := by
+  cases t <;> simp only [isOne, reduceCtorEq] at h
+  rename_i w
+  show valW dbl w = some 1
+  simpa using h
+
+/-- FMUL's operands. -/
+def mulArgs (dbl : Bool) : Tm → Option (Nat × Tm × Tm × Tm)
+  | .uf k a b c => if opOf k = some (dbl, .mul) then some (k, a, b, c) else none
+  | _ => none
+
+theorem mulArgs_eq {dbl : Bool} {t : Tm} {k : Nat} {a b c : Tm}
+    (h : mulArgs dbl t = some (k, a, b, c)) : t = .uf k a b c ∧ opOf k = some (dbl, .mul) := by
+  cases t <;> simp only [mulArgs, reduceCtorEq] at h
+  split at h
+  · rename_i hd; cases h; exact ⟨rfl, hd⟩
+  · cases h
+
+theorem mul_val {ρ : Env} {dbl : Bool} (hu : UfOk ρ.u) {k : Nat} {a b c : Tm} {va vb : Rat}
+    (hk : opOf k = some (dbl, .mul)) (ha : valW dbl (a.W ρ) = some va)
+    (hb : valW dbl (b.W ρ) = some vb) (hm : (va * vb).abs ≤ maxFin (fmtOf dbl)) :
+    ∃ r, valW dbl ((Tm.uf k a b c).W ρ) = some r ∧
+      (r - va * vb).abs ≤ uR (fmtOf dbl) * (va * vb).abs + etaR (fmtOf dbl) := by
+  show ∃ r, fpVal _ (view dbl (ρ.u k (a.W ρ) (b.W ρ) (c.W ρ))) = some r ∧ _
+  rw [hu hk]
+  exact opBits_near dbl .mul (z := 0) ha hb (fun _ _ h => by cases h) hm
+
+/-- A division against a multiplication by the reciprocal (`n1 / d` against `n2 · (1 / d)`, the
+    same `d`): `|n1/d − n2/d| ≤ |n1 − n2| / min |d|`, `|n2/d − n2 · fl(1/d)| ≤ |n2| · |1/d − fl(1/d)|`,
+    and the three roundings. -/
+def recipCongr (rng : List (Tm × Range)) (dbl : Bool) (a b : Tm) : Option Rat :=
+  match divArgs dbl a, mulArgs dbl b with
+  | some (_, n1, d1, _), some (_, n2, r, _) =>
+    match divArgs dbl r with
+    | some (_, o, d2, _) =>
+      if isOne dbl o && d1 == d2 then
+        match diffBoth rng dbl n1 n2, inferK rng dbl [] n1, inferK rng dbl [] n2,
+            inferK rng dbl [] d1 with
+        | some g, some N1, some N2, some D =>
+          match divRange dbl N1 D, divRange dbl (⟨1, 1⟩, 0) D with
+          | some I1, some J =>
+            let m := (D.1.widen D.2).minAbs
+            let u := uR (fmtOf dbl)
+            let η := etaR (fmtOf dbl)
+            let V2 := (N2.1.widen N2.2).mag
+            let R' := J.mag + (u * J.mag + η)
+            if 0 < m ∧ V2 * R' ≤ maxFin (fmtOf dbl) then
+              some ((u * I1.mag + η) + g * m⁻¹ + V2 * (u * J.mag + η) + (u * (V2 * R') + η))
+            else none
+          | _, _ => none
+        | _, _, _, _ => none
+      else none
+    | none => none
+  | _, _ => none
+
+theorem recipCongr_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Range)} {a b : Tm} {d : Rat}
+    (hr : RangesOk ρ dbl rng) (hu : UfOk ρ.u) (hu1 : UfOk1 ρ.u)
+    (h : recipCongr rng dbl a b = some d) :
+    ∃ va vb, valW dbl (a.W ρ) = some va ∧ valW dbl (b.W ρ) = some vb ∧ (va - vb).abs ≤ d := by
+  unfold recipCongr at h
+  split at h
+  · rename_i k1 n1 d1 c1 km n2 r c2 ha hb
+    obtain ⟨rfl, hd1⟩ := divArgs_eq ha
+    obtain ⟨rfl, hkm⟩ := mulArgs_eq hb
+    split at h
+    · rename_i kr o d2 c3 hrr
+      obtain ⟨rfl, hdr⟩ := divArgs_eq hrr
+      split at h
+      · rename_i hc
+        simp only [Bool.and_eq_true, beq_iff_eq] at hc
+        obtain ⟨ho, rfl⟩ := hc
+        split at h
+        · rename_i g N1 N2 D hg hN1 hN2 hD
+          split at h
+          · rename_i I1 J hI1 hJ
+            simp only at h
+            split at h
+            · rename_i hcond
+              obtain ⟨hm, hfin⟩ := hcond
+              cases h
+              obtain ⟨w1, w2, hw1, hw2, hgl⟩ := diffBoth_sound hr hu hu1 hg
+              obtain ⟨v1, hv1, hx1, he1, -⟩ := inferK_sound hr hu hu1 n1 hN1
+              obtain ⟨v2, hv2, hx2, he2, -⟩ := inferK_sound hr hu hu1 n2 hN2
+              obtain ⟨vd, hvd, hxd, hed, -⟩ := inferK_sound hr hu hu1 d1 hD
+              rw [valW_uniq hw1 hv1] at hgl; rw [valW_uniq hw2 hv2] at hgl
+              have hone := isOne_val (ρ := ρ) ho
+              obtain ⟨hd0, hW, hq1, hm1⟩ := divRange_sound hx1 he1 hxd hed hI1
+              have hJ1 : (⟨1, 1⟩ : Range).Mem 1 := ⟨Rat.le_refl, Rat.le_refl⟩
+              have hJe : ((1 : Rat) - 1).abs ≤ 0 := by rw [Rat.sub_self]; exact zero_le_zero_abs
+              obtain ⟨-, -, hqJ, hmJ⟩ := divRange_sound (A := (⟨1, 1⟩, 0)) hJ1 hJe hxd hed hJ
+              have hq1m := Range.abs_le_mag hq1
+              have hqJm := Range.abs_le_mag hqJ
+              obtain ⟨r1, hr1, hre1⟩ := div_val (c := c1) hu1 hd1 hv1 hvd hd0 (Rat.le_trans hq1m hm1)
+              obtain ⟨vr, hvr, hrer⟩ := div_val (c := c3) hu1 hdr hone hvd hd0 (Rat.le_trans hqJm hmJ)
+              have hu0 : 0 ≤ uR (fmtOf dbl) := Rat.le_of_lt (p2_pos _)
+              have hη0 : 0 ≤ etaR (fmtOf dbl) := Rat.le_of_lt (p2_pos _)
+              have hJm0 := Range.mag_nonneg J
+              -- `|fl(1/d) − 1/d| ≤ u · J.mag + η`, so `|fl(1/d)| ≤ R'`
+              have hrerJ : (vr - 1 / vd).abs ≤ uR (fmtOf dbl) * J.mag + etaR (fmtOf dbl) :=
+                Rat.le_trans hrer (by have := mul_le_mul_l hqJm hu0; grind)
+              have hvrb : vr.abs ≤ J.mag + (uR (fmtOf dbl) * J.mag + etaR (fmtOf dbl)) := by
+                have := abs_le_add hrerJ hqJm; grind
+              have hv2b : v2.abs ≤ (N2.1.widen N2.2).mag := Range.abs_le_mag (Range.widen_mem hx2 he2)
+              have hV0 : 0 ≤ (N2.1.widen N2.2).mag := Range.mag_nonneg _
+              have hprod : (v2 * vr).abs ≤ (N2.1.widen N2.2).mag *
+                  (J.mag + (uR (fmtOf dbl) * J.mag + etaR (fmtOf dbl))) := by
+                rw [abs_mul']; exact mul_le_mul' hv2b hvrb (abs_nonneg' _) (abs_nonneg' _)
+              obtain ⟨rb, hrb, hreb⟩ := mul_val (c := c2) hu hkm hv2 hvr (Rat.le_trans hprod hfin)
+              refine ⟨r1, rb, hr1, hrb, ?_⟩
+              -- `|v1/vd − v2/vd| ≤ g · m⁻¹` (as `divCongr`)
+              have hmin := Range.minAbs_le hW
+              generalize (D.1.widen D.2).minAbs = m at hm hmin
+              have hvdpos : 0 < vd.abs := by grind
+              have hinv : vd.abs⁻¹ ≤ m⁻¹ := inv_anti hmin (Rat.mul_pos hm hvdpos)
+              have habsinv : (vd⁻¹).abs = vd.abs⁻¹ := by
+                have h1 : vd.abs * (vd⁻¹).abs = 1 := by
+                  rw [← abs_mul', Rat.mul_inv_cancel vd hd0]; decide
+                have h2 : vd.abs * vd.abs⁻¹ = 1 := Rat.mul_inv_cancel _ (by grind)
+                have : vd.abs * ((vd⁻¹).abs - vd.abs⁻¹) = 0 := by
+                  rw [show vd.abs * ((vd⁻¹).abs - vd.abs⁻¹) = vd.abs * (vd⁻¹).abs - vd.abs * vd.abs⁻¹ by grind, h1, h2]; grind
+                rcases Rat.mul_eq_zero.1 this with h | h
+                · grind
+                · grind
+              have hdiff : (v1 / vd - v2 / vd).abs ≤ g * m⁻¹ := by
+                rw [Rat.div_def, Rat.div_def, show v1 * vd⁻¹ - v2 * vd⁻¹ = (v1 - v2) * vd⁻¹ by grind,
+                  abs_mul', habsinv]
+                exact mul_le_mul' hgl hinv (abs_nonneg' _) (Rat.le_of_lt (Rat.inv_pos.2 hvdpos))
+              -- `|v2/vd − v2 · fl(1/d)| = |v2| · |1/vd − fl(1/d)|`
+              have hrec : (v2 / vd - v2 * vr).abs ≤
+                  (N2.1.widen N2.2).mag * (uR (fmtOf dbl) * J.mag + etaR (fmtOf dbl)) := by
+                rw [show v2 / vd - v2 * vr = v2 * (1 / vd - vr) by rw [Rat.div_def, Rat.div_def]; grind,
+                  abs_mul']
+                have e : (1 / vd - vr).abs = (vr - 1 / vd).abs := by
+                  rw [show 1 / vd - vr = -(vr - 1 / vd) by grind, abs_neg']
+                rw [e]
+                exact mul_le_mul' hv2b hrerJ (abs_nonneg' _) (abs_nonneg' _)
+              have t1 := mul_le_mul_l hq1m hu0
+              have t3 := mul_le_mul_l hprod hu0
+              have hb3 : (rb - v2 * vr).abs ≤ uR (fmtOf dbl) * ((N2.1.widen N2.2).mag *
+                  (J.mag + (uR (fmtOf dbl) * J.mag + etaR (fmtOf dbl)))) + etaR (fmtOf dbl) := by grind
+              have tri1 := abs_sub_tri r1 (v1 / vd) rb
+              have tri2 := abs_sub_tri (v1 / vd) (v2 / vd) rb
+              have tri3 := abs_sub_tri (v2 / vd) (v2 * vr) rb
+              have e3 : (v2 * vr - rb).abs = (rb - v2 * vr).abs := by
+                rw [show v2 * vr - rb = -(rb - v2 * vr) by grind, abs_neg']
+              grind
+            · cases h
+          · cases h
+        · cases h
+      · cases h
+    · cases h
+  · cases h
+
 /-- FSQRT's operands. -/
 def sqrtArgs (dbl : Bool) : Tm → Option (Nat × Tm × Tm × Tm)
   | .uf k a b c => if sqrtOf dbl k then some (k, a, b, c) else none
@@ -1688,7 +1847,8 @@ def inferDiff (rng : List (Tm × Range)) (dbl : Bool) (a b : Tm) : Option Rat :=
     | some a', some b' =>
       minO (diffBoth rng dbl a b) (minO (diffBoth rng dbl a' b') (diffBoth rng dbl a' (negT dbl b')))
     | _, _ => diffBoth rng dbl a b)
-    (minO (divCongr rng dbl a b) (minO (sqrtCongr rng dbl a b) (mmCongr rng dbl a b)))
+    (minO (divCongr rng dbl a b) (minO (sqrtCongr rng dbl a b) (minO (mmCongr rng dbl a b)
+      (minO (recipCongr rng dbl a b) (recipCongr rng dbl b a)))))
 
 theorem inferDiff_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Range)} {a b : Tm} {d : Rat}
     (hr : RangesOk ρ dbl rng) (hu : UfOk ρ.u) (hu1 : UfOk1 ρ.u) (h : inferDiff rng dbl a b = some d) :
@@ -1700,7 +1860,13 @@ theorem inferDiff_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Range)} {a b 
     · exact divCongr_sound hr hu hu1 h
     rcases minO_cases h with h | h
     · exact sqrtCongr_sound hr hu hu1 h
+    rcases minO_cases h with h | h
     · exact mmCongr_sound hr hu hu1 h
+    rcases minO_cases h with h | h
+    · exact recipCongr_sound hr hu hu1 h
+    · obtain ⟨vb, va, hvb, hva, hle⟩ := recipCongr_sound hr hu hu1 h
+      refine ⟨va, vb, hva, hvb, ?_⟩
+      rw [show va - vb = -(vb - va) by grind, abs_neg']; exact hle
   split at h
   · rename_i a' b' ha hb
     rcases minO_cases h with h | h

@@ -626,6 +626,41 @@ theorem uni_ok : cert.uniOkWith fnL fnR = true := (and5 all_ok).2.2.2.2
 
 /// The general checker (stage 1: the certificate and its check; stage 2: the theorems): the exit code.
 #[allow(clippy::too_many_arguments)]
+/// The signatures' entry-fact candidates (`typed::Sig::entry_facts`: the precondition's atoms
+/// and the input registers' relations, `m = 8n`, `a1 = ρ + 8n`) as a Lean list appended to the
+/// signatures' bounds, kept when a signature entails them (`entails`: the ISA's `sigEntails`, the
+/// check `sigPreOk2` repeats). Empty when the pair has no typed export.
+pub(crate) fn sig_entry_facts(
+    l: &Side,
+    r: &Side,
+    isa: crate::certificate::Target,
+    entails: &str,
+) -> String {
+    let names = match isa {
+        crate::certificate::Target::Aarch64 => &crate::certificate::REGS_A64,
+        _ => &crate::certificate::inference::ABI,
+    };
+    let mut rel: Vec<String> = Vec::new();
+    for s in [l, r] {
+        if let Some((_, t)) = &s.types {
+            for f in t.sig.entry_facts(names) {
+                if let Ok(tm) = crate::certificate::fact_term(&f, isa)
+                    && !rel.contains(&tm)
+                {
+                    rel.push(tm);
+                }
+            }
+        }
+    }
+    if rel.is_empty() {
+        return String::new();
+    }
+    format!(
+        " ++ ([{}] : List Tm).filter (fun f => {entails} sigL f || {entails} sigR f)",
+        rel.join(", ")
+    )
+}
+
 pub(crate) fn general(
     o: &Opts,
     l: &Side,
@@ -684,30 +719,10 @@ pub(crate) fn general(
         } else {
             " ++ sigCapSeps sigL ++ sigCapSeps sigR"
         };
-        // the precondition's own atoms and the input registers' relations (`m = 8n`, `a1 = ρ +
-        // 8n`), over the entry registers: kept when a signature entails them (`sigPreOk2`)
-        let mut rel: Vec<String> = Vec::new();
-        if !o.no_sty {
-            for s in [l, r] {
-                if let Some((_, t)) = &s.types {
-                    for f in t.sig.entry_facts(&crate::certificate::inference::ABI) {
-                        if let Ok(tm) =
-                            crate::certificate::fact_term(&f, crate::certificate::Target::Riscv64)
-                            && !rel.contains(&tm)
-                        {
-                            rel.push(tm);
-                        }
-                    }
-                }
-            }
-        }
-        let rel = if rel.is_empty() {
+        let rel = if o.no_sty {
             String::new()
         } else {
-            format!(
-                " ++ ([{}] : List Tm).filter (fun f => sigEntails sigL f || sigEntails sigR f)",
-                rel.join(", ")
-            )
+            sig_entry_facts(l, r, crate::certificate::Target::Riscv64, "sigEntails")
         };
         let sig = format!("(sigBounds sigL ++ sigBounds sigR{caps}{rel}).eraseDups");
         pre = format!("({pre} ++ {sig})");

@@ -655,6 +655,46 @@ pub(crate) fn buffer_pre(l: &Side, r: &Side, outs: &[u8], zone: u64) -> Vec<Stri
 mod tests {
     use super::*;
 
+    /// A signature `x0: ρ, x1: n, x2: m` with `8 ∣ ρ, 2 ≤ n ≤ 40, m = 8n` and `ρ ↦ bytes[8n]`:
+    /// every typed entry meets it and the buffer is mapped to its end.
+    #[test]
+    fn typed_entries_meet_the_signature() {
+        use crate::certificate::typed::{Cap, Fm, Lin};
+        let l = |k: i128, t: &[(i128, u32)]| Lin {
+            k,
+            terms: t.to_vec(),
+        };
+        let sig = Sig {
+            params: vec![0, 1, 2],
+            ins: vec![
+                (0, l(0, &[(1, 0)])),
+                (1, l(0, &[(1, 1)])),
+                (2, l(0, &[(1, 2)])),
+            ],
+            pre: vec![
+                Fm::Dvd(8, l(0, &[(1, 0)])),
+                Fm::Le(l(2, &[]), l(0, &[(1, 1)])),
+                Fm::Le(l(0, &[(1, 1)]), l(40, &[])),
+                Fm::Eq(l(0, &[(1, 2)]), l(0, &[(8, 1)])),
+            ],
+            caps: vec![Cap {
+                guard: Fm::True,
+                base: l(0, &[(1, 0)]),
+                len: l(0, &[(8, 1)]),
+                rw: false,
+            }],
+            ..Default::default()
+        };
+        let mut rng = Rng(7);
+        for _ in 0..50 {
+            let (e, mem) = typed_input(&mut rng, &sig, Some(&sig)).expect("an entry");
+            assert_eq!(e[0] % 8, 0);
+            assert!((2..=40).contains(&e[1]), "{}", e[1]);
+            assert_eq!(e[2], 8 * e[1]);
+            assert!(mem.read(Addr(e[0] + 8 * e[1] - 8), 8).is_ok());
+        }
+    }
+
     #[test]
     fn records_loop_visits_and_stack_writes() {
         let cfg = Cfg::from_words(

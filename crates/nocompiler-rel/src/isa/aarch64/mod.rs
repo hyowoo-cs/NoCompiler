@@ -822,9 +822,19 @@ pub fn general(
     };
     // the signatures' entry facts (each entailed by one of them, re-checked in stage 2)
     let auto = if typed(l, r) {
-        "(ISA.AArch64.Rel.sigBounds sigL ++ ISA.AArch64.Rel.sigBounds sigR).eraseDups"
+        let rel = if o.no_sty {
+            String::new()
+        } else {
+            crate::checker::general::sig_entry_facts(
+                l,
+                r,
+                crate::certificate::Target::Aarch64,
+                "ISA.AArch64.Rel.sigEntails",
+            )
+        };
+        format!("(ISA.AArch64.Rel.sigBounds sigL ++ ISA.AArch64.Rel.sigBounds sigR{rel}).eraseDups")
     } else {
-        "[]"
+        "[]".to_string()
     };
     res.insert("typed".into(), json!(typed(l, r)));
     // `--pre`: a Lean term, or the certificate notation (`x0 <=u x0 + 8*x1`)

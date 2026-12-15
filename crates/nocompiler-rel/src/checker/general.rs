@@ -624,8 +624,6 @@ theorem uni_ok : cert.uniOkWith fnL fnR = true := (and5 all_ok).2.2.2.2
     }
 }
 
-/// The general checker (stage 1: the certificate and its check; stage 2: the theorems): the exit code.
-#[allow(clippy::too_many_arguments)]
 /// The signatures' entry-fact candidates (`typed::Sig::entry_facts`: the precondition's atoms
 /// and the input registers' relations, `m = 8n`, `a1 = ρ + 8n`) as a Lean list appended to the
 /// signatures' bounds, kept when a signature entails them (`entails`: the ISA's `sigEntails`, the
@@ -661,6 +659,8 @@ pub(crate) fn sig_entry_facts(
     )
 }
 
+/// The general checker (stage 1: the certificate and its check; stage 2: the theorems): the exit code.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn general(
     o: &Opts,
     l: &Side,

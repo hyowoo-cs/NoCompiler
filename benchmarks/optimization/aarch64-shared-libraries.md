@@ -23,7 +23,7 @@ owning function. See the library READMEs for preconditions and test results.
 | same | `0x155f48:0x155f8c` | `VoxelLayer::updateBounds` | Part, voxel column update and marked-population threshold loop in inlined `markVoxelInMap` |
 | `libvoxel_grid.so` | `0x28ac:0x28d8` | `VoxelGrid::clearVoxelLineInMap` | Part, first marked-population threshold loop in inlined `ClearVoxelInMap::operator()` on the z-major path |
 | same | `0x2934:0x2948` | `VoxelGrid::clearVoxelLineInMap` | Part, minor-axis correction in the z-major 3D Bresenham loop |
-| same | `0x2ff4:0x3000` | `VoxelGrid::getVoxel` | Part, classification after the inlined `numBits` count |
+| same | `0x2fe4:0x3000` | `VoxelGrid::getVoxel` | Part, nonzero-cell classification replacing the inlined `numBits` count |
 | same | `0x31dc:0x3204` | `VoxelGrid::getVoxelColumn` | Part, marked-population threshold loop |
 | `libnav2_smac_planner.so` | `0xb3edc:0xb3ee8` | `CostmapDownsampler::setCostOfCell` | Part, maximum accumulator update in the cell-sampling loop |
 | same | `0xb3f40:0xb3f4c` | `CostmapDownsampler::setCostOfCell` | Part, minimum accumulator update in the cell-sampling loop |

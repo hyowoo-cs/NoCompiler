@@ -11,6 +11,7 @@ REGIONS = {
     "clear": ("0x28ac", "0x28d8", "0x290c", ["mov w8, w0", "mov w3, w1"]),
     "column": ("0x31dc", "0x3204", "0x32bc", ["mov w4, w1", "mov w1, w0"]),
     "state": ("0x2ff4", "0x3000", None, []),
+    "state-onehot": ("0x2fdc", "0x3000", None, ["mov w3, w1"]),
     "mark": ("0x155f64", "0x155c08", "0x15619c", ["mov w3, w1", "mov w1, #1"]),
     "mark-indexed": (
         "0x155f48", "0x155c08", "0x15619c",
@@ -49,7 +50,10 @@ def main():
         assembly = root / "threshold.s"
         assembly.write_text(wrapper(args.original, "original", args.region) + wrapper(args.candidate, "candidate", args.region))
         binary = root / "diff"
-        source = "mark_voxel_indexed_diff.c" if args.region == "mark-indexed" else "voxel_threshold_diff.c"
+        source = {
+            "mark-indexed": "mark_voxel_indexed_diff.c",
+            "state-onehot": "voxel_state_onehot_diff.c",
+        }.get(args.region, "voxel_threshold_diff.c")
         subprocess.run([
             "zig", "cc", "-target", "aarch64-linux-musl", "-static", "-O2",
             str(Path(__file__).with_name(source)), str(assembly),

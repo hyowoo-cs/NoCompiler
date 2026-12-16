@@ -199,8 +199,8 @@ The pinned ROS 2 Jazzy arm64 `ros-jazzy-nav2-voxel-grid` package is
 Its `libvoxel_grid.so` inlines both helpers.
 
 - `getVoxel` only tests whether the masked cell contains zero, one or more than one set
-  bit. [The candidate](candidates/voxel_state_num_bits.s) uses one bit-clearing step
-  for that classification in place of `cnt` and `addv`.
+  bit. The [deployed region](candidates/voxel_state_onehot.s) uses one bit-clearing
+  step for the nonzero classification in place of `cnt` and `addv`.
 - `getVoxelColumn` applies `bitsBelowThreshold` to the marked and unknown masks.
   [The candidate](candidates/voxel_column_popcount.s) retains the zero shortcuts and
   uses `cnt` and `addv` for the general threshold comparison. Performance depends
@@ -334,11 +334,15 @@ vector execution to layer rows below the master. It retains the scalar
 path for the opposite orientation. The proof trace reaches the reorder
 block's arithmetic and load-alias checks.
 
-The population-count replay now models `cnt` using the sum of eight
-extracted bits per byte. The checker reaches the count/classification
-comparison in `getVoxel`, starting at `0x2fdc` so the original `ands`
-establishes the branch flags. The residual comparison requires a proof
-relating that sum to clearing the lowest set bit.
+The deployed `getVoxel` region `0x2fe4:0x3000` starts on the nonzero
+edge of the original 32-bit `ands`/branch pair. Those instructions establish
+the proof precondition `1 ≤ x0 ≤ 0xffffffff`. The handwritten Lean lemma
+connects the sum of extracted bits in the `cnt` model to the one-set-bit
+test `x & (x - 1) == 0` for a nonzero 32-bit word. The replacement executes
+five instructions per nonzero classification instead of seven. The
+Cortex-A78AE llvm-mca 23 trace estimates about 14.0 → 4.0 cycles, with the
+resource bound at 3.0 → 1.0. QEMU matched 4,194,432 classifications,
+including the unchanged zero path and the unrestricted nonzero word case.
 
 The three subsequent scalar rewrites use `ccmp` to combine the nonempty-mask
 and remaining-threshold tests. The steady-state estimates are 2.00 → 2.00
@@ -351,12 +355,11 @@ The `markVoxelInMap` region also requires the original incoming count of 1.
 | `getVoxelColumn` marked check | `libvoxel_grid.so:0x31dc:0x3204` | proved in place, exit 0 |
 | `markVoxelInMap` column update and marked check | `liblayers.so:0x155f48:0x155f8c` | proved in place, exit 0 |
 | `ClearVoxelInMap::operator()` in `clearVoxelLineInMap` | `libvoxel_grid.so:0x28ac:0x28d8` | proved in place, exit 0 |
-| `getVoxel` classification after `numBits` | `libvoxel_grid.so:0x2ff4:0x3000` | proved in place, exit 0 |
+| `getVoxel` nonzero classification replacing the inlined `numBits` | `libvoxel_grid.so:0x2fe4:0x3000` | proved in place, exit 0 |
 
-The last patch selects the occupied/unknown result directly. Its
-Cortex-A78AE estimate is 3.00 → 2.00 cycles for the classification, with no
-input precondition. QEMU compared 1,179,648 cases per threshold region and
-65,536 distinct inputs to the classifier using
+The earlier classifier-only patch at `0x2ff4:0x3000` retained the population
+count. The threshold regression compares 1,179,648 cases each for
+`getVoxelColumn` and `clearVoxelLineInMap` using
 `harness/run_voxel_threshold_diff.py`.
 
 The three `updateWithMax` NEON variants matched 16,000 QEMU differential
@@ -373,20 +376,22 @@ The distributed libraries have four proved regions each:
 | Library | SHA-256 |
 | --- | --- |
 | `liblayers.so` | `f8f07bd09940c778cdfbe3e631f89aa446e86f541bbb258d6742a98bc3e48923` |
-| `libvoxel_grid.so` | `2e812340790d2e77f10a3f88feac66e74f210f66f0a63fd4bb1c907b184a6c81` |
+| `libvoxel_grid.so` | `37d72916997403e541e77b4ef722ea2889708776f4b0ba080a5d2b6fa3e35501` |
 
 To reproduce the final voxel library, append the following patch triples to
 the 3D Bresenham patch command:
 
 ```text
 0x28ac 0x2c candidates/clear_voxel_marked_ccmp.s
-0x2ff4 0x0c candidates/voxel_state_select.s
+0x2fe4 0x1c candidates/voxel_state_onehot.s
 0x31dc 0x28 candidates/voxel_column_marked_ccmp.s
 ```
 
 Use the three corresponding `start:end` intervals in the combined proof,
-paired with the same stems under `certs/` and extension `.rel`. For the
-final layers library append `0x155f48 0x44 candidates/mark_voxel_indexed_ccmp.s`
+paired with the same stems under `certs/` and extension `.rel`. Pass
+`--lemmas 0x2fe4:0x3000=lean/voxel_state_onehot.lem` with the combined proof.
+Run `python3 harness/run_voxel_threshold_diff.py ORIGINAL.so PATCHED.so --region state-onehot`
+for the classifier comparison. For the final layers library append `0x155f48 0x44 candidates/mark_voxel_indexed_ccmp.s`
 to the 2D Bresenham and inflation command and pair the proof region
 `0x155f48:0x155f8c` with `certs/mark_voxel_indexed_ccmp.rel`. To compare
 the voxel stores and exit decisions, run

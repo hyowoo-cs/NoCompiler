@@ -48,7 +48,7 @@ library rows).
 | Nav2 voxel_grid (Jazzy) | robotics | `getVoxelColumn` ˡ | AArch64 | 0 % (bound 1.2 → 1.0) ᵃ | 8 | threshold at most 16; 16-bit mask | 0 | [region, in place](nav2/README.md#additional-voxel-candidates) |
 | Nav2 costmap_2d (Jazzy) | robotics | `markVoxelInMap` ˡ | AArch64 | 1 fewer instruction per column update vs the threshold-only patch | 12 | threshold at most 16; initial count 1 | 0 | [region, in place](nav2/README.md#additional-voxel-candidates) |
 | Nav2 voxel_grid (Jazzy) | robotics | `ClearVoxelInMap::operator() / clearVoxelLineInMap` ˡ | AArch64 | 0 % (bound 1.2 → 1.0) ᵃ | 8 | threshold at most 16; 16-bit mask | 0 | [region, in place](nav2/README.md#additional-voxel-candidates) |
-| Nav2 voxel_grid (Jazzy) | robotics | `getVoxel (numBits result classification)` ˡ | AArch64 | 33.3 % ᵃ | 2 | none | 0 | [region, in place](nav2/README.md#additional-voxel-candidates) |
+| Nav2 voxel_grid (Jazzy) | robotics | `getVoxel (nonzero-cell classification)` ˡ | AArch64 | 71.4 % ᵃ | 6 | nonzero 32-bit masked cell | 135 | [region, in place](nav2/README.md#additional-voxel-candidates) |
 
 How to read it:
 
@@ -76,7 +76,7 @@ How to read it:
 
 Not proved yet (candidates and the reason, in each README): OctoMap `isNodeCollapsible`,
 `getMaxChildLogOdds`, `computeRayKeys`; AprilTag's `uminv`/`umaxv` variant;
-Nav2 [`updateWithMax` NEON and direct `numBits` rewrite](nav2/README.md);
+Nav2 [`updateWithMax` NEON and SIMD marked-threshold candidates](nav2/README.md);
 GStreamer [the RGB/BGR and `unpack_GRAY16_LE` SIMD loops and `nal_reader_get_ue`](gstreamer/README.md);
 CMSIS-NN `arm_depthwise_conv_3x3_s8` and `arm_nn_mat_mult_nt_t_s8` on AArch64; TFLM `kf_work`, `MaxAbs16`;
 person detection `ConvPerChannel`; OpenCV `vlineSmooth3N121_u8`, `PyrDownVecV_u8`, `cornerScore16`.

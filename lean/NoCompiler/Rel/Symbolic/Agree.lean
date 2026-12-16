@@ -272,8 +272,14 @@ def ldAddrs : Tm → List Tm
 section
 variable (dec : Path → Tm → Option Bool) (P : Path) (cands : List Tm)
 
+/-- Check affine equalities without a full path search where the linear tier suffices. -/
+def pickEq (a c : Tm) : Bool :=
+  c == a || match decLin P (eqT a c) with
+  | some b => b
+  | none => dec P (eqT a c) == some true
+
 def pickAddr (a : Tm) : Tm :=
-  match cands.find? fun c => c == a || dec P (eqT a c) == some true with
+  match cands.find? (pickEq dec P a) with
   | some c => c
   | none => a
 
@@ -299,12 +305,19 @@ theorem pickAddr_W {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {P 
   unfold pickAddr
   split
   · rename_i c hc
-    have := List.find?_some hc
-    simp only [Bool.or_eq_true, beq_iff_eq] at this
-    rcases this with rfl | h
+    have hp := List.find?_some hc
+    unfold pickEq at hp
+    simp only [Bool.or_eq_true, beq_iff_eq] at hp
+    rcases hp with rfl | hp
     · rfl
-    · have := hdec ρ P _ true h hP
-      rw [eqT_B] at this; exact (by simpa using this : a.W ρ = c.W ρ).symm
+    · have he : (eqT a c).B ρ = true := by
+        split at hp
+        · rename_i b hb
+          subst b
+          exact decLin_sound ρ P _ true hb hP
+        · exact hdec ρ P _ true (beq_iff_eq.1 hp) hP
+      rw [eqT_B] at he
+      exact (by simpa using he : a.W ρ = c.W ρ).symm
   · rfl
 
 theorem canon_eval {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {P : Path} {ρ : Env}

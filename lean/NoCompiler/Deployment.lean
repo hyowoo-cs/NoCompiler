@@ -76,6 +76,7 @@ import NoCompiler.Deployment.Link.Branch
 import NoCompiler.Deployment.Link.Data
 import NoCompiler.Deployment.Link.ImageStep
 import NoCompiler.Deployment.Link.RV64Object
+import NoCompiler.Deployment.Link.RV64CallPair
 import NoCompiler.Deployment.Link.Region
 import NoCompiler.Deployment.Link.RegionSlice
 import NoCompiler.Deployment.Link.Relocatable

@@ -277,6 +277,20 @@ def approxLoop (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (S : ASp
     | _ => none
   let keep : List (Nat × Tm) := (inputs ++ cs.filter (· ∉ inputs)).filterMap fun k =>
     if (xl ++ xr).any (·.1 == k) then none else some (k, .var k)
+  -- a right vector register set from the inputs before the loop (`dup v1.2s, v0.s[0]`, a scalar
+  -- input broadcast): bound at the loop's cut to its value at the entry's arrivals, a term over
+  -- the inputs' entry values (the cut's check proves it kept by an iteration)
+  let entR : List Side := ((segEnds X cL DL cR DR (entrySide eL) (X.rightEntry eR) (factsPath X.pre)
+      (entry := true)).getD []).filterMap fun e =>
+    if e.1.pc == some C.pcL && e.2.1.pc == some C.pcR then some e.2.1 else none
+  let dupR : List (Nat × Tm) := ((List.range 32).flatMap fun j => [64 + 17 * j + 1, 64 + 17 * j + 2]).filterMap fun k =>
+    if (keep ++ xl ++ xr).any (·.1 == k) then none else
+    match entR.head? with
+    | some σ =>
+      let t := σ.regs k
+      if t != .var k && !(tmVars t).isEmpty && (tmVars t).all inputs.contains &&
+          entR.all (fun σ' => σ'.regs k == t) then some (k, t) else none
+    | none => none
   let live : Tm := .br .bne (.var c) (.lit 0)
   let par : List Tm :=
     if u = 1 then []
@@ -287,9 +301,9 @@ def approxLoop (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (S : ASp
        -- `remLive`)
        .br .bgeu (.var c) (.rop .sub sp.n (.rop .and sp.n (.lit (BitVec.ofNat 64 (2 ^ 64 - u)))))]
     else [.br .beq (.rop .and (.var c) (.lit (BitVec.ofNat 64 (u - 1)))) (.lit 0)]
-  let mapCut := fun (C : Cut) (fs : List Tm) =>
+  let mapCut := fun (C : Cut) (fs : List Tm) (xs : List (Nat × Tm)) =>
     { C with memRight := some (C.mem + 1), keepMemR := false, xregsL := C.xregsL ++ keep,
-             xregsR := C.xregsR ++ keep, facts := C.facts ++ [live] ++ fs }
+             xregsR := C.xregsR ++ keep ++ xs, facts := C.facts ++ [live] ++ fs }
   -- the counter at most the trip count's bound (an entry fact, `loopFacts`): with a 32-bit
   -- counter the step's `c - 1` is the low word's
   let cle : List Tm := if sp.N < 2 ^ 64 then [.bnot (.br .bltu (.lit (BitVec.ofNat 64 sp.N)) (.var c))] else []
@@ -319,7 +333,7 @@ def approxLoop (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (S : ASp
      | _, _ => []) ++
     -- the count is not 0 (the loop is entered), a premise of `maskVec` at the remainder's cut
     (if (unrel || !isMap) && rem then [.bnot (.br .beq sp.n (.lit 0))] else [])
-  let C' : Cut := if isMap then mapCut C (par ++ cle ++ ufs ++ pfs)
+  let C' : Cut := if isMap then mapCut C (par ++ cle ++ ufs ++ pfs) dupR
     else { C with
       vars := C.vars ++ as ++ bs, xregsL := xl ++ keep, xregsR := xr ++ keep,
       facts := C.facts ++ [live] ++ par ++ cle ++ ufs ++ pfs }
@@ -401,7 +415,7 @@ def approxLoop (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (S : ASp
   let B' := Bo.map (fun B =>
     let B1 := { B with kR := 1, kSL := 1, kSR := 1 }
     let fs : List Tm := [if R.twoEntry then .br .bgeu sp.n (.var c) else .br .bgeu remT (.var c)] ++ pfs
-    if isMap then mapCut B1 fs
+    if isMap then mapCut B1 fs []
     -- a reduction: the accumulators as at the vector loop's cut, fewer than `u` elements left
     -- (the lanes merged before, `ALoop.uX`)
     else { B1 with

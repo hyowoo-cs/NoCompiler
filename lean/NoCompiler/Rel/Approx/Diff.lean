@@ -1,4 +1,5 @@
 import NoCompiler.Rel.Approx.Infer
+import NoCompiler.Rel.Symbolic.Arithmetic.NormSound
 
 /-!
 # The difference of two floating-point terms
@@ -1891,6 +1892,10 @@ def sp32 (k : Nat) : Bool :=
     read as a scalar's register): the same binary32 value (`strip32_view`). -/
 def strip32 : Tm → Tm
   | .rop .and x (.lit m) => if m = 0xffffffff#64 then strip32 x else .rop .and x (.lit m)
+  | .rop .and (.lit m) x => if m = 0xffffffff#64 then strip32 x else .rop .and (.lit m) x
+  -- a word of two equal lanes (`dup v1.2s, v0.s[0]`): its low lane
+  | .rop .or a (.rop .mul (.lit m) b) => if m = 0x100000000#64 then strip32 a
+      else .rop .or a (.rop .mul (.lit m) b)
   | .uf k a b c => if sp32 k then .uf k (strip32 a) (strip32 b) (strip32 c) else .uf k a b c
   | t => t
 
@@ -1901,6 +1906,17 @@ theorem view32_and (x : Word) : view false (x &&& 0xffffffff#64) = view false x 
   rw [show (0xffffffff#64).toNat = 2 ^ 32 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod,
     Nat.mod_mod_of_dvd _ (by decide)]
 
+theorem view32_or_hi (a b : Word) : view false (a ||| 0x100000000#64 * b) = view false a := by
+  show (a ||| 0x100000000#64 * b).truncate 32 = a.truncate 32
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  simp only [BitVec.truncate_eq_setWidth, BitVec.getLsbD_setWidth, BitVec.getLsbD_or, hi,
+    decide_true, Bool.true_and]
+  have : (0x100000000#64 * b) = b <<< 32 := by
+    rw [BitVec.shiftLeft_eq_mul_twoPow, BitVec.mul_comm]; rfl
+  rw [this, BitVec.getLsbD_shiftLeft]
+  simp [show i < 32 from hi]
+
 theorem strip32_view {ρ : Env} (hu : UfOk ρ.u) (hu1 : UfOk1 ρ.u) (t : Tm) :
     view false ((strip32 t).W ρ) = view false (t.W ρ) := by
   fun_induction strip32 t with
@@ -1908,7 +1924,18 @@ theorem strip32_view {ρ : Env} (hu : UfOk ρ.u) (hu1 : UfOk1 ρ.u) (t : Tm) :
     rw [ih]
     exact (view32_and _).symm
   | case2 x m hm => rfl
-  | case3 k a b c hk ea eb ec =>
+  | case3 x hx ih =>
+    rw [ih]
+    show _ = view false (0xffffffff#64 &&& x.W ρ)
+    rw [BitVec.and_comm]
+    exact (view32_and _).symm
+  | case4 m x hm => rfl
+  | case5 a b ih =>
+    rw [ih]
+    show _ = view false (a.W ρ ||| 0x100000000#64 * b.W ρ)
+    exact (view32_or_hi _ _).symm
+  | case6 a m b hm => rfl
+  | case7 k a b c hk ea eb ec =>
     show view false (ρ.u k ((strip32 a).W ρ) ((strip32 b).W ρ) ((strip32 c).W ρ)) =
       view false (ρ.u k (a.W ρ) (b.W ρ) (c.W ρ))
     simp only [sp32, Bool.or_eq_true] at hk
@@ -1925,12 +1952,107 @@ theorem strip32_view {ρ : Env} (hu : UfOk ρ.u) (hu1 : UfOk1 ρ.u) (t : Tm) :
     · rw [(hu1 false _ _ _).2.2.2.1 hs, (hu1 false _ _ _).2.2.2.1 hs, ea]
     · obtain ⟨p, hp⟩ := Option.isSome_iff_exists.1 hm
       rw [(hu1 false _ _ _).2.2.2.2.2 p hp, (hu1 false _ _ _).2.2.2.2.2 p hp, ea, eb]
-  | case4 k a b c hk => rfl
-  | case5 t h1 h2 => rfl
+  | case8 k a b c hk => rfl
+  | case9 t h1 h2 h3 h4 => rfl
+
+/-- The low lane of a word of two lanes: `a` when the word normalizes to `a | 2^32·b` (a lane
+    broadcast by `dup`, as the executor joins it), under a low-32-bit mask (`loLane_and`). -/
+def loLane (x : Tm) : Tm :=
+  match norm x with
+  | .rop .or a (.rop .mul (.lit m) _) => if m = 0x100000000#64 then a else x
+  -- its high lane: `(a & 0xffffffff | 2^32·b) >> 32`
+  | .sh .srli (.rop .or (.rop .and _ (.lit m1)) (.rop .mul (.lit m) b)) 32 =>
+    if m1 = 0xffffffff#64 ∧ m = 0x100000000#64 then b else x
+  | _ => x
+
+theorem and_or_hi (a b : Word) :
+    (a ||| 0x100000000#64 * b) &&& 0xffffffff#64 = a &&& 0xffffffff#64 := by
+  have : (0x100000000#64 * b) = b <<< 32 := by
+    rw [BitVec.shiftLeft_eq_mul_twoPow, BitVec.mul_comm]; rfl
+  rw [this]
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  simp only [BitVec.getLsbD_and, BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft]
+  by_cases h : i < 32
+  · simp [h]
+  · have : (0xffffffff#64).getLsbD i = false := by
+      rw [show (0xffffffff#64) = BitVec.ofNat 64 (2 ^ 32 - 1) from rfl, BitVec.getLsbD_ofNat,
+        Nat.testBit_two_pow_sub_one]
+      simp [h]
+    simp [this]
+
+theorem and_or_hi_shr (a b : Word) :
+    ((a &&& 0xffffffff#64 ||| 0x100000000#64 * b) >>> 32) &&& 0xffffffff#64 = b &&& 0xffffffff#64 := by
+  have : (0x100000000#64 * b) = b <<< 32 := by
+    rw [BitVec.shiftLeft_eq_mul_twoPow, BitVec.mul_comm]; rfl
+  rw [this]
+  have hm : ∀ i, (0xffffffff#64).getLsbD i = decide (i < 32) := by
+    intro i
+    rw [show (0xffffffff#64) = BitVec.ofNat 64 (2 ^ 32 - 1) from rfl, BitVec.getLsbD_ofNat,
+      Nat.testBit_two_pow_sub_one]
+    by_cases h : i < 32
+    · simp [h]; omega
+    · simp [h]
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  simp only [BitVec.getLsbD_and, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_or,
+    BitVec.getLsbD_shiftLeft, hm]
+  by_cases h : i < 32
+  · have h1 : ¬ (32 + i < 32) := by omega
+    have h2 : 32 + i < 64 := by omega
+    simp [h, h1, h2]
+  · simp [h]
+
+theorem loLane_and (ρ : Env) (x : Tm) :
+    (loLane x).W ρ &&& 0xffffffff#64 = x.W ρ &&& 0xffffffff#64 := by
+  unfold loLane
+  split
+  · rename_i a m b h
+    split
+    · rename_i hm
+      subst hm
+      have e := norm_W ρ x
+      rw [h] at e
+      rw [← e]
+      exact (and_or_hi _ _).symm
+    · rfl
+  · rename_i a m1 m b h
+    split
+    · rename_i hm
+      obtain ⟨h1, h2⟩ := hm
+      subst h1 h2
+      have e := norm_W ρ x
+      rw [h] at e
+      rw [← e]
+      exact (and_or_hi_shr _ _).symm
+    · rfl
+  · rfl
+
+/-- Each low-32-bit mask of a binary32 operand applied to its word's low lane (`loLane`): the
+    same word. -/
+def lanes32 : Tm → Tm
+  | .rop .and x (.lit m) => if m = 0xffffffff#64 then .rop .and (loLane x) (.lit m) else .rop .and x (.lit m)
+  | .rop .and (.lit m) x => if m = 0xffffffff#64 then .rop .and (loLane x) (.lit m) else .rop .and (.lit m) x
+  | .uf k a b c => if sp32 k then .uf k (lanes32 a) (lanes32 b) (lanes32 c) else .uf k a b c
+  | t => t
+
+theorem lanes32_W (ρ : Env) (t : Tm) : (lanes32 t).W ρ = t.W ρ := by
+  fun_induction lanes32 t with
+  | case1 x => exact loLane_and ρ x
+  | case2 x m hm => rfl
+  | case3 x hx =>
+    show (loLane x).W ρ &&& 0xffffffff#64 = 0xffffffff#64 &&& x.W ρ
+    rw [loLane_and, BitVec.and_comm]
+  | case4 m x hm => rfl
+  | case5 k a b c hk ea eb ec =>
+    show ρ.u k ((lanes32 a).W ρ) ((lanes32 b).W ρ) ((lanes32 c).W ρ) = ρ.u k (a.W ρ) (b.W ρ) (c.W ρ)
+    rw [ea, eb, ec]
+  | case6 k a b c hk => rfl
+  | case7 t h1 h2 h3 => rfl
 
 /-- Both sides finite and within `ε` (binary32 terms compared with their operands' low-32-bit
-    masks dropped, `strip32`). -/
-def prep32 (dbl : Bool) (t : Tm) : Tm := if dbl then t else strip32 t
+    masks dropped, `strip32`, a broadcast word read as its low lane, `lanes32`). -/
+def prep32 (dbl : Bool) (t : Tm) : Tm := if dbl then t else strip32 (lanes32 t)
 
 def approxOk (rng : List (Tm × Range)) (dbl : Bool) (ε : Rat) (a b : Tm) : Bool :=
   match inferDiff rng dbl (prep32 dbl a) (prep32 dbl b) with
@@ -1943,8 +2065,8 @@ theorem approxOk_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Range)} {ε : 
   unfold approxOk at h
   have hs : ∀ t, valW dbl ((prep32 dbl t).W ρ) = valW dbl (t.W ρ) := fun t => by
     cases dbl
-    · show fpVal _ (view false ((strip32 t).W ρ)) = fpVal _ (view false _)
-      rw [strip32_view hu hu1 t]
+    · show fpVal _ (view false ((strip32 (lanes32 t)).W ρ)) = fpVal _ (view false _)
+      rw [strip32_view hu hu1, lanes32_W]
     · rfl
   split at h
   · rename_i d hd

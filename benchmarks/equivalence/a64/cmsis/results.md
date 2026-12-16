@@ -5,7 +5,7 @@ functions × 9 variants, N = 1000, elements in [-1, 1]; observed error under qem
 trials. Regenerate: build.sh, run.py, table.py (REL_TIMEOUT 300 s for dot_prod..rms, 120 s for the
 map functions, unroll and neon rerun at 120 s; after a timeout no other lane hint is tried).
 
-Proved (48): ref and fma for all 10 functions but mean/rms, i.e. dot_prod, power (bound 0.12 at
+Proved (51): ref and fma for all 10 functions but mean/rms, i.e. dot_prod, power (bound 0.12 at
 N = 1000; observed 1.1e-5 / 9.2e-5 for fma) and the six map functions (scale, offset, add, mult,
 negate, abs: bound ~0, the same operations), 3-6 s each; since P2a the unroll variant
 (ARM_MATH_LOOPUNROLL: counter `n >> 2`, four elements per iteration, remainder loop `n & 3`) of
@@ -16,17 +16,14 @@ remainder skipped when 4 | n, `--fp-trip-multiple 4 --fp-lanes 1:4`) of add, mul
 `fabs`: `cov_vFp1`; bound ~0, 4-5 s) and dot_prod, power (four partial sums added after the loop
 with `ext #8`/`faddp`/`faddp`: bound 0.12 as the scalar loop's; observed 4.2e-5 / 6.1e-4); and,
 with no trip multiple, clang's vector loop with a scalar remainder entered also from the start
-(n small, or overlapping arrays): vec2/vec2fast/vec4fast of scale, add, mult, negate, abs (bound
-~0, or 1.2e-7 / 2.4e-7 for mult/add vec2fast and vec4fast, whose fadd/fmul swap operands; 17-300
-s, most of it the map bound search) and vec2fast/vec4fast of dot_prod and power (the lanes merged
+(n small, or overlapping arrays): vec2/vec2fast/vec4fast of scale, offset (the input broadcast
+by `dup`), add, mult, negate, abs (bound ~0, or 1.2e-7 / 2.4e-7 for mult/add vec2fast and
+vec4fast, whose fadd/fmul swap operands; 17-300 s, most of it the map bound search) and vec2fast/vec4fast of dot_prod and power (the lanes merged
 once by `faddp` before the remainder: bound 0.24 / 0.48, against 0.12 for the scalar loop; 15-27
 s). All needed 32-bit trip counters (`uint32_t blockSize`, `subs w2`): before `loopFacts` every
 pair was rejected at stage 1.
 
 Not proved, by cause (from the code and the checker's explanation):
-- offset vec2/vec2fast/vec4fast: the scalar input is broadcast into a vector register
-  (`dup v1.2s, v0.s[0]`) before the loop and the cut does not bind that register (scale passes:
-  it uses the by-element `fmul ..., v0.s[0]`).
 - dot_prod/power vec2: the accumulator is initialised from a `.rodata` constant pool (`(+0, -0)`
   loaded; memory outside the arguments is not modeled).
 - dot_prod/power o3fast: two `.4s` accumulators (8 elements per iteration): after the merge v1
@@ -94,9 +91,9 @@ Not proved, by cause (from the code and the checker's explanation):
 | offset | o3 | lean-error |  |  |  | 0 | 0 | timeout (REL_TIMEOUT) |
 | offset | o3fast | lean-error |  |  |  | 0 | 0 | timeout (REL_TIMEOUT) |
 | offset | neon | lean-error |  |  |  | 0 | 0 | timeout (REL_TIMEOUT) |
-| offset | vec2 | reject |  |  |  | 0 | 0 | scalar input broadcast by dup, not bound at the cut |
-| offset | vec2fast | reject |  |  |  | 0 | 0 | scalar input broadcast by dup, not bound at the cut |
-| offset | vec4fast | reject |  |  |  | 0 | 0 | scalar input broadcast by dup, not bound at the cut |
+| offset | vec2 | accept | 1:2 | 6.8e-49 | 25 | 0 | 0 |  |
+| offset | vec2fast | accept | 1:2 | 6.8e-49 | 25 | 0 | 0 |  |
+| offset | vec4fast | accept | 1:4 | 6.8e-49 | 54 | 0 | 0 |  |
 | add | ref | accept |  | 6.8e-49 | 3 | 0 | 0 |  |
 | add | fma | accept |  | 6.8e-49 | 2.9 | 0 | 0 |  |
 | add | unroll | accept |  | 6.8e-49 | 6.7 | 0 | 0 |  |
@@ -134,11 +131,10 @@ Not proved, by cause (from the code and the checker's explanation):
 | abs | vec2fast | accept | 1:2 | 6.8e-49 | 25 | 0 | 0 |  |
 | abs | vec4fast | accept | 1:4 | 6.8e-49 | 53 | 0 | 0 |  |
 
-- proved: 48
+- proved: 51
 - timeout (REL_TIMEOUT): 15
 - loop shapes do not match (no cut pair): 12
 - rejected at stage 1: 3
-- scalar input broadcast by dup, not bound at the cut: 3
 - 8 elements per iteration, scalar accumulator (no cut pair): 2
 - two .4s accumulators (v1 not +0 at the remainder's cut): 2
 - accumulator initialised from a .rodata constant pool: 2

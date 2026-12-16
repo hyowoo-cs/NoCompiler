@@ -351,6 +351,12 @@ run reject fp_vmap32_l.s:adds fp_vmap32_r.s:addbad --approx 1 "${VM32[@]}" --fp-
 run accept fp_vmap32_l.s:adds fp_vrem_r.s:addrem --approx 0 "${VM32[@]}" --fp-lanes 1:2
 run reject fp_vmap32_l.s:adds fp_vrem_r.s:addrembad --approx 1 "${VM32[@]}" --fp-lanes 1:2
 run accept fp_vmap32_l.s:adds fp_vrem_r.s:addrem4 --approx 1e-6 "${VM32[@]}" --fp-lanes 1:4
+# a scalar input broadcast before the vector loop (dup v1.2s, v0.s[0]: the register bound at the
+# vector loop's cut to its entry value; a lane of the word read as the input, lanes32); lane 1 of
+# v0 broadcast instead rejected
+VOFF=(--outs "" --fp32 --fp-aout x1 --fp-trip x2:1000 --fp-array x0:1 --fp-in s0:1 --fp-lanes 1:2)
+run accept fp_voff_l.s:offs fp_voff_r.s:offsv --approx 0 "${VOFF[@]}"
+run reject fp_voff_l.s:offs fp_voff_r.s:offsbad --approx 1 "${VOFF[@]}"
 # a .4s reduction counting n >> 2, the lanes added after it (ext #8, faddp, faddp; the ext keeps
 # whole lanes) and a straight-line remainder (CMSIS-DSP's ARM_MATH_NEON arm_dot_prod_f32): bound 0.121
 VDOT4=(--outs "" --fp32 --fp-out x3 --fp-trip x2:1000 --fp-array x0:1 --fp-array x1:1 --fp-trip-multiple 4 --fp-lanes 1:4)

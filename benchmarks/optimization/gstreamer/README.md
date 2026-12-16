@@ -442,3 +442,9 @@ The combined video build returned `proved`, exit 0, for all 14 regions.
 Its SHA-256 is `c530ad84929d8e0696a2a2e2314c339569dbc382f042d3060bcb3a95e3401005`.
 It passed 67/67 video checks and the conversion survey under QEMU. The direct
 pack and unpack hashes above also matched on this combined build.
+
+The separate `unpack_RGB_unroll.s` candidate halves steady-state loop
+branches while keeping each original LD3/ST4 pair in order. The extracted
+loop matched 2,560 rows under QEMU. The linked ELF has no suitable unused
+text or PT_NOTE header for this larger out-of-place rewrite, and the
+SIMD structure operations remain a proof limitation.

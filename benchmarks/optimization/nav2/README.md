@@ -208,7 +208,7 @@ Its `libvoxel_grid.so` inlines both helpers.
 
 ```sh
 python3 ../gstreamer/scripts/patch.py libvoxel_grid.so libvoxel_grid.candidate.so \
-  0x2fe0 32 candidates/voxel_state_num_bits.s 0x31dc 80 candidates/voxel_column_popcount.s
+  0x2fdc 36 candidates/voxel_state_num_bits.s 0x31dc 80 candidates/voxel_column_popcount.s
 ```
 
 The combined candidate SHA-256 is
@@ -319,3 +319,9 @@ The single-orientation NEON merge candidate and its certificate restrict
 vector execution to layer rows below the master. It retains the scalar
 path for the opposite orientation. The proof trace reaches the reorder
 block's arithmetic and load-alias checks.
+
+The population-count replay now models `cnt` using the sum of eight
+extracted bits per byte. The checker reaches the count/classification
+comparison in `getVoxel`, starting at `0x2fdc` so the original `ands`
+establishes the branch flags. The residual comparison requires a proof
+relating that sum to clearing the lowest set bit.

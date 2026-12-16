@@ -359,12 +359,50 @@ fn bind_object(
             format!("hexBytes \"{}\"", hex(data))
         }
     };
-    let old_bytes = byte_array(original);
-    let new_bytes = byte_array(patched);
     let start = member.start;
     let stop = member.end;
     let window_start = window.start;
     let window_size = window.len();
+    let (files, outside) = if nocompiler_proof::axioms::kernel_only() {
+        let header = byte_array(&original[..window.start]);
+        let trailer = byte_array(&original[window.end..]);
+        let left = byte_array(&original[window.clone()]);
+        let right = byte_array(&patched[window.clone()]);
+        (
+            format!(
+                r#"
+def fileHeader : ByteArray := {header}
+def fileTrailer : ByteArray := {trailer}
+def leftWindow : ByteArray := {left}
+def rightWindow : ByteArray := {right}
+def originalFile : ByteArray := fileHeader ++ (leftWindow ++ fileTrailer)
+def patchedFile : ByteArray := fileHeader ++ (rightWindow ++ fileTrailer)
+
+private theorem sameOutsideConcat (header left right trailer : ByteArray)
+    (length : left.size = right.size) :
+    sameOutside (header ++ (left ++ trailer)) (header ++ (right ++ trailer))
+      header.size left.size = true := by
+  have suffix (middle : ByteArray) :
+      (header ++ (middle ++ trailer)).extract (header.size + middle.size)
+        (header ++ (middle ++ trailer)).size = trailer := by
+    rw [ByteArray.size_append, ByteArray.extract_append_size_add]
+    exact ByteArray.extract_append_eq_right rfl ByteArray.size_append
+  rw [sameOutside, suffix, length, suffix]
+  simp [ByteArray.extract_append_eq_left, length]
+"#
+            ),
+            "sameOutsideConcat fileHeader leftWindow rightWindow fileTrailer rfl",
+        )
+    } else {
+        (
+            format!(
+                "def originalFile : ByteArray := {}\ndef patchedFile : ByteArray := {}",
+                byte_array(original),
+                byte_array(patched)
+            ),
+            "by native_decide",
+        )
+    };
     let file_section_start = window_start - start - offset as usize;
     let (imports, rules, constraints) = match binding {
         RelocationBinding::LocalBranch => (
@@ -455,8 +493,7 @@ open NoCompiler.Deployment.Binding.Relocatable
 namespace ObjectProof
 set_option maxRecDepth 4096
 
-def originalFile : ByteArray := {old_bytes}
-def patchedFile : ByteArray := {new_bytes}
+{files}
 def originalMember : ByteArray := originalFile.extract {start} {stop}
 def patchedMember : ByteArray := patchedFile.extract {start} {stop}
 def originalSection : Section := (parse originalMember .{machine} {index}).getD ⟨#[], []⟩
@@ -482,7 +519,7 @@ private theorem parsedSection (file : ByteArray) (isa : Relocatable.Isa) (index 
     simp [offsetEq]
 
 theorem in_place : FileMatches := by
-  refine ⟨by native_decide, parsedSection _ _ _ _ (by native_decide), ?_⟩
+  refine ⟨{outside}, parsedSection _ _ _ _ (by native_decide), ?_⟩
   first
   | exact parsedSection _ _ _ _ (by native_decide)
   | exact ⟨parsedSection _ _ _ _ (by native_decide), by native_decide⟩

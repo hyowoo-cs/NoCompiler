@@ -504,6 +504,51 @@ theorem cov_vPairLong (C : Ctx ld ρ σ s p) (q u : Bool) (size : BitVec 2) (opc
   · have hq : (q || decide (i < 64 / (2 * e))) = false := by cases q <;> simp_all
     rw [if_neg hl, if_neg (by simp [hq])]
 
+theorem cntFold_W (ρ : Env) (t : Tm) (bits : List Nat) (acc : Tm) :
+    (bits.foldl (fun a i => .rop .add a (.rop .and (.sh .srli t i) (.lit 1))) acc).W ρ =
+      acc.W ρ + BitVec.ofNat 64 (bits.countP ((t.W ρ).getLsbD ·)) := by
+  induction bits generalizing acc with
+  | nil => simp
+  | cons i bits ih =>
+    rw [List.foldl_cons, ih]
+    simp only [Tm.W_rop, Tm.W_sh, Tm.W_lit, evalR, evalSh, List.countP_cons]
+    rw [show (1 : Word) = 1#64 by rfl, BitVec.and_one_eq_setWidth_ofBool_getLsbD]
+    simp only [BitVec.getLsbD_ushiftRight]
+    cases (t.W ρ).getLsbD i <;> simp [BitVec.ofBool, BitVec.ofNat_add]
+    rw [BitVec.add_assoc, BitVec.add_comm (1#64)]
+
+theorem cov_vCnt (C : Ctx ld ρ σ s p) (q : Bool) (rn rd : BitVec 5) :
+    Cov ρ (exec (.simdTwoRegMisc q false 0#2 0b00101#5 rn rd) s)
+      (.next { vCnt σ q rn rd with pc := some (p + 4) }) := by
+  have exec_eq : exec (.simdTwoRegMisc q false 0#2 0b00101#5 rn rd) s =
+      (s.writeVReg128 rd (mapSimdLanes q 8 (s.readVReg128 rn) fun a =>
+        BitVec.ofNat 128 ((List.range 8).countP (fun i => a.getLsbD i)))).advancePC := by
+    cases q <;> rfl
+  rw [exec_eq]
+  unfold vCnt
+  have he : okE 8 = true := rfl
+  refine cov_wrV C rd he ?_
+  intro i hi
+  rw [lowQ_W, laneN_map he]
+  have hL := rdL_V C rn he hi
+  have hg : getSimdLane (s.readVReg128 rn) 8 i = (laneN (s.readVReg128 rn) 8 i).zeroExtend 128 := by
+    apply BitVec.eq_of_toNat_eq
+    rw [getSimdLane_laneN (by decide), BitVec.toNat_setWidth,
+      Nat.mod_eq_of_lt (Nat.lt_trans (laneN _ _ _).isLt (by decide))]
+  have hc : (List.range 8).countP ((laneN (s.readVReg128 rn) 8 i).getLsbD ·) < 256 :=
+    Nat.lt_of_le_of_lt List.countP_le_length (by decide)
+  have hcount : (List.range 8).countP (fun j => decide (j < 128) &&
+      (laneN (s.readVReg128 rn) 8 i).getLsbD j) =
+      (List.range 8).countP ((laneN (s.readVReg128 rn) 8 i).getLsbD ·) := by
+    apply List.countP_congr
+    intro j hj
+    have h128 : j < 128 := by have := List.mem_range.1 hj; omega
+    simp [h128]
+  simp only [cntByteT, cntFold_W, Tm.W_lit, hL, hg, BitVec.getLsbD_setWidth,
+    hcount, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hc (show 256 < 2 ^ 128 by decide)),
+    Nat.mod_eq_of_lt hc]
+  cases q <;> simp [hi]
+
 /-- The integer two-register miscellaneous operations (`step1`'s case after the vector floating
     point ones, `cov_simdTwoRegMisc` in SoundVecFp.lean). -/
 theorem cov_vTwoMiscAll (C : Ctx ld ρ σ s p) (q u : Bool) (size : BitVec 2) (opc rn rd : BitVec 5) :
@@ -514,10 +559,16 @@ theorem cov_vTwoMiscAll (C : Ctx ld ρ σ s p) (q u : Bool) (size : BitVec 2) (o
   · rename_i σ' hv
     unfold vTwoMiscAll at hv
     split at hv
-    · rename_i x hx
+    · rename_i h
+      simp at h
+      obtain ⟨⟨rfl, rfl⟩, rfl⟩ := h
       cases hv
-      exact cov_vTwoMisc C q u size opc rn rd hx
-    · exact cov_vPairLong C q u size opc rn rd hv
+      exact cov_vCnt C q rn rd
+    · split at hv
+      · rename_i x hx
+        cases hv
+        exact cov_vTwoMisc C q u size opc rn rd hx
+      · exact cov_vPairLong C q u size opc rn rd hv
   · trivial
 
 theorem narrowShOp_lt (op : Bool) (opc : BitVec 5) : narrowShOp op opc < 32 := by

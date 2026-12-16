@@ -313,9 +313,9 @@ variable (dec : Path → Tm → Option Bool) (P : Path) (cands : List Tm)
 
 /-- Check affine equalities without a full path search where the linear tier suffices. -/
 def pickEq (a c : Tm) : Bool :=
-  c == a || match decLin P (eqT a c) with
-  | some b => b
-  | none => dec P (eqT a c) == some true
+  c == a || (!differentLowNibble a c && (match decLin P (eqT a c) with
+    | some b => b
+    | none => dec P (eqT a c) == some true))
 
 def pickAddr (a : Tm) : Tm :=
   match cands.find? (pickEq dec P a) with
@@ -349,7 +349,8 @@ theorem pickAddr_W {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {P 
     simp only [Bool.or_eq_true, beq_iff_eq] at hp
     rcases hp with rfl | hp
     · rfl
-    · have he : (eqT a c).B ρ = true := by
+    · have hp := (Bool.and_eq_true_iff.1 hp).2
+      have he : (eqT a c).B ρ = true := by
         split at hp
         · rename_i b hb
           subst b

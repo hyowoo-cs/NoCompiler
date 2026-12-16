@@ -604,3 +604,10 @@ reject 'type mismatch|Type mismatch' "$tool" equiv prove "$out/thumb-hand.o:samp
     --in-place --cert "$out/thumb-hand.rel" --lemmas "$out/thumb-hand-bad.lem" \
     --patched "$out/thumb-hand-bad.o"
 test ! -e "$out/thumb-hand-bad.o"
+
+# Independent long multiplication and doubleword load in a Thumb schedule.
+asm_source thumbv7em-none-eabi $'umull r0, r1, r2, r3\nldrd r4, r5, [r6, #8]' > "$out/thumb-wide.s"
+printf '%s\n' $'ldrd r4, r5, [r6, #8]\numull r0, r1, r2, r3' > "$out/thumb-wide-right.s"
+assemble thumbv7em-none-eabi "$out/thumb-wide" -mcpu=cortex-m7
+"$tool" equiv prove "$out/thumb-wide.o:sample" "$out/thumb-wide-right.s" \
+    --in-place --patched "$out/thumb-wide-patched.o"

@@ -104,21 +104,25 @@ at `sp + 112` within the 32-bit address space.
 | --- | --- | ---: | ---: | --- |
 | `tflm_signal::ApplyWindow` | `window.o` | `0x70` | 28 | first window sample, direct ET_REL proof |
 | `kf_work` | `kiss_fft.o` | `0x854` | 40 | first radix-4 butterfly fragment, direct ET_REL proof |
-| `kf_work` | `kiss_fft.o` | `0x8be` | 78 | second radix-4 butterfly fragment |
+| `kf_work` | `kiss_fft.o` | `0x8be` | 78 | second radix-4 butterfly fragment, direct ET_REL proof |
 | `kf_work` | `kiss_fft.o` | `0x1332` | 94 | packed radix-2 butterfly fragment |
 | `tflite::tflm_signal::SpectrumToEnergy` | `energy.o` | `0x152` | 32 | last-bin energy pair, direct ET_REL proof |
 | `tflite::tflm_signal::Sqrt32` | `square_root_32.o` | `0x88` | 84 | integer square-root loop |
 | `tflite::tflm_signal::FilterbankSqrt` | `filter_bank_square_root.o` | `0x50` | 6 | paired input loads, direct ET_REL proof |
 | `tflite::tflm_signal::FftAutoScale` | `fft_auto_scale.o` | `0x84` | 16 | auto-scale schedule, direct ET_REL proof |
-| `tflite::tflm_signal::FilterbankSpectralSubtraction` | `filter_bank_spectral_subtraction.o` | `0x80` | 50 | spectral subtraction schedule |
+| `tflite::tflm_signal::FilterbankSpectralSubtraction` | `filter_bank_spectral_subtraction.o` | `0x80` | 50 | spectral subtraction schedule, direct ET_REL proof |
 | `tflite::tflm_signal::MaxAbs16` | `max_abs.o` | `0xa8` | 14 | last absolute-value sample |
 | `tflite::tflm_signal::ApplyPcanAutoGainControlFixed` | `pcan_argc_fixed.o` | `0x14a` | 36 | PCAN interpolation, direct ET_REL proof |
-| `tflite::tflm_signal::FilterbankAccumulateChannels` | `filter_bank.o` | `0x134` | 90 | channel accumulation |
-| `tflite::tflm_signal::Log32` | `log.o` | `0x70` | 58 | log interpolation after address materialization |
+| `tflite::tflm_signal::FilterbankAccumulateChannels` | `filter_bank.o` | `0x134` | 90 | channel accumulation, direct ET_REL proof |
+| `tflite::tflm_signal::Log32` | `log.o` | `0x70` | 58 | log interpolation after address materialization, direct ET_REL proof |
 
 The [window sample certificate](tflm/cortex-m/certs/apply_window_first_etrel.rel)
 checks the live registers and memory at the slice exit. With arithmetic search
 disabled, the checker keeps paths whose conditions remain unresolved.
+
+The second radix-4 fragment and the spectral subtraction, channel
+accumulation, and log interpolation schedules use the
+[shared object certificate](tflm/cortex-m/certs/schedule_etrel.rel).
 
 The [last-bin certificate](tflm/cortex-m/certs/spectrum_to_energy_last_pair_etrel.rel)
 bounds the input and output addresses and requires the packed input word to be

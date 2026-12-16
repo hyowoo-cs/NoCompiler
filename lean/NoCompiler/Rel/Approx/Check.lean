@@ -245,6 +245,9 @@ def elemAt (S : AFull) (C : Cut) (p : Tm) (i : Nat) : Tm :=
     reads (`Lanes.half`; AArch64: `rdL`'s `cutT`). -/
 def accT (q : Nat × Nat) : Tm := if q.2 = 0 then .var q.1 else Lanes.half (.var q.1) (q.2 - 1)
 
+/-- An accumulator lane's term with its variable's word `t` (`accT` under the binding). -/
+def accTOf (q : Nat × Nat) (t : Tm) : Tm := if q.2 = 0 then t else Lanes.half t (q.2 - 1)
+
 /-- A binary32 term with each operand `var v` (`v ∈ vs`, a word of lanes) read as its low lane
     (`half (var v) 0`, the same binary32 value: `lane0_view`), as the accumulator's leaf. -/
 def lane0 (vs : List Nat) : Tm → Tm
@@ -446,12 +449,16 @@ def memStepOk (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : C
 
 /-- The loop's first arrival at its cut: the counter is the trip count, the pointers the arrays'
     bases, the memory the entry's, the accumulators `+0`. -/
-def initOk (dec : Path → Tm → Option Bool) (L : ALoop) (θ μ : Nat → Option Tm) (base : Tm)
-    (P : Path) : Bool :=
+def initOk (dec : Path → Tm → Option Bool) (rng : List (Tm × Range)) (L : ALoop)
+    (θ μ : Nat → Option Tm) (base : Tm) (P : Path) : Bool :=
   match θ L.c with
   | some tc =>
     eqUnder dec 4 P tc L.n && base == .mvar 0 &&
-      (L.as ++ L.bs).all (fun a => θ a.1 == some (.lit 0)) &&
+      -- each accumulator lane `+0`, or a term an input range says is 0 (`±0` from a constant
+      -- pool, `[0, 0]`)
+      (L.as ++ L.bs).all (fun a => match θ a.1 with
+        | some t => t == .lit 0 || rng.any (fun r => r.1 == accTOf a t && r.2 == ⟨0, 0⟩)
+        | none => false) &&
       L.arrs.all fun q =>
         eqUnder dec 4 P (substUsing θ μ q.2.2.1) q.1 && eqUnder dec 4 P (substUsing θ μ q.2.2.2) q.1
   | none => false
@@ -563,7 +570,7 @@ def approxCut (dec : Path → Tm → Option Bool) (S : AFull) (C : Cut) (cr : Li
     (σL σR : Side) (P : Path) : Bool :=
   match S.loop with
   | some L =>
-    (initOk dec L (pin C cr σL σR) (C.memories σL σR) (C.base σL σR) P &&
+    (initOk dec S.rng L (pin C cr σL σR) (C.memories σL σR) (C.base σL σR) P &&
         memInitOk dec S L C (pin C cr σL σR) (C.memories σL σR) P) ||
       stepOk dec S L C (pin C cr σL σR) (C.memories σL σR) (C.base σL σR) P ||
       -- with a remainder, a segment of one element (the scalar loop's)
@@ -815,6 +822,16 @@ theorem mapStatic_ne {S : AFull} {L : ALoop} {C : Cut} (h : mapStatic S L C = tr
 
 theorem leafV_var (ρ : Env) (dbl : Bool) (v : Nat) : leafV ρ dbl (.var v) = (valW dbl (ρ.w v)).getD 0 := rfl
 
+theorem accTOf_W {ρ ρ' : Env} (q : Nat × Nat) (t : Tm) (h : ρ'.w q.1 = t.W ρ) :
+    (accTOf q t).W ρ = (accT q).W ρ' := by
+  unfold accTOf accT
+  split
+  · exact h.symm
+  · apply BitVec.eq_of_getLsbD_eq
+    intro b hb
+    rw [Lanes.half_bit _ _ _ _ hb, Lanes.half_bit _ _ _ _ hb,
+      show (Tm.var q.1).W ρ' = ρ'.w q.1 from rfl, h]
+
 /-- An accumulator's leaf reads only its variable. -/
 theorem accT_dep {ρ ρ' : Env} (q : Nat × Nat) (h : ρ'.w q.1 = ρ.w q.1) :
     (accT q).W ρ' = (accT q).W ρ := by
@@ -910,6 +927,19 @@ theorem newT_spec {θ : Nat → Option Tm} {ρ ρ' : Env} {dbl : Bool} (hu : UfS
           · cases h
       · exact wordLane_spec hu.2.1 (hθ _ _ (by assumption)) h0 h
       · cases h
+
+theorem sumV_zero' (env : Env) (dbl : Bool) (l : List (Nat × Nat))
+    (h : ∀ a ∈ l, valW dbl ((accT a).W env) = some 0) : sumV env dbl (l.map accT) = 0 := by
+  induction l with
+  | nil => rfl
+  | cons a l ih =>
+    have ih' := ih (fun b hb => h b (List.mem_cons_of_mem _ hb))
+    simp only [List.map_cons, sumV, List.foldr] at ih' ⊢
+    rw [ih']
+    show (valW dbl ((accT a).W env)).getD 0 + 0 = 0
+    rw [h a List.mem_cons_self]
+    show (0 : Rat) + 0 = 0
+    grind
 
 theorem sumV_zero (env : Env) (dbl : Bool) (l : List (Nat × Nat)) (h : ∀ a ∈ l, env.w a.1 = 0) :
     sumV env dbl (l.map accT) = 0 := by
@@ -1699,7 +1729,7 @@ theorem loop_preserve {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
     (hθ : ∀ i t, pin C cr σL σR i = some t → isWT t = true)
     (hμ : ∀ j t, C.memories σL σR j = some t → t.isM = true)
     (hF : ∀ f ∈ C.facts, f.B (ρ.cutUsing (pin C cr σL σR) (C.memories σL σR)) = true)
-    (h : ((initOk dec L (pin C cr σL σR) (C.memories σL σR) (C.base σL σR) P &&
+    (h : ((initOk dec S.rng L (pin C cr σL σR) (C.memories σL σR) (C.base σL σR) P &&
         memInitOk dec S L C (pin C cr σL σR) (C.memories σL σR) P) ||
       stepOk dec S L C (pin C cr σL σR) (C.memories σL σR) (C.base σL σR) P) = true) :
     LInv S L C (ρ.cutUsing (pin C cr σL σR) (C.memories σL σR)) ∧
@@ -1737,7 +1767,23 @@ theorem loop_preserve {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
       obtain ⟨⟨⟨hcn, hb0⟩, hz⟩, hptr⟩ := hi
       have wc : ρ'.w L.c = L.n.W ρ0 := by rw [hwv _ _ htc, eqs _ _ hcn, hnE]
       have m0 : ρ'.m C.mem = ρ0.m 0 := by rw [hmv _ _ hμC, hb0]; exact hm0
-      have z : ∀ a ∈ L.as ++ L.bs, ρ'.w a.1 = 0 := fun a ha => by rw [hwv _ _ (hz a ha)]; rfl
+      have z : ∀ a ∈ L.as ++ L.bs, valW S.dbl ((accT a).W ρ') = some 0 := fun a ha => by
+        have hza := hz a ha
+        split at hza
+        · rename_i t ht
+          rcases Bool.or_eq_true _ _ ▸ hza with h1 | h1
+          · simp only [beq_iff_eq] at h1
+            subst h1
+            rw [accT_zero a (by rw [hwv _ _ ht]; rfl)]; exact valW_zero _
+          · obtain ⟨r, hr, hr'⟩ := List.any_eq_true.1 h1
+            simp only [Bool.and_eq_true, beq_iff_eq] at hr'
+            obtain ⟨v, hv, hm⟩ := h0 r hr
+            rw [hr'.1, accTOf_W a t (hwv _ _ ht)] at hv
+            rw [hr'.2] at hm
+            obtain ⟨hm1, hm2⟩ := hm
+            have : v = 0 := Rat.le_antisymm hm2 hm1
+            rw [hv, this]
+        · cases hza
       have hdone : L.done ρ' = 0 := by unfold ALoop.done; rw [wc, hnE']; simp
       have z0 : ∀ x : Word, x + BitVec.ofNat 64 (S.w * L.done ρ') = x := fun x => by
         rw [hdone, Nat.mul_zero]; exact BitVec.add_zero x
@@ -1745,11 +1791,11 @@ theorem loop_preserve {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
           rw [wc, hnE']
           exact ⟨Nat.mod_le _ _, Nat.sub_mod_eq_zero_of_mod_eq (Nat.mod_mod _ _).symm⟩,
         by rw [hnE']; exact hpre.2.1 hr⟩,
-        fun a ha => ⟨0, by rw [accT_zero a (z a ha)]; exact valW_zero _,
+        fun a ha => ⟨0, z a ha,
           Rat.le_trans (by decide) (add_nn (add_nn L.M0_nonneg (L.ext_nonneg _ L.MX_nonneg))
             (nat_mul_nonneg _ hm)), fun _ _ => rfl⟩, ?_, ?_⟩, fun _ => ⟨by rw [wc, hnE']; exact Nat.le_refl _, ?_, ?_⟩⟩
-      · rw [sumV_zero _ _ _ (fun a ha => z a (List.mem_append_left _ ha)),
-          sumV_zero _ _ _ (fun a ha => z a (List.mem_append_right _ ha))]
+      · rw [sumV_zero' _ _ _ (fun a ha => z a (List.mem_append_left _ ha)),
+          sumV_zero' _ _ _ (fun a ha => z a (List.mem_append_right _ ha))]
         exact Rat.le_trans (show ((0:Rat) - 0).abs ≤ 0 by rw [Rat.sub_self]; decide) (add_nn (add_nn L.D0_nonneg (L.ext_nonneg _ L.DX_nonneg)) (nat_mul_nonneg _ hd))
       · intro q hq i hi'
         rw [wc] at hi'

@@ -50,6 +50,64 @@ pub struct ApproxArgs {
     pub ctr_r: Option<u8>,
     /// The right's remainder loop entered also from before its vector loop (`second_entry`).
     pub two_entry: bool,
+    /// Read-only words of the images (`.rodata*`) whose lanes are `±0` (an accumulator
+    /// initialised from a constant pool): their addresses, given the input range `[0, 0]`
+    /// (`rodata_zeros`; read by this tool from the linked images, listed in `assumptions`).
+    pub rom_zero: Vec<u64>,
+}
+
+/// The 8-byte words of the images' read-only data whose lanes (binary32 with `fp32`, else the
+/// word) are `+0` or `-0`, at an address where both images agree (a word the images disagree on
+/// is left out: assuming both would make the precondition unsatisfiable).
+fn rodata_zeros(l: &Side, r: &Side, fp32: bool) -> Vec<u64> {
+    let words = |s: &Side| -> std::collections::BTreeMap<u64, u64> {
+        let mut m = std::collections::BTreeMap::new();
+        let Ok(bytes) = std::fs::read(&s.elf) else {
+            return m;
+        };
+        let Ok(e) = nocompiler_format::elf64::Elf::parse(&bytes) else {
+            return m;
+        };
+        for sec in &e.sections {
+            // SHT_PROGBITS, SHF_ALLOC, neither SHF_WRITE nor SHF_EXECINSTR; small pools only
+            if !sec.name.starts_with(".rodata")
+                || sec.kind != 1
+                || sec.flags & 7 != 2
+                || sec.size > 4096
+            {
+                continue;
+            }
+            let b = e.bytes(sec);
+            for (i, c) in b.chunks_exact(8).enumerate() {
+                let w = u64::from_le_bytes(c.try_into().unwrap());
+                if (sec.addr + 8 * i as u64) % 8 == 0 {
+                    m.insert(sec.addr + 8 * i as u64, w);
+                }
+            }
+        }
+        m
+    };
+    let (wl, wr) = (words(l), words(r));
+    let zero = |w: u64| {
+        if fp32 {
+            [w as u32, (w >> 32) as u32]
+                .iter()
+                .all(|&h| h & 0x7fff_ffff == 0)
+        } else {
+            w & 0x7fff_ffff_ffff_ffff == 0
+        }
+    };
+    let mut out: Vec<u64> = wl
+        .iter()
+        .chain(wr.iter())
+        .filter(|(a, w)| {
+            zero(**w) && wl.get(a).is_none_or(|x| x == *w) && wr.get(a).is_none_or(|x| x == *w)
+        })
+        .map(|(a, _)| *a)
+        .collect();
+    out.sort();
+    out.dedup();
+    out
 }
 
 /// The left file's floating-point contract for function `func`: `#~ fp FUNC OPTIONS` lines (read
@@ -175,6 +233,20 @@ pub fn fill(a: &mut ApproxArgs, l: &Side, r: &Side) -> Result<Map<String, Value>
         return Ok(inf);
     };
     iter_counter(a, r, &mut inf)?;
+    if a.aout.is_none() {
+        a.rom_zero = rodata_zeros(l, r, a.fp32);
+        if !a.rom_zero.is_empty() {
+            inf.insert(
+                "rodata_zeros".into(),
+                json!(
+                    a.rom_zero
+                        .iter()
+                        .map(|x| format!("{x:#x}"))
+                        .collect::<Vec<_>>()
+                ),
+            );
+        }
+    }
     let need_trip = !t.contains(':');
     let need_arrays = a.elem.is_some() && a.arrays.is_empty();
     let need_acc = a.aout.is_none() && a.acc.is_none() && a.lanes.is_none();
@@ -526,6 +598,20 @@ pub fn spec(a: &ApproxArgs) -> Result<String, String> {
             Ok(format!("({}, {})", input(t, a.fp32)?, range(b)?))
         })
         .collect::<Result<Vec<_>, String>>()?;
+    // the read-only `±0` words: each lane's term as the accumulator's (`accT`), in `[0, 0]`
+    let mut rng = rng;
+    for x in &a.rom_zero {
+        let w = format!("(Tm.ld .ld (.mvar 0) (Tm.lit {x:#x}))");
+        if a.fp32 {
+            for k in 0..2 {
+                rng.push(format!(
+                    "(NoCompiler.Rel.Approx.Lanes.half {w} {k}, ⟨0, 0⟩)"
+                ));
+            }
+        } else {
+            rng.push(format!("({w}, ⟨0, 0⟩)"));
+        }
+    }
     let prox = a
         .near
         .iter()
@@ -701,6 +787,9 @@ pub fn run(
             assumptions.push(format!("arrays read are {o} or disjoint from it"));
         }
     }
+    assumptions.extend(a.rom_zero.iter().map(|x| {
+        format!("read-only word [{x:#x}] holds the image's +-0 (from the linked .rodata)")
+    }));
     res.insert("assumptions".into(), json!(assumptions));
     let spec = match spec(a) {
         Ok(s) => s,

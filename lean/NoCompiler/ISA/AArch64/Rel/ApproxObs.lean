@@ -62,7 +62,10 @@ def approxCutWhy (dec : Path → Tm → Option Bool) (S : AFull) (C : Cut) (cr :
       | none => ["init: counter unbound"]
       | some tc =>
         tag "init: counter = n" (eqUnder dec 4 P tc L0.n) ++ tag "init: base memory" (base == .mvar 0) ++
-        ((L0.as ++ L0.bs).filter (fun a => θ a.1 != some (.lit 0))).map (fun a =>
+        ((L0.as ++ L0.bs).filter (fun a => θ a.1 != some (.lit 0) &&
+            !(match θ a.1 with
+              | some t => S.rng.any (fun r => r.1 == accTOf a t && r.2 == ⟨0, 0⟩)
+              | none => false))).map (fun a =>
           s!"init: accumulator {a} not 0: {(θ a.1).map tmLean}") ++
         (L0.arrs.filter fun q => !(eqUnder dec 4 P (substUsing θ μ q.2.2.1) q.1 &&
             eqUnder dec 4 P (substUsing θ μ q.2.2.2) q.1)).map (fun q =>

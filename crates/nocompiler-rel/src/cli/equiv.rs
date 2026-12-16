@@ -550,6 +550,7 @@ impl EquivArgs {
                 unroll: f.fp_unroll,
                 ctr_r: None,
                 two_entry: false,
+                rom_zero: Vec::new(),
             }),
         };
         let (mut report, code) = prove_functions(&o, f.target);

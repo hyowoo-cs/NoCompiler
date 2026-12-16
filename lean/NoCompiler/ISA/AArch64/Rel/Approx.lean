@@ -244,7 +244,7 @@ theorem checkWithF_sound {dec : Path → Tm → Option Bool} (hdec : DecSound de
       rw [norm_B, Tm.B, simpP_eval hdec' hpath,
         substUsing_eval' ρ (pin_isW hvarsC) (cutMemories_isM hMb hMR), ← Tm.B] at this
       exact this
-    have hcut3 : (((initOk (decLem X.lemmas dec) L (pin C cr a b) (C.memories a b) (C.base a b) path &&
+    have hcut3 : (((initOk (decLem X.lemmas dec) S.normed.rng L (pin C cr a b) (C.memories a b) (C.base a b) path &&
           memInitOk (decLem X.lemmas dec) S.normed L C (pin C cr a b) (C.memories a b) path) ||
         stepOk (decLem X.lemmas dec) S.normed L C (pin C cr a b) (C.memories a b) (C.base a b)
           path) ||

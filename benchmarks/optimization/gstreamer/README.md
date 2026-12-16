@@ -387,6 +387,16 @@ and widening instructions. The direct QEMU unpack test returned
 `0xa7ae0:0xa7b00` and `0xa7b6c:0xa7bb0`. The structure stores still need
 proof support. The 8-pixel estimate is 6.09 → 4.01 cycles and the 16-pixel estimate is 12.01 → 8.01.
 
+The deployed scalar tail has its own in-place proof over
+`0xa7b2c:0xa7b54`. It uses a post-indexed halfword load and preserves the
+original order of loads and stores. The loop executes six instructions per
+pixel instead of seven. Cortex-A78AE llvm-mca 23 estimates 2.53 cycles per
+pixel for both versions (2.2 resource bound). The direct QEMU test matched
+2,176 flag/origin/width cases, including widths that reach the scalar tail
+after SIMD processing (hash `4fb1ceb9`). QEMU profiling attributed
+233,760 → 226,400 guest instructions to the whole function (3.15% fewer).
+The proof has no input precondition.
+
 ## Packed 10-bit formats
 
 The scalar luma tails in I420_10LE and P010_10LE write a halfword with one
@@ -441,10 +451,12 @@ python3 scripts/patch.py libgstcodecparsers-1.0.so.0.2810.0 codecparsers.candida
   0x811c0 0x30 candidates/nal_get_ue_first.s 0x81200 0x2c candidates/nal_get_ue_next.s
 ```
 
-The combined video build returned `proved`, exit 0, for all 14 regions.
-Its SHA-256 is `c530ad84929d8e0696a2a2e2314c339569dbc382f042d3060bcb3a95e3401005`.
-It passed 67/67 video checks and the conversion survey under QEMU. The direct
-pack and unpack hashes above also matched on this combined build.
+The combined video build with the GRAY16_LE scalar tail returned `proved`,
+exit 0, for all 15 regions. Its SHA-256 is
+`0d5f6e071554d6258b601865dd4f4f036b5d430c46a302967f303286e0a56c07`.
+It passed 67/67 video checks and matched all 22 conversion survey hashes
+and six direct unpack hashes under QEMU. Its predecessor with 14 regions
+had SHA-256 `c530ad84929d8e0696a2a2e2314c339569dbc382f042d3060bcb3a95e3401005`.
 
 The separate `unpack_RGB_unroll.s` candidate halves steady-state loop
 branches while keeping each original LD3/ST4 pair in order. The extracted

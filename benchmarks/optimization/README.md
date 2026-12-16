@@ -32,6 +32,7 @@ library rows).
 | Fast-CDR 2.2.8 | serialization | `deserialize_array(int16_t*)` ˡ | AArch64 | 0 % ᵃ | 3 | destination and cursor are disjoint | 0 | [region, in place](fastcdr/README.md) |
 | Fast-CDR 2.2.8 | serialization | `deserialize_array(int32_t*)` ˡ | AArch64 | 42.8 % ᵃ | 18 | source, destination and cursor are disjoint | 0 | [region, in place](fastcdr/README.md) |
 | GStreamer video 1.28.10 | multimedia | `unpack_I422_10LE` | AArch64 | 11.1 % ᵃ | 25 | none | 0 | [function, in place](gstreamer/README.md#additional-aarch64-kernels) |
+| GStreamer video 1.28.10 | multimedia | `unpack_GRAY16_LE` ˡ | AArch64 | 3.15 % ᵠ | 5 | none | 0 | [scalar tail, in place](gstreamer/README.md#additional-aarch64-kernels) |
 | GStreamer base 1.28.10 | multimedia | `gst_byte_reader_masked_scan_uint32` ˡ | AArch64 | 16.1 % ᵃ | 9 | window base equals the original load pointer | 0 | [region, in place](gstreamer/README.md#additional-aarch64-kernels) |
 | Nav2 costmap_2d (Jazzy) | robotics | `InflationLayer::updateCosts` ˡ | AArch64 | 33.3 % ᵃ | 1 | none | 0 | [region, in place](nav2/README.md#costmap-downsampling-and-inflation) |
 | Nav2 SMAC planner (Jazzy) | robotics | `CostmapDownsampler::setCostOfCell` ˡ | AArch64 | 50.0 % ᵃ | 3 per path | 8-bit accumulator | 0 | [two regions, in place](nav2/README.md#costmap-downsampling-and-inflation) |
@@ -74,7 +75,7 @@ How to read it:
 Not proved yet (candidates and the reason, in each README): OctoMap `isNodeCollapsible`,
 `getMaxChildLogOdds`, `computeRayKeys`; AprilTag's `uminv`/`umaxv` variant;
 Nav2 [`updateWithMax` NEON and direct `numBits` rewrite](nav2/README.md);
-GStreamer [`pack_RGB`, `pack_BGR`, `unpack_RGB`, `unpack_BGR`, `unpack_GRAY16_LE` and `nal_reader_get_ue`](gstreamer/README.md);
+GStreamer [`pack_RGB`, `pack_BGR`, `unpack_RGB`, `unpack_BGR`, the `unpack_GRAY16_LE` SIMD loops and `nal_reader_get_ue`](gstreamer/README.md);
 CMSIS-NN `arm_depthwise_conv_3x3_s8` and `arm_nn_mat_mult_nt_t_s8` on AArch64; TFLM `kf_work`, `MaxAbs16`;
 person detection `ConvPerChannel`; OpenCV `vlineSmooth3N121_u8`, `PyrDownVecV_u8`, `cornerScore16`.
 

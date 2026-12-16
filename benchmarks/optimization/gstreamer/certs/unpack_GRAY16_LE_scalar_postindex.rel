@@ -1,0 +1,20 @@
+zone 0
+exit 0xa7b54
+outs x0
+
+cut L 0xa7b38 R 0xa7b34
+  vars input output remaining alphauv
+  L x9 = input + 1
+  R x9 = input
+  L x10 = output
+  R x10 = output
+  L x8 = remaining
+  R x8 = remaining
+  L x12 = alphauv
+  R x12 = alphauv
+  L x11 = 65535
+  R x11 = 65535
+  L x0 = x0
+  R x0 = x0
+  L free x13
+  R free x13

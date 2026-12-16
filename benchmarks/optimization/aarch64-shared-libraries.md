@@ -59,6 +59,7 @@ All four regions are in `libfastcdr.so.2.2.8`.
 | same | `0xaf3ac:0xaf3bc` | `unpack_P010_10LE` | Part, odd-pixel tail |
 | same | `0xa6560:0xa6570` | `unpack_v210` | Part, alpha/luma stores inside the pixel-group unpack loop |
 | same | `0xa6884:0xa6890` | `pack_v210` | Part, packed output stores in the pixel-group pack loop |
+| same | `0xa7b2c:0xa7b54` | `unpack_GRAY16_LE` | Part, scalar tail setup and pixel loop through the return instruction entry |
 
 The Nav2 NEON merge candidate and the pending candidates listed in the library
 READMEs are outside this proof coverage.

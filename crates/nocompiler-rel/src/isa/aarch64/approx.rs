@@ -771,7 +771,7 @@ pub fn run(
         }
     };
     let header = format!(
-        "import NoCompiler.ISA.AArch64.Rel.ApproxLoopInfer\nimport NoCompiler.ISA.AArch64.Rel.ApproxSig\n{}",
+        "import NoCompiler.ISA.AArch64.Rel.ApproxLoopInfer\nimport NoCompiler.ISA.AArch64.Rel.ApproxSig\nimport NoCompiler.ISA.AArch64.Rel.ApproxObs\n{}",
         super::header(l, r)
     );
     // whether the signatures give the total theorem (stage 1 reports it)
@@ -823,6 +823,9 @@ def run1 (two final : Bool) : IO Bool := do
       IO.println s!\"REL verdict {{v}}\"
 {bound_h}{typed_h}      IO.println s!\"REL hint {{ISA.AArch64.Rel.Approx.AHint.toLean H}}\"
       IO.println s!\"REL cert {{X.toLean}}\"
+    -- rejected: the first failing check (`explainA`: `REL stats`, `REL fail`)
+    if !v && final then
+      ISA.AArch64.Rel.Approx.explainA codeL DL eL codeR DR eR X spec (some H)
     pure v
   | .error e =>
     if final then
@@ -877,6 +880,19 @@ def run1 (two final : Bool) : IO Bool := do
     }
     if let Some(w) = crate::equivalence::rel_line(&lr.out, "why") {
         res.insert("why".into(), json!(w.trim()));
+    }
+    // a rejected certificate's first failing check (`explainA`), as the exact checker reports it
+    if !ok {
+        let mut why = Vec::new();
+        crate::equivalence::observe::stage1(
+            &lr.out,
+            res,
+            &mut why,
+            nocompiler_typed::target::Target::Aarch64,
+        );
+        if let Some(w) = why.first() {
+            res.entry("why").or_insert_with(|| json!(w));
+        }
     }
     res.insert(
         "verdict".into(),

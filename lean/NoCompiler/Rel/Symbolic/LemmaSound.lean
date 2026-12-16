@@ -164,6 +164,15 @@ theorem maskVec_W (n M : Word) (k : Nat) (hk : k = 1 ∨ k = 2) (hM : M.toNat = 
     Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt]
   exact Nat.lt_of_le_of_lt Nat.and_le_left (by omega)
 
+/-- `mask32Eq`'s equation on words. -/
+theorem mask32Eq_W (n m : Word) (h1 : n.toNat < 2 ^ 32) :
+    n &&& BitVec.ofNat 64 (m.toNat % 2 ^ 32) = n &&& m := by
+  apply BitVec.eq_of_toNat_eq
+  have hm : (BitVec.ofNat 64 (m.toNat % 2 ^ 32)).toNat = m.toNat % 2 ^ 32 := by
+    rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by have := Nat.mod_lt m.toNat (Nat.two_pow_pos 32); omega)
+  rw [BitVec.toNat_and, BitVec.toNat_and, hm, ← Nat.and_two_pow_sub_one_eq_mod,
+    Nat.and_comm m.toNat, ← Nat.and_assoc, Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt h1]
+
 set_option maxHeartbeats 400000 in
 /-- **Each lemma.** When the premises hold, so do the conclusions. -/
 theorem inst_sound {l : NLemma} {args : List Tm} {ps cs : List Tm} (h : l.inst args = some (ps, cs))
@@ -514,6 +523,16 @@ theorem inst_sound {l : NLemma} {args : List Tm} {ps cs : List Tm} (h : l.inst a
       show _ = (n.W ρ &&& BitVec.ofNat 64 (2 ^ 64 - (2 ^ 33 - M.toNat)))
       rw [e]
       exact maskVec_W (n.W ρ) M k hk hM' h0 h1
+    · cases h
+  | .mask32Eq, [n, .lit m], h =>
+    simp only [inst] at h
+    split at h
+    · cases h
+      simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq,
+        eqT_B, ltT_B, beq_iff_eq, decide_eq_true_eq] at hp ⊢
+      have h1 : (n.W ρ).toNat < 2 ^ 32 := by
+        have := hp; rw [lit, BitVec.toNat_ofNat] at this; simpa using this
+      exact mask32Eq_W (n.W ρ) m h1
     · cases h
   | .ltRightEq, [a, b, c], h =>
     cases h

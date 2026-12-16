@@ -174,10 +174,12 @@ def progress (line : String) : IO Unit := do
   h.putStrLn line
   h.flush
 
-/-- `checkSegR`, timed. -/
+/-- `checkSegR`, timed (`pairF`: another pair check with its reason, e.g. the approximate
+    checker's; default `checkPairR`). -/
 def segStat (S : Stats) (name : String) (keep : List Reg) (X : Cert) (cL : Img) (DL : DomT)
     (cR : Img) (DR : DomT) (stL stR : Bool) (cr : List (Nat × Tm)) (σL σR : Side) (P : Path)
-    (entry : Bool) : IO (SegStat × Option Fail) := do
+    (entry : Bool) (pairF : Option (List (Nat × Tm) → Side → Side → Path → Option Fail) := none) :
+    IO (SegStat × Option Fail) := do
   progress s!"REL segstart {name}"
   let c0 ← S.calls.get
   let t0 ← IO.monoNanosNow
@@ -204,7 +206,9 @@ def segStat (S : Stats) (name : String) (keep : List Reg) (X : Cert) (cL : Img) 
         for oR in outsR do
           let t4 ← IO.monoNanosNow
           let r := callAt (fun (_ : Unit) =>
-            checkPairR I dec keep X cr (I.atCut oL.1) (I.atCut oR.1) oR.2) () t4
+            match pairF with
+            | some f => f cr (I.atCut oL.1) (I.atCut oR.1) oR.2
+            | none => checkPairR I dec keep X cr (I.atCut oL.1) (I.atCut oR.1) oR.2) () t4
           let t5 ← IO.monoNanosNow
           st := { st with pairs_ns := st.pairs_ns + (t5 - t4) }
           if let some f := r then
@@ -214,13 +218,14 @@ def segStat (S : Stats) (name : String) (keep : List Reg) (X : Cert) (cL : Img) 
 /-- The traversal of `checkWithChecks` (default checks) from the sides `left` and `right`, timed
     per segment, stopping at the first failure (as `checkWithR` does). -/
 def checkStatsFrom (S : Stats) (keep : List Reg) (cL : Img) (DL : DomT) (cR : Img) (DR : DomT)
-    (X : Cert) (left right : Side) (cutFacts : Cut → List Tm := fun _ => []) :
+    (X : Cert) (left right : Side) (cutFacts : Cut → List Tm := fun _ => [])
+    (pairF : Option (List (Nat × Tm) → Side → Side → Path → Option Fail) := none) :
     IO (List SegStat × Option Fail) := do
   if let some C := X.cuts.find? (fun C => !(C.wf && C.keepsEntryMemories X)) then
     return ([], some { seg := s!"cut {hexW C.pcL}", what := "ill-formed cut" })
   let mut out : List SegStat := []
   let (s, f) ← segStat I dec S "entry" keep X cL DL cR DR true true [] left right
-    (factsPath X.pre) true
+    (factsPath X.pre) true pairF
   out := out ++ [s]
   progress s!"REL segdone {s.json}"
   if f.isSome then return (out, f)
@@ -228,7 +233,7 @@ def checkStatsFrom (S : Stats) (keep : List Reg) (cL : Img) (DL : DomT) (cR : Im
     let (s, f) ← segStat I dec S s!"cut {hexW C.pcL}" keep X cL DL cR DR C.stepL C.stepR C.carry
       (cutSide false C.pcLo C.regsL C.slotsL C.mem C.xregsL)
       (cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory C.xregsR)
-      (factsPath (C.facts ++ cutFacts C)) false
+      (factsPath (C.facts ++ cutFacts C)) false pairF
     out := out ++ [s]
     progress s!"REL segdone {s.json}"
     if f.isSome then return (out, f)

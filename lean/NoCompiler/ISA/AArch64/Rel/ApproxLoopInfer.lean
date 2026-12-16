@@ -262,7 +262,9 @@ def approxLoop (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (S : ASp
     (sp.arrs.zip ptrs).map (fun (q, pp) => .br .beq pp.1 (.rop .add q.1 done)) ++
     (match S.aout, po with
      | some A, some (pl, _) => [.br .beq pl (.rop .add A done)]
-     | _, _ => [])
+     | _, _ => []) ++
+    -- the count is not 0 (the loop is entered), a premise of `maskVec` at the remainder's cut
+    (if unrel && rem then [.bnot (.br .beq sp.n (.lit 0))] else [])
   let C' : Cut := if isMap then mapCut C (par ++ cle ++ ufs ++ pfs)
     else { C with
       vars := C.vars ++ as ++ bs, xregsL := xl ++ keep, xregsR := xr ++ keep,
@@ -274,7 +276,8 @@ def approxLoop (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (S : ASp
   let remLems : List Hint := if rem then
       [{ lem := .maskRem, args := [sp.n, .lit (BitVec.ofNat 64 (2 ^ 64 - u))] },
        { lem := .maskLow, args := [sp.n, .lit (BitVec.ofNat 64 (2 ^ 64 - u))] },
-       { lem := .maskVec, args := [sp.n, .lit (BitVec.ofNat 64 (2 ^ 33 - u))] }] else []
+       { lem := .maskVec, args := [sp.n, .lit (BitVec.ofNat 64 (2 ^ 33 - u))] },
+       { lem := .mask32Eq, args := [sp.n, .lit (BitVec.ofNat 64 (2 ^ 64 - u))] }] else []
   -- with a remainder the vector loop's element counter is `c - r`
   let rT : Tm := .rop .sub sp.n (.rop .and sp.n (.lit (BitVec.ofNat 64 (2 ^ 64 - u))))
   -- each right register of `Cx` bound to a variable of its own (an element counter, a pointer

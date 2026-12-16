@@ -5,7 +5,7 @@ import NoCompiler.Rel.Symbolic.Agree
 `decBytes dec`: `dec`, and when it does not decide a condition `c` whose loads are at most two
 one-byte loads (`lbu`), every value `0 … 255` of each: the literals of the path, their load
 addresses first rewritten to the loads' addresses where `dec` proves them equal (`canon`), and `c`
-assumed true or false, that are closed once the loads are replaced by the values (`substAll`, `closed`)
+assumed true or false, that are closed once the loads are replaced by the values (`subst`, `closed`)
 contradict each other for every choice. Byte arithmetic (vector lanes: `umax`, masks and
 selects, wrapping `+1`/`−1`) is then decided as the machine computes it, where the linear search
 does not apply. -/
@@ -58,20 +58,6 @@ theorem subst_eval {x v : Tm} {ρ : Env} (h : x.eval ρ = v.eval ρ) :
     · subst x; exact h.symm
     · rfl
 
-/-- The replacements in order. -/
-def substAll : List (Tm × Tm) → Tm → Tm
-  | [], t => t
-  | p :: σ, t => substAll σ (subst p.1 p.2 t)
-
-theorem substAll_eval {ρ : Env} :
-    ∀ {σ : List (Tm × Tm)}, (∀ p ∈ σ, p.1.eval ρ = p.2.eval ρ) →
-      ∀ t, (substAll σ t).eval ρ = t.eval ρ
-  | [], _, _ => rfl
-  | p :: σ, h, t => by
-    simp only [substAll]
-    rw [substAll_eval (fun q hq => h q (List.mem_cons_of_mem _ hq)),
-      subst_eval (h p List.mem_cons_self)]
-
 /-- No variables, loads or uninterpreted functions: the value does not depend on the valuation. -/
 def closed : Tm → Bool
   | .lit _ | .blit _ => true
@@ -122,21 +108,17 @@ theorem mem_byteLds : ∀ {t x : Tm}, x ∈ byteLds t → ∃ m a, x = .ld .lbu 
   | .ld .lb _ _, _, h | .ld .lh _ _, _, h | .ld .lhu _ _, _, h | .ld .lw _ _, _, h
   | .ld .lwu _ _, _, h | .ld .ld _ _, _, h => by simp [byteLds] at h
 
-/-- Every choice of a byte value for each term. -/
-def choices : List Tm → List (List (Tm × Tm))
-  | [] => [[]]
-  | x :: xs => (List.range 256).flatMap fun n =>
-      (choices xs).map ((x, .lit (BitVec.ofNat 64 n)) :: ·)
-
 /-- A valuation where nothing matters (closed terms). -/
 def env0 : Env := ⟨fun _ => 0, fun _ _ => 0, fun _ _ => 0, fun _ _ _ _ => 0⟩
 
-/-- The closed literals of `L` once the bytes are chosen, false for every choice. -/
+/-- Substitute one byte at a time, pruning a prefix as soon as a literal is false. -/
 def refutes (xs : List Tm) (L : List (Tm × Bool)) : Bool :=
-  -- the literals that become closed (whatever the values)
-  let L1 := L.filter fun q => closed (substAll (xs.map (·, .lit 0)) q.1)
-  (choices xs).all fun σ =>
-    L1.any fun q => closed (substAll σ q.1) && (substAll σ q.1).B env0 != q.2
+  let (ground, openL) := L.partition fun q => closed q.1
+  ground.any (fun q => q.1.B env0 != q.2) ||
+    match xs with
+    | [] => false
+    | x :: rest => (List.range 256).all fun n =>
+        refutes rest (openL.map fun q => (subst x (.lit (BitVec.ofNat 64 n)) q.1, q.2))
 
 theorem byte_val {m a : Tm} (ρ : Env) :
     (Tm.ld .lbu m a).eval ρ = (Tm.lit (BitVec.ofNat 64 ((Tm.ld .lbu m a).W ρ).toNat)).eval ρ ∧
@@ -148,33 +130,34 @@ theorem byte_val {m a : Tm} (ρ : Env) :
   · simp only [Tm.eval, BitVec.ofNat_toNat, BitVec.setWidth_eq]; rfl
   · rw [hw, BitVec.toNat_ofNat]; omega
 
-theorem choices_mem (ρ : Env) :
-    ∀ {xs : List Tm}, (∀ x ∈ xs, ∃ m a, x = .ld .lbu m a) →
-      xs.map (fun x => (x, Tm.lit (BitVec.ofNat 64 (x.W ρ).toNat))) ∈ choices xs
-  | [], _ => by simp [choices]
-  | x :: xs, h => by
-    obtain ⟨m, a, rfl⟩ := h x List.mem_cons_self
-    simp only [choices, List.map_cons, List.mem_flatMap, List.mem_range, List.mem_map]
-    exact ⟨_, (byte_val ρ).2, _, choices_mem ρ (fun y hy => h y (List.mem_cons_of_mem _ hy)), rfl⟩
-
 theorem refutes_sound {xs : List Tm} (hx : ∀ x ∈ xs, ∃ m a, x = .ld .lbu m a)
     {L : List (Tm × Bool)} (h : refutes xs L = true) (ρ : Env) (hL : ∀ q ∈ L, q.1.B ρ = q.2) :
     False := by
-  have hσ := List.all_eq_true.1 h _ (choices_mem ρ hx)
-  obtain ⟨q, hq, hc⟩ := List.any_eq_true.1 hσ
-  have hqL : q ∈ L := (List.mem_filter.1 hq).1
-  simp only [Bool.and_eq_true, bne_iff_ne, ne_eq] at hc
-  apply hc.2
-  have hev : ∀ p ∈ xs.map (fun x => (x, Tm.lit (BitVec.ofNat 64 (x.W ρ).toNat))),
-      p.1.eval ρ = p.2.eval ρ := by
-    intro p hp
-    obtain ⟨x, hxm, rfl⟩ := List.mem_map.1 hp
-    obtain ⟨m, a, rfl⟩ := hx x hxm
-    exact (byte_val ρ).1
-  have e1 := substAll_eval hev q.1
-  have e2 := closed_eval (ρ := env0) (ρ' := ρ) hc.1
-  show ((substAll _ q.1).eval env0).B = q.2
-  rw [e2, e1]; exact hL q hqL
+  induction xs generalizing L with
+  | nil =>
+    simp only [refutes.eq_def, Bool.or_false] at h
+    obtain ⟨q, hq, hc⟩ := List.any_eq_true.1 h
+    have hm := List.mem_filter.1 (by simpa [List.partition_eq_filter_filter] using hq :
+      q ∈ L.filter (fun q => closed q.1))
+    have he := closed_eval (ρ := env0) (ρ' := ρ) hm.2
+    exact (bne_iff_ne.mp hc) (congrArg V.B he |>.trans (hL q hm.1))
+  | cons x xs ih =>
+    unfold refutes at h
+    rcases Bool.or_eq_true_iff.mp h with hg | hr
+    · obtain ⟨q, hq, hc⟩ := List.any_eq_true.1 hg
+      have hm := List.mem_filter.1 (by simpa [List.partition_eq_filter_filter] using hq :
+        q ∈ L.filter (fun q => closed q.1))
+      have he := closed_eval (ρ := env0) (ρ' := ρ) hm.2
+      exact (bne_iff_ne.mp hc) (congrArg V.B he |>.trans (hL q hm.1))
+    · obtain ⟨m, a, rfl⟩ := hx x List.mem_cons_self
+      obtain ⟨he, hn⟩ := byte_val (m := m) (a := a) ρ
+      apply ih (fun y hy => hx y (List.mem_cons_of_mem _ hy))
+        (List.all_eq_true.1 hr _ (List.mem_range.2 hn))
+      intro q hq
+      obtain ⟨p, hp, rfl⟩ := List.mem_map.1 hq
+      have hm := List.mem_filter.1 (by simpa [List.partition_eq_filter_filter] using hp :
+        p ∈ L.filter (fun q => !closed q.1))
+      exact (congrArg V.B (subst_eval he p.1)).trans (hL p hm.1)
 
 /-- The addresses of loads. -/
 def addrs (xs : List Tm) : List Tm := xs.filterMap fun | .ld _ _ a => some a | _ => none

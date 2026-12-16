@@ -326,6 +326,7 @@ enum RelocationBinding {
     Plain,
     LocalBranch,
     TerminalCall,
+    TerminalData,
 }
 
 fn bind_object(
@@ -393,6 +394,18 @@ fn bind_object(
                 ),
             )
         }
+        RelocationBinding::TerminalData => (
+            "import NoCompiler.Deployment.Binding.AArch64DataPair",
+            format!(
+                "def dataL := (AArch64DataPair.resolve originalMember {index} sectionOffset {window_size}).getD ⟨0, 0, 0, 0, 0, 0⟩\n\
+                 def dataR := (AArch64DataPair.resolve patchedMember {index} sectionOffset {window_size}).getD ⟨0, 0, 0, 0, 0, 0⟩"
+            ),
+            format!(
+                " ∧\n    AArch64DataPair.resolve originalMember {index} sectionOffset {window_size} = some dataL ∧\n    \
+                 AArch64DataPair.resolve patchedMember {index} sectionOffset {window_size} = some dataR ∧\n    \
+                 AArch64DataPair.preserves dataL dataR = true"
+            ),
+        ),
         RelocationBinding::Plain => ("", String::new(), String::new()),
     };
     format!(
@@ -861,6 +874,62 @@ end ObjectProof
     ))
 }
 
+fn terminal_data_proof(
+    code_l: &[u8],
+    code_r: &[u8],
+    cert: Option<&Path>,
+) -> Result<String, String> {
+    let generated = canonical_certificate_proof(Isa::AArch64, code_l, code_r, cert)?;
+    let (prefix, _) = generated
+        .split_once("\ntheorem deployed_equiv")
+        .ok_or("missing terminal data prefix proof")?;
+    Ok(format!(
+        r#"{prefix}
+theorem dataSites : dataL = dataR := by native_decide
+theorem dataOffset : dataL.offset = sectionOffset + canonicalL.words.size * 4 := by native_decide
+theorem highOpcode : dataL.high &&& 0x9f00001f#32 = 0x90000000#32 ||| dataL.dest.setWidth 32 := by
+  native_decide
+theorem lowOpcode : dataL.low &&& 0xffc003ff#32 =
+    0x91000000#32 ||| dataL.dest.setWidth 32 ||| (dataL.dest.setWidth 32 <<< 5) := by native_decide
+
+def dataBytes (symbols : Nat → Nat → Word) (pages : BitVec 21) : CodeBytes :=
+  rvBytes dataL.offset ⟨0, AArch64DataPair.dataWords dataL.dest pages
+    ((dataL.target symbols).extractLsb' 0 12)⟩
+
+theorem deployed_equiv (p : Nat) (mL mR : Word → NoCompiler.Machine.Byte)
+    (symbols : Nat → Nat → Word) (pages : BitVec 21)
+    (loadedL : AArch64DataPair.Holds originalSection dataL p symbols mL)
+    (loadedR : AArch64DataPair.Holds patchedSection dataR p symbols mR)
+    (reaches : (dataL.target symbols >>> 12) -
+      (AArch64DataPair.dataAddress (placeBase p) canonicalL.words.size >>> 12) = pages.signExtend 64) :
+    FileMatches ∧ InMem bytesL p mL ∧ InMem bytesR p mR ∧
+    InMem (dataBytes symbols pages) p mL ∧ InMem (dataBytes symbols pages) p mR ∧
+    (∀ (s l r : Arm64.State), s.pc = placeBase p →
+      RelEntry domainL domainR (shiftPc (-(placeBase p)) s) →
+      Pre certificate (shiftPc (-(placeBase p)) s) →
+      Run (AArch64DataPair.dataImage (placeBase p) canonicalL.words dataL.dest pages (dataL.target symbols))
+        (AArch64DataPair.dataDomain (placeBase p) canonicalL.words.size) s l →
+      Run (AArch64DataPair.dataImage (placeBase p) canonicalR.words dataL.dest pages (dataL.target symbols))
+        (AArch64DataPair.dataDomain (placeBase p) canonicalL.words.size) s r →
+      (obsOf certificate).Eq s l r) := by
+  have pc : BitVec.ofNat 64 (p + dataL.offset) =
+      AArch64DataPair.dataAddress (placeBase p) canonicalL.words.size := by
+    rw [dataOffset, ← Nat.add_assoc, BitVec.ofNat_add]
+    rfl
+  rw [← dataSites] at loadedR
+  obtain ⟨inL, dataInL⟩ := AArch64DataPair.inMemThroughData boundL loadedL highOpcode lowOpcode (pc ▸ reaches)
+  obtain ⟨inR, dataInR⟩ := AArch64DataPair.inMemThroughData boundR loadedR highOpcode lowOpcode (pc ▸ reaches)
+  refine ⟨in_place, inL, inR, dataInL, dataInR, ?_⟩
+  intro s l r atEntry entry pre runL runR
+  exact AArch64DataPair.placedTerminal (by native_decide) (by native_decide) (by native_decide)
+    reaches atEntry (by native_decide) (by native_decide)
+    (fun u v => placed (placeBase p) wordsL wordsR canonical s u v atEntry entry pre) runL runR
+
+end ObjectProof
+"#
+    ))
+}
+
 const RVC_BLOCK_IMPORTS: &str = "import NoCompiler.Deployment.Binding.RV64MixedLeaf\n";
 
 fn rvc_block_proof(code_l: &[u8], code_r: &[u8]) -> String {
@@ -1013,7 +1082,13 @@ impl ObjectProof {
         let terminal = left
             .object
             .terminal_call(&left.function, self.offset, size)?;
-        let branches = if terminal.is_some() {
+        let data = if terminal.is_none() {
+            left.object
+                .terminal_aarch64_data(&left.function, self.offset, size)?
+        } else {
+            None
+        };
+        let branches = if terminal.is_some() || data.is_some() {
             Vec::new()
         } else {
             left.object
@@ -1040,7 +1115,7 @@ impl ObjectProof {
                 selector(&self.candidate).ok_or("a source candidate requires --patched")?;
             patched = read(candidate.file)?;
             let right = locate(&patched, &candidate)?;
-            if terminal.is_none() {
+            if terminal.is_none() && data.is_none() {
                 right
                     .object
                     .local_branches(&right.function, self.offset, size)?;
@@ -1081,6 +1156,17 @@ impl ObjectProof {
             let prefix = size - raw.len();
             terminal_call_proof(
                 isa,
+                &old_code[..prefix],
+                &new_code[..prefix],
+                self.cert.as_deref(),
+            )?
+        } else if let Some(raw) = data {
+            if !new_code.ends_with(raw) {
+                return Err("patch changes the terminal data relocation fields".into());
+            }
+            canonical = true;
+            let prefix = size - raw.len();
+            terminal_data_proof(
                 &old_code[..prefix],
                 &new_code[..prefix],
                 self.cert.as_deref(),
@@ -1151,6 +1237,8 @@ impl ObjectProof {
                 left.function.offset + self.offset as u64,
                 if terminal.is_some() {
                     RelocationBinding::TerminalCall
+                } else if data.is_some() {
+                    RelocationBinding::TerminalData
                 } else if local {
                     RelocationBinding::LocalBranch
                 } else {
@@ -1203,6 +1291,7 @@ impl ObjectProof {
                 "member": left.member, "function": selected.function, "offset": self.offset, "size": size,
                 "resolved_local_relocations": branches.len(),
                 "terminal_call_relocation": terminal.is_some(),
+                "terminal_data_relocation": data.is_some(),
                 "covers_whole_function": self.offset == 0 && size == left.function.bytes.len(),
                 "theorem": "ObjectProof.deployed_equiv", "axioms": axioms,
                 "sha256": format!("{:x}", Sha256::digest(&patched)),

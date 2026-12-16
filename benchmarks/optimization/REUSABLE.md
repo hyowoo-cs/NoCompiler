@@ -142,6 +142,13 @@ linker-selected address outside the region and checks the ABI return address. Ca
 this proof. The CLI reports `terminal_call_relocation: true`. Unsupported
 overlapping relocations and RISC-V relaxation are rejected.
 
+AArch64 can also prove a straight-line prefix followed by an
+`ADRP` / unshifted `ADD` pair using `R_AARCH64_ADR_PREL_PG_HI21` and
+`R_AARCH64_ADD_ABS_LO12_NC`. The two fields must use the same symbol, RELA
+addend and general-purpose destination register. The proof covers address
+materialization for every encodable placement. The CLI reports
+`terminal_data_relocation: true`.
+
 RV64C straight-line integer blocks and blocks with direct jumps along a single
 static path use the existing mixed-width symbolic lowering. The checker compares register and memory effects and permits different
 instruction widths and counts within the same byte range. A mixed-width leaf can

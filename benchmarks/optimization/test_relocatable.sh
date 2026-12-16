@@ -430,3 +430,23 @@ sed 's/f7fffffe/f7ffffff/' "$out/thumb-terminal-call-right.s" > "$out/thumb-term
 reject 'changes the terminal call relocation field' "$tool" equiv prove "$out/thumb-terminal-call.o:sample" \
     "$out/thumb-terminal-call-bad.s" --in-place --patched "$out/thumb-terminal-call-bad.o"
 test ! -e "$out/thumb-terminal-call-bad.o"
+
+# The two page/low relocations resolve one address, including its RELA addend.
+asm_source aarch64-none-elf $'add x1, x1, #1\nadd x2, x2, #2\nadrp x8, external_data+4\nadd x8, x8, :lo12:external_data+4' \
+    > "$out/a64-terminal-data.s"
+printf '%s\n' $'add x2, x2, #2\nadd x1, x1, #1\n.inst 0x90000008\n.inst 0x91000108' \
+    > "$out/a64-terminal-data-right.s"
+assemble aarch64-none-elf "$out/a64-terminal-data"
+llvm-ar rcsD "$out/a64-terminal-data.a" "$out/a64-terminal-data.o"
+"$tool" equiv prove "$out/a64-terminal-data.a:sample" "$out/a64-terminal-data-right.s" \
+    --in-place --patched "$out/a64-terminal-data-patched.a" | tee "$out/a64-terminal-data.json"
+rg -q '"terminal_data_relocation":true' "$out/a64-terminal-data.json"
+"$tool" equiv prove "$out/a64-terminal-data.a:sample" "$out/a64-terminal-data-patched.a:sample" --in-place
+sed 's/91000108/91000508/' "$out/a64-terminal-data-right.s" > "$out/a64-terminal-data-bad.s"
+reject 'changes the terminal data relocation fields' "$tool" equiv prove "$out/a64-terminal-data.o:sample" \
+    "$out/a64-terminal-data-bad.s" --in-place --patched "$out/a64-terminal-data-bad.o"
+test ! -e "$out/a64-terminal-data-bad.o"
+sed 's/:lo12:external_data+4/:lo12:external_data+8/' "$out/a64-terminal-data.s" > "$out/a64-terminal-data-mismatch.s"
+assemble aarch64-none-elf "$out/a64-terminal-data-mismatch"
+reject 'overlaps relocation' "$tool" equiv prove "$out/a64-terminal-data-mismatch.o:sample" \
+    "$out/a64-terminal-data-mismatch.o:sample" --in-place

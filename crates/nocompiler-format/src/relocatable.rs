@@ -487,6 +487,55 @@ impl<'a> Object<'a> {
         Ok(Some(&self.data[site..site + width]))
     }
 
+    /// Check for a terminal ADRP/ADD pair that refers to a single address.
+    pub fn terminal_aarch64_data(
+        &self,
+        f: &Function<'_>,
+        offset: usize,
+        length: usize,
+    ) -> Result<Option<&'a [u8]>, String> {
+        if self.isa != Isa::AArch64 || length <= 8 || length % 4 != 0 {
+            return Ok(None);
+        }
+        let region = self.checked_window(f, offset, length)?;
+        let fields = self.window_relocations(f, &region)?;
+        if fields.len() != 2 || region.start % 4 != 0 {
+            return Ok(None);
+        }
+        let high = fields.iter().find(|(r, field)| {
+            matches!(r.kind, 275 | 276) && field.len() == 4 && field.end == region.end - 4
+        });
+        let low = fields
+            .iter()
+            .find(|(r, field)| r.kind == 277 && field.len() == 4 && field.end == region.end);
+        let (Some((high, field)), Some((low, _))) = (high, low) else {
+            return Ok(None);
+        };
+        if high.symbol_table != low.symbol_table
+            || high.symbol != low.symbol
+            || high.addend.is_none()
+            || high.addend != low.addend
+        {
+            return Ok(None);
+        }
+        let site = self.sections[f.section].file.start + field.start;
+        let adrp = u32_at(self.data, site)?;
+        let add = u32_at(self.data, site + 4)?;
+        let reg = adrp & 31;
+        if adrp & 0x9f000000 != 0x90000000
+            || add & 0xffc00000 != 0x91000000
+            || reg == 31
+            || add & 31 != reg
+            || (add >> 5) & 31 != reg
+        {
+            return Err(
+                "terminal data relocations require ADRP and an unshifted ADD to the same register"
+                    .into(),
+            );
+        }
+        Ok(Some(&self.data[site..site + 8]))
+    }
+
     fn local_symbol(&self, relocation: &Relocation, section: usize) -> Result<Option<u64>, String> {
         let (stride, info, shndx) = if self.wide { (24, 4, 6) } else { (16, 12, 14) };
         let Some(table) = self.sections.get(relocation.symbol_table).filter(|table| {

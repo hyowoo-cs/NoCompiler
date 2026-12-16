@@ -1,4 +1,5 @@
 import NoCompiler.Deployment.Binding.RV64Canonical
+import NoCompiler.Deployment.Binding.WordPair
 import NoCompiler.Deployment.Link.RV64CallPair
 
 /-! Bind a terminal, non-relaxable ELF64 RISC-V CALL or CALL_PLT relocation. -/
@@ -129,42 +130,19 @@ private theorem stepAdvances {base : Word} {ws : Array (BitVec 32)} {s t : State
     cases Option.some.inj atPc
     simp [linear, RV64Canonical.safe] at verdict
 
-def callAddress (base : Word) (count : Nat) : Word := base + BitVec.ofNat 64 (count * 4)
+abbrev callAddress := WordPair.address
 
-def callDomain (base : Word) (count : Nat) : Dom :=
-  [(base, count * 4), (callAddress base count, 1), (callAddress base count + 4, 1)]
+abbrev callDomain := WordPair.domain
 
 def callImage (base : Word) (ws : Array (BitVec 32)) (delta : BitVec 32) : Code :=
-  ⟨base, (ws.push (fixAuipc 0x97 delta)).push (fixJalr 0x000080e7 delta)⟩
-
-private theorem callOffset {base : Word} {count : Nat} (fit : count * 4 < 2^64) :
-    (callAddress base count - base).toNat = count * 4 := by
-  unfold callAddress
-  have h : base + BitVec.ofNat 64 (count * 4) - base = BitVec.ofNat 64 (count * 4) := by bv_omega
-  rw [h, BitVec.toNat_ofNat, Nat.mod_eq_of_lt fit]
-
-private theorem nextOffset {base : Word} {count : Nat} (fit : count * 4 + 4 < 2^64) :
-    (callAddress base count + 4 - base).toNat = count * 4 + 4 := by
-  have h : callAddress base count + 4 - base = BitVec.ofNat 64 (count * 4 + 4) := by
-    unfold callAddress
-    rw [BitVec.ofNat_add]
-    bv_omega
-  rw [h, BitVec.toNat_ofNat, Nat.mod_eq_of_lt fit]
+  WordPair.image base ws (fixAuipc 0x97 delta) (fixJalr 0x000080e7 delta)
 
 private theorem callDomainIn (base : Word) (ws : Array (BitVec 32)) (st : State) :
     Rel.inRun (callDomain base ws.size) st ↔
       Rel.inRun (RV64Canonical.dom base ws) st ∨
         ((st.pc = callAddress base ws.size ∨ st.pc = callAddress base ws.size + 4) ∧ st.exit = none) := by
-  have same (q : Word) : (st.pc - q).toNat < 1 ↔ st.pc = q := by
-    constructor
-    · intro h
-      have zero : (st.pc - q).toNat = 0 := by omega
-      have bits : st.pc - q = 0 := BitVec.eq_of_toNat_eq zero
-      bv_omega
-    · intro h
-      simp [h]
-  simp only [Rel.inRun, callDomain, RV64Canonical.dom, Machine.Dom.mem, List.any_cons,
-    List.any_nil, Bool.or_false, Bool.or_eq_true, decide_eq_true_eq, same]
+  simp only [Rel.inRun, WordPair.domain, RV64Canonical.dom, Machine.Dom.mem, List.any_cons,
+    List.any_nil, Bool.or_false, Bool.or_eq_true, decide_eq_true_eq, WordPair.point]
   exact ⟨fun ⟨loc, live⟩ => loc.elim (fun h => .inl ⟨h, live⟩) (fun h => .inr ⟨h, live⟩),
     fun h => h.elim (fun ⟨loc, live⟩ => ⟨.inl loc, live⟩) (fun ⟨loc, live⟩ => ⟨.inr loc, live⟩)⟩
 
@@ -173,30 +151,7 @@ private theorem prefixFetch {base pc : Word} {ws : Array (BitVec 32)} {delta : B
     (⟨base, ws⟩ : Code).fetch pc = (callImage base ws delta).fetch pc := by
   simp only [RV64Canonical.dom, Machine.Dom.mem, List.any_cons, List.any_nil, Bool.or_false,
     decide_eq_true_eq] at inside
-  unfold Code.fetch callImage
-  dsimp only
-  split
-  · rw [Array.getElem?_push, ite_eq_right (by simp only [Array.size_push]; omega),
-      Array.getElem?_push, ite_eq_right (by omega)]
-  · rfl
-
-private theorem firstFetch {base : Word} {ws : Array (BitVec 32)} {delta : BitVec 32}
-    (fit : ws.size * 4 < 2^64) :
-    (callImage base ws delta).fetch (callAddress base ws.size) = some (fixAuipc 0x97 delta) := by
-  simp [Code.fetch, callImage, callOffset fit, Array.getElem?_push]
-
-private theorem secondFetch {base : Word} {ws : Array (BitVec 32)} {delta : BitVec 32}
-    (fit : ws.size * 4 + 4 < 2^64) :
-    (callImage base ws delta).fetch (callAddress base ws.size + 4) =
-      some (fixJalr 0x000080e7 delta) := by
-  unfold Code.fetch callImage
-  dsimp only
-  rw [nextOffset fit]
-  have remainder : (ws.size * 4 + 4) % 4 = 0 := by omega
-  have index : (ws.size * 4 + 4) / 4 = ws.size + 1 := by omega
-  simp only [remainder, index, ite_true]
-  rw [show ws.size + 1 = (ws.push (fixAuipc 0x97 delta)).size by simp]
-  exact Array.getElem?_push_size
+  exact WordPair.prefixFetch inside
 
 /-- Transport a checked RV64 prefix through a terminal call pair. -/
 theorem placedTerminal {base target : Word} {left right : Array (BitVec 32)} {delta : BitVec 32}
@@ -216,7 +171,7 @@ theorem placedTerminal {base target : Word} {left right : Array (BitVec 32)} {de
     simp [RV64Canonical.dom, size]
   have outsideBody : ¬ (RV64Canonical.dom base left).mem (callAddress base left.size) := by
     simp only [RV64Canonical.dom, Machine.Dom.mem, List.any_cons, List.any_nil,
-      Bool.or_false, decide_eq_true_eq, callOffset narrow, Nat.lt_irrefl, not_false_eq_true]
+      Bool.or_false, decide_eq_true_eq, callAddress, WordPair.address, WordPair.offset base _ narrow, Nat.lt_irrefl, not_false_eq_true]
   have noMiddle (a b : State) (inBody : (RV64Canonical.dom base left).mem a.pc)
       (next : b.pc = a.pc + 4) : b.pc ≠ callAddress base left.size + 4 := by
     intro middle
@@ -227,15 +182,15 @@ theorem placedTerminal {base target : Word} {left right : Array (BitVec 32)} {de
     have zero : (callAddress base left.size + 4 - base).toNat = 0 := by
       rw [← h, entry]
       simp
-    rw [nextOffset fit] at zero
+    rw [WordPair.offsetNext base _ fit] at zero
     omega
   apply Link.RV64CallPair.equivThroughCall (callDomainIn base left) outsideBody outsideTarget
     (fun _ => prefixFetch) (fun _ hp => prefixFetch (sameDom ▸ hp))
     (fun a b hp step => noMiddle a b hp (stepAdvances linearL step))
     (fun a b hp step => noMiddle a b hp (stepAdvances linearR step))
-    (firstFetch narrow) (secondFetch fit)
-    (by rw [size]; exact firstFetch (size ▸ narrow))
-    (by rw [size]; exact secondFetch (size ▸ fit))
+    (WordPair.firstFetch narrow) (WordPair.secondFetch fit)
+    (by rw [size]; exact WordPair.firstFetch (size ▸ narrow))
+    (by rw [size]; exact WordPair.secondFetch (size ▸ fit))
     range reaches alignedTarget start _ runL runR
   intro u v leftRun rightRun
   exact checked u v leftRun (sameDom ▸ rightRun)

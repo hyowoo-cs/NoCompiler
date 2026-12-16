@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: prove_combined.sh ORIGINAL.elf PATCHED.elf [--row-offset] [additional equiv prove options]
+# Usage: prove_combined.sh ORIGINAL.elf PATCHED.elf [--row-offset] [--pool-depthwise] [additional equiv prove options]
 set -euo pipefail
 orig=$1
 candidate=$2
@@ -29,6 +29,19 @@ if [[ ${1:-} == --row-offset ]]; then
     patches+=("arm_nn_mat_mult_kernel_row_offset_s8_s16+0x220:88=$here/candidates/mat_mult_row_offset_loop.s")
     ranges+=",$row"
     extra_bindings=",$row=$cert/mat_mult_row_offset_loop.rel"
+fi
+if [[ ${1:-} == --pool-depthwise ]]; then
+    shift
+    avg_head=0x8000766:0x8000770
+    avg_tail=0x80007a4:0x80007aa
+    depthwise=0x8008b40:0x8008bc0
+    patches+=(
+        "arm_avgpool_s8+0x218:74=$here/candidates/avgpool_schedule.s"
+        "arm_depthwise_conv_s8_opt+0x498:128=$here/candidates/depthwise_opt_schedule.s"
+    )
+    ranges+=",$avg_head,$avg_tail,$depthwise"
+    extra_bindings+=",$avg_head=$cert/avgpool_schedule_head.rel,$avg_tail=$cert/avgpool_schedule_tail.rel"
+    extra_bindings+=",$depthwise=$cert/depthwise_opt_schedule.rel"
 fi
 python3 "$here/scripts/patch_inplace.py" "$orig" "$candidate" "${patches[@]}"
 

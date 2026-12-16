@@ -337,8 +337,19 @@ Patched SHA-256 values are
 `6ddc91ab12931fbfb26b640f60d4e931b9c2c3a88855f0ee6737738af776e054`
 for softmax and
 `8e802b9dd456372f6e54eadf2bc161a2212f278447144e9e5e69917daea4815a`
-for pooling and depthwise. Proofs for these images and the matrix kernels
-are pending.
+for pooling and depthwise. The two average-pool scheduling fragments and the
+depthwise MAC block were proved together at L2 in 16.01 seconds, exit 0.
+The regions compare matching entry states and use no hand-written Lean.
+The softmax proof is pending.
+
+```sh
+a=0x8000766:0x8000770
+b=0x80007a4:0x80007aa
+c=0x8008b40:0x8008bc0
+nocompiler equiv prove OUT_RT/cmsis-nn-m7.elf OUT_RT/pool-dw.elf --in-place \
+  --function "$a,$b,$c" \
+  --cert "$a=certs/avgpool_schedule_head.rel,$b=certs/avgpool_schedule_tail.rel,$c=certs/depthwise_opt_schedule.rel"
+```
 
 ### arm_nn_vec_mat_mult_t_s8 paired loops (proved)
 

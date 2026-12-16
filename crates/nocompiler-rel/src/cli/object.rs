@@ -21,6 +21,7 @@ pub enum ObjectCommand {
     /// Write an in-place object/archive patch after checking its relocation fields.
     Patch(Patch),
     /// Prove an object slice with the section placement left arbitrary.
+    #[command(hide = true)]
     Prove(ObjectProof),
 }
 
@@ -341,13 +342,25 @@ fn bind_object(
     section: (usize, u64, RelocationBinding),
 ) -> String {
     let (index, offset, binding) = section;
-    let (machine, semantics) = match isa {
-        Isa::Thumb => ("thumb", "ThumbLoadPair"),
-        Isa::Rv64 => ("rv64", "RV64Discard"),
-        Isa::AArch64 => ("aarch64", "AArch64Discard"),
+    let machine = match isa {
+        Isa::Thumb => "thumb",
+        Isa::Rv64 => "rv64",
+        Isa::AArch64 => "aarch64",
     };
-    let old_hex = hex(original);
-    let new_hex = hex(patched);
+    let byte_array = |data: &[u8]| {
+        if nocompiler_proof::axioms::kernel_only() {
+            let bytes = data
+                .iter()
+                .map(|byte| byte.to_string())
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("ByteArray.mk #[{bytes}]")
+        } else {
+            format!("hexBytes \"{}\"", hex(data))
+        }
+    };
+    let old_bytes = byte_array(original);
+    let new_bytes = byte_array(patched);
     let start = member.start;
     let stop = member.end;
     let window_start = window.start;
@@ -432,7 +445,7 @@ fn bind_object(
     };
     format!(
         r#"import NoCompiler.Deployment.Binding.ObjectCode
-import NoCompiler.Deployment.Binding.{semantics}
+import NoCompiler.Core.Equiv
 {imports}
 
 open NoCompiler
@@ -442,8 +455,8 @@ open NoCompiler.Deployment.Binding.Relocatable
 namespace ObjectProof
 set_option maxRecDepth 4096
 
-def originalFile : ByteArray := hexBytes "{old_hex}"
-def patchedFile : ByteArray := hexBytes "{new_hex}"
+def originalFile : ByteArray := {old_bytes}
+def patchedFile : ByteArray := {new_bytes}
 def originalMember : ByteArray := originalFile.extract {start} {stop}
 def patchedMember : ByteArray := patchedFile.extract {start} {stop}
 def originalSection : Section := (parse originalMember .{machine} {index}).getD ⟨#[], []⟩
@@ -457,124 +470,23 @@ def FileMatches : Prop :=
     parseAt originalMember .{machine} {index} = some ({file_section_start}, originalSection) ∧
     parseAt patchedMember .{machine} {index} = some ({file_section_start}, patchedSection){constraints}
 
-theorem in_place : FileMatches := by unfold FileMatches; native_decide
+private theorem parsedSection (file : ByteArray) (isa : Relocatable.Isa) (index offset : Nat)
+    (checked : (Relocatable.parseAt file isa index).map Prod.fst = some offset) :
+    Relocatable.parseAt file isa index = some (offset, (Relocatable.parse file isa index).getD ⟨#[], []⟩) := by
+  unfold Relocatable.parse
+  cases result : Relocatable.parseAt file isa index with
+  | none => simp [result] at checked
+  | some pair =>
+    obtain ⟨found, sec⟩ := pair
+    have offsetEq : found = offset := by simpa [result] using checked
+    simp [offsetEq]
 
-"#
-    )
-}
+theorem in_place : FileMatches := by
+  refine ⟨by native_decide, parsedSection _ _ _ _ (by native_decide), ?_⟩
+  first
+  | exact parsedSection _ _ _ _ (by native_decide)
+  | exact ⟨parsedSection _ _ _ _ (by native_decide), by native_decide⟩
 
-fn thumb_load_pair_proof() -> &'static str {
-    r#"
-open NoCompiler.ISA.Armv7EM
-open NoCompiler.ISA.Armv7EM.Rel
-
-theorem boundL (base : Addr32) :
-    check originalSection sectionOffset (thumbBytes sectionOffset (ThumbLoadPair.original base)).bytes = true := by
-  exact (show check originalSection sectionOffset (thumbBytes sectionOffset (ThumbLoadPair.original 0#32)).bytes = true by native_decide)
-
-theorem boundR (base : Addr32) :
-    check patchedSection sectionOffset (thumbBytes sectionOffset (ThumbLoadPair.patched base)).bytes = true := by
-  exact (show check patchedSection sectionOffset (thumbBytes sectionOffset (ThumbLoadPair.patched 0#32)).bytes = true by native_decide)
-
-theorem deployed_equiv (placement : Nat) (mL mR : Addr32 → NoCompiler.Machine.Byte)
-    (leftLoaded : Relocatable.Holds originalSection placement mL)
-    (rightLoaded : Relocatable.Holds patchedSection placement mR)
-    (s l r : NoCompiler.ISA.Armv7EM.State)
-    (even : (BitVec.ofNat 32 (placement + sectionOffset)).getLsbD 0 = false)
-    (pc : s.pc = BitVec.ofNat 32 (placement + sectionOffset))
-    (live : s.halted = false) (it : s.itState = 0#8)
-    (alignL : aligned32 (s.reg .r7 + 8#32) 4)
-    (alignR : aligned32 (s.reg .r7 + 8#32 + 4#32) 4)
-    (left : Run .withDsp (ThumbLoadPair.original (BitVec.ofNat 32 (placement + sectionOffset)))
-      (ThumbLoadPair.domain (BitVec.ofNat 32 (placement + sectionOffset))) s l)
-    (right : Run .withDsp (ThumbLoadPair.patched (BitVec.ofNat 32 (placement + sectionOffset)))
-      (ThumbLoadPair.domain (BitVec.ofNat 32 (placement + sectionOffset))) s r) :
-    FileMatches ∧
-    InMem (thumbBytes sectionOffset (ThumbLoadPair.original 0#32)) placement mL ∧
-    InMem (thumbBytes sectionOffset (ThumbLoadPair.patched 0#32)) placement mR ∧ l = r :=
-  ⟨in_place, Relocatable.inMem (boundL _) leftLoaded, Relocatable.inMem (boundR _) rightLoaded,
-    ThumbLoadPair.equivalent _ even s l r pc live it alignL alignR left right⟩
-
-end ObjectProof
-"#
-}
-
-/// Lift byte equality to execution-relation equality for all placements. This
-/// does not assume determinism of an ISA's external environment.
-fn discard_proof(isa: Isa, compressed: bool, old_code: &[u8], new_code: &[u8]) -> String {
-    let (code, byte_view, run, alignment, proof) = match isa {
-        Isa::AArch64 => (
-            format!(
-                "fun (candidate : Bool) => AArch64Discard.image base (if candidate then {} else {})",
-                words(new_code, 4),
-                words(old_code, 4)
-            ),
-            "rvBytes sectionOffset".to_owned(),
-            "NoCompiler.Core.Run (NoCompiler.ISA.AArch64.Step (code base SIDE) .top) (fun u => u.pc = base) s t",
-            "4",
-            "AArch64Discard.equivalentWords base decodeL decodeR acceptedL acceptedR s t",
-        ),
-        Isa::Rv64 => (
-            format!("RV64Discard.image base {compressed}"),
-            "rvcBytes sectionOffset".to_owned(),
-            "NoCompiler.Core.Run (NoCompiler.ISA.RV64.Mixed.Step (code base SIDE) .top) (fun u => u.integer.pc = base) s t",
-            "2",
-            if compressed {
-                "RV64Discard.equivalent base true alignedBase s t"
-            } else {
-                "RV64Discard.equivalent base false alignedBase s t"
-            },
-        ),
-        Isa::Thumb => unreachable!("Thumb discards are handled by the Thumb proof"),
-    };
-    let witnesses = if isa == Isa::AArch64 {
-        let definitions = [("L", old_code, false), ("R", new_code, true)];
-        definitions
-            .into_iter()
-            .map(|(side, bytes, candidate)| {
-                let raw = u32::from_le_bytes(bytes.try_into().expect("one instruction word"));
-                let reg = |n| {
-                    if n == 31 {
-                        ".xzr".to_owned()
-                    } else {
-                        format!("(.gpr {n})")
-                    }
-                };
-                let rn = reg((raw >> 5) & 31);
-                let rm = reg((raw >> 16) & 31);
-                format!(
-                    "\ndef instr{side} : Arm64.Instr := .logicalShift .W64 .ORR .xzr {rn} {rm} .LSL 0\n\
-                     theorem decode{side} : Arm64.decode ((code 0 {candidate}).words[0]!) = some instr{side} := by decide\n\
-                     theorem accepted{side} : AArch64Discard.Accepted instr{side} := ⟨_, _, rfl⟩\n"
-                )
-            })
-            .collect()
-    } else {
-        String::new()
-    };
-    let left = run.replace("SIDE", "false");
-    let right = run.replace("SIDE", "true");
-    let proof = proof.replace(" base ", " (BitVec.ofNat 64 (p + sectionOffset)) ");
-    format!(
-        r#"
-def code (base : Word) := {code}
-{witnesses}
-def bytesL : CodeBytes := {byte_view} (code 0 false)
-def bytesR : CodeBytes := {byte_view} (code 0 true)
-theorem checkedL : check originalSection sectionOffset bytesL.bytes = true := by native_decide
-theorem checkedR : check patchedSection sectionOffset bytesR.bytes = true := by native_decide
-
-theorem deployed_equiv (p : Nat) (mL mR : Word → Byte)
-    (linkedL : Holds originalSection p mL) (linkedR : Holds patchedSection p mR)
-    (alignedBase : aligned (BitVec.ofNat 64 (p + sectionOffset)) {alignment}) :
-    FileMatches ∧
-    InMem bytesL p mL ∧ InMem bytesR p mR ∧
-    (let base := BitVec.ofNat 64 (p + sectionOffset)
-     ∀ s t, ({left}) ↔ ({right})) :=
-  ⟨in_place, Relocatable.inMem checkedL linkedL, Relocatable.inMem checkedR linkedR,
-    fun s t => {proof}⟩
-
-end ObjectProof
 "#
     )
 }
@@ -861,12 +773,20 @@ fn terminal_call_proof(
             ),
         ),
     };
+    let register_count = if isa == Isa::Thumb { 15 } else { 32 };
     let (word_proof, terminal_args, prefix_args) = args;
     Ok(format!(
         r#"{prefix}
 theorem callSites : callL = callR := by native_decide
 theorem callOffset : callL.offset = sectionOffset + canonicalL.{unit}.size * {unit_bytes} := by native_decide
 {opcode}
+
+def CallObservations : Prop :=
+    (List.range {register_count}).all (fun n => certificate.outs.any (fun r => r.val == n)) = true ∧
+      certificate.zone = 0 ∧ certificate.entryZone = 0 ∧ certificate.entryMemR = 0
+theorem call_observations : CallObservations := by
+  unfold CallObservations
+  first | native_decide | fail "external call observations require all general registers and zero memory zones"
 
 theorem deployed_equiv (p : Nat) (mL mR : {addr} → NoCompiler.Machine.Byte)
     (symbols : Nat → Nat → {addr}) (delta : BitVec {displacement})
@@ -875,7 +795,7 @@ theorem deployed_equiv (p : Nat) (mL mR : {addr} → NoCompiler.Machine.Byte)
 {premise}    (reaches : {binding}.callAddress (placeBase p) canonicalL.{unit}.size{bias} + delta.signExtend {addr_width} =
       callL.target symbols)
     (outside : ¬ ({binding}.callDomain (placeBase p) canonicalL.{unit}.size).mem (callL.target symbols)) :
-    FileMatches ∧ InMem bytesL p mL ∧ InMem bytesR p mR ∧
+    FileMatches ∧ CallObservations ∧ InMem bytesL p mL ∧ InMem bytesR p mR ∧
     InMem ({bytes} callL.offset ⟨0, {field}⟩) p mL ∧
     InMem ({bytes} callL.offset ⟨0, {field}⟩) p mR ∧
     (∀ (s l r : {state}), s.pc = placeBase p →
@@ -893,7 +813,7 @@ theorem deployed_equiv (p : Nat) (mL mR : {addr} → NoCompiler.Machine.Byte)
   rw [← callSites] at loadedR
   obtain ⟨inL, callInL⟩ := {binding}.inMemThroughCall boundL loadedL {word_proof} (pc ▸ reaches)
   obtain ⟨inR, callInR⟩ := {binding}.inMemThroughCall boundR loadedR {word_proof} (pc ▸ reaches)
-  refine ⟨in_place, inL, inR, callInL, callInR, ?_⟩
+  refine ⟨in_place, call_observations, inL, inR, callInL, callInR, ?_⟩
   intro s l r atEntry entry pre runL runR
   exact {binding}.placedTerminal (by native_decide) (by native_decide) {terminal_args}
     (fun u v => placed {profile}(placeBase p) {prefix_args} s u v atEntry entry pre) runL runR
@@ -1121,14 +1041,6 @@ end ObjectProof
     )
 }
 
-fn aarch64_discarded_orr(code: &[u8]) -> bool {
-    let Ok(word) = <[u8; 4]>::try_from(code) else {
-        return false;
-    };
-    // ORR XZR, Xn, Xm, LSL #0. Only Rn and Rm may vary.
-    u32::from_le_bytes(word) & !((31 << 5) | (31 << 16)) == 0xaa00001f
-}
-
 fn unchanged_proof(isa: Isa, code: &[u8]) -> String {
     let (image, left_check, holds_type, running) = match isa {
         Isa::Thumb => (
@@ -1194,6 +1106,16 @@ impl ObjectProof {
         let size = self
             .size
             .unwrap_or_else(|| left.function.bytes.len().saturating_sub(self.offset));
+        if size == 0 {
+            return Err("object proof range must contain code".into());
+        }
+        if self
+            .offset
+            .checked_add(size)
+            .is_none_or(|end| end > left.function.bytes.len())
+        {
+            return Err("object proof range extends beyond the selected function".into());
+        }
         let terminal = left
             .object
             .terminal_call(&left.function, self.offset, size)?;
@@ -1306,21 +1228,6 @@ impl ObjectProof {
             }
             mixed_block = true;
             rvc_block_proof(old_code, new_code)
-        } else if isa == Isa::Thumb
-            && old_code == [0x57, 0xf8, 0x08, 0x0f, 0x79, 0x68]
-            && new_code == [0xf7, 0xe9, 0x02, 0x01, 0x00, 0xbf]
-        {
-            thumb_load_pair_proof().to_owned()
-        } else if (isa == Isa::AArch64
-            && aarch64_discarded_orr(old_code)
-            && aarch64_discarded_orr(new_code))
-            || (isa == Isa::Rv64
-                && old_code == [0x13, 0x00, 0x10, 0x00]
-                && new_code == [0x13, 0x00, 0x00, 0x00])
-        {
-            discard_proof(isa, false, old_code, new_code)
-        } else if isa == Isa::Rv64 && old_code == [0x05, 0x00] && new_code == [0x01, 0x00] {
-            discard_proof(isa, true, old_code, new_code)
         } else if old_code == new_code {
             unchanged_proof(isa, old_code)
         } else if canonical_supported {
@@ -1389,12 +1296,23 @@ impl ObjectProof {
             }
             semantic = semantic.replace("Relocatable.inMem", "LocalBranch.inMem");
         }
+        let statement = semantic
+            .split_once("\ntheorem deployed_equiv")
+            .and_then(|(_, after)| {
+                after
+                    .split_once(" :=")
+                    .map(|(statement, _)| statement.trim())
+            })
+            .ok_or("missing generated object theorem statement")?;
+        let decide = nocompiler_proof::axioms::decide_tactic();
+        module = module.replace("native_decide", decide);
+        let semantic_for_mode = semantic.replace("native_decide", decide);
         if let Some(file) = self.lemmas.as_deref() {
             use crate::checker::general::{goals_head_in, load_goals_from};
 
             let tmp = nocompiler_proof::lean_runtime::workspace("nocompiler-object-goals-", None)
                 .map_err(|e| e.to_string())?;
-            let goals = load_goals_from(file, false, tmp.path())?;
+            let goals = load_goals_from(file, nocompiler_proof::axioms::kernel_only(), tmp.path())?;
             if goals.is_empty() || goals.iter().any(|goal| !goal.proof.proved()) {
                 return Err(
                     "the object proof requires at least one proved goal in --lemmas".into(),
@@ -1404,7 +1322,7 @@ impl ObjectProof {
             module.push_str("\nopen NoCompiler.Rel\n");
             module = goals_head_in(&module, &goals, "ObjectProof")?;
         }
-        module.push_str(&semantic);
+        module.push_str(&semantic_for_mode);
         if let Some(dir) = &self.keep {
             fs::create_dir_all(dir).map_err(|e| e.to_string())?;
             write_new(&dir.join("ObjectProof.lean"), module.as_bytes())?;
@@ -1412,21 +1330,44 @@ impl ObjectProof {
         let lean_dir = self
             .lean_dir
             .unwrap_or_else(nocompiler_proof::lean_dir::default_lean_dir);
-        let axioms =
-            nocompiler_proof::axioms::run_lean(&lean_dir, &module, "ObjectProof.deployed_equiv")?;
+        let memory = crate::equivalence::env_or("REL_MEM", "4G");
+        let wall = crate::equivalence::env_or("REL_TIMEOUT", "3600")
+            .parse()
+            .unwrap_or(3600);
+        let deadline = (wall != 0).then_some(wall);
+        let limits = nocompiler_proof::lean_runtime::Limits {
+            wall_secs: deadline,
+            scope_secs: deadline,
+            memory: Some(&memory),
+            ..Default::default()
+        };
+        let axioms = nocompiler_proof::axioms::run_lean_with_limits(
+            &lean_dir,
+            &module,
+            "ObjectProof.deployed_equiv",
+            limits,
+        )?;
         if let Some(path) = &self.patched {
             write_new(path, &patched)?;
         }
         println!(
             "{}",
             json!({
-                "status": "proved", "scope": "relocatable-region", "isa": format!("{isa:?}"),
+                "status": if original == patched { "unchanged" } else if terminal.is_some() { "proved-boundary" } else { "proved" },
+                "scope": if terminal.is_some() { "relocatable-call-boundary" } else { "relocatable-region" },
+                "isa": format!("{isa:?}"),
                 "member": left.member, "function": selected.function, "offset": self.offset, "size": size,
                 "resolved_local_relocations": branches.len(),
                 "terminal_call_relocation": terminal.is_some(),
                 "terminal_data_relocation": data.is_some(),
+                "mode": if nocompiler_proof::axioms::kernel_only() { "kernel" } else { "native" },
+                "redistribution_verified": false,
+                "checker": if canonical { "relational-path" } else if mixed_block { "relational-mixed-block" }
+                    else { "reflexive" },
+                "total_function_equivalence": false,
+                "entry_and_live_out_verified": false,
                 "covers_whole_function": self.offset == 0 && size == left.function.bytes.len(),
-                "theorem": "ObjectProof.deployed_equiv", "axioms": axioms,
+                "theorem": "ObjectProof.deployed_equiv", "theorem_statement": statement, "axioms": axioms,
                 "sha256": format!("{:x}", Sha256::digest(&patched)),
             })
         );

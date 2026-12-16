@@ -49,6 +49,7 @@ case_files rv64 riscv64-unknown-elf 'addi zero, zero, 1' 'addi zero, zero, 0' -m
 case_files rvc riscv64-unknown-elf '.half 0x0005' 'c.nop' -march=rv64gc -mno-relax
 case_files a64 aarch64-none-elf 'orr xzr, x3, x4' 'orr xzr, x0, x2'
 case_files thumb thumbv7em-none-eabi $'ldr r0, [r7, #8]!\nldr r1, [r7, #4]' $'ldrd r0, r1, [r7, #8]!\nnop' -mcpu=cortex-m7
+case_files thumb-alt thumbv7em-none-eabi $'ldr r2, [r4, #-12]!\nldr r3, [r4, #4]' $'ldrd r2, r3, [r4, #-12]!\nnop' -mcpu=cortex-m7
 
 reject() {
     local reason=$1
@@ -349,6 +350,16 @@ llvm-ar rcsD "$out/a64-terminal-call.a" "$out/a64-terminal-call.o"
     --in-place --patched "$out/a64-terminal-call-patched.a" | tee "$out/a64-terminal-call.json"
 rg -q '"terminal_call_relocation":true' "$out/a64-terminal-call.json"
 "$tool" equiv prove "$out/a64-terminal-call.a:sample" "$out/a64-terminal-call-patched.a:sample" --in-place
+# A callee may read x1 even when the enclosing function returns only x0.
+asm_source aarch64-none-elf $'mov x1, #1\nbl external' > "$out/a64-call-input.s"
+printf 'mov x1, #2\n.inst 0x94000000\n' > "$out/a64-call-input-right.s"
+printf 'outs x0\n' > "$out/a64-call-input.rel"
+assemble aarch64-none-elf "$out/a64-call-input"
+reject 'external call observations require all general registers' "$tool" equiv prove \
+    "$out/a64-call-input.o:sample" "$out/a64-call-input-right.s" --in-place \
+    --cert "$out/a64-call-input.rel" --patched "$out/a64-call-input-patched.o"
+test ! -e "$out/a64-call-input-patched.o"
+
 sed 's/94000000/94000001/' "$out/a64-terminal-call-right.s" > "$out/a64-terminal-call-bad.s"
 reject 'changes the terminal call relocation field' "$tool" equiv prove "$out/a64-terminal-call.o:sample" \
     "$out/a64-terminal-call-bad.s" --in-place --patched "$out/a64-terminal-call-bad.o"
@@ -619,12 +630,13 @@ assemble thumbv7em-none-eabi "$out/thumb-it-slice" -mcpu=cortex-m7
 "$tool" equiv prove "$out/thumb-it-slice.o:sample" "$out/thumb-it-slice-right.s" \
     --in-place --patched "$out/thumb-it-slice-patched.o"
 
-# The packed halfword sum uses the ordinary placement witness.
+# The placement checker refuses packed halfword arithmetic until APSR.GE is modeled.
 asm_source thumbv7em-none-eabi $'sadd16 r0, r1, r2\nmov r3, r4' > "$out/thumb-lanes.s"
 printf '%s\n' $'mov r3, r4\nsadd16 r0, r1, r2' > "$out/thumb-lanes-right.s"
 assemble thumbv7em-none-eabi "$out/thumb-lanes" -mcpu=cortex-m7
-"$tool" equiv prove "$out/thumb-lanes.o:sample" "$out/thumb-lanes-right.s" \
+reject 'native_decide' "$tool" equiv prove "$out/thumb-lanes.o:sample" "$out/thumb-lanes-right.s" \
     --in-place --patched "$out/thumb-lanes-patched.o"
+test ! -e "$out/thumb-lanes-patched.o"
 
 # A Thumb immediate logical instruction can move across an independent register update.
 asm_source thumbv7em-none-eabi $'bic r0, r1, #1\nmov r3, r4' > "$out/thumb-logic-imm.s"

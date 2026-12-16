@@ -362,6 +362,8 @@ VRDOT=(--outs "" --fp32 --fp-out x3 --fp-trip x2:1000 --fp-array x0:1 --fp-array
 run accept fp_vdot_l.s:dotf fp_vrdot_r.s:dotrem --approx 0.25 "${VRDOT[@]}"
 run reject fp_vdot_l.s:dotf fp_vrdot_r.s:dotrem --approx 0.2 "${VRDOT[@]}"
 run reject fp_vdot_l.s:dotf fp_vrdot_r.s:dotrembad --approx 1 "${VRDOT[@]}"
+# with a .4s loop: four lanes merged (bound 0.49)
+run accept fp_vdot_l.s:dotf fp_vrdot_r.s:dotrem4 --approx 0.5 "${VRDOT[@]/1:2/1:4}"
 run accept fp_map_off.s:axpy fp_map_fast.s:axpy --outs "" --approx 1e-15 --fp-aout x0 --fp-in d0:1 "${INF[@]}"
 run reject fp_map_off.s:axpy fp_map_fast.s:axpy --outs "" --approx 1e-17 --fp-aout x0 --fp-in d0:1 "${INF[@]}"
 # an accumulator update with a factor (fp_damp.s, Horner's rule s = s * x + c[i] with |x| <= 1):

@@ -80,3 +80,43 @@ dotrembad:
 8:  str   s0, [x3]
     ret
 	.size dotrembad, .-dotrembad
+
+# dotrem4: a .4s loop over n & ~3 elements (clang -O2 -ffast-math, vector width 4), its four
+# lanes added by faddp v0.4s then faddp s0, the scalar remainder entered also for n < 4
+	.globl dotrem4
+	.p2align 2
+	.type dotrem4,@function
+dotrem4:
+    movi  d0, #0000000000000000
+    cbz   w2, 7f
+    sub   w8, w2, #1
+    cmp   w8, #3
+    b.hs  3f
+    mov   x8, x0
+    mov   x9, x1
+    b     6f
+3:  add   x10, x8, #1
+    and   x11, x10, #0x1fffffffc
+    lsl   x9, x11, #2
+    sub   w2, w2, w11
+    movi  v0.2d, #0000000000000000
+    add   x8, x0, x9
+    add   x9, x1, x9
+    mov   x12, x11
+4:  ldr   q1, [x0], #16
+    ldr   q2, [x1], #16
+    subs  x12, x12, #4
+    fmla  v0.4s, v2.4s, v1.4s
+    b.ne  4b
+    faddp v0.4s, v0.4s, v0.4s
+    cmp   x10, x11
+    faddp s0, v0.2s
+    b.eq  7f
+6:  ldr   s1, [x8], #4
+    ldr   s2, [x9], #4
+    subs  w2, w2, #1
+    fmadd s0, s2, s1, s0
+    b.ne  6b
+7:  str   s0, [x3]
+    ret
+	.size dotrem4, .-dotrem4

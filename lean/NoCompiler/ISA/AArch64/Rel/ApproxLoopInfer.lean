@@ -262,8 +262,8 @@ def approxLoop (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (S : ASp
   let as := if isMap then [] else fresh C.vars (halves R.lanesL)
   let bs := if isMap then [] else fresh (C.vars ++ as) (halves R.lanesR)
   let u := max R.lanesL R.lanesR * R.unroll
-  if rem && !(isMap && (u == 2 || u == 4) || !isMap && u == 2) then
-    throw "a vector loop with a scalar remainder: a map loop with 2 or 4 elements per iteration, or a reduction with 2"
+  if rem && !(u == 2 || u == 4) then
+    throw "a vector loop with a scalar remainder: 2 or 4 elements per iteration"
   if !rem && sp.mul % u != 0 then throw s!"{u} elements per iteration: the trip count must be specified a multiple of {u} (--fp-trip-multiple {u})"
   let slot := 64 + 17 * R.acc + 1
   let xl : List (Nat × Tm) := as.zipIdx.map fun (a, i) => (slot + i, Tm.var a)

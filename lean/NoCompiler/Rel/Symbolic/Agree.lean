@@ -322,22 +322,49 @@ def pickAddr (a : Tm) : Tm :=
   | some c => c
   | none => a
 
-def canon : Tm → Tm
-  | .ld op m a => .ld op (canon m) (pickAddr dec P cands (canon a))
-  | .rop op a b => .rop op (canon a) (canon b)
-  | .rwop op a b => .rwop op (canon a) (canon b)
-  | .uop op a => .uop op (canon a)
-  | .sh op a n => .sh op (canon a) n
-  | .shw op a n => .shw op (canon a) n
-  | .uf k a b c => .uf k (canon a) (canon b) (canon c)
-  | .b2w c => .b2w (canon c)
-  | .br op a b => .br op (canon a) (canon b)
-  | .bnot c => .bnot (canon c)
-  | .ite c a b => .ite (canon c) (canon a) (canon b)
-  | .st w m a v => .st w (canon m) (pickAddr dec P cands (canon a)) (canon v)
+private def canonUsing (pick : Tm → Tm) : Tm → Tm
+  | .ld op m a => .ld op (canonUsing pick m) (pick (canonUsing pick a))
+  | .rop op a b => .rop op (canonUsing pick a) (canonUsing pick b)
+  | .rwop op a b => .rwop op (canonUsing pick a) (canonUsing pick b)
+  | .uop op a => .uop op (canonUsing pick a)
+  | .sh op a n => .sh op (canonUsing pick a) n
+  | .shw op a n => .shw op (canonUsing pick a) n
+  | .uf k a b c => .uf k (canonUsing pick a) (canonUsing pick b) (canonUsing pick c)
+  | .b2w c => .b2w (canonUsing pick c)
+  | .br op a b => .br op (canonUsing pick a) (canonUsing pick b)
+  | .bnot c => .bnot (canonUsing pick c)
+  | .ite c a b => .ite (canonUsing pick c) (canonUsing pick a) (canonUsing pick b)
+  | .st w m a v => .st w (canonUsing pick m) (pick (canonUsing pick a)) (canonUsing pick v)
   | t => t
 
+private def cachedAddr (cache : List (Tm × Thunk Tm)) (a : Tm) : Tm :=
+  match cache.find? (fun entry => entry.1 == a) with
+  | some entry => entry.2.get
+  | none => pickAddr dec P cands a
+
+/-- Share decisions for addresses that recur in this term. If canon changes a
+    nested address, the changed address still goes through the same picker. -/
+def canon (t : Tm) : Tm :=
+  let cache := (ldAddrs t).eraseDups.map fun a => (a, Thunk.mk (fun _ => pickAddr dec P cands a))
+  canonUsing (cachedAddr dec P cands cache) t
+
 end
+
+private theorem cachedAddr_eq (dec : Path → Tm → Option Bool) (P : Path) (cands addrs : List Tm)
+    (a : Tm) :
+    cachedAddr dec P cands
+      (addrs.map (fun u => (u, Thunk.mk (fun _ => pickAddr dec P cands u)))) a =
+        pickAddr dec P cands a := by
+  unfold cachedAddr
+  split
+  · rename_i entry he
+    have hm := List.mem_of_find?_eq_some he
+    obtain ⟨u, _, rfl⟩ := List.mem_map.1 hm
+    have h := List.find?_some he
+    have e : u = a := beq_iff_eq.1 h
+    subst u
+    rfl
+  · rfl
 
 theorem pickAddr_W {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {P : Path} {ρ : Env}
     (hP : P.Holds ρ) (cands : List Tm) (a : Tm) : (pickAddr dec P cands a).W ρ = a.W ρ := by
@@ -360,24 +387,31 @@ theorem pickAddr_W {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {P 
       exact (by simpa using he : a.W ρ = c.W ρ).symm
   · rfl
 
-theorem canon_eval {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {P : Path} {ρ : Env}
-    (hP : P.Holds ρ) (cands : List Tm) : ∀ t, (canon dec P cands t).eval ρ = t.eval ρ := by
+private theorem canonUsing_eval {pick : Tm → Tm} {ρ : Env}
+    (hp : ∀ a, (pick a).W ρ = a.W ρ) : ∀ t, (canonUsing pick t).eval ρ = t.eval ρ := by
   intro t
   induction t with
   | ld op m a ihm iha =>
-    have ha : (pickAddr dec P cands (canon dec P cands a)).W ρ = a.W ρ := by
-      rw [pickAddr_W hdec hP]; unfold Tm.W; rw [iha]
-    have hm : (canon dec P cands m).M ρ = m.M ρ := by unfold Tm.M; rw [ihm]
-    simp only [canon, Tm.eval]
+    have ha : (pick (canonUsing pick a)).W ρ = a.W ρ := by
+      rw [hp]; unfold Tm.W; rw [iha]
+    have hm : (canonUsing pick m).M ρ = m.M ρ := by unfold Tm.M; rw [ihm]
+    simp only [canonUsing, Tm.eval]
     unfold Tm.W at ha; unfold Tm.M at hm
     rw [ha, hm]
   | st w m a v ihm iha ihv =>
-    have ha : (pickAddr dec P cands (canon dec P cands a)).W ρ = a.W ρ := by
-      rw [pickAddr_W hdec hP]; unfold Tm.W; rw [iha]
-    simp only [canon, Tm.eval, ihm, ihv]
+    have ha : (pick (canonUsing pick a)).W ρ = a.W ρ := by
+      rw [hp]; unfold Tm.W; rw [iha]
+    simp only [canonUsing, Tm.eval, ihm, ihv]
     unfold Tm.W at ha
     rw [ha]
-  | ite c a b ihc iha ihb => simp only [canon, Tm.eval, ihc, iha, ihb]
-  | _ => simp_all [canon, Tm.eval]
+  | ite c a b ihc iha ihb => simp only [canonUsing, Tm.eval, ihc, iha, ihb]
+  | _ => simp_all [canonUsing, Tm.eval]
+
+theorem canon_eval {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {P : Path} {ρ : Env}
+    (hP : P.Holds ρ) (cands : List Tm) (t : Tm) : (canon dec P cands t).eval ρ = t.eval ρ := by
+  unfold canon
+  apply canonUsing_eval
+  intro a
+  rw [cachedAddr_eq, pickAddr_W hdec hP]
 
 end NoCompiler.Rel.Reorder

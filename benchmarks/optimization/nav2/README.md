@@ -351,3 +351,12 @@ buffer orders, empty windows and 65-cell rows. In 512 extracted merge
 calls the original executed 623,588 guest instructions and the full NEON
 candidate 156,901. These counts exclude the wrapper and its accessors.
 Use `sh harness/run_merge_neon_diff.sh candidates/updateWithMax_neon.s`.
+
+The full NEON candidate's Lean replay reached the 30-minute limit
+(exit 124) during memory-alias and arithmetic side-condition checking.
+The distributed libraries have four proved regions each:
+
+| Library | SHA-256 |
+| --- | --- |
+| `liblayers.so` | `993510ada87f7f0cd74b848d7ea2ef2317c9b0bc98ed980cd0be46df4f342f28` |
+| `libvoxel_grid.so` | `2e812340790d2e77f10a3f88feac66e74f210f66f0a63fd4bb1c907b184a6c81` |

@@ -671,18 +671,6 @@ def pairOutL (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : Cu
       | none => false
     | _, _ => false
 
-/-- `pairOut1` or `pairOutL`, of the outputs or of them read as binary32 operands (`prep32`). -/
-def pairOutW (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : Cut) (P : Path)
-    (tL tR : Tm) : Bool :=
-  (pairOut1 dec S L C P tL tR || pairOutL dec S L C P tL tR) ||
-    (pairOut1 dec S L C P (prep32 S.dbl tL) (prep32 S.dbl tR) ||
-      pairOutL dec S L C P (prep32 S.dbl tL) (prep32 S.dbl tR))
-
-/-- `pairOutW`, or with a remainder, its last element alone. -/
-def pairOut (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : Cut) (P : Path)
-    (tL tR : Tm) : Bool :=
-  pairOutW dec S L C P tL tR || (L.rem && pairOutW dec S L.one C P tL tR)
-
 /-- What `pairOut1` compares with `ε` (a report, not trusted: `outNeed`). -/
 def pairNeed1 (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : Cut) (P : Path)
     (tL tR : Tm) : Option Rat :=
@@ -697,6 +685,39 @@ def pairNeed1 (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : C
     | _, _, _, _ => pairFNeed S L C tL tR
   else none
 
+
+/-- An output after the loop dividing a function of the accumulators by a term the same on both
+    sides (the sum divided by the count, the lanes merged before the division: CMSIS's
+    `arm_mean_f32` vectorized): the numerators within `e` of each other (`pairOut1` with
+    `ε := e`, `e` the report's `pairNeed1`), then the division in lockstep (`lipDivDiff`, the
+    numerators compared as a whole). -/
+def pairOutD (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : Cut) (P : Path)
+    (tL tR : Tm) : Bool :=
+  match divArgs S.dbl (L.l0 S.dbl tL), divArgs S.dbl (L.l0 S.dbl tR) with
+  | some (_, nL, _, _), some (_, nR, _, _) =>
+    match pairNeed1 dec S L C P nL nR with
+    | some e =>
+      pairOut1 dec { S with eps := e } L C P nL nR &&
+        match lipDivDiff (loopRng S L C) [(nL, nR, e)] S.dbl (L.l0 S.dbl tL) (L.l0 S.dbl tR) true with
+        | some x => decide (x ≤ S.eps)
+        | none => false
+    | none => false
+  | _, _ => false
+
+/-- `pairOut1`, `pairOutL` or `pairOutD`, of the outputs or of them read as binary32 operands
+    (`prep32`). -/
+def pairOutW (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : Cut) (P : Path)
+    (tL tR : Tm) : Bool :=
+  (pairOut1 dec S L C P tL tR || pairOutL dec S L C P tL tR || pairOutD dec S L C P tL tR) ||
+    (pairOut1 dec S L C P (prep32 S.dbl tL) (prep32 S.dbl tR) ||
+      pairOutL dec S L C P (prep32 S.dbl tL) (prep32 S.dbl tR) ||
+      pairOutD dec S L C P (prep32 S.dbl tL) (prep32 S.dbl tR))
+
+/-- `pairOutW`, or with a remainder, its last element alone. -/
+def pairOut (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : Cut) (P : Path)
+    (tL tR : Tm) : Bool :=
+  pairOutW dec S L C P tL tR || (L.rem && pairOutW dec S L.one C P tL tR)
+
 /-- What `pairOutL` compares with `ε` (a report). -/
 def pairNeedL (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : Cut) (P : Path)
     (tL tR : Tm) : Option Rat :=
@@ -709,10 +730,20 @@ def pairNeedL (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : C
     | _, _ => none
   else none
 
+/-- What `pairOutD` compares with `ε` (a report). -/
+def pairNeedD (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : Cut) (P : Path)
+    (tL tR : Tm) : Option Rat :=
+  match divArgs S.dbl (L.l0 S.dbl tL), divArgs S.dbl (L.l0 S.dbl tR) with
+  | some (_, nL, _, _), some (_, nR, _, _) =>
+    (pairNeed1 dec S L C P nL nR).bind fun e =>
+      lipDivDiff (loopRng S L C) [(nL, nR, e)] S.dbl (L.l0 S.dbl tL) (L.l0 S.dbl tR) true
+  | _, _ => none
+
 /-- What `pairOut` compares with `ε`. -/
 def pairNeed (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : Cut) (P : Path)
     (tL tR : Tm) : Option Rat :=
-  let one := fun (L : ALoop) (a b : Tm) => minO (pairNeed1 dec S L C P a b) (pairNeedL dec S L C P a b)
+  let one := fun (L : ALoop) (a b : Tm) =>
+    minO (minO (pairNeed1 dec S L C P a b) (pairNeedL dec S L C P a b)) (pairNeedD dec S L C P a b)
   let w := fun (L : ALoop) => minO (one L tL tR) (one L (prep32 S.dbl tL) (prep32 S.dbl tR))
   minO (w L) (if L.rem then w L.one else none)
 
@@ -2276,6 +2307,45 @@ theorem pairOutL_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec)
     · cases h
   · cases h
 
+theorem pairOutD_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {S : AFull}
+    {L : ALoop} {C : Cut} {P : Path} {ρ : Env} {tL tR : Tm} (hs : loopStatic S L C = true)
+    (hI : LInv S L C ρ) (hu : UfSpec ρ.u) (h0 : RangesOk ρ S.dbl S.rng) (hP : P.Holds ρ)
+    (h : pairOutD dec S L C P tL tR = true) :
+    ∃ vL vR, valW S.dbl (tL.W ρ) = some vL ∧ valW S.dbl (tR.W ρ) = some vR ∧
+      (vL - vR).abs ≤ S.eps := by
+  unfold pairOutD at h
+  split at h
+  · rename_i nL _ _ _ nR _ _ hnL hnR
+    split at h
+    · rename_i e he
+      simp only [Bool.and_eq_true] at h
+      obtain ⟨h1, h2⟩ := h
+      obtain ⟨-, -, -, -, -, -, hm, -, hu0, -⟩ := loopStatic_parts hs
+      have hp : ProxOk ρ S.dbl [(nL, nR, e)] := by
+        intro p hp
+        rw [List.mem_singleton] at hp; subst hp
+        exact pairOut1_sound (S := { S with eps := e }) hdec hs hI hu h0 hP h1
+      split at h2
+      · rename_i x hx
+        simp only [decide_eq_true_eq] at h2
+        have hc : ρ.w L.c ≠ 0 := by
+          unfold pairOut1 at h1
+          simp only [Bool.and_eq_true] at h1
+          exact live_ne hdec h1.1.1 hP
+        have hcu : L.u ≤ (ρ.w L.c).toNat := by
+          unfold pairOut1 at h1
+          simp only [Bool.and_eq_true] at h1
+          cases hr : L.rem
+          · have := left_ge hI.2.1 hr hu0 hc (remLive_sound hr hI.2.1 hc); omega
+          · exact remLive_le hdec h1.1.2 hP hr
+        have hr := loopRng_ok hI hm (k := L.u) hcu h0
+        obtain ⟨vL, vR, hvL, hvR, g⟩ := lipDivDiff_sound hr hp hu.1 hu.2.2 hx
+        rw [L.l0_valW hu.1 hu.2.2] at hvL hvR
+        exact ⟨vL, vR, hvL, hvR, Rat.le_trans g h2⟩
+      · cases h2
+    · cases h
+  · cases h
+
 theorem pairOut_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {S : AFull}
     {L : ALoop} {C : Cut} {P : Path} {ρ : Env} {tL tR : Tm} (hs : loopStatic S L C = true)
     (hI : LInv S L C ρ) (hu : UfSpec ρ.u) (h0 : RangesOk ρ S.dbl S.rng) (hP : P.Holds ρ)
@@ -2288,13 +2358,16 @@ theorem pairOut_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
         (vL - vR).abs ≤ S.eps := by
     intro L hs hI h
     unfold pairOutW at h
-    have V : ∀ {a b : Tm}, (pairOut1 dec S L C P a b || pairOutL dec S L C P a b) = true →
+    have V : ∀ {a b : Tm}, (pairOut1 dec S L C P a b || pairOutL dec S L C P a b ||
+          pairOutD dec S L C P a b) = true →
         ∃ vL vR, valW S.dbl (a.W ρ) = some vL ∧ valW S.dbl (b.W ρ) = some vR ∧
           (vL - vR).abs ≤ S.eps := by
       intro a b h
       rcases Bool.or_eq_true _ _ ▸ h with h | h
-      · exact pairOut1_sound hdec hs hI hu h0 hP h
-      · exact pairOutL_sound hdec hs hI hu h0 hP h
+      · rcases Bool.or_eq_true _ _ ▸ h with h | h
+        · exact pairOut1_sound hdec hs hI hu h0 hP h
+        · exact pairOutL_sound hdec hs hI hu h0 hP h
+      · exact pairOutD_sound hdec hs hI hu h0 hP h
     rcases Bool.or_eq_true _ _ ▸ h with h | h
     · exact V h
     · obtain ⟨vL, vR, h1, h2, h3⟩ := V h

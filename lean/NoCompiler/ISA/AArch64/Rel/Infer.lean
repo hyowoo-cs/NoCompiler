@@ -29,12 +29,13 @@ def target (c : Code) (pc : Word) : Option Word :=
   | _ => none
 
 /-- `dst` is reachable from `src` in `D` by fall-through and branch edges (an acyclic backward
-    branch closes no loop; a `ret` or indirect branch is taken to fall through, which can only
-    keep more candidates). -/
+    branch closes no loop; a `ret` ends the path, so an exit block that the remainder loop
+    branches back to is no loop head (CMSIS's `arm_mean_f32` at -O2 and -O3); an indirect branch
+    is taken to fall through, which can only keep more candidates). -/
 def reachesIn (c : Code) (D : Dom) (src dst : Word) : Bool :=
   let succs := fun (pc : Word) =>
     (match instrAt c pc with
-     | some (.b _) => []
+     | some (.b _) | some (.ret _) => []
      | _ => [pc + 4]) ++ (target c pc).toList
   let rec go : Nat → List Word → List Word → Bool
     | 0, _, _ => false

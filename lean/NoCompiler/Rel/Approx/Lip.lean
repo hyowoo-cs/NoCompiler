@@ -295,12 +295,14 @@ theorem lip_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Range)} {prox : Lis
 /-- FDIV on both sides by the same denominator, the numerators compared by `lip` (inputs within
     `prox` of each other: an accumulator's two sides after a loop, `pairOutL`):
     `|n1/d − n2/d| ≤ |n1 − n2| / min |d|`, and the two roundings. -/
-def lipDivDiff (rng : List (Tm × Range)) (prox : List (Tm × Tm × Rat)) (dbl : Bool) (a b : Tm) :
-    Option Rat :=
+def lipDivDiff (rng : List (Tm × Range)) (prox : List (Tm × Tm × Rat)) (dbl : Bool) (a b : Tm)
+    (leaf : Bool := false) : Option Rat :=
   match divArgs dbl a, divArgs dbl b with
   | some (_, n1, d1, _), some (_, n2, d2, _) =>
     if d1 = d2 then
-      match lip rng prox dbl n1 n2, inferK rng dbl [] d1 with
+      -- (`leaf`: the numerators compared as a whole, a pair `prox` bounds)
+      match (if leaf then lipLeaf rng prox dbl n1 n2 else lip rng prox dbl n1 n2),
+          inferK rng dbl [] d1 with
       | some q, some D =>
         let m := (D.1.widen D.2).minAbs
         if 0 < m ∧ q.1 * m⁻¹ ≤ maxFin (fmtOf dbl) ∧ q.2.1 * m⁻¹ ≤ maxFin (fmtOf dbl) then
@@ -323,7 +325,7 @@ theorem abs_inv_eq (v : Rat) (h : v ≠ 0) : (v⁻¹).abs = v.abs⁻¹ := by
 
 theorem lipDivDiff_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Range)} {prox : List (Tm × Tm × Rat)}
     (hr : RangesOk ρ dbl rng) (hp : ProxOk ρ dbl prox) (hu : UfOk ρ.u) (hu1 : UfOk1 ρ.u)
-    {a b : Tm} {d : Rat} (h : lipDivDiff rng prox dbl a b = some d) :
+    {a b : Tm} {d : Rat} {leaf : Bool} (h : lipDivDiff rng prox dbl a b leaf = some d) :
     ∃ va vb, valW dbl (a.W ρ) = some va ∧ valW dbl (b.W ρ) = some vb ∧ (va - vb).abs ≤ d := by
   unfold lipDivDiff at h
   split at h
@@ -340,7 +342,11 @@ theorem lipDivDiff_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Range)} {pro
         · rename_i hc
           obtain ⟨hm, hA, hB⟩ := hc
           cases h
-          obtain ⟨x, y, hx, hy, ax, ay, dxy⟩ := lip_sound hr hp hu hu1 _ _ hq
+          have hg : LipGood ρ dbl n1 n2 q := by
+            split at hq
+            · exact lipLeaf_sound hr hp hu hu1 hq
+            · exact lip_sound hr hp hu hu1 _ _ hq
+          obtain ⟨x, y, hx, hy, ax, ay, dxy⟩ := hg
           obtain ⟨vd, hvd, hxd, hed, -⟩ := inferK_sound hr hu hu1 d1 hD
           have hW := Range.widen_mem hxd hed
           have hmin := Range.minAbs_le hW

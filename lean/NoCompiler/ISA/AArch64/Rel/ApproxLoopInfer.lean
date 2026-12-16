@@ -473,16 +473,21 @@ def approxLoop (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (S : ASp
       vars := B1.vars ++ as ++ bs, xregsL := xlB ++ keep, xregsR := xrB ++ keep,
       facts := B1.facts ++ [live] ++ cle ++ [.br .bltu (.var c) (.lit (BitVec.ofNat 64 u))] ++ fs })
   -- (a reduction with a remainder likewise: its vector counter)
-  -- (clang -O3 keeps a map loop's pointers 16 bytes ahead, `ldp q0, q1, [x15, #-16]`)
-  let ahead : List Tm := if isMap then (ptrs.map (·.1) ++ (po.map (·.1)).toList).map
-      (fun pl => .rop .add pl (.lit 16)) else []
+  -- (clang -O3 keeps a map loop's pointers 16 bytes ahead, `ldp q0, q1, [x15, #-16]`; an
+  -- unrolled reduction's one element ahead, `ldur s1, [x12, #-4]; ldr s1, [x12], #8`, CMSIS's
+  -- `arm_mean_f32` at -O3)
+  -- (a reduction over two .4s registers likewise 16 bytes, `ldp q2, q3, [x12, #-16]`)
+  let offs : List Nat := if isMap then [16] else
+    if R.unroll > 1 || 8 ≤ R.lanesR then [if S.dbl then 8 else 4, 16] else []
+  let ahead : List Tm := offs.flatMap fun off =>
+    (ptrs.map (·.1) ++ (po.map (·.1)).toList).map (fun pl => .rop .add pl (.lit (BitVec.ofNat 64 off)))
   let C' : Cut := if !(unrel || rem && !isMap) then C' else
     rebind B'.toList C' ((if rem then [.rop .sub (.var c) rT] else []) ++ ahead)
-  -- a right pointer bound to a left one 16 bytes ahead: the right's pointer is the left's
-  let ptrs := ptrs.map fun (pl, pr) =>
-    if C'.regsR.any (·.2 == .rop .add pl (.lit 16)) then (pl, pl) else (pl, pr)
-  let po := po.map fun (pl, pr) =>
-    if C'.regsR.any (·.2 == .rop .add pl (.lit 16)) then (pl, pl) else (pl, pr)
+  -- a right pointer bound to a left one bytes ahead (`offs`): the right's pointer is the left's
+  let isAhead := fun (pl : Tm) => offs.any fun off =>
+    C'.regsR.any (·.2 == .rop .add pl (.lit (BitVec.ofNat 64 off)))
+  let ptrs := ptrs.map fun (pl, pr) => if isAhead pl then (pl, pl) else (pl, pr)
+  let po := po.map fun (pl, pr) => if isAhead pl then (pl, pl) else (pl, pr)
   -- the remainder cut's right registers the inference left free (a second entry, or a 32-bit
   -- left counter), bound the same way, the counter also as `c` and `n - c`
   let B' := match B' with

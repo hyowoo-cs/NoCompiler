@@ -5,7 +5,7 @@ functions × 9 variants, N = 1000, elements in [-1, 1]; observed error under qem
 trials. Regenerate: build.sh, run.py, table.py (REL_TIMEOUT 300 s for dot_prod..rms, 120 s for the
 map functions, unroll and neon rerun at 120 s; after a timeout no other lane hint is tried).
 
-Proved (74): ref and fma for all 10 functions but mean/rms, i.e. dot_prod, power (bound 0.12 at
+Proved (80): ref and fma for all 10 functions but mean/rms, i.e. dot_prod, power (bound 0.12 at
 N = 1000; observed 1.1e-5 / 9.2e-5 for fma) and the six map functions (scale, offset, add, mult,
 negate, abs: bound ~0, the same operations), 3-6 s each; since P2a the unroll variant
 (ARM_MATH_LOOPUNROLL: counter `n >> 2`, four elements per iteration, remainder loop `n & 3`) of
@@ -25,7 +25,11 @@ image and assumed, `rodata_zeros`); o3fast of dot_prod and power (two `.4s` accu
 merged before the remainder: bound 0.99; 35 s); o3 of dot_prod and power (`--fp-unroll 8`: the
 lanes added to a scalar accumulator in order, the reference's bound 0.12; 35 s); mean ref and fma (the
 sum divided by the count, `ucvtf` of a count from 1 to N assumed: bound 0.12, loose, the
-difference for N elements over the least count; 4 s); and o3/o3fast of the six map functions with neon of scale, offset, negate (eight elements per
+difference for N elements over the least count; 4 s); mean o3, neon (unrolled twice, the
+pointer one element ahead: `--fp-unroll 2`; 0.12, 17 s), vec2, vec2fast (0.24, 17 s), vec4fast
+(0.49, 26 s), o3fast (two `.4s` registers, the pointer 16 bytes ahead; 1.0, 32 s): the lanes
+merged before the division, the remainder loop branching back to the exit block (a `ret` ends the
+path); and o3/o3fast of the six map functions with neon of scale, offset, negate (eight elements per
 iteration in two `.4s` registers, the pointers 16 bytes ahead: `--fp-lanes 1:8`; accepted at
 EPS = 1e-6, the bound not searched; 60-120 s, two sampling rounds for eight elements per
 iteration, 150-250 s before). All needed 32-bit trip counters (`uint32_t blockSize`, `subs w2`): before `loopFacts` every
@@ -33,10 +37,8 @@ pair was rejected at stage 1.
 
 Not proved, by cause (from the code and the checker's explanation):
 - rms/neon: two accumulators.
-- mean o3fast/vec4fast: the output after a vector iteration adds several lanes on the right
-  (`pairOutL` takes one lane a side); vec2/vec2fast: no cut pair (the remainder's second entry
-  with the counted-down copy of n); unroll/neon: the lanes of a 64-bit load as the accumulator's
-  terms; o3: the unrolled counter not found.
+- mean unroll: the quotient counter (`lsr w8, w1, #2`) with the remainder counting `n & 3`
+  (no cut pair).
 - rms: an FCMP branch on the mean (`b.lt`) and the square root's NaN check (`fcmp s0, s0; b.vs`)
   to a call of `sqrtf` (branches on floating-point predicates are not decided), a stack frame;
   rms/unroll two accumulators.
@@ -64,12 +66,12 @@ Not proved, by cause (from the code and the checker's explanation):
 | mean | ref | accept | - | 0.12 | 3.7 | 0 | 0 |  |
 | mean | fma | accept | - | 0.12 | 3.7 | 0 | 0 |  |
 | mean | unroll | cert-error |  |  |  | 0 | 0 | rejected at stage 1 |
-| mean | o3 | cert-error |  |  |  | 0 | 0 | loop shapes do not match (no cut pair) |
-| mean | o3fast | cert-error |  |  |  | 8.9e-08 | 0.00058 | loop shapes do not match (no cut pair) |
-| mean | neon | lean-error |  |  |  | 0 | 0 | timeout (REL_TIMEOUT) |
-| mean | vec2 | cert-error |  |  |  | 7.8e-08 | 0.0013 | loop shapes do not match (no cut pair) |
-| mean | vec2fast | cert-error |  |  |  | 7.8e-08 | 0.0013 | loop shapes do not match (no cut pair) |
-| mean | vec4fast | cert-error |  |  |  | 6.3e-08 | 0.0012 | loop shapes do not match (no cut pair) |
+| mean | o3 | accept | unroll2 | 0.12 | 17 | 0 | 0 |  |
+| mean | o3fast | accept | 1:8 | 1 | 32 | 8.9e-08 | 0.00058 |  |
+| mean | neon | accept | unroll2 | 0.12 | 17 | 0 | 0 |  |
+| mean | vec2 | accept | 1:2 | 0.24 | 17 | 7.8e-08 | 0.0013 |  |
+| mean | vec2fast | accept | 1:2 | 0.24 | 17 | 7.8e-08 | 0.0013 |  |
+| mean | vec4fast | accept | 1:4 | 0.49 | 26 | 6.3e-08 | 0.0012 |  |
 | rms | ref | cert-error |  |  |  | 0 | 0 | loop shapes do not match (no cut pair) |
 | rms | fma | cert-error |  |  |  | 6e-08 | 1.1e-07 | loop shapes do not match (no cut pair) |
 | rms | unroll | cert-error |  |  |  | 0 | 0 | two accumulators (unrolled reduction) |
@@ -134,8 +136,7 @@ Not proved, by cause (from the code and the checker's explanation):
 | abs | vec2fast | accept | 1:2 | 6.8e-49 | 25 | 0 | 0 |  |
 | abs | vec4fast | accept | 1:4 | 6.8e-49 | 53 | 0 | 0 |  |
 
-- proved: 74
-- loop shapes do not match (no cut pair): 12
+- proved: 80
+- loop shapes do not match (no cut pair): 7
 - two accumulators (unrolled reduction): 2
 - rejected at stage 1: 1
-- timeout (REL_TIMEOUT): 1

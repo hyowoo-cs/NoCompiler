@@ -391,6 +391,14 @@ run reject fp_vdot_l.s:dotf fp_vrdot_r.s:dotu2bad --approx 1 --outs "" --fp32 --
 MEAN=(--outs "" --fp32 --fp-out x2 --fp-trip x1:1000 --fp-array x0:1)
 run accept fp_mean_l.s:meanf fp_mean_l.s:meanf --approx 0.25 "${MEAN[@]}"
 run reject fp_mean_l.s:meanf fp_mean_r.s:meanbad --approx 1 "${MEAN[@]}"
+# clang -O3/-O2 forms (the remainder loop branching back to the exit block, a `ret` ending the
+# path: no loop there): unrolled twice with the pointer one element ahead, and a .2s accumulator
+# merged before the division (pairOutD: the numerators' bound, then the division); the second
+# element's load one element too far rejected
+run accept fp_mean_l.s:meanf fp_mean_u.s:meanu2 --approx 0.13 "${MEAN[@]}" --fp-unroll 2
+run accept fp_mean_l.s:meanf fp_mean_u.s:meanv2 --approx 0.25 "${MEAN[@]}" --fp-lanes 1:2
+run reject fp_mean_l.s:meanf fp_mean_u.s:meanv2 --approx 0.2 "${MEAN[@]}" --fp-lanes 1:2
+run reject fp_mean_l.s:meanf fp_mean_u.s:meanu2bad --approx 1 "${MEAN[@]}" --fp-unroll 2
 # two .4s accumulators (clang -O3): eight lanes merged before the remainder
 run accept fp_vdot_l.s:dotf fp_vrdot_r.s:dotrem8 --approx 1 "${VRDOT[@]/1:2/1:8}"
 run accept fp_map_off.s:axpy fp_map_fast.s:axpy --outs "" --approx 1e-15 --fp-aout x0 --fp-in d0:1 "${INF[@]}"

@@ -441,8 +441,9 @@ An observed alias query reduces to whether the two row bases are equal.
 With an explicit distinct-base fact, the linear decision returns false for
 that query without invoking the general search. The standalone theorem
 `merge_guard_bases_ne` checks that the width and below-row pointer guards
-imply this fact. A diagnostic certificate adds
+imply this fact. The one-sided certificate includes
 `fact ld(M2, x20 + 272) != x19` at the vector head and
 `fact L x6 != x19` and `fact R x6 != x19` in the reorder block.
-A variant with an explicit `cmp x6, x19` and `b.eq .Lscalar` also matched
-all 16,000 QEMU cases.
+The existing guarded binary with those facts reduced Rust refutation calls
+from 1,742 to 1,613. A variant with an explicit `cmp x6, x19` and
+`b.eq .Lscalar` also matched all 16,000 QEMU cases.

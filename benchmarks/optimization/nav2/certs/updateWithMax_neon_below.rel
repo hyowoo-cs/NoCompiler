@@ -68,6 +68,7 @@ cut L 0xedb30 R .Lvbelow
   fact ld(M2, x20 + 272) <u 0x1000000000000
   fact x19 <u 0x1000000000000
   fact ld(M2, x20 + 272) + (r9 - r1) + 8 <=u x19
+  fact ld(M2, x20 + 272) != x19
 
 cut L 0xedb30 R .Lcell
   vars r1 r2 r9 r21
@@ -136,6 +137,7 @@ reorder L 0xedb30 exit 0xedb30 R .Lvbelow exit .Lcell
   fact L x6 <u 0x1000000000000
   fact L x19 <u 0x1000000000000
   fact L x6 + (x9 - S) + 8 <=u x19
+  fact L x6 != x19
   fact L S <=u i
   fact L i <=u 0xffffffff
   fact L i - S <u 16 * Q
@@ -156,6 +158,7 @@ reorder L 0xedb30 exit 0xedb30 R .Lvbelow exit .Lcell
   fact R x6 <u 0x1000000000000
   fact R x19 <u 0x1000000000000
   fact R x6 + (x9 - S) + 8 <=u x19
+  fact R x6 != x19
   fact R c <u Q
   rank R x11
   count R Q

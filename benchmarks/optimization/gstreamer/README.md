@@ -428,7 +428,9 @@ It loads the three color channels and the following alpha lane, then
 stores the color channels with ST3. The test ELF passed 67/67 video
 checks and matched all 22 conversion hashes. Over 1,024 direct QEMU
 calls, `pack_RGB` executed 109,568 → 94,976 guest instructions (−13.32%).
-Both outputs hashed to `bb844d06`.
+Both outputs hashed to `bb844d06`. The Cortex-A78AE steady-state loop
+estimate from llvm-mca 23 is 6.019 → 4.014 cycles per 16 pixels over
+1,000 iterations, with a resource bound of 6.0 → 3.6.
 
 [PackRgbStages.lean](lean/PackRgbStages.lean) checks the decoded vector
 loads, table shuffles and interleaved stores. The finished-run theorem

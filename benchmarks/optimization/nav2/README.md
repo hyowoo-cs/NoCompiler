@@ -417,3 +417,12 @@ range queries and on proving that different vector visits write to distinct
 bytes. The standalone theorem `merge_visit_addresses_ne` proves the
 distinct-address identity for a common base, including when address
 addition wraps.
+
+For the guarded block, 240 of the 256 cross-visit address pairs differ in
+their low four bits. The other 16 use the same lane offset and differ by
+16 times the rank difference. The applicable rank bounds were checked for
+both visits. Each of the 16 stores also fits the shared output-interval
+formula. Lean checks these local rules and retains its general solver for
+other layouts. A sampled full replay still spent time searching for
+equivalent read addresses. The five deployed scalar regions replayed
+successfully with the updated checker.

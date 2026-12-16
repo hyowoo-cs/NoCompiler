@@ -56,7 +56,7 @@ that region. Each direct proof corresponds to a single in-place archive update.
 | `arm_fir_q15` | `arm_fir_q15.o` | `0x2e0` | first FIR accumulation loop, direct ET_REL proof |
 | `arm_fir_q15` | `arm_fir_q15.o` | `0x400` | second FIR accumulation loop, direct ET_REL proof |
 | `arm_biquad_cascade_df1_q15` | `arm_biquad_cascade_df1_q15.o` | `0xa0` | DF1 accumulation loop |
-| `arm_mat_mult_q15` | `arm_mat_mult_q15.o` | `0xd0` | matrix inner loop |
+| `arm_mat_mult_q15` | `arm_mat_mult_q15.o` | `0xd0` | 34-byte matrix inner loop, direct ET_REL proof |
 | `arm_conv_q15` | `arm_conv_q15.o` | `0x1b8` | convolution inner loop |
 | `arm_correlate_q15` | `arm_correlate_q15.o` | `0x248` | correlation accumulation loop |
 | `arm_fir_decimate_q15` | `arm_fir_decimate_q15.o` | `0x180` | 58-byte decimation accumulation loop, direct ET_REL proof |
@@ -68,6 +68,11 @@ that region. Each direct proof corresponds to a single in-place archive update.
 | `arm_cfft_radix4by2_q15` | `arm_cfft_q15.o` | `0x348` | forward radix-4-by-2 scaling |
 | `arm_cfft_radix4by2_inverse_q15` | `arm_cfft_q15.o` | `0x180` | inverse radix-4-by-2 scaling |
 | `arm_fir_q31` | `arm_fir_q31.o` | `0x386` | 60-byte Q31 FIR tail, direct ET_REL proof |
+
+The [matrix inner loop certificate](cmsis-dsp/certs/mat_mult_q15_etrel.rel)
+observes the live registers at the slice exit. Both paths from the following
+branch either repeat the slice without reading `r12` or overwrite `r12`
+before its next read.
 
 The interpolation reload proof uses
 [its object-region certificate](cmsis-dsp/certs/fir_interpolate_q15_etrel.rel).

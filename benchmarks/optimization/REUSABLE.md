@@ -100,19 +100,24 @@ nocompiler equiv prove libfoo.a:foo opt.s:foo --in-place --patched libfoo-patche
 Use `--object-offset` and `--object-size` to select a byte range within the
 function. The output preserves all bytes outside the region. The proof binds the
 replacement to the ELF section and quantifies over section placements and the
-contents of relocation fields outside the region. For word-aligned ordinary RV64
-and supported AArch64 regions, the existing path checker checks a canonical
-region at offset zero and Lean transports the result to each aligned placement. Supply a `.rel` file
-with object-slice-relative addresses using `--cert`, or use the default
-certificate, which observes every general-purpose register. This route supports
-arithmetic and local branches on both ISAs, and loads and stores on RV64.
-Instructions that expose the PC, absolute
-transfers including returns, and system calls are excluded from the slice.
+contents of relocation fields outside the region. For supported regions on ordinary
+RV64, AArch64 and Thumb-2, the existing path checker checks a canonical region at
+offset zero and Lean transports the result to each aligned placement. Supply a
+`.rel` file with slice-relative addresses using `--cert`, or use the default
+certificate, which observes every general-purpose register in addition to the
+ISA checker’s regular exit and memory observations.
+
+The canonical route covers RV64 integer arithmetic, loads, stores and local
+branches, AArch64 immediate arithmetic, logical-register and move-wide operations
+and local branches, and Thumb-2 immediate moves, NOPs and local branches.
+PC-dependent values, absolute transfers including returns, and system calls
+remain outside this route. The checker rejects relocation writes inside the
+region and RISC-V relaxation.
 
 The CLI also handles identical regions, the RVC ADDI form in the test fixtures,
-AArch64 register ORR to XZR, and the Thumb FilterbankSqrt paired-load replacement. The FilterbankSqrt
-proof covers the six-byte slice at function offset 24 in the TFLM object and in
-an archive containing that patch. The checker rejects relocation writes inside the region and RISC-V relaxation.
+and the Thumb FilterbankSqrt paired-load replacement. The FilterbankSqrt proof
+covers the six-byte slice at function offset 24 in the TFLM object and in an
+archive containing that patch.
 
 `equiv object patch` provides a structural checker and writer with the same
 file-preservation rule. It reports `tool-checked`. `archive-check --emit-binding`

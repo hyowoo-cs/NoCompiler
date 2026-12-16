@@ -153,3 +153,23 @@ llvm-ar rcsD "$out/a64-cert.a" "$out/a64-cert-left.o"
     --in-place --cert "$out/a64-region.rel" --patched "$out/a64-cert-patched.o"
 "$tool" equiv prove "$out/a64-cert.a:sample" "$out/a64-cert-right.o:sample" \
     --in-place --cert "$out/a64-region.rel" --patched "$out/a64-cert-patched.a"
+
+printf 'outs r0 r1\n' > "$out/thumb-region.rel"
+left_body=$'b 1f\nmovs r0, #5\n1: movs r1, #2'
+right_body=$'b 1f\nmovs r0, #6\n1: movs r1, #2'
+asm_source thumbv7em-none-eabi "$left_body" > "$out/thumb-cert-left.s"
+asm_source thumbv7em-none-eabi "$right_body" > "$out/thumb-cert-right.s"
+assemble thumbv7em-none-eabi "$out/thumb-cert-left" -mcpu=cortex-m7
+assemble thumbv7em-none-eabi "$out/thumb-cert-right" -mcpu=cortex-m7
+llvm-ar rcsD "$out/thumb-cert.a" "$out/thumb-cert-left.o"
+"$tool" equiv prove "$out/thumb-cert-left.o:sample" "$out/thumb-cert-right.o:sample" \
+    --in-place --cert "$out/thumb-region.rel" --patched "$out/thumb-cert-patched.o"
+"$tool" equiv prove "$out/thumb-cert.a:sample" "$out/thumb-cert-right.o:sample" \
+    --in-place --cert "$out/thumb-region.rel" --patched "$out/thumb-cert-patched.a"
+"$tool" equiv prove "$out/thumb-cert-left.o:sample" "$out/thumb-cert-right.o:sample" \
+    --in-place --patched "$out/thumb-default-patched.o"
+cmp "$out/thumb-default-patched.o" "$out/thumb-cert-patched.o"
+asm_source thumbv7em-none-eabi $'b 1f\nmovs r0, #6\n1: movs r1, #3' > "$out/thumb-cert-bad.s"
+reject 'native_decide' "$tool" equiv prove "$out/thumb-cert-left.o:sample" "$out/thumb-cert-bad.s:sample" \
+    --in-place --cert "$out/thumb-region.rel" --patched "$out/thumb-cert-bad.o"
+test ! -e "$out/thumb-cert-bad.o"

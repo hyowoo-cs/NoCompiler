@@ -495,6 +495,9 @@ const RV64_CERT_IMPORTS: &str = "import NoCompiler.Deployment.Binding.RV64Canoni
 const AARCH64_CERT_IMPORTS: &str = "import NoCompiler.Deployment.Binding.AArch64Canonical\n\
                                     import NoCompiler.ISA.AArch64.Rel.Main\n";
 
+const THUMB_CERT_IMPORTS: &str = "import NoCompiler.Deployment.Binding.ThumbCanonical\n\
+                                 import NoCompiler.ISA.Armv7EM.Rel.Main\n";
+
 fn canonical_certificate_proof(
     isa: Isa,
     code_l: &[u8],
@@ -523,7 +526,68 @@ fn canonical_certificate_proof(
             "check_sound certificateOK",
             "placed (placeBase p) wordsL wordsR canonical",
         ),
-        Isa::Thumb => unreachable!("Thumb does not yet have a canonical checker bridge"),
+        Isa::Thumb => (
+            Target::Thumb,
+            "Armv7EM",
+            "NoCompiler.ISA.Armv7EM.State",
+            "shiftPc",
+            "(Pre .withDsp certificate)",
+            "(obsOf certificate)",
+            "check_sound certificateOK",
+            "placed .withDsp (placeBase p) align wordsL wordsR canonical",
+        ),
+    };
+    let (
+        bridge,
+        code,
+        domain,
+        address,
+        address_width,
+        word_size,
+        register_count,
+        bytes,
+        profile,
+        zone,
+    ) = if isa == Isa::Thumb {
+        (
+            "ThumbCanonical",
+            "NoCompiler.ISA.Armv7EM.Code",
+            "Dom32",
+            "Addr32",
+            32,
+            2,
+            15,
+            "thumbBytes",
+            ".withDsp ",
+            "(obsOf certificate).zone ",
+        )
+    } else {
+        (
+            if isa == Isa::AArch64 {
+                "AArch64Canonical"
+            } else {
+                "RV64Canonical"
+            },
+            "Code",
+            "Dom",
+            "Word",
+            64,
+            4,
+            32,
+            "rvBytes",
+            "",
+            "",
+        )
+    };
+    let units = if isa == Isa::Thumb {
+        "halfwords"
+    } else {
+        "words"
+    };
+    let alignment = if isa == Isa::Thumb {
+        "(-(placeBase p)).getLsbD 0 = false"
+    } else {
+        "aligned (-(placeBase p)) 4"
     };
     let mut certificate = cert
         .map(|cert| fs::read_to_string(cert).map_err(|e| format!("{}: {e}", cert.display())))
@@ -533,7 +597,7 @@ fn canonical_certificate_proof(
     let certificate = crate::certificate::parse_certificate(
         &certificate,
         target,
-        Some((0..32).collect()),
+        Some((0..register_count).collect()),
         None,
         None,
         None,
@@ -548,44 +612,44 @@ fn canonical_certificate_proof(
         return Err("relocatable certificates require the unframed path checker".into());
     }
     let parsed = certificate.cert;
-    let left = words(code_l, 4);
-    let right = words(code_r, 4);
+    let left = words(code_l, word_size);
+    let right = words(code_r, word_size);
     Ok(format!(
         r#"
 open NoCompiler.ISA.{arch} NoCompiler.ISA.{arch}.Rel NoCompiler.Rel
-open NoCompiler.Deployment.Binding.{arch}Canonical
+open NoCompiler.Deployment.Binding.{bridge}
 
-def canonicalL : Code := ⟨0, #[{left}]⟩
-def canonicalR : Code := ⟨0, #[{right}]⟩
+def canonicalL : {code} := ⟨0, #[{left}]⟩
+def canonicalR : {code} := ⟨0, #[{right}]⟩
 def certificate : Cert := {parsed}
-def domainL : Dom := dom 0 canonicalL.words
-def domainR : Dom := dom 0 canonicalR.words
+def domainL : {domain} := dom 0 canonicalL.{units}
+def domainR : {domain} := dom 0 canonicalR.{units}
 
-theorem certificateOK : NoCompiler.ISA.{arch}.Rel.check canonicalL domainL 0
+theorem certificateOK : NoCompiler.ISA.{arch}.Rel.check {profile}canonicalL domainL 0
     canonicalR domainR 0 certificate = true := by native_decide
 
-theorem canonical : PartialEquiv canonicalL domainL 0 canonicalR domainR 0
+theorem canonical : PartialEquiv {profile}canonicalL domainL 0 canonicalR domainR 0
     {pre} {obs} :=
   {sound}
 
-theorem wordsL : checkedWords canonicalL.words = true := by native_decide
-theorem wordsR : checkedWords canonicalR.words = true := by native_decide
-def bytesL : CodeBytes := rvBytes sectionOffset canonicalL
-def bytesR : CodeBytes := rvBytes sectionOffset canonicalR
+theorem wordsL : checkedWords canonicalL.{units} = true := by native_decide
+theorem wordsR : checkedWords canonicalR.{units} = true := by native_decide
+def bytesL : CodeBytes := {bytes} sectionOffset canonicalL
+def bytesR : CodeBytes := {bytes} sectionOffset canonicalR
 theorem boundL : Relocatable.check originalSection sectionOffset bytesL.bytes = true := by native_decide
 theorem boundR : Relocatable.check patchedSection sectionOffset bytesR.bytes = true := by native_decide
-def placeBase (p : Nat) : Word := BitVec.ofNat 64 (p + sectionOffset)
+def placeBase (p : Nat) : {address} := BitVec.ofNat {address_width} (p + sectionOffset)
 
-theorem deployed_equiv (p : Nat) (mL mR : Word → NoCompiler.Machine.Byte)
+theorem deployed_equiv (p : Nat) (mL mR : {address} → NoCompiler.Machine.Byte)
     (loadedL : Relocatable.Holds originalSection p mL)
     (loadedR : Relocatable.Holds patchedSection p mR)
-    (align : aligned (-(placeBase p)) 4) :
+    (align : {alignment}) :
     FileMatches ∧ InMem bytesL p mL ∧ InMem bytesR p mR ∧
     (∀ (s l r : {state}), s.pc = placeBase p →
-      RelEntry domainL domainR ({shift} (-(placeBase p)) s) →
+      RelEntry domainL domainR {zone}({shift} (-(placeBase p)) s) →
       {pre} ({shift} (-(placeBase p)) s) →
-      Run ⟨placeBase p, canonicalL.words⟩ (dom (placeBase p) canonicalL.words) s l →
-      Run ⟨placeBase p, canonicalR.words⟩ (dom (placeBase p) canonicalR.words) s r →
+      Run {profile}⟨placeBase p, canonicalL.{units}⟩ (dom (placeBase p) canonicalL.{units}) s l →
+      Run {profile}⟨placeBase p, canonicalR.{units}⟩ (dom (placeBase p) canonicalR.{units}) s r →
       {obs}.Eq s l r) :=
   ⟨in_place, Relocatable.inMem boundL loadedL, Relocatable.inMem boundR loadedR,
     {placement}⟩
@@ -706,15 +770,16 @@ impl ObjectProof {
         }
         let old_code = &original[window.clone()];
         let new_code = &patched[window.clone()];
-        let canonical_supported = (isa == Isa::AArch64
-            || (isa == Isa::Rv64 && left.object.flags & 1 == 0))
-            && (left.function.offset + self.offset as u64) % 4 == 0
-            && size % 4 == 0;
+        let canonical_supported = isa == Isa::Thumb
+            || ((isa == Isa::AArch64 || (isa == Isa::Rv64 && left.object.flags & 1 == 0))
+                && (left.function.offset + self.offset as u64) % 4 == 0
+                && size % 4 == 0);
         let mut canonical = self.cert.is_some();
         let semantic = if let Some(cert) = self.cert.as_deref() {
             if !canonical_supported {
                 return Err(
-                    "--cert on objects requires word-aligned AArch64 or ordinary RV64 code".into(),
+                    "--cert on objects requires Thumb or word-aligned AArch64/ordinary RV64 code"
+                        .into(),
                 );
             }
             canonical_certificate_proof(isa, old_code, new_code, Some(cert))?
@@ -765,10 +830,10 @@ impl ObjectProof {
         if canonical {
             module.insert_str(
                 0,
-                if isa == Isa::AArch64 {
-                    AARCH64_CERT_IMPORTS
-                } else {
-                    RV64_CERT_IMPORTS
+                match isa {
+                    Isa::AArch64 => AARCH64_CERT_IMPORTS,
+                    Isa::Rv64 => RV64_CERT_IMPORTS,
+                    Isa::Thumb => THUMB_CERT_IMPORTS,
                 },
             );
         }

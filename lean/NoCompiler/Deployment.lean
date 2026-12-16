@@ -52,6 +52,7 @@ import NoCompiler.Deployment.Binding.RV64Canonical
 import NoCompiler.Deployment.Binding.RV64Discard
 import NoCompiler.Deployment.Binding.RV64Mixed
 import NoCompiler.Deployment.Binding.RV64MixedBlock
+import NoCompiler.Deployment.Binding.RV64MixedLeaf
 import NoCompiler.Deployment.Binding.RV64Pages
 import NoCompiler.Deployment.Binding.RV64Placement
 import NoCompiler.Deployment.Binding.Relocatable

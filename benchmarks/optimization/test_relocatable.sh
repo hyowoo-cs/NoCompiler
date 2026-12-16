@@ -240,3 +240,30 @@ asm_source riscv64-unknown-elf $'.option push\n.option norvc\naddi a0, a0, 2\n.o
 reject 'effects|native_decide' "$tool" equiv prove "$out/rvc-block-left.o:sample" "$out/rvc-block-bad.s:sample" \
     --in-place --patched "$out/rvc-block-bad.o"
 test ! -e "$out/rvc-block-bad.o"
+
+asm_source riscv64-unknown-elf $'c.addi a0, 1\nc.nop\nc.jr ra' > "$out/rvc-leaf-left.s"
+asm_source riscv64-unknown-elf $'.option push\n.option norvc\naddi a0, a0, 1\n.option pop\nc.jr ra' > "$out/rvc-leaf-right.s"
+assemble riscv64-unknown-elf "$out/rvc-leaf-left" -march=rv64gc -mno-relax
+assemble riscv64-unknown-elf "$out/rvc-leaf-right" -march=rv64gc -mno-relax
+llvm-ar rcsD "$out/rvc-leaf.a" "$out/rvc-leaf-left.o"
+"$tool" equiv prove "$out/rvc-leaf-left.o:sample" "$out/rvc-leaf-right.o:sample" \
+    --in-place --patched "$out/rvc-leaf-patched.o" | tee "$out/rvc-leaf.json"
+rg -q '"covers_whole_function":true' "$out/rvc-leaf.json"
+"$tool" equiv prove "$out/rvc-leaf.a:sample" "$out/rvc-leaf-right.o:sample" \
+    --in-place --patched "$out/rvc-leaf-patched.a"
+llvm-ar p "$out/rvc-leaf-patched.a" rvc-leaf-left.o > "$out/rvc-leaf-member.o"
+cmp "$out/rvc-leaf-member.o" "$out/rvc-leaf-patched.o"
+
+asm_source riscv64-unknown-elf $'c.addi ra, 2\nc.nop\nc.jr ra' > "$out/rvc-link-left.s"
+asm_source riscv64-unknown-elf $'.option push\n.option norvc\naddi ra, ra, 2\n.option pop\nc.jr ra' > "$out/rvc-link-right.s"
+assemble riscv64-unknown-elf "$out/rvc-link-left" -march=rv64gc -mno-relax
+reject 'keepL|native_decide' "$tool" equiv prove "$out/rvc-link-left.o:sample" "$out/rvc-link-right.s:sample" \
+    --in-place --patched "$out/rvc-link-patched.o"
+test ! -e "$out/rvc-link-patched.o"
+
+# Encoded c.j +4 skips a compressed instruction. The comparison follows its target.
+asm_source riscv64-unknown-elf $'.half 0xa011\nc.addi a0, 5\nc.addi a1, 1\nc.jr ra' > "$out/rvc-jump-left.s"
+asm_source riscv64-unknown-elf $'c.nop\nc.nop\nc.addi a1, 1\nc.jr ra' > "$out/rvc-jump-right.s"
+assemble riscv64-unknown-elf "$out/rvc-jump-left" -march=rv64gc -mno-relax
+"$tool" equiv prove "$out/rvc-jump-left.o:sample" "$out/rvc-jump-right.s:sample" \
+    --in-place --patched "$out/rvc-jump-patched.o"

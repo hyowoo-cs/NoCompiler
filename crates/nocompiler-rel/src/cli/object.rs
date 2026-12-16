@@ -690,11 +690,46 @@ end ObjectProof
     ))
 }
 
-const RVC_BLOCK_IMPORTS: &str = "import NoCompiler.Deployment.Binding.RV64MixedBlock\n";
+const RVC_BLOCK_IMPORTS: &str = "import NoCompiler.Deployment.Binding.RV64MixedLeaf\n";
 
 fn rvc_block_proof(code_l: &[u8], code_r: &[u8]) -> String {
     let left = words(code_l, 1);
     let right = words(code_r, 1);
+    let body = |code: &[u8]| {
+        if code.ends_with(&[0x82, 0x80]) {
+            Some(code.len() - 2)
+        } else if code.ends_with(&[0x67, 0x80, 0, 0]) {
+            Some(code.len() - 4)
+        } else {
+            None
+        }
+    };
+    let (block_l, block_r, tail, pre, proof) =
+        if let (Some(length_l), Some(length_r)) = (body(code_l), body(code_r)) {
+            (
+                format!("leftBytes.extract 0 {length_l}"),
+                format!("rightBytes.extract 0 {length_r}"),
+                r#"
+theorem keepL : preservesLink blockL = true := by native_decide
+theorem keepR : preservesLink blockR = true := by native_decide
+theorem tailL : RV64MixedLeaf.checkedTail blockL leftBytes = true := by native_decide
+theorem tailR : RV64MixedLeaf.checkedTail blockR rightBytes = true := by native_decide
+"#,
+                r#"
+      ¬ RV64Placement.inside (placeBase p) leftBytes (RV64MixedLeaf.returnPc s) →
+      ¬ RV64Placement.inside (placeBase p) rightBytes (RV64MixedLeaf.returnPc s) →"#,
+                r#"RV64MixedLeaf.placed (placeBase p) align alignNeg fitsL fitsR
+      safeL safeR planL planR effects keepL keepR tailL tailR"#,
+            )
+        } else {
+            (
+                "leftBytes".into(),
+                "rightBytes".into(),
+                "",
+                "",
+                "placed (placeBase p) align alignNeg fitsL fitsR safeL safeR planL planR effects",
+            )
+        };
     format!(
         r#"
 open NoCompiler.ISA.RV64.Mixed
@@ -702,15 +737,18 @@ open NoCompiler.Deployment.Binding.RV64MixedBlock
 
 def leftBytes : Array Byte := #[{left}]
 def rightBytes : Array Byte := #[{right}]
+def blockL : Array Byte := {block_l}
+def blockR : Array Byte := {block_r}
 def bytesL : CodeBytes := rvcBytes sectionOffset ⟨0, leftBytes⟩
 def bytesR : CodeBytes := rvcBytes sectionOffset ⟨0, rightBytes⟩
 theorem boundL : Relocatable.check originalSection sectionOffset bytesL.bytes = true := by native_decide
 theorem boundR : Relocatable.check patchedSection sectionOffset bytesR.bytes = true := by native_decide
-theorem planL : checked leftBytes = true := by native_decide
-theorem planR : checked rightBytes = true := by native_decide
-theorem safeL : RV64Placement.positionIndependent leftBytes = true := by native_decide
-theorem safeR : RV64Placement.positionIndependent rightBytes = true := by native_decide
-theorem effects : equalEffects leftBytes rightBytes = true := by native_decide
+theorem planL : checked blockL = true := by native_decide
+theorem planR : checked blockR = true := by native_decide
+theorem safeL : RV64Placement.positionIndependent blockL = true := by native_decide
+theorem safeR : RV64Placement.positionIndependent blockR = true := by native_decide
+theorem effects : equalEffects blockL blockR = true := by native_decide
+{tail}
 def placeBase (p : Nat) : Word := BitVec.ofNat 64 (p + sectionOffset)
 
 theorem deployed_equiv (p : Nat) (mL mR : Word → Byte)
@@ -720,11 +758,11 @@ theorem deployed_equiv (p : Nat) (mL mR : Word → Byte)
     (fitsL : (placeBase p).toNat + leftBytes.size ≤ 2^64)
     (fitsR : (placeBase p).toNat + rightBytes.size ≤ 2^64) :
     FileMatches ∧ InMem bytesL p mL ∧ InMem bytesR p mR ∧
-    (∀ s l r : State, s.integer.pc = placeBase p → s.integer.exit = none →
+    (∀ s l r : State, s.integer.pc = placeBase p → s.integer.exit = none →{pre}
       RunAt (placeBase p) leftBytes s l → RunAt (placeBase p) rightBytes s r →
       Equivalent l r) :=
   ⟨in_place, Relocatable.inMem boundL loadedL, Relocatable.inMem boundR loadedR,
-    placed (placeBase p) align alignNeg fitsL fitsR safeL safeR planL planR effects⟩
+    {proof}⟩
 
 end ObjectProof
 "#

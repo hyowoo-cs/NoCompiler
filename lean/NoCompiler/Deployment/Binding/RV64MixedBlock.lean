@@ -12,7 +12,11 @@ def schedule (image : Image) (pc : Word) : Nat → List MixedBlock.Row
   | 0 => []
   | fuel + 1 => match image.fetch pc with
     | none => []
-    | some raw => ⟨pc, raw⟩ :: schedule image (pc + raw.1.bytes) fuel
+    | some raw =>
+      let next := decodeFetched raw >>= NoCompiler.Deployment.Analysis.ControlFlow.RV64.staticSuccs pc raw.1
+      match next with
+      | some [target] => ⟨pc, raw⟩ :: schedule image target fuel
+      | _ => []
 
 def plan (bytes : Array Byte) : List MixedBlock.Row :=
   schedule ⟨0, bytes⟩ 0 bytes.size
@@ -31,7 +35,7 @@ def checked (bytes : Array Byte) : Bool :=
     !decide (RV64Placement.inside 0 bytes stop)
 
 def result (bytes : Array Byte) : Option Side :=
-  match MixedBlock.symbolic (plan bytes) (bytes.size * 16 + 1) (MixedBlock.blockSide 0) with
+  match MixedBlock.symbolic (plan bytes) (bytes.size * 16 + 1) (MixedBlock.blockSide 0) true with
   | .next next => some next.side
   | _ => none
 
@@ -134,7 +138,7 @@ private theorem verifiedRun {bytes : Array Byte} {side : Side} {s t : State}
   have aux := preserveAux scheduleOK path
   have finalState := Core.Run.N.final suffix (fun h => done (pc ▸ h))
   have witness : MixedBlock.confirms (plan bytes) (bytes.size * 16 + 1)
-      (MixedBlock.first (plan bytes) (BitVec.ofNat 64 bytes.size)) (sameOutput side) = true := by
+      (MixedBlock.first (plan bytes) (BitVec.ofNat 64 bytes.size)) (sameOutput side) true = true := by
     rw [start]
     unfold result at found
     unfold MixedBlock.confirms
@@ -146,7 +150,7 @@ private theorem verifiedRun {bytes : Array Byte} {side : Side} {s t : State}
       simp [sameOutput]
     · contradiction
   obtain ⟨b, _, observed, atPc, observedOK, rep, tail⟩ :=
-    MixedBlock.replay scheduleOK atStart live covered witness numbered
+    MixedBlock.replayWith true scheduleOK atStart live covered witness numbered
   have eq := Core.Run.N.final tail (fun h => done (atPc ▸ h))
   rw [← eq] at rep
   rw [← finalState] at aux

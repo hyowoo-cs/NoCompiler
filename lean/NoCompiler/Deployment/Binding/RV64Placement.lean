@@ -96,4 +96,73 @@ theorem checkedAtPlacement {canonicalL canonicalR placedL placedR : Image}
     (rebaseRun (-delta) alignedDelta leftDomain leftFetch leftPositionIndependent hl)
     (rebaseRun (-delta) alignedDelta rightDomain rightFetch rightPositionIndependent hr)
 
+/-- The image range, expressed independently of its absolute placement. -/
+def inside (base : Word) (bytes : Array Byte) (pc : Word) : Prop :=
+  (pc - base).toNat < bytes.size
+
+/-- Check the PC-transport requirement at every potential instruction start.
+    Failed fetches and decodes cannot occur in a finished execution step. -/
+def positionIndependent (bytes : Array Byte) : Bool :=
+  (List.range bytes.size).all fun offset =>
+    match (Image.mk 0 bytes).fetch (BitVec.ofNat 64 offset) >>= decodeFetched with
+    | some op => op.relocatesPc
+    | none => true
+
+private theorem transportFacts (base : Word) (bytes : Array Byte)
+    (alignedBase : aligned base 2) (fits : base.toNat + bytes.size ≤ 2^64)
+    (safe : positionIndependent bytes = true) :
+    (∀ q, inside base bytes q ↔ inside 0 bytes (q + -base)) ∧
+    (∀ q raw, inside base bytes q → (Image.mk base bytes).fetch q = some raw →
+      (Image.mk 0 bytes).fetch (q + -base) = some raw) ∧
+    (∀ q raw op, inside base bytes q → (Image.mk base bytes).fetch q = some raw →
+      decodeFetched raw = some op → op.relocatesPc = true) := by
+  have sub (q : Word) : q + -base = q - base := by bv_omega
+  have sameFetch (q : Word) (active : inside base bytes q) :
+      (Image.mk base bytes).fetch q = (Image.mk 0 bytes).fetch (q + -base) := by
+    let off := (q - base).toNat
+    have hsize : off < bytes.size := active
+    have hloc : BitVec.ofNat 64 off = q - base := by
+      change BitVec.ofNat 64 (q - base).toNat = q - base
+      rw [BitVec.ofNat_toNat, BitVec.setWidth_eq]
+    have hl : base + BitVec.ofNat 64 off = q := by rw [hloc]; bv_omega
+    have hr : 0 + BitVec.ofNat 64 off = q + -base := by rw [hloc, sub]; simp
+    have leftFits : base.toNat + off < 2^64 := by omega
+    have rightFits : (0 : Word).toNat + off < 2^64 := by simp; omega
+    have parity : base.toNat % 2 = (0 : Word).toNat % 2 := by simpa [aligned] using alignedBase
+    simpa only [hl, hr] using fetchAtOffset bytes base 0 off leftFits rightFits parity
+  refine ⟨fun q => ?_, fun q raw active found => (sameFetch q active).symm.trans found, ?_⟩
+  · simp [inside, sub, -BitVec.toNat_sub]
+  · intro q raw op active fetched decoded
+    have h := List.all_eq_true.mp safe (q - base).toNat (List.mem_range.mpr active)
+    have normal : (Image.mk 0 bytes).fetch (BitVec.ofNat 64 (q - base).toNat) = some raw := by
+      rw [BitVec.ofNat_toNat, ← sub]
+      exact (sameFetch q active).symm.trans fetched
+    change (match (Image.mk 0 bytes).fetch (BitVec.ofNat 64 (q - base).toNat) >>= decodeFetched with
+      | some i => i.relocatesPc
+      | none => true) = true at h
+    rw [normal] at h
+    change (match decodeFetched raw with
+      | some i => i.relocatesPc
+      | none => true) = true at h
+    simpa only [decoded] using h
+
+/-- Lift a canonical certificate over byte arrays to any aligned placement
+    where both arrays fit. The instruction checks are independent of placement
+    and can be discharged by evaluating the concrete objects' bytes. -/
+theorem checkedBytesAtPlacement (base : Word) (left right : Array Byte)
+    (alignedBase : aligned base 2) (alignedNeg : aligned (-base) 2)
+    (fitsL : base.toNat + left.size ≤ 2^64) (fitsR : base.toNat + right.size ≤ 2^64)
+    (safeL : positionIndependent left = true) (safeR : positionIndependent right = true)
+    {pre : State → Prop} {obs : State → State → State → Prop}
+    (checked : Core.PartialEquiv (Step ⟨0, left⟩ .top) (fun s => inside 0 left s.integer.pc)
+      (Step ⟨0, right⟩ .top) (fun s => inside 0 right s.integer.pc) id id pre obs) :
+    Core.PartialEquiv (Step ⟨base, left⟩ .top) (fun s => inside base left s.integer.pc)
+      (Step ⟨base, right⟩ .top) (fun s => inside base right s.integer.pc) id id
+      (fun s => pre (shiftMixedPc (-base) s))
+      (fun s l r => obs (shiftMixedPc (-base) s)
+        (shiftMixedPc (-base) l) (shiftMixedPc (-base) r)) := by
+  obtain ⟨inL, fetchL, posL⟩ := transportFacts base left alignedBase fitsL safeL
+  obtain ⟨inR, fetchR, posR⟩ := transportFacts base right alignedBase fitsR safeR
+  exact checkedAtPlacement base alignedNeg inL inR fetchL fetchR posL posR checked
+
 end NoCompiler.Deployment.Binding.RV64Placement

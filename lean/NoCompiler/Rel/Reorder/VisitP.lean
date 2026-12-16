@@ -43,7 +43,7 @@ theorem spec_ok_atP (hI : Sym M I) {dec : Path → Tm → Option Bool} (hdec : D
   -- what one visit gives
   have visit : ∀ {N' k : Nat} {u : M.S}, S.Inv M I w0 N' k u → ∃ ρ : Env,
       ((∀ t, decN dec (factsPath S.C.facts) t = some true → t.B (startEnv (M := M) ρ u u) = true) ∧
-       (∀ c, visitInside dec (factsPath S.C.facts) (S.sT dec S.rank) (S.sT dec S.N) outT lenT c = true →
+       (∀ c, visitInside dec (S.cells.length == 8) (factsPath S.C.facts) (S.sT dec S.rank) (S.sT dec S.N) outT lenT c = true →
          (NLemma.ltT (.rop .sub c outT) lenT).B (startEnv (M := M) ρ u u) = true)) ∧
       (∀ a b, visitSingleDistinct dec (factsPath S.C.facts) a b = true →
         (eqT a b).B (startEnv (M := M) ρ u u) = false) ∧
@@ -215,7 +215,7 @@ theorem spec_inside_at (hI : Sym M I) {dec : Path → Tm → Option Bool} (hdec 
   -- what one visit gives
   have visit : ∀ {N' k : Nat} {u : M.S}, S.Inv M I w0 N' k u → ∃ ρ : Env,
       ((∀ t, decN dec (factsPath S.C.facts) t = some true → t.B (startEnv (M := M) ρ u u) = true) ∧
-       (∀ c, visitInside dec (factsPath S.C.facts) (S.sT dec S.rank) (S.sT dec S.N) outT lenT c = true →
+       (∀ c, visitInside dec (S.cells.length == 8) (factsPath S.C.facts) (S.sT dec S.rank) (S.sT dec S.N) outT lenT c = true →
          (NLemma.ltT (.rop .sub c outT) lenT).B (startEnv (M := M) ρ u u) = true)) ∧
       (∀ a b, visitSingleDistinct dec (factsPath S.C.facts) a b = true →
         (eqT a b).B (startEnv (M := M) ρ u u) = false) ∧

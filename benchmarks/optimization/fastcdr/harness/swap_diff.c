@@ -9,6 +9,8 @@ extern Byte *original_i16(Byte *, Byte *, size_t);
 extern Byte *candidate_i16(Byte *, Byte *, size_t);
 extern Byte *original_i32(Byte *, Byte *, size_t);
 extern Byte *candidate_i32(Byte *, Byte *, size_t);
+extern Byte *original_read_i16(Byte *, Byte *, size_t);
+extern Byte *candidate_read_i16(Byte *, Byte *, size_t);
 extern Byte *original_read_i32(Byte *, Byte *, size_t);
 extern Byte *candidate_read_i32(Byte *, Byte *, size_t);
 
@@ -29,6 +31,7 @@ int main(void) {
     } cases[] = {
         {2, 0, original_i16, candidate_i16},
         {4, 0, original_i32, candidate_i32},
+        {2, 1, original_read_i16, candidate_read_i16},
         {4, 1, original_read_i32, candidate_read_i32},
     };
     for (size_t c = 0; c < sizeof cases / sizeof cases[0]; ++c) {
@@ -46,5 +49,5 @@ int main(void) {
             assert(memcmp(left, right, sizeof left) == 0);
         }
     }
-    puts("Fast-CDR byte swapping: 6000 matching cases");
+    puts("Fast-CDR byte swapping: 8000 matching cases");
 }

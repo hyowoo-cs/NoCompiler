@@ -29,6 +29,7 @@ library rows).
 | Nav2 voxel_grid (Jazzy) | robotics | `bresenham3D` ˡ | AArch64 | +0.50 cycles/correction ᵃ | 5 | 32-bit column index | 0 | [region, in place](nav2/README.md#bresenham-steps) |
 | Fast-CDR 2.2.8 | serialization | `serialize_array(const int16_t*)` ˡ | AArch64 | 11.1 % ᵃ | 8 | source, destination and cursor are disjoint | 0 | [region, in place](fastcdr/README.md) |
 | Fast-CDR 2.2.8 | serialization | `serialize_array(const int32_t*)` ˡ | AArch64 | 37.5 % ᵃ | 15 | source, destination and cursor are disjoint | 0 | [region, in place](fastcdr/README.md) |
+| Fast-CDR 2.2.8 | serialization | `deserialize_array(int16_t*)` ˡ | AArch64 | +2.00 cycles/iteration ᵃ | 3 | destination and cursor are disjoint | 0 | [region, in place](fastcdr/README.md) |
 | Fast-CDR 2.2.8 | serialization | `deserialize_array(int32_t*)` ˡ | AArch64 | 37.3 % ᵃ | 18 | source, destination and cursor are disjoint | 0 | [region, in place](fastcdr/README.md) |
 | GStreamer video 1.28.10 | multimedia | `unpack_I422_10LE` | AArch64 | 10.3 % ᵃ | 25 | none | 0 | [function, in place](gstreamer/README.md#additional-aarch64-kernels) |
 | GStreamer base 1.28.10 | multimedia | `gst_byte_reader_masked_scan_uint32` ˡ | AArch64 | 0 % (bound 2.7 → 2.3) ᵃ | 9 | window base equals the original load pointer | 0 | [region, in place](gstreamer/README.md#additional-aarch64-kernels) |

@@ -32,6 +32,7 @@ def main():
             for suffix, start, end, setup in (
                 ("i16", 0xBCA0, 0xBCD0, ["str x0, [x19, #152]", "add x2, x1, x2", "mov x3, x1"]),
                 ("i32", 0x108CC, 0x10924, ["str x0, [x19, #152]", "add x2, x1, x2", "mov x20, x1"]),
+                ("read_i16", 0xE22C, 0xE274, ["mov x4, x1", "add x2, x0, x2"]),
                 ("read_i32", 0x10CE4, 0x10D3C, ["str x1, [x19, #152]", "add x2, x0, x2"]),
             ):
                 name = f"{prefix}_{suffix}"

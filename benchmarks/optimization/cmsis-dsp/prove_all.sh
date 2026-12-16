@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: prove_all.sh OUT_DIR [additional equiv prove options]
+# Usage: prove_all.sh OUT_DIR [--expanded] [additional equiv prove options]
 set -euo pipefail
 out=$1
 shift
@@ -16,7 +16,40 @@ biquad=0x8000718:0x8000776
 mat=0x80009e8:0x8000a0a
 conv=0x8001040:0x8001062
 
-python3 "$patch" "$orig" "$candidate"     "$dot=$here/candidates/dot_prod_q15.s"     "$power+0x10:26=$here/candidates/power_q15_schedule.s"     "arm_fir_q15+0x2a8:48=$here/candidates/schedule_80002b0.s"     "arm_fir_q15+0x3c8:46=$here/candidates/schedule_80003d0.s"     "arm_biquad_cascade_df1_q15+0x68:94=$here/candidates/schedule_8000718.s"     "arm_mat_mult_q15+0x98:34=$here/candidates/mat_mult_q15_loop.s"     "arm_conv_q15+0x180:34=$here/candidates/conv_q15_loop.s"
+patches=(
+    "$dot=$here/candidates/dot_prod_q15.s"
+    "$power+0x10:26=$here/candidates/power_q15_schedule.s"
+    "arm_fir_q15+0x2a8:48=$here/candidates/schedule_80002b0.s"
+    "arm_fir_q15+0x3c8:46=$here/candidates/schedule_80003d0.s"
+    "arm_biquad_cascade_df1_q15+0x68:94=$here/candidates/schedule_8000718.s"
+    "arm_mat_mult_q15+0x98:34=$here/candidates/mat_mult_q15_loop.s"
+    "arm_conv_q15+0x180:34=$here/candidates/conv_q15_loop.s"
+)
+functions="$dot,$power,$fir1,$fir2,$biquad,$mat,$conv"
+extra_bindings=
+if [[ ${1:-} == --expanded ]]; then
+    shift
+    orig="$out/all-schedules.elf"
+    candidate="$out/all-schedules-candidate.elf"
+    corr=0x80018c0:0x8001928
+    dec=0x8001f70:0x8001faa
+    biquad31=0x8002300:0x80023c4
+    rms=0x8002510:0x8002528
+    patches+=(
+        "arm_correlate_q15+0x210:104=$here/candidates/correlate_q15_schedule.s"
+        "arm_fir_decimate_q15+0x148:58=$here/candidates/fir_decimate_q15_schedule.s"
+        "arm_biquad_cascade_df1_q31+0x98:196=$here/candidates/biquad_cascade_df1_q31_schedule.s"
+        "arm_rms_q15+0x18:24=$here/candidates/rms_q15_schedule.s"
+    )
+    sed 's/0x8000280/0x8001928/g' "$cert/correlate_q15_loop.rel" > "$out/corr.rel"
+    sed 's/0x8000902/0x8001faa/g' "$cert/fir_decimate_q15_loop.rel" > "$out/dec.rel"
+    sed 's/0x8001b84/0x80023c4/g' "$cert/biquad_df1_q31_loop.rel" > "$out/biquad31.rel"
+    sed -e 's/0x8000020/0x8002510/g' -e 's/0x8000038/0x8002528/g' "$cert/rms_q15_loop.rel" > "$out/rms.rel"
+    functions+=",$corr,$dec,$biquad31,$rms"
+    extra_bindings=",$corr=$out/corr.rel,$dec=$out/dec.rel,$biquad31=$out/biquad31.rel,$rms=$out/rms.rel"
+fi
+
+python3 "$patch" "$orig" "$candidate" "${patches[@]}"
 
 # Only the matrix and convolution endpoints move when their objects are
 # linked after the other filters.
@@ -26,4 +59,5 @@ bindings="$dot=$cert/dot_prod_q15.rel,$power=$cert/power_q15_filters_power.rel"
 bindings+=",$fir1=$cert/fir_q15_loop_2b0.rel,$fir2=$cert/fir_q15_loop_3d0.rel"
 bindings+=",$biquad=$cert/biquad_df1_q15_loop.rel,$mat=$out/mat_q15.rel,$conv=$out/conv_q15.rel"
 sha256sum "$candidate"
-"${NOCOMPILER:-nocompiler}" equiv prove "$orig" "$candidate" --in-place     --function "$dot,$power,$fir1,$fir2,$biquad,$mat,$conv" --cert "$bindings" "$@"
+"${NOCOMPILER:-nocompiler}" equiv prove "$orig" "$candidate" --in-place \
+    --function "$functions" --cert "$bindings$extra_bindings" "$@"

@@ -190,7 +190,20 @@ The QEMU run matched all 4,000 cases per function, including filter state.
 The Q31 FIR pointer-walk trial measured 27.00 → 28.00 cycles and the Q15
 interpolator reload trial measured 41.00 → 41.00. The patched SHA-256 is
 `227e1837f23fcbf7e324b7af84fd02989cade1ae0c73650e9381f8a641b06b24`.
-Proofs pending.
+For the three faster schedules alone, omit the FIR pointer-walk and interpolator
+patch specifications. Their combined L2 proof took 393.60 seconds with exit 0
+and covered the three loop regions below. The patched SHA-256 is
+`4750d738a3099966aea4c964e08148b3b7ce0db42b921a93a8bd9eebc964a09d`.
+The certificates compare matching entry states and use zero hand-written Lean lines.
+
+```sh
+corr=0x8000218:0x8000280
+dec=0x80008c8:0x8000902
+biquad=0x8001ac0:0x8001b84
+nocompiler equiv prove OUT/more-filters.elf OUT/schedules.elf --in-place \
+  --function "$corr,$dec,$biquad" \
+  --cert "$corr=certs/correlate_q15_loop.rel,$dec=certs/fir_decimate_q15_loop.rel,$biquad=certs/biquad_df1_q31_loop.rel"
+```
 
 ## Q15 transforms and RMS
 
@@ -226,7 +239,15 @@ inverse transforms for five sizes and halfword-aligned buffers. The test
 does not request FFT output bit reversal. Patched SHA-256 values are
 `2e38dcc2761a3298e75cf4fd63be78e5875892933ac3afa6a023fc190587b532`
 for transforms and `5c46448914ba4608e10024d276d951a3e4badad2bea36bc9840835c7eed8827a`
-for RMS. Proofs pending.
+for RMS. The RMS loop region was proved at L2 in 10.08 seconds with
+exit 0. The certificate compares matching entry states and uses zero
+hand-written Lean lines. The transform proofs are pending.
+
+```sh
+r=0x8000020:0x8000038
+nocompiler equiv prove "OUT/rms.elf:$r" "OUT/rms-candidate.elf:$r" \
+  --in-place --cert certs/rms_q15_loop.rel
+```
 
 ## Combined Q15 firmware (proved)
 
@@ -268,3 +289,21 @@ The patched SHA-256 is
 `c719fb496069407de62039bda54d3fcd5094ae17b0444aef4465e809503dd6fe`.
 All integrated QEMU comparisons matched. The sensor replay measured
 20.84 → 22.08 ns per input sample under the same emulation setup.
+
+### Combined firmware with all proved DSP schedules
+
+```sh
+./build.sh CMSIS_DSP_DIR CMSIS_CORE_INCLUDE OUT all-schedules
+./prove_all.sh OUT --expanded
+./test/measure_sensor_q15.sh OUT/all-schedules.elf OUT/all-schedules-candidate.elf
+```
+
+This image includes the two whole-function replacements and nine loop
+regions, adding correlation, decimation, Q31 biquad and RMS to the previous
+union. The final L2 result was `proved`, exit 0, in 815.32 seconds.
+The original and patched image SHA-256 values are
+`c251b5169312bb9c89c35e5fb701575fe9a15247c591f7589312afd3d0ea1230` and
+`c16a288fca90c4826264d12669af2e3f87af1580d0c22734fb1c3ff57912c91b`.
+The integrated QEMU comparisons matched, including filter state and RMS.
+The sensor replay produced identical aggregates and measured
+20.86 → 20.86 ns per input sample in QEMU (12 paired runs of 256,000 samples).

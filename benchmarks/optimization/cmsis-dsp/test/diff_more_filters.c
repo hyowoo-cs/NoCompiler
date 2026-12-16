@@ -70,6 +70,7 @@ void _start(void)
         for (unsigned i = 0; i < MaxState; ++i)
             failed |= state15_o[i] != state15_c[i];
 
+#ifndef PROVED_FILTERS_ONLY
         unsigned interpolation = 2 + trial % 3;
         struct interpolate into = { interpolation, 1 + next() % 16, other15, state15_o };
         struct interpolate intc = { interpolation, into.phase_len, other15, state15_c };
@@ -88,6 +89,8 @@ void _start(void)
             failed |= output31_o[i] != output31_c[i];
         for (unsigned i = 0; i < MaxState; ++i)
             failed |= state31_o[i] != state31_c[i];
+
+#endif
 
         struct biquad bqo = { 1 + trial % 4, state31_o, coeff31, trial % 4 };
         struct biquad bqc = { bqo.stages, state31_c, coeff31, bqo.post_shift };

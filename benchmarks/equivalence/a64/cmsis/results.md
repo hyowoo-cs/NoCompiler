@@ -5,7 +5,7 @@ functions × 9 variants, N = 1000, elements in [-1, 1]; observed error under qem
 trials. Regenerate: build.sh, run.py, table.py (REL_TIMEOUT 300 s for dot_prod..rms, 120 s for the
 map functions, unroll and neon rerun at 120 s; after a timeout no other lane hint is tried).
 
-Proved (72): ref and fma for all 10 functions but mean/rms, i.e. dot_prod, power (bound 0.12 at
+Proved (74): ref and fma for all 10 functions but mean/rms, i.e. dot_prod, power (bound 0.12 at
 N = 1000; observed 1.1e-5 / 9.2e-5 for fma) and the six map functions (scale, offset, add, mult,
 negate, abs: bound ~0, the same operations), 3-6 s each; since P2a the unroll variant
 (ARM_MATH_LOOPUNROLL: counter `n >> 2`, four elements per iteration, remainder loop `n & 3`) of
@@ -23,16 +23,23 @@ once by `faddp` before the remainder: bound 0.24 / 0.48, against 0.12 for the sc
 s; vec2 too, whose accumulator starts from a `.rodata` constant pool `(+0, -0)`, read from the
 image and assumed, `rodata_zeros`); o3fast of dot_prod and power (two `.4s` accumulators, eight lanes
 merged before the remainder: bound 0.99; 35 s); o3 of dot_prod and power (`--fp-unroll 8`: the
-lanes added to a scalar accumulator in order, the reference's bound 0.12; 35 s); and o3/o3fast of the six map functions with neon of scale, offset, negate (eight elements per
+lanes added to a scalar accumulator in order, the reference's bound 0.12; 35 s); mean ref and fma (the
+sum divided by the count, `ucvtf` of a count from 1 to N assumed: bound 0.12, loose, the
+difference for N elements over the least count; 4 s); and o3/o3fast of the six map functions with neon of scale, offset, negate (eight elements per
 iteration in two `.4s` registers, the pointers 16 bytes ahead: `--fp-lanes 1:8`; accepted at
-EPS = 1e-6, the bound not searched; 150-250 s, nearly all stage 1). All needed 32-bit trip counters (`uint32_t blockSize`, `subs w2`): before `loopFacts` every
+EPS = 1e-6, the bound not searched; 60-120 s, two sampling rounds for eight elements per
+iteration, 150-250 s before). All needed 32-bit trip counters (`uint32_t blockSize`, `subs w2`): before `loopFacts` every
 pair was rejected at stage 1.
 
 Not proved, by cause (from the code and the checker's explanation):
 - rms/neon: two accumulators.
-- mean, rms: `ucvtf` of the trip count before the division (int-to-float not in the analysis);
-  rms also an FCMP branch to a call of `sqrtf` (errno path) and a stack frame; rms/unroll two
-  accumulators.
+- mean o3fast/vec4fast: the output after a vector iteration adds several lanes on the right
+  (`pairOutL` takes one lane a side); vec2/vec2fast: no cut pair (the remainder's second entry
+  with the counted-down copy of n); unroll/neon: the lanes of a 64-bit load as the accumulator's
+  terms; o3: the unrolled counter not found.
+- rms: an FCMP branch on the mean (`b.lt`) and the square root's NaN check (`fcmp s0, s0; b.vs`)
+  to a call of `sqrtf` (branches on floating-point predicates are not decided), a stack frame;
+  rms/unroll two accumulators.
 
 | function | candidate | verdict | lanes | bound | proof s | observed abs | observed rel | cause |
 |---|---|---|---|---|---|---|---|---|
@@ -54,8 +61,8 @@ Not proved, by cause (from the code and the checker's explanation):
 | power | vec2 | accept | 1:2 | 0.24 | 16 | 0.00064 | 2e-06 |  |
 | power | vec2fast | accept | 1:2 | 0.24 | 16 | 0.00064 | 2e-06 |  |
 | power | vec4fast | accept | 1:4 | 0.48 | 25 | 0.00061 | 1.8e-06 |  |
-| mean | ref | cert-error |  |  |  | 0 | 0 | rejected at stage 1 |
-| mean | fma | cert-error |  |  |  | 0 | 0 | rejected at stage 1 |
+| mean | ref | accept | - | 0.12 | 3.7 | 0 | 0 |  |
+| mean | fma | accept | - | 0.12 | 3.7 | 0 | 0 |  |
 | mean | unroll | cert-error |  |  |  | 0 | 0 | rejected at stage 1 |
 | mean | o3 | cert-error |  |  |  | 0 | 0 | loop shapes do not match (no cut pair) |
 | mean | o3fast | cert-error |  |  |  | 8.9e-08 | 0.00058 | loop shapes do not match (no cut pair) |
@@ -127,8 +134,8 @@ Not proved, by cause (from the code and the checker's explanation):
 | abs | vec2fast | accept | 1:2 | 6.8e-49 | 25 | 0 | 0 |  |
 | abs | vec4fast | accept | 1:4 | 6.8e-49 | 53 | 0 | 0 |  |
 
-- proved: 72
+- proved: 74
 - loop shapes do not match (no cut pair): 12
-- rejected at stage 1: 3
 - two accumulators (unrolled reduction): 2
+- rejected at stage 1: 1
 - timeout (REL_TIMEOUT): 1

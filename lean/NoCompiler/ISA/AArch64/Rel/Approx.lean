@@ -82,6 +82,36 @@ theorem fpU_ok1 : UfOk1 fpU := by
 
 theorem uf1Ok_of {ρ : Env} (hu : ρ.u = fpU) : UfOk1 ρ.u := hu ▸ fpU_ok1
 
+/-- `ucvtf` of a 32-bit count `n ≠ 0` (`fpU 40`: an unsigned 32-bit source to binary32, the
+    tool's `cvt_trip` term) is finite and within `u·n + η` of `n`: upstream's `fixedToFp` rounds the
+    integer (`roundDyadic_near'`). So for a count from 1 to `N` it lies in the range the
+    specification gives it, `[1 - 2^-20, (N + 1)(1 + 2^-20)]` (the report's assumption). -/
+theorem ucvtf_near (w : Word) (h0 : w.truncate 32 ≠ 0)
+    (hmax : ((w.truncate 32).toNat : Rat) ≤ maxFin (fmtOf false)) :
+    ∃ r, valW false (fpU 40 w 0 0) = some r ∧
+      (r - ((w.truncate 32).toNat : Rat)).abs ≤
+        uR (fmtOf false) * ((w.truncate 32).toNat : Rat) + etaR (fmtOf false) := by
+  have h0' : (w.truncate 32 == 0#32) = false := by simpa using h0
+  have e : Approx.view false (fpU 40 w 0 0) = BitVec.ofNat 32
+      (roundDyadic fpFormat32 .RNE false (w.truncate 32).toNat (-Int.ofNat 0) false).1 := by
+    show (fpU 40 w 0 0).truncate 32 = _
+    simp [fpU, evalIntToFp32_32, evalFixedToFp32_32, fixedToFp, h0']
+    erw [trunc_zext]
+    rfl
+  have hX : (((w.truncate 32).toNat : Rat)) =
+      sgnR false * ((((w.truncate 32).toNat : Rat) + 0) * p2 (-Int.ofNat 0)) := by
+    simp [sgnR, p2]
+    grind
+  have hm : (((w.truncate 32).toNat : Rat)).abs ≤ maxFin fpFormat32 := by
+    rw [abs_of_nonneg (by exact_mod_cast Nat.zero_le _)]; exact hmax
+  obtain ⟨r, hr, he⟩ := roundDyadic_near' fpFormat32 (fmtOf_ok false) false (w.truncate 32).toNat
+    (-Int.ofNat 0) false 0 Rat.le_refl (by decide) (fun _ => rfl) (fun h => by cases h) _ hX hm
+  refine ⟨r, ?_, ?_⟩
+  · show fpVal _ (Approx.view false (fpU 40 w 0 0)) = some r
+    rw [e]; exact hr
+  · rw [abs_of_nonneg (show (0 : Rat) ≤ ((w.truncate 32).toNat : Rat) by exact_mod_cast Nat.zero_le _)] at he
+    exact he
+
 theorem ufSpec_of {ρ : Env} (hu : ρ.u = fpU) : UfSpec ρ.u := hu ▸ ⟨fpU_ok, fpU_zext, fpU_ok1⟩
 
 /-- A loop's precondition (`ALoop.PreE`) on the entry state. -/

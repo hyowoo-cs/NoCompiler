@@ -292,6 +292,90 @@ theorem lip_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Range)} {prox : Lis
     all_goals (unfold lip at h; exact lipLeaf_sound hr hp hu hu1 h)
   all_goals (intro b q h; unfold lip at h; exact lipLeaf_sound hr hp hu hu1 h)
 
+/-- FDIV on both sides by the same denominator, the numerators compared by `lip` (inputs within
+    `prox` of each other: an accumulator's two sides after a loop, `pairOutL`):
+    `|n1/d − n2/d| ≤ |n1 − n2| / min |d|`, and the two roundings. -/
+def lipDivDiff (rng : List (Tm × Range)) (prox : List (Tm × Tm × Rat)) (dbl : Bool) (a b : Tm) :
+    Option Rat :=
+  match divArgs dbl a, divArgs dbl b with
+  | some (_, n1, d1, _), some (_, n2, d2, _) =>
+    if d1 = d2 then
+      match lip rng prox dbl n1 n2, inferK rng dbl [] d1 with
+      | some q, some D =>
+        let m := (D.1.widen D.2).minAbs
+        if 0 < m ∧ q.1 * m⁻¹ ≤ maxFin (fmtOf dbl) ∧ q.2.1 * m⁻¹ ≤ maxFin (fmtOf dbl) then
+          some (q.2.2 * m⁻¹ + (uR (fmtOf dbl) * (q.1 * m⁻¹) + etaR (fmtOf dbl)) +
+            (uR (fmtOf dbl) * (q.2.1 * m⁻¹) + etaR (fmtOf dbl)))
+        else none
+      | _, _ => none
+    else none
+  | _, _ => none
+
+theorem abs_inv_eq (v : Rat) (h : v ≠ 0) : (v⁻¹).abs = v.abs⁻¹ := by
+  have h1 : v.abs * (v⁻¹).abs = 1 := by
+    rw [← abs_mul', Rat.mul_inv_cancel v h]; decide
+  have h2 : v.abs * v.abs⁻¹ = 1 := Rat.mul_inv_cancel _ (by grind)
+  have : v.abs * ((v⁻¹).abs - v.abs⁻¹) = 0 := by
+    rw [show v.abs * ((v⁻¹).abs - v.abs⁻¹) = v.abs * (v⁻¹).abs - v.abs * v.abs⁻¹ by grind, h1, h2]; grind
+  rcases Rat.mul_eq_zero.1 this with h | h
+  · grind
+  · grind
+
+theorem lipDivDiff_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Range)} {prox : List (Tm × Tm × Rat)}
+    (hr : RangesOk ρ dbl rng) (hp : ProxOk ρ dbl prox) (hu : UfOk ρ.u) (hu1 : UfOk1 ρ.u)
+    {a b : Tm} {d : Rat} (h : lipDivDiff rng prox dbl a b = some d) :
+    ∃ va vb, valW dbl (a.W ρ) = some va ∧ valW dbl (b.W ρ) = some vb ∧ (va - vb).abs ≤ d := by
+  unfold lipDivDiff at h
+  split at h
+  · rename_i k1 n1 d1 c1 k2 n2 d2 c2 ha hb
+    obtain ⟨rfl, hd1⟩ := divArgs_eq ha
+    obtain ⟨rfl, hd2⟩ := divArgs_eq hb
+    split at h
+    · rename_i hdd
+      subst hdd
+      split at h
+      · rename_i q D hq hD
+        dsimp only at h
+        split at h
+        · rename_i hc
+          obtain ⟨hm, hA, hB⟩ := hc
+          cases h
+          obtain ⟨x, y, hx, hy, ax, ay, dxy⟩ := lip_sound hr hp hu hu1 _ _ hq
+          obtain ⟨vd, hvd, hxd, hed, -⟩ := inferK_sound hr hu hu1 d1 hD
+          have hW := Range.widen_mem hxd hed
+          have hmin := Range.minAbs_le hW
+          generalize (D.1.widen D.2).minAbs = m at hm hmin hA hB ⊢
+          have hvdpos : 0 < vd.abs := by grind
+          have hd0 : vd ≠ 0 := by intro e; subst e; simp at hvdpos
+          have hinv : vd.abs⁻¹ ≤ m⁻¹ := inv_anti hmin (Rat.mul_pos hm hvdpos)
+          have hi0 : 0 ≤ vd.abs⁻¹ := Rat.le_of_lt (Rat.inv_pos.2 hvdpos)
+          have hm0 : 0 ≤ m⁻¹ := Rat.le_of_lt (Rat.inv_pos.2 hm)
+          have q1 : (x / vd).abs ≤ q.1 * m⁻¹ := by
+            rw [Rat.div_def, abs_mul', abs_inv_eq vd hd0]
+            exact mul_le_mul' ax hinv (abs_nonneg' _) hi0
+          have q2 : (y / vd).abs ≤ q.2.1 * m⁻¹ := by
+            rw [Rat.div_def, abs_mul', abs_inv_eq vd hd0]
+            exact mul_le_mul' ay hinv (abs_nonneg' _) hi0
+          obtain ⟨r1, hr1, hre1⟩ := div_val (c := c1) hu1 hd1 hx hvd hd0 (Rat.le_trans q1 hA)
+          obtain ⟨r2, hr2, hre2⟩ := div_val (c := c2) hu1 hd2 hy hvd hd0 (Rat.le_trans q2 hB)
+          refine ⟨r1, r2, hr1, hr2, ?_⟩
+          have hdiff : (x / vd - y / vd).abs ≤ q.2.2 * m⁻¹ := by
+            rw [Rat.div_def, Rat.div_def, show x * vd⁻¹ - y * vd⁻¹ = (x - y) * vd⁻¹ by grind, abs_mul',
+              abs_inv_eq vd hd0]
+            exact mul_le_mul' dxy hinv (abs_nonneg' _) hi0
+          have hu0 : 0 ≤ uR (fmtOf dbl) := Rat.le_of_lt (p2_pos _)
+          have t1 := mul_le_mul_l q1 hu0
+          have t2 := mul_le_mul_l q2 hu0
+          have tri1 := abs_sub_tri r1 (x / vd) r2
+          have tri2 := abs_sub_tri (x / vd) (y / vd) r2
+          have e : (y / vd - r2).abs = (r2 - y / vd).abs := by
+            rw [show y / vd - r2 = -(r2 - y / vd) by grind, abs_neg']
+          grind
+        · cases h
+      · cases h
+    · cases h
+  · cases h
+
 /-- The lockstep bound of an output pair. -/
 def lipDiff (rng : List (Tm × Range)) (prox : List (Tm × Tm × Rat)) (dbl : Bool) (a b : Tm) :
     Option Rat :=

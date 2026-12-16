@@ -31,6 +31,9 @@ structure LoopReq where
   ctrR : Option Nat := none
   /-- The right's remainder loop entered also from before its vector loop. -/
   twoEntry : Bool := false
+  /-- The left loop's counter when it counts down a copy of the trip count (`mov w8, w1`,
+      CMSIS's `arm_mean_f32` keeping the count for the division after the loop). -/
+  ctrL : Option Nat := none
 
 def ratLean (q : Rat) : String := s!"(({q.num} : Rat) / {q.den})"
 
@@ -264,8 +267,15 @@ def approxLoop (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (S : ASp
     | cs => throw s!"the loop inference found {cs.length} cuts (one, or a vector loop's and its remainder's, expected)"
   let rem := Bo.isSome
   let r ← some' (match sp.n with | .var r => some r | _ => none) "the trip count is not a register"
-  let c ← some' ((regVar C.regsL r).orElse fun _ => regVar C.regsR r)
-    s!"the cut does not bind the trip-count register x{r} to a variable"
+  -- (the trip count's register unchanged by the loop, bound to its entry value: the left's
+  -- counter, a copy of it, `ctrL`)
+  let c0 := (regVar C.regsL r).orElse fun _ => regVar C.regsR r
+  let rc := match c0, R.ctrL with
+    | some v, some k => if v < 32 then k else r
+    | none, some k => k
+    | _, none => r
+  let c ← some' ((regVar C.regsL rc).orElse fun _ => regVar C.regsR rc)
+    s!"the cut does not bind the counter x{rc} to a variable"
   -- the right's pointer: the same register, or (a copy moved instead, as before a vector loop)
   -- the register holding the left's pointer term
   let rightPtr := fun (rb : Nat) (pl : Tm) => do

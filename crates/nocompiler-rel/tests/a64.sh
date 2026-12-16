@@ -385,6 +385,12 @@ run accept fp_vdot_l.s:dotf fp_vrdot_r.s:dotu2 --approx 0.13 --outs "" --fp32 --
     --fp-array x0:1 --fp-array x1:1 --fp-unroll 2
 run reject fp_vdot_l.s:dotf fp_vrdot_r.s:dotu2bad --approx 1 --outs "" --fp32 --fp-out x3 --fp-trip x2:1000 \
     --fp-array x0:1 --fp-array x1:1 --fp-unroll 2
+# the sum divided by the count (CMSIS's arm_mean_f32: `ucvtf s1, w1; fdiv`, a count from 1 to N
+# assumed): the accumulators' difference through the division by the same count (pairOutL), the
+# loop counting down a copy of n (ctrL); the count n + 1 on the right rejected
+MEAN=(--outs "" --fp32 --fp-out x2 --fp-trip x1:1000 --fp-array x0:1)
+run accept fp_mean_l.s:meanf fp_mean_l.s:meanf --approx 0.25 "${MEAN[@]}"
+run reject fp_mean_l.s:meanf fp_mean_r.s:meanbad --approx 1 "${MEAN[@]}"
 # two .4s accumulators (clang -O3): eight lanes merged before the remainder
 run accept fp_vdot_l.s:dotf fp_vrdot_r.s:dotrem8 --approx 1 "${VRDOT[@]/1:2/1:8}"
 run accept fp_map_off.s:axpy fp_map_fast.s:axpy --outs "" --approx 1e-15 --fp-aout x0 --fp-in d0:1 "${INF[@]}"

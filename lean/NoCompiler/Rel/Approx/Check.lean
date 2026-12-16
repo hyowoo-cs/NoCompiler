@@ -286,18 +286,16 @@ theorem lane0_view {ρ : Env} (hu : UfOk ρ.u) (hu1 : UfOk1 ρ.u) (vs : List Nat
   | case4 k a b c hk => rfl
   | case5 t h1 h2 => rfl
 
-/-- The accumulators' words read as their low lanes (binary32 lanes, `lane0`), and the other
-    binary32 operands as `prep32` reads them (a word of lanes as its low lane). -/
+/-- The accumulators' words read as their low lanes (binary32 lanes, `lane0`). -/
 def ALoop.l0 (L : ALoop) (dbl : Bool) (t : Tm) : Tm :=
-  if dbl then t else
-    lane0 ((L.as ++ L.bs).filterMap fun q => if q.2 = 1 then some q.1 else none) (prep32 false t)
+  if dbl then t else lane0 ((L.as ++ L.bs).filterMap fun q => if q.2 = 1 then some q.1 else none) t
 
 theorem ALoop.l0_valW {ρ : Env} (hu : UfOk ρ.u) (hu1 : UfOk1 ρ.u) (L : ALoop) (dbl : Bool) (t : Tm) :
     valW dbl ((L.l0 dbl t).W ρ) = valW dbl (t.W ρ) := by
   unfold ALoop.l0
   cases dbl
-  · show fpVal _ (view false ((lane0 _ (strip32 (lanes32 t))).W ρ)) = fpVal _ (view false _)
-    rw [lane0_view hu hu1, strip32_view hu hu1, lanes32_W]
+  · show fpVal _ (view false ((lane0 _ t).W ρ)) = fpVal _ (view false _)
+    rw [lane0_view hu hu1]
   · rfl
 
 /-- A binary32 operation's result (zero-extended, `Zext32`). -/
@@ -541,10 +539,13 @@ def soleStep (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : Cu
     leave them). -/
 def p32 (dbl : Bool) (l : List (Tm × Tm)) : List (Tm × Tm) := l.map fun p => (p.1, prep32 dbl p.2)
 
-/-- `lanesStep` of the lanes' values read as binary32 operands (`p32`). -/
+/-- `lanesStep`, or of the lanes' values read as binary32 operands (`p32`; tried second: it also
+    drops the low-32-bit mask of an accumulator's lane, `cutT 32 (var a) 0`, that `restOf` matches). -/
 def lanesStep32 (rng : List (Tm × Range)) (dbl : Bool) (lA lB : List (Tm × Tm)) :
     Option (Rat × Rat × Rat × Rat) :=
-  lanesStep rng dbl (p32 dbl lA) (p32 dbl lB)
+  match lanesStep rng dbl lA lB with
+  | some r => some r
+  | none => lanesStep rng dbl (p32 dbl lA) (p32 dbl lB)
 
 theorem prep32_valW {ρ : Env} (hu : UfOk ρ.u) (hu1 : UfOk1 ρ.u) (dbl : Bool) (t : Tm) :
     valW dbl ((prep32 dbl t).W ρ) = valW dbl (t.W ρ) := by
@@ -570,6 +571,9 @@ theorem lanesStep32_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Range)} (hr
     (∀ p ∈ lB, ∃ v, valW dbl (p.2.W ρ) = some v ∧ v.abs ≤ A * (leafV ρ dbl p.1).abs + gB) ∧
     (sumV ρ dbl (lA.map (·.2)) - sumV ρ dbl (lB.map (·.2))).abs ≤
       A * (sumV ρ dbl (lA.map (·.1)) - sumV ρ dbl (lB.map (·.1))).abs + e := by
+  unfold lanesStep32 at h
+  split at h
+  · cases h; exact lanesStep_sound hr hu (by assumption)
   obtain ⟨h0, h1, sA, sB, sAB⟩ := lanesStep_sound hr hu h
   have h1s : ∀ l : List (Tm × Tm), (p32 dbl l).map (·.1) = l.map (·.1) := fun l => by
     simp [p32, List.map_map, Function.comp_def]
@@ -652,10 +656,32 @@ def pairOut1 (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : Cu
       rL.isPerm rR && decide (L.D0 + L.DX + (L.N : Rat) * L.d + (iL.2 + iR.2) ≤ S.eps)
     | _, _, _, _ => pairF S L C tL tR
 
-/-- `pairOut1`, or with a remainder, its last element alone. -/
+/-- An output after the loop as a function of one accumulator lane on each side (the sum divided
+    by the count, CMSIS's `arm_mean_f32`): the two lanes within the sums' difference bound of
+    each other (`prox`), compared in lockstep (`lipDivDiff`); the lanes `+0` (`zOld`) left out. -/
+def pairOutL (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : Cut) (P : Path)
+    (tL tR : Tm) : Bool :=
+  let zs := L.zOld dec P
+  (proves dec P L.live && remLive dec L P) &&
+    match L.as.filter (fun q => !zs.contains q), L.bs.filter (fun q => !zs.contains q) with
+    | [a], [b] =>
+      match lipDivDiff (loopRng S L C) [(accT a, accT b, L.D0 + L.DX + (L.N : Rat) * L.d)] S.dbl
+          (L.l0 S.dbl tL) (L.l0 S.dbl tR) with
+      | some x => decide (x ≤ S.eps)
+      | none => false
+    | _, _ => false
+
+/-- `pairOut1` or `pairOutL`, of the outputs or of them read as binary32 operands (`prep32`). -/
+def pairOutW (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : Cut) (P : Path)
+    (tL tR : Tm) : Bool :=
+  (pairOut1 dec S L C P tL tR || pairOutL dec S L C P tL tR) ||
+    (pairOut1 dec S L C P (prep32 S.dbl tL) (prep32 S.dbl tR) ||
+      pairOutL dec S L C P (prep32 S.dbl tL) (prep32 S.dbl tR))
+
+/-- `pairOutW`, or with a remainder, its last element alone. -/
 def pairOut (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : Cut) (P : Path)
     (tL tR : Tm) : Bool :=
-  pairOut1 dec S L C P tL tR || (L.rem && pairOut1 dec S L.one C P tL tR)
+  pairOutW dec S L C P tL tR || (L.rem && pairOutW dec S L.one C P tL tR)
 
 /-- What `pairOut1` compares with `ε` (a report, not trusted: `outNeed`). -/
 def pairNeed1 (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : Cut) (P : Path)
@@ -671,10 +697,24 @@ def pairNeed1 (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : C
     | _, _, _, _ => pairFNeed S L C tL tR
   else none
 
+/-- What `pairOutL` compares with `ε` (a report). -/
+def pairNeedL (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : Cut) (P : Path)
+    (tL tR : Tm) : Option Rat :=
+  let zs := L.zOld dec P
+  if proves dec P L.live && remLive dec L P then
+    match L.as.filter (fun q => !zs.contains q), L.bs.filter (fun q => !zs.contains q) with
+    | [a], [b] =>
+      lipDivDiff (loopRng S L C) [(accT a, accT b, L.D0 + L.DX + (L.N : Rat) * L.d)] S.dbl
+        (L.l0 S.dbl tL) (L.l0 S.dbl tR)
+    | _, _ => none
+  else none
+
 /-- What `pairOut` compares with `ε`. -/
 def pairNeed (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : Cut) (P : Path)
     (tL tR : Tm) : Option Rat :=
-  minO (pairNeed1 dec S L C P tL tR) (if L.rem then pairNeed1 dec S L.one C P tL tR else none)
+  let one := fun (L : ALoop) (a b : Tm) => minO (pairNeed1 dec S L C P a b) (pairNeedL dec S L C P a b)
+  let w := fun (L : ALoop) => minO (one L tL tR) (one L (prep32 S.dbl tL) (prep32 S.dbl tR))
+  minO (w L) (if L.rem then w L.one else none)
 
 /-- The least `ε` `outOk` accepts for an output (a report, not trusted). -/
 def outNeed (dec : Path → Tm → Option Bool) (X : Cert) (S : AFull) (P : Path) (tL tR : Tm) :
@@ -2185,17 +2225,86 @@ theorem pairOut1_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec)
       · cases hx
     · cases h
 
+theorem pairOutL_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {S : AFull}
+    {L : ALoop} {C : Cut} {P : Path} {ρ : Env} {tL tR : Tm} (hs : loopStatic S L C = true)
+    (hI : LInv S L C ρ) (hu : UfSpec ρ.u) (h0 : RangesOk ρ S.dbl S.rng) (hP : P.Holds ρ)
+    (h : pairOutL dec S L C P tL tR = true) :
+    ∃ vL vR, valW S.dbl (tL.W ρ) = some vL ∧ valW S.dbl (tR.W ρ) = some vR ∧
+      (vL - vR).abs ≤ S.eps := by
+  obtain ⟨-, -, -, -, -, -, hm, hd, hu0, -⟩ := loopStatic_parts hs
+  unfold pairOutL at h
+  dsimp only at h
+  simp only [Bool.and_eq_true] at h
+  obtain ⟨⟨hlive, hrl⟩, h⟩ := h
+  have hc := live_ne hdec hlive hP
+  have hcu : L.u ≤ (ρ.w L.c).toNat := by
+    cases hr : L.rem
+    · have := left_ge hI.2.1 hr hu0 hc (remLive_sound hr hI.2.1 hc); omega
+    · exact remLive_le hdec hrl hP hr
+  have hr := loopRng_ok hI hm (k := L.u) hcu h0
+  have hzo := zOld_zero hdec hP hI
+  have hext := L.ext_le (ρ.w L.c).toNat L.DX_nonneg
+  have hkd := nat_sub_le_rat L.N (ρ.w L.c).toNat hd
+  obtain ⟨-, -, hacc, hAB, -⟩ := hI
+  split at h
+  · rename_i a b hfa hfb
+    split at h
+    · rename_i x hx
+      simp only [decide_eq_true_eq] at h
+      have fA := sumV_filter ρ S.dbl (fun q => !(L.zOld dec P).contains q) L.as (fun q hq hp => by
+        rw [leafV_of (hzo q (List.mem_append_left _ hq) (by simpa using hp))])
+      have fB := sumV_filter ρ S.dbl (fun q => !(L.zOld dec P).contains q) L.bs (fun q hq hp => by
+        rw [leafV_of (hzo q (List.mem_append_right _ hq) (by simpa using hp))])
+      rw [hfa] at fA; rw [hfb] at fB
+      have ha : a ∈ L.as := (List.mem_filter.1 (hfa ▸ List.mem_singleton_self a)).1
+      have hb : b ∈ L.bs := (List.mem_filter.1 (hfb ▸ List.mem_singleton_self b)).1
+      obtain ⟨A, hA, -⟩ := hacc a (List.mem_append_left _ ha)
+      obtain ⟨B, hB, -⟩ := hacc b (List.mem_append_right _ hb)
+      have sA : sumV ρ S.dbl ([a].map accT) = A := by
+        simp only [List.map_cons, List.map_nil, sumV, List.foldr, leafV_of hA]; grind
+      have sB : sumV ρ S.dbl ([b].map accT) = B := by
+        simp only [List.map_cons, List.map_nil, sumV, List.foldr, leafV_of hB]; grind
+      have hp : ProxOk ρ S.dbl [(accT a, accT b, L.D0 + L.DX + (L.N : Rat) * L.d)] := by
+        intro p hp
+        rw [List.mem_singleton] at hp; subst hp
+        refine ⟨A, B, hA, hB, ?_⟩
+        rw [fA, fB, sA, sB] at hAB
+        grind
+      obtain ⟨vL, vR, hvL, hvR, g⟩ := lipDivDiff_sound hr hp hu.1 hu.2.2 hx
+      rw [L.l0_valW hu.1 hu.2.2] at hvL hvR
+      exact ⟨vL, vR, hvL, hvR, Rat.le_trans g h⟩
+    · cases h
+  · cases h
+
 theorem pairOut_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {S : AFull}
     {L : ALoop} {C : Cut} {P : Path} {ρ : Env} {tL tR : Tm} (hs : loopStatic S L C = true)
     (hI : LInv S L C ρ) (hu : UfSpec ρ.u) (h0 : RangesOk ρ S.dbl S.rng) (hP : P.Holds ρ)
     (h : pairOut dec S L C P tL tR = true) :
     ∃ vL vR, valW S.dbl (tL.W ρ) = some vL ∧ valW S.dbl (tR.W ρ) = some vR ∧
       (vL - vR).abs ≤ S.eps := by
+  have W : ∀ {L : ALoop}, loopStatic S L C = true → LInv S L C ρ →
+      pairOutW dec S L C P tL tR = true →
+      ∃ vL vR, valW S.dbl (tL.W ρ) = some vL ∧ valW S.dbl (tR.W ρ) = some vR ∧
+        (vL - vR).abs ≤ S.eps := by
+    intro L hs hI h
+    unfold pairOutW at h
+    have V : ∀ {a b : Tm}, (pairOut1 dec S L C P a b || pairOutL dec S L C P a b) = true →
+        ∃ vL vR, valW S.dbl (a.W ρ) = some vL ∧ valW S.dbl (b.W ρ) = some vR ∧
+          (vL - vR).abs ≤ S.eps := by
+      intro a b h
+      rcases Bool.or_eq_true _ _ ▸ h with h | h
+      · exact pairOut1_sound hdec hs hI hu h0 hP h
+      · exact pairOutL_sound hdec hs hI hu h0 hP h
+    rcases Bool.or_eq_true _ _ ▸ h with h | h
+    · exact V h
+    · obtain ⟨vL, vR, h1, h2, h3⟩ := V h
+      rw [prep32_valW hu.1 hu.2.2] at h1 h2
+      exact ⟨vL, vR, h1, h2, h3⟩
   unfold pairOut at h
   rcases Bool.or_eq_true _ _ ▸ h with h | h
-  · exact pairOut1_sound hdec hs hI hu h0 hP h
+  · exact W hs hI h
   · simp only [Bool.and_eq_true] at h
-    exact pairOut1_sound hdec (loopStatic_one hs) (LInv_one hI) hu h0 hP h.2
+    exact W (loopStatic_one hs) (LInv_one hI) h.2
 
 end
 

@@ -50,10 +50,17 @@ pub struct ApproxArgs {
     pub ctr_r: Option<u8>,
     /// The right's remainder loop entered also from before its vector loop (`second_entry`).
     pub two_entry: bool,
+    /// The left loop's counter when it is a copy of the trip count's register (`mov w8, w1`).
+    pub ctr_l: Option<u32>,
     /// Read-only words of the images (`.rodata*`) whose lanes are `±0` (an accumulator
     /// initialised from a constant pool): their addresses, given the input range `[0, 0]`
     /// (`rodata_zeros`; read by this tool from the linked images, listed in `assumptions`).
     pub rom_zero: Vec<u64>,
+    /// A reduction whose output divides by the trip count as binary32 (`ucvtf s1, w1`,
+    /// CMSIS's `arm_mean_f32`): the count's register and bound `N`; the term's range
+    /// `[1 - 2^-20, (N + 1)(1 + 2^-20)]` (a count from 1 to `N`) added to the specification and
+    /// listed in `assumptions`.
+    pub cvt_trip: Option<(u32, u64)>,
 }
 
 /// The 8-byte words of the images' read-only data whose lanes (binary32 with `fp32`, else the
@@ -245,6 +252,39 @@ pub fn fill(a: &mut ApproxArgs, l: &Side, r: &Side) -> Result<Map<String, Value>
                         .collect::<Vec<_>>()
                 ),
             );
+        }
+    }
+    // the count as binary32 (`ucvtf sD, wR` of the trip count's register, `0x1e230000`)
+    if a.aout.is_none() && a.fp32 {
+        let rn = t.split_once(':').and_then(|(r, n)| {
+            Some((
+                r.trim().strip_prefix('x')?.parse::<u32>().ok()?,
+                n.trim().parse::<u64>().ok()?,
+            ))
+        });
+        if let Some((rn, n)) = rn {
+            let uses = |s: &Side| {
+                s.words
+                    .iter()
+                    .any(|w| w & 0xffff_fc00 == 0x1e23_0000 && (w >> 5) & 31 == rn)
+            };
+            if uses(l) || uses(r) {
+                a.cvt_trip = Some((rn, n));
+                inf.insert("count_as_binary32".into(), json!(format!("ucvtf of w{rn}")));
+            }
+        }
+    }
+    // the left loop counting down a copy of the trip count (`mov w8, w1; ... subs w8, w8, #1`)
+    if let (Some(sl), Some((rn, _))) = (
+        super::approx_shape::shape(l),
+        t.split_once(':')
+            .and_then(|(r, n)| Some((r.trim().strip_prefix('x')?.parse::<u32>().ok()?, n))),
+    ) {
+        if let Some(c) = sl.counter {
+            if u32::from(c) != rn && sl.step == Some(1) {
+                a.ctr_l = Some(u32::from(c));
+                inf.insert("left_counter".into(), json!(format!("x{c}")));
+            }
         }
     }
     let need_trip = !t.contains(':');
@@ -580,9 +620,10 @@ pub fn loop_req(a: &ApproxArgs) -> Result<Option<String>, String> {
         return Err("--fp-unroll: 1..16 expected".into());
     }
     Ok(Some(format!(
-        "{{ acc := {acc}, lanesL := {ll}, lanesR := {lr}, unroll := {k}, ctrR := {}, twoEntry := {} }}",
+        "{{ acc := {acc}, lanesL := {ll}, lanesR := {lr}, unroll := {k}, ctrR := {}, twoEntry := {}, ctrL := {} }}",
         a.ctr_r.map_or("none".to_string(), |c| format!("some {c}")),
-        a.two_entry
+        a.two_entry,
+        a.ctr_l.map_or("none".to_string(), |c| format!("some {c}"))
     )))
 }
 
@@ -614,6 +655,11 @@ pub fn spec(a: &ApproxArgs) -> Result<String, String> {
         } else {
             rng.push(format!("({w}, ⟨0, 0⟩)"));
         }
+    }
+    if let Some((rn, n)) = a.cvt_trip {
+        rng.push(format!(
+            "(Tm.uf 40 (Tm.var {rn}) (Tm.lit 0) (Tm.lit 0), ⟨(1 : Rat) - 1 / 2 ^ 20, ((({n} : Nat) : Rat) + 1) * (1 + 1 / 2 ^ 20)⟩)"
+        ));
     }
     let prox = a
         .near
@@ -789,6 +835,11 @@ pub fn run(
         if let Some(o) = &a.aout {
             assumptions.push(format!("arrays read are {o} or disjoint from it"));
         }
+    }
+    if let Some((rn, n)) = a.cvt_trip {
+        assumptions.push(format!(
+            "the count w{rn} as binary32 (ucvtf) in [1 - 2^-20, ({n} + 1)(1 + 2^-20)]: a count from 1 to {n} (ucvtf_range)"
+        ));
     }
     assumptions.extend(a.rom_zero.iter().map(|x| {
         format!("read-only word [{x:#x}] holds the image's +-0 (from the linked .rodata)")

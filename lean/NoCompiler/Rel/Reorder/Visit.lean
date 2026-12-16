@@ -19,6 +19,52 @@ def neT (a b : Tm) : Tm := .bnot (eqT a b)
 def pairs (n : Nat) : List (Nat × Nat) :=
   (List.range n).flatMap fun j => (List.range j).map fun i => (i, j)
 
+/-- A constant nonzero difference in the low four address bits separates two bytes. -/
+private def differentLowNibble (a b : Tm) : Bool :=
+  let d := (lin a).sub (lin b)
+  d.c.setWidth 4 != 0 && d.ts.all (fun t => t.1.setWidth 4 == 0)
+
+private theorem evalLowNibbleZero (ρ : Env) (ts : List (Word × Tm))
+    (h : ts.all (fun t => t.1.setWidth 4 == 0) = true) :
+    (LinW.evalT ρ ts).setWidth 4 = 0 := by
+  induction ts with
+  | nil => rfl
+  | cons t ts ih =>
+    have ht : (t.1.setWidth 4 == 0) = true ∧
+        ts.all (fun t => t.1.setWidth 4 == 0) = true := by
+      simpa only [List.all_cons, Bool.and_eq_true] using h
+    rw [LinW.evalT, BitVec.setWidth_add _ _ (by decide), BitVec.setWidth_mul _ _ (by decide),
+      beq_iff_eq.1 ht.1, ih ht.2]
+    simp
+
+private theorem differentLowNibble_sound {a b : Tm} (h : differentLowNibble a b = true)
+    (ρ : Env) : (eqT a b).B ρ = false := by
+  rw [eqT_B, beq_eq_false_iff_ne]
+  intro e
+  let d := (lin a).sub (lin b)
+  have he : d.eval ρ = 0 := by
+    dsimp [d]
+    rw [LinW.eval_sub, lin_eval, lin_eval, e]
+    simp
+  have hh : (d.c.setWidth 4 != 0) = true ∧
+      d.ts.all (fun t => t.1.setWidth 4 == 0) = true := by
+    simpa only [differentLowNibble, Bool.and_eq_true] using h
+  have hbits := congrArg (BitVec.setWidth 4) he
+  rw [LinW.eval, BitVec.setWidth_add _ _ (by decide),
+    evalLowNibbleZero ρ d.ts hh.2] at hbits
+  exact (bne_iff_ne.1 hh.1) (by simpa using hbits)
+
+private def visitDistinct (P : Path) (a b : Tm) : Bool :=
+  differentLowNibble a b || decN dec P (eqT a b) == some false
+
+theorem visitDistinct_sound (hdec : DecSound dec) {P : Path} {a b : Tm}
+    {ρ : Env} (hP : P.Holds ρ) (h : visitDistinct dec P a b = true) :
+    (eqT a b).B ρ = false := by
+  simp only [visitDistinct, Bool.or_eq_true, beq_iff_eq] at h
+  rcases h with h | h
+  · exact differentLowNibble_sound h ρ
+  · exact decN_sound hdec ρ P _ false h hP
+
 def Spec.visitOk (outT lenT : Tm) (lim : Nat) : Bool :=
   let P0 := factsPath S.C.facts
   let cs := S.cells.map (S.sT dec)
@@ -36,7 +82,7 @@ def Spec.visitOk (outT lenT : Tm) (lim : Nat) : Bool :=
       (.rop .sub c (.rop .sub (.var I.sp) (.lit (BitVec.ofNat 64 S.zone))))) == some true) &&
     decN dec P0 (eqT (.rop .mul (S.sT dec S.N) (.lit (BitVec.ofNat 64 k))) lenT) == some true &&
     (k == 1 || decN dec P0 (NLemma.leT (S.sT dec S.N) (.lit (BitVec.ofNat 64 ((2 ^ 64 - 1) / k)))) == some true) &&
-    cs.all (fun a => cs.all fun b => decN dec P2 (eqT a (Tm.shift lim b)) == some false) &&
+    cs.all (fun a => cs.all fun b => visitDistinct dec P2 a (Tm.shift lim b)) &&
     decide (S.wz ≤ S.zone ∧ S.wzh ≤ S.zoneHi)
 
 end
@@ -230,7 +276,7 @@ theorem spec_ok_at (hI : Sym M I) {dec : Path → Tm → Option Bool} (hdec : De
     have hpa := hpcs _ (List.mem_map.2 ⟨a, ha, rfl⟩)
     have hpb := hpcs _ (List.mem_map.2 ⟨b, hb, rfl⟩)
     have hq := hinj _ (List.mem_map.2 ⟨a, ha, rfl⟩) _ (List.mem_map.2 ⟨b, hb, rfl⟩)
-    have hfalse := decN_sound hdec ρst _ _ false hq hP2
+    have hfalse := visitDistinct_sound dec hdec hP2 hq
     rw [eqT_B, evA _ _ (hcells a ha) hpa, evB _ _ (hcells b hb) hpb,
       cell_cv a (hcells a ha) (cv := ρa.w) (cv' := fun _ => 0),
       cell_cv b (hcells b hb) (cv := ρb.w) (cv' := fun _ => 0), e] at hfalse

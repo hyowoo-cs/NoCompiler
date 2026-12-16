@@ -131,7 +131,7 @@ theorem spec_ok_atP (hI : Sym M I) {dec : Path → Tm → Option Bool} (hdec : D
     have hpa := hpcs _ (List.mem_map.2 ⟨a, ha, rfl⟩)
     have hpb := hpcs _ (List.mem_map.2 ⟨b, hb, rfl⟩)
     have hq := hinj _ (List.mem_map.2 ⟨a, ha, rfl⟩) _ (List.mem_map.2 ⟨b, hb, rfl⟩)
-    have hfalse := decN_sound hdec ρst _ _ false hq hP2
+    have hfalse := visitDistinct_sound dec hdec hP2 hq
     rw [eqT_B, evA _ _ (hcells a ha) hpa, evB _ _ (hcells b hb) hpb,
       cell_cv a (hcells a ha) (cv := ρa.w) (cv' := fun _ => 0),
       cell_cv b (hcells b hb) (cv := ρb.w) (cv' := fun _ => 0), e] at hfalse

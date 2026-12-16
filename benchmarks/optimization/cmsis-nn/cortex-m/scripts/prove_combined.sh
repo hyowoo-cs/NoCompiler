@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: prove_combined.sh ORIGINAL.elf PATCHED.elf [--row-offset] [--pool-depthwise] [--elementwise-mul] [additional equiv prove options]
+# Usage: prove_combined.sh ORIGINAL.elf PATCHED.elf [--row-offset] [--pool-depthwise] [--elementwise-mul] [--elementwise-add] [additional equiv prove options]
 set -euo pipefail
 orig=$1
 candidate=$2
@@ -51,6 +51,19 @@ if [[ ${1:-} == --elementwise-mul ]]; then
     ranges="$mul,$ranges"
     extra_bindings+=",$mul=$cert/elementwise_mul_s8_lanes.rel"
     lemmas=(--lemmas "$mul=$cert/elementwise_mul_s8_lanes.lem")
+fi
+if [[ ${1:-} == --elementwise-add ]]; then
+    shift
+    add=0x800936a:0x80093b0
+    patches+=("arm_elementwise_add_s8+0xba:70=$here/candidates/elementwise_add_s8_lanes.s")
+    ranges="$add,$ranges"
+    extra_bindings+=",$add=$cert/elementwise_add_s8_lanes.rel"
+    proof="$add=$cert/elementwise_add_s8_lanes.lem"
+    if [[ ${#lemmas[@]} -eq 0 ]]; then
+        lemmas=(--lemmas "$proof")
+    else
+        lemmas[1]+=",$proof"
+    fi
 fi
 python3 "$here/scripts/patch_inplace.py" "$orig" "$candidate" "${patches[@]}"
 

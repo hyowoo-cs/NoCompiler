@@ -259,7 +259,23 @@ All 4,000 QEMU comparisons matched per operator across randomized
 quantization parameters, activation bounds, lengths and buffer alignments.
 The patched SHA-256 is
 `4019a889458866780ee7e03e741cc03506d0fcd91bca73c97af9bb2605c1f393`.
-The full add candidate remains pending. The [multiply variant](candidates/elementwise_mul_s8_lanes.s)
+The initial wider add schedule remains pending. The [proved add variant](candidates/elementwise_add_s8_lanes.s)
+keeps the rotate separate before its common shift sequence and merges the
+other lane extensions and additions. LLVM-MCA estimates 13.00 → 12.00 cycles
+per four elements counting the new branch to the common continuation.
+All 4,000 QEMU comparisons matched. The region `[0x800936a, 0x80093b0)`
+was proved at L2 in 129.22 seconds, exit 0. The patched SHA-256 is
+`f4f420efa72961f2f0c90dc1ce3cb807ddf135df4093356097a6d1439c22d30d`.
+
+```sh
+python3 scripts/patch_inplace.py OUT/cmsis-nn-m7.elf OUT/add.elf \
+  arm_elementwise_add_s8+0xba:70=candidates/elementwise_add_s8_lanes.s
+r=0x800936a:0x80093b0
+REL_STAGE1_NOCHECK=1 nocompiler equiv prove "OUT/cmsis-nn-m7.elf:$r" "OUT/add.elf:$r" \
+  --in-place --cert certs/elementwise_add_s8_lanes.rel --lemmas certs/elementwise_add_s8_lanes.lem
+```
+
+The [multiply variant](candidates/elementwise_mul_s8_lanes.s)
 retains the original scratch values on exit and has an L2 proof of
 `[0x800a50a, 0x800a536)` with exit 0 in 20.67 seconds. It estimates
 8.00 → 7.00 cycles per four elements counting the new branch to the common

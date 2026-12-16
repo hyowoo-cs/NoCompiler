@@ -325,3 +325,29 @@ extracted bits per byte. The checker reaches the count/classification
 comparison in `getVoxel`, starting at `0x2fdc` so the original `ands`
 establishes the branch flags. The residual comparison requires a proof
 relating that sum to clearing the lowest set bit.
+
+The three subsequent scalar rewrites use `ccmp` to combine the nonempty-mask
+and remaining-threshold tests. The steady-state estimates are 2.00 → 2.00
+Cortex-A78AE cycles per set bit, with resource bounds 1.2 → 1.0. Each proof
+requires a marked threshold at most 16 and a zero-extended 16-bit mask.
+The `markVoxelInMap` region also requires the original incoming count of 1.
+
+| Inlined operation | Library and region | Result |
+| --- | --- | --- |
+| `getVoxelColumn` marked check | `libvoxel_grid.so:0x31dc:0x3204` | proved in place, exit 0 |
+| `markVoxelInMap` marked check | `liblayers.so:0x155f64:0x155f8c` | proved in place, exit 0 |
+| `ClearVoxelInMap::operator()` in `clearVoxelLineInMap` | `libvoxel_grid.so:0x28ac:0x28d8` | proved in place, exit 0 |
+| `getVoxel` classification after `numBits` | `libvoxel_grid.so:0x2ff4:0x3000` | proved in place, exit 0 |
+
+The last patch selects the occupied/unknown result directly. Its
+Cortex-A78AE estimate is 3.00 → 2.00 cycles for the classification, with no
+input precondition. QEMU compared 1,179,648 cases per threshold region and
+65,536 distinct inputs to the classifier using
+`harness/run_voxel_threshold_diff.py`.
+
+The three `updateWithMax` NEON variants matched 16,000 QEMU differential
+cases each. The test covers partially overlapping buffers, both disjoint
+buffer orders, empty windows and 65-cell rows. In 512 extracted merge
+calls the original executed 623,588 guest instructions and the full NEON
+candidate 156,901. These counts exclude the wrapper and its accessors.
+Use `sh harness/run_merge_neon_diff.sh candidates/updateWithMax_neon.s`.

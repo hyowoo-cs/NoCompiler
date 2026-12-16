@@ -448,3 +448,8 @@ branches while keeping each original LD3/ST4 pair in order. The extracted
 loop matched 2,560 rows under QEMU. The linked ELF has no suitable unused
 text or PT_NOTE header for this larger out-of-place rewrite, and the
 SIMD structure operations remain a proof limitation.
+
+With `FRAMES=1`, the 3840×2160 I422_10LE → AYUV64 survey under
+`../tflm/scripts/qprof.py` executed 956,257,371 → 906,511,037 guest
+instructions across the process, a 5.20% reduction. Both output hashes
+were `b1a479fe`. The totals include setup, input generation and hashing.

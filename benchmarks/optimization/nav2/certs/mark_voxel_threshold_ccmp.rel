@@ -1,0 +1,21 @@
+zone 0
+exit 0x155c08
+exit 0x15619c
+outs x0 x3
+pre x0 <=u 0xffff
+pre x3 <=u 16
+pre x1 == 1
+
+cut L 0x155f7c R 0x155f70
+  vars mask count
+  L x0 = mask
+  R x0 = mask
+  L x1 = count
+  R x1 = x3 - count + 1
+  L x3 = x3
+  R x3 = x3
+  L free x2
+  R free x2
+  fact 1 <=u count
+  fact count <=u x3
+  fact mask <=u 0xffffffff

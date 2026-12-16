@@ -613,28 +613,30 @@ fn canonical_certificate_proof(
     }
     let parsed = certificate.cert;
     let return_style = match isa {
-        Isa::Rv64 => Some((
-            [0x67, 0x80, 0, 0],
+        Isa::Rv64 => (
+            &[0x67, 0x80, 0, 0][..],
             "s.reg NoCompiler.Reg.ra",
             "placedReturns (placeBase p) align wordsL wordsR (by native_decide) (by native_decide) canonical",
-        )),
-        Isa::AArch64 => Some((
-            [0xc0, 0x03, 0x5f, 0xd6],
+        ),
+        Isa::AArch64 => (
+            &[0xc0, 0x03, 0x5f, 0xd6][..],
             "NoCompiler.ISA.AArch64.reg s NoCompiler.ISA.AArch64.Reg.x30",
             "placedReturns (placeBase p) wordsL wordsR (by native_decide) (by native_decide) canonical",
-        )),
-        Isa::Thumb => None,
+        ),
+        Isa::Thumb => (
+            &[0x70, 0x47][..],
+            "returnPc (s.reg NoCompiler.ISA.Armv7EM.Reg4.lr)",
+            "placedReturns .withDsp (placeBase p) align wordsL wordsR (by native_decide) (by native_decide) canonical",
+        ),
     };
-    let (shape_check, ret_premises, placement) = if let Some((_, link, goal)) =
-        return_style.filter(|(word, _, _)| {
-            let has_return = |code: &[u8]| code.chunks_exact(4).any(|insn| insn == word);
-            has_return(code_l) && has_return(code_r)
-        }) {
+    let (encoding, link, goal) = return_style;
+    let has_return = |code: &[u8]| code.chunks_exact(word_size).any(|insn| insn == encoding);
+    let (shape_check, ret_premises, placement) = if has_return(code_l) && has_return(code_r) {
         (
             "checkedReturns",
             format!(
-                "¬ (dom (placeBase p) canonicalL.words).mem ({link}) →\n      \
-                     ¬ (dom (placeBase p) canonicalR.words).mem ({link}) →\n      "
+                "¬ (dom (placeBase p) canonicalL.{units}).mem ({link}) →\n      \
+                 ¬ (dom (placeBase p) canonicalR.{units}).mem ({link}) →\n      "
             ),
             goal,
         )

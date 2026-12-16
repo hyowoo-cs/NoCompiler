@@ -209,3 +209,16 @@ rg -q '"covers_whole_function":true' "$out/a64-leaf.json"
     --in-place --patched "$out/a64-leaf-patched.a"
 llvm-ar p "$out/a64-leaf-patched.a" a64-leaf-left.o > "$out/a64-leaf-member.o"
 cmp "$out/a64-leaf-member.o" "$out/a64-leaf-patched.o"
+
+asm_source thumbv7em-none-eabi $'movs r0, #1\nmovs r1, #2\nb 1f\nmovs r3, #3\n1: bx lr' > "$out/thumb-leaf-left.s"
+asm_source thumbv7em-none-eabi $'movs r1, #2\nmovs r0, #1\nb 1f\nmovs r3, #3\n1: bx lr' > "$out/thumb-leaf-right.s"
+assemble thumbv7em-none-eabi "$out/thumb-leaf-left" -mcpu=cortex-m7
+assemble thumbv7em-none-eabi "$out/thumb-leaf-right" -mcpu=cortex-m7
+llvm-ar rcsD "$out/thumb-leaf.a" "$out/thumb-leaf-left.o"
+"$tool" equiv prove "$out/thumb-leaf-left.o:sample" "$out/thumb-leaf-right.o:sample" \
+    --in-place --patched "$out/thumb-leaf-patched.o" | tee "$out/thumb-leaf.json"
+rg -q '"covers_whole_function":true' "$out/thumb-leaf.json"
+"$tool" equiv prove "$out/thumb-leaf.a:sample" "$out/thumb-leaf-right.o:sample" \
+    --in-place --patched "$out/thumb-leaf-patched.a"
+llvm-ar p "$out/thumb-leaf-patched.a" thumb-leaf-left.o > "$out/thumb-leaf-member.o"
+cmp "$out/thumb-leaf-member.o" "$out/thumb-leaf-patched.o"

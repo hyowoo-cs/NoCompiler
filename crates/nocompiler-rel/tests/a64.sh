@@ -338,6 +338,11 @@ VNEG=(--outs "" --fp32 --fp-aout x1 --fp-trip x2:1000 --fp-array x0:1 --fp-trip-
 run accept fp_vneg_l.s:negf fp_vneg_r.s:negf --approx 0 "${VNEG[@]}"
 run accept fp_vneg_l.s:absf fp_vneg_r.s:absf --approx 0 "${VNEG[@]}"
 run reject fp_vneg_l.s:negf fp_vneg_r.s:negbad --approx 1 "${VNEG[@]}"
+# a .4s reduction counting n >> 2, the lanes added after it (ext #8, faddp, faddp; the ext keeps
+# whole lanes) and a straight-line remainder (CMSIS-DSP's ARM_MATH_NEON arm_dot_prod_f32): bound 0.121
+VDOT4=(--outs "" --fp32 --fp-out x3 --fp-trip x2:1000 --fp-array x0:1 --fp-array x1:1 --fp-trip-multiple 4 --fp-lanes 1:4)
+run accept fp_vdot_l.s:dotf fp_vdot_r.s:dotf --approx 0.13 "${VDOT4[@]}"
+run reject fp_vdot_l.s:dotf fp_vdot_r.s:dotf --approx 0.1 "${VDOT4[@]}"
 run accept fp_map_off.s:axpy fp_map_fast.s:axpy --outs "" --approx 1e-15 --fp-aout x0 --fp-in d0:1 "${INF[@]}"
 run reject fp_map_off.s:axpy fp_map_fast.s:axpy --outs "" --approx 1e-17 --fp-aout x0 --fp-in d0:1 "${INF[@]}"
 # an accumulator update with a factor (fp_damp.s, Horner's rule s = s * x + c[i] with |x| <= 1):

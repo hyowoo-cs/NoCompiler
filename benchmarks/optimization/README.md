@@ -19,6 +19,14 @@ library rows).
 | CMSIS-DSP | signal processing | `arm_biquad_cascade_df1_q15` loop | Cortex-M7 (Thumb-2 DSP) | 7.1 % ᵐ | 10 | entry states agree | 0 | [region, in place](cmsis-dsp/README.md#fir-and-biquad-loop-schedules) |
 | CMSIS-DSP | signal processing | `arm_mat_mult_q15` loop | Cortex-M7 (Thumb-2 DSP) | 16.7 % ᵐ | 7 | entry states agree | 0 | [region, in place](cmsis-dsp/README.md#q15-matrix-multiply-and-convolution) |
 | CMSIS-DSP | signal processing | `arm_conv_q15` loop | Cortex-M7 (Thumb-2 DSP) | 14.3 % ᵐ | 10 | entry states agree | 0 | [region, in place](cmsis-dsp/README.md#q15-matrix-multiply-and-convolution) |
+| CMSIS-NN v8.0.0 | ML inference | `arm_nn_vec_mat_mult_t_s4` paired loops | Cortex-M7 (Thumb-2 DSP) | 7.7 %, 7.7 % ᵐ | 19, 16 | entry states agree | 0 | [two regions, in place](cmsis-nn/cortex-m/README.md#s4-vector-inner-loops-proved) |
+| CMSIS-DSP | signal processing | `arm_correlate_q15` loop | Cortex-M7 (Thumb-2 DSP) | 8.0 % ᵐ | 17 | entry states agree | 0 | [region, in place](cmsis-dsp/README.md#additional-fixed-point-filters) |
+| CMSIS-DSP | signal processing | `arm_fir_decimate_q15` loop | Cortex-M7 (Thumb-2 DSP) | 15.4 % ᵐ | 13 | entry states agree | 0 | [region, in place](cmsis-dsp/README.md#additional-fixed-point-filters) |
+| CMSIS-DSP | signal processing | `arm_biquad_cascade_df1_q31` loop | Cortex-M7 (Thumb-2 DSP) | 2.5 % ᵐ | 19 | entry states agree | 0 | [region, in place](cmsis-dsp/README.md#additional-fixed-point-filters) |
+| CMSIS-DSP | signal processing | `arm_rms_q15` loop | Cortex-M7 (Thumb-2 DSP) | 16.7 % ᵐ | 7 | entry states agree | 0 | [region, in place](cmsis-dsp/README.md#q15-transforms-and-rms) |
+| TFLM | ML inference | `ApplyWindow` first sample | Cortex-M7 (Thumb-2 DSP) | 11.1 % ᵐ | 6 | entry states agree | 0 | [region, in place](tflm/cortex-m/README.md#combined-cortex-m7-signal-firmware-proved) |
+| TFLM / KissFFT fixed16 | ML inference | `kf_bfly2` fragment | Cortex-M7 (Thumb-2 DSP) | 5.3 % ᵐ | 23 | disjoint complex outputs and twiddle storage, bounded addresses | 0 | [region, in place](tflm/cortex-m/README.md#packed-radix-2-region-proved) |
+| TFLM | ML inference | `SpectrumToEnergy` last-bin fragment | Cortex-M7 (Thumb-2 DSP) | 11.8 % ᵐ | 7 | bounded addresses and disjoint input word / preceding stores | 82 | [region, in place](tflm/cortex-m/README.md#spectrumtoenergy-last-bin-region-proved) |
 | AprilTag 3.4.5 | computer vision | `do_minmax_task` | AArch64 NEON | 53.8 % | 86 | none | 0 | [function, in place](apriltag/README.md) |
 | OctoMap 2.0.1 | robotics | `ColorOcTreeNode::getAverageChildColor` | AArch64 | 52.5 % | 59 | none | 48 (1 lemma) | [function, in place](octomap/README.md) |
 | Nav2 costmap_2d (Jazzy) | robotics | `CostmapLayer::updateWithMax` ˡ | AArch64 | 16.9 % | 8 | the rows do not overlap | 0 | [function, in place](nav2/README.md) |
@@ -62,7 +70,7 @@ How to read it:
 
 Not proved yet (candidates and the reason, in each README): OctoMap `isNodeCollapsible`,
 `getMaxChildLogOdds`, `computeRayKeys`; AprilTag's `uminv`/`umaxv` variant; Nav2 `updateWithMax` NEON;
-CMSIS-NN `arm_depthwise_conv_3x3_s8` and `arm_nn_mat_mult_nt_t_s8` on AArch64; TFLM `kf_work`, `MaxAbs16`;
+CMSIS-NN `arm_depthwise_conv_3x3_s8` and `arm_nn_mat_mult_nt_t_s8` on AArch64; TFLM `kf_work` as a whole, `Sqrt32`, `MaxAbs16`;
 person detection `ConvPerChannel`; OpenCV `vlineSmooth3N121_u8`, `PyrDownVecV_u8`, `cornerScore16`.
 
 ## Hot-path candidates
@@ -73,6 +81,13 @@ loop estimates for the [CMSIS-NN Cortex-M7](cmsis-nn/cortex-m/README.md),
 [Nav2 voxel](nav2/README.md#voxel-column-and-cell-candidates) and
 [GStreamer packing](gstreamer/README.md#rgb-and-bgr-packing-candidates) work.
 Proof status is recorded with each candidate.
+
+The 45 CMSIS-NN, CMSIS-DSP and TFLM hot paths each have a QEMU differential
+fixture. For the proved subsets, see the aggregate firmware recipes for
+[CMSIS-NN](cmsis-nn/cortex-m/README.md#combined-firmware-for-the-s8-and-s4-kernels),
+[CMSIS-DSP](cmsis-dsp/README.md#combined-firmware-with-all-proved-dsp-schedules)
+and [TFLM](tflm/cortex-m/README.md#combined-cortex-m7-signal-firmware-proved).
+
 
 ## Animations
 

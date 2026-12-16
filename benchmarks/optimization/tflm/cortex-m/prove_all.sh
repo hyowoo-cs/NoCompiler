@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: prove_all.sh OUT_DIR [--radix2] [additional equiv prove options]
+# Usage: prove_all.sh OUT_DIR [--radix2 [--spectrum]] [additional equiv prove options]
 set -euo pipefail
 out=$1
 shift
@@ -19,6 +19,7 @@ patches=(
 )
 ranges="$a,$b,$c"
 outputs=()
+lemmas=()
 extra_bindings=
 if [[ ${1:-} == --radix2 ]]; then
     shift
@@ -32,10 +33,27 @@ if [[ ${1:-} == --radix2 ]]; then
     outputs=(--outs "$d=r1 r3 r4 r5 r6 r7 r8 r9 r10 r11 r14")
 fi
 
+if [[ ${1:-} == --spectrum ]]; then
+    shift
+    cand="$out/tflm-all-proved-candidate.elf"
+    energy=_ZN6tflite11tflm_signal16SpectrumToEnergyEPK7ComplexIsEiiiPj
+    e=0x8000122:0x8000142
+    patches+=("$energy+0x11a:32=$here/candidates/spectrum_to_energy_last_pair.s")
+    ranges+=",$e"
+    extra_bindings+=",$e=$here/certs/spectrum_to_energy_last_pair.rel"
+    live="$e=r0 r2 r3 r4 r5 r6 r7 r8 r9 r10 r11 r12 r14"
+    if [[ ${#outputs[@]} -eq 0 ]]; then
+        outputs=(--outs "$live")
+    else
+        outputs[1]+=",$live"
+    fi
+    lemmas=(--lemmas "$e=$here/certs/spectrum_to_energy_last_pair.lem")
+fi
+
 python3 "$patch" "$orig" "$cand" "${patches[@]}"
 sed 's/0x8000234/0x800049c/' "$here/certs/kf_bfly4_204.rel" > "$out/kf_bfly4_204.rel"
 sed 's/0x80002c4/0x800052c/' "$here/certs/kf_bfly4_26e.rel" > "$out/kf_bfly4_26e.rel"
 bindings="$a=$here/certs/apply_window_first_schedule.rel,$b=$out/kf_bfly4_204.rel,$c=$out/kf_bfly4_26e.rel"
 sha256sum "$cand"
 "${NOCOMPILER:-nocompiler}" equiv prove "$orig" "$cand" --in-place \
-    --function "$ranges" --cert "$bindings$extra_bindings" "${outputs[@]}" "$@"
+    --function "$ranges" --cert "$bindings$extra_bindings" "${outputs[@]}" "${lemmas[@]}" "$@"

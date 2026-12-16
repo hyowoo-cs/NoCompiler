@@ -36,6 +36,33 @@ Replacing the separate products with `smusd` and `smuadx` cut the estimated
 resource bound from 42.5 to 39.5 cycles per two butterflies. The estimated
 cycle count stayed at 57.0, so the signal image uses the original butterfly.
 
+### SpectrumToEnergy last-bin region (proved)
+
+The [last-bin patch](candidates/spectrum_to_energy_last_pair.s) replaces two
+signed halfword loads and separate squares with one word load and `smuad`.
+LLVM-MCA estimates 17.00 → 15.00 cycles per four-bin iteration, counting the
+candidate's branch to the common store and excluding the loop back-edge. The packed read requires word alignment
+or normal memory with unaligned loads. The certificate also requires the input
+word to be disjoint from the preceding two output stores and bounds the address
+calculations. The next iteration or the loop exit overwrites the scratch
+register `r1` before use.
+
+```sh
+energy=_ZN6tflite11tflm_signal16SpectrumToEnergyEPK7ComplexIsEiiiPj
+python3 ../../cmsis-nn/cortex-m/scripts/patch_inplace.py OUT/signal.elf OUT/spectrum.elf \
+  "$energy+0x11a:32=candidates/spectrum_to_energy_last_pair.s"
+r=0x8000122:0x8000142
+nocompiler equiv prove "OUT/signal.elf:$r" "OUT/spectrum.elf:$r" --in-place \
+  --outs r0,r2,r3,r4,r5,r6,r7,r8,r9,r10,r11,r12,r14 \
+  --cert certs/spectrum_to_energy_last_pair.rel --lemmas certs/spectrum_to_energy_last_pair.lem
+```
+
+The final L2 result was `proved`, exit 0, in 7.98 seconds.
+The [Lean lemma](certs/SpectrumLastPair.lean) uses kernel proofs for
+little-endian load splitting and signed square-sum arithmetic.
+The 4,000 QEMU cases matched. The patched SHA-256 is
+`028c062674f97c84fcb1d2c6f352f9ab0dcb3083a8e18825cdf9999d4df81a4d`.
+
 ## Sqrt32
 
 `build.sh TFLM_DIR OUT_DIR sqrt` builds the upstream `Sqrt32` together with
@@ -231,3 +258,8 @@ with the previous radix-2 prerequisites and live outputs. The FFT and
 signal QEMU comparisons matched for this exact image. The expanded
 image's SHA-256 is
 `fbb294950760752589562cac8ecb2ca4e3b0df194c06d21c23a45ec21ec6dee9`.
+
+Run `./prove_all.sh OUT --radix2 --spectrum` to add the proved last-bin
+spectrum patch. The five-region L2 result was `proved`, exit 0, in
+81.75 seconds. Both QEMU harnesses matched for this image. Its SHA-256 is
+`40093515c88ecb28607d309dae2ea32c7c3937ebfff34cd6c5767f6fbcd4a537`.

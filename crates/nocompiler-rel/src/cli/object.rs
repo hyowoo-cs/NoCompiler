@@ -394,18 +394,33 @@ fn bind_object(
                 ),
             )
         }
-        RelocationBinding::TerminalData => (
-            "import NoCompiler.Deployment.Binding.AArch64DataPair",
-            format!(
-                "def dataL := (AArch64DataPair.resolve originalMember {index} sectionOffset {window_size}).getD ⟨0, 0, 0, 0, 0, 0⟩\n\
-                 def dataR := (AArch64DataPair.resolve patchedMember {index} sectionOffset {window_size}).getD ⟨0, 0, 0, 0, 0, 0⟩"
-            ),
-            format!(
-                " ∧\n    AArch64DataPair.resolve originalMember {index} sectionOffset {window_size} = some dataL ∧\n    \
-                 AArch64DataPair.resolve patchedMember {index} sectionOffset {window_size} = some dataR ∧\n    \
-                 AArch64DataPair.preserves dataL dataR = true"
-            ),
-        ),
+        RelocationBinding::TerminalData => {
+            let (imports, module, fields) = match isa {
+                Isa::AArch64 => (
+                    "import NoCompiler.Deployment.Binding.AArch64DataPair",
+                    "AArch64DataPair",
+                    "0, 0, 0, 0, 0, 0",
+                ),
+                Isa::Rv64 => (
+                    "import NoCompiler.Deployment.Binding.RV64DataPair",
+                    "RV64DataPair",
+                    "0, 0, 0, 0, 0, 0, 0, 0",
+                ),
+                Isa::Thumb => unreachable!("Thumb terminal data is unsupported"),
+            };
+            (
+                imports,
+                format!(
+                    "def dataL := ({module}.resolve originalMember {index} sectionOffset {window_size}).getD ⟨{fields}⟩\n\
+                     def dataR := ({module}.resolve patchedMember {index} sectionOffset {window_size}).getD ⟨{fields}⟩"
+                ),
+                format!(
+                    " ∧\n    {module}.resolve originalMember {index} sectionOffset {window_size} = some dataL ∧\n    \
+                     {module}.resolve patchedMember {index} sectionOffset {window_size} = some dataR ∧\n    \
+                     {module}.preserves dataL dataR = true"
+                ),
+            )
+        }
         RelocationBinding::Plain => ("", String::new(), String::new()),
     };
     format!(
@@ -875,55 +890,100 @@ end ObjectProof
 }
 
 fn terminal_data_proof(
+    isa: Isa,
     code_l: &[u8],
     code_r: &[u8],
     cert: Option<&Path>,
 ) -> Result<String, String> {
-    let generated = canonical_certificate_proof(Isa::AArch64, code_l, code_r, cert)?;
+    let generated = canonical_certificate_proof(isa, code_l, code_r, cert)?;
     let (prefix, _) = generated
         .split_once("\ntheorem deployed_equiv")
         .ok_or("missing terminal data prefix proof")?;
+    let (
+        binding,
+        state,
+        pre,
+        obs,
+        shift,
+        width,
+        opcodes,
+        words,
+        assumptions,
+        reaches,
+        image_args,
+        placed_args,
+        prefix_args,
+    ) = match isa {
+        Isa::AArch64 => (
+            "AArch64DataPair",
+            "Arm64.State",
+            "Pre certificate",
+            "(obsOf certificate)",
+            "shiftPc",
+            21,
+            "theorem highOpcode : dataL.high &&& 0x9f00001f#32 = 0x90000000#32 ||| dataL.dest.setWidth 32 := by native_decide\n\
+                 theorem lowOpcode : dataL.low &&& 0xffc003ff#32 = 0x91000000#32 ||| dataL.dest.setWidth 32 ||| (dataL.dest.setWidth 32 <<< 5) := by native_decide",
+            "AArch64DataPair.dataWords dataL.dest disp ((dataL.target symbols).extractLsb' 0 12)",
+            "",
+            "(dataL.target symbols >>> 12) - (AArch64DataPair.dataAddress (placeBase p) canonicalL.words.size >>> 12) = disp.signExtend 64",
+            "dataL.dest disp (dataL.target symbols)",
+            "reaches",
+            "wordsL wordsR canonical",
+        ),
+        Isa::Rv64 => (
+            "RV64DataPair",
+            "State",
+            "certificate.Pre",
+            "certificate.obs",
+            "Mixed.shiftPc",
+            32,
+            "theorem highOpcode : dataL.high &&& 0xfff#32 = 0x17#32 ||| (dataL.dest.setWidth 32 <<< 7) := by native_decide\n\
+                 theorem lowOpcode : dataL.low &&& 0xfffff#32 = 0x13#32 ||| (dataL.dest.setWidth 32 <<< 7) ||| (dataL.dest.setWidth 32 <<< 15) := by native_decide",
+            "RV64DataPair.dataWords dataL.dest disp",
+            "    (range : disp.slt 0x7ffff800#32) (align : aligned (-(placeBase p)) 4)\n",
+            "RV64DataPair.dataAddress (placeBase p) canonicalL.words.size + disp.signExtend 64 = dataL.target symbols",
+            "dataL.dest disp",
+            "range reaches",
+            "align wordsL wordsR canonical",
+        ),
+        Isa::Thumb => unreachable!("Thumb terminal data is unsupported"),
+    };
     Ok(format!(
         r#"{prefix}
 theorem dataSites : dataL = dataR := by native_decide
 theorem dataOffset : dataL.offset = sectionOffset + canonicalL.words.size * 4 := by native_decide
-theorem highOpcode : dataL.high &&& 0x9f00001f#32 = 0x90000000#32 ||| dataL.dest.setWidth 32 := by
-  native_decide
-theorem lowOpcode : dataL.low &&& 0xffc003ff#32 =
-    0x91000000#32 ||| dataL.dest.setWidth 32 ||| (dataL.dest.setWidth 32 <<< 5) := by native_decide
+{opcodes}
 
-def dataBytes (symbols : Nat → Nat → Word) (pages : BitVec 21) : CodeBytes :=
-  rvBytes dataL.offset ⟨0, AArch64DataPair.dataWords dataL.dest pages
-    ((dataL.target symbols).extractLsb' 0 12)⟩
+def dataBytes (symbols : Nat → Nat → Word) (disp : BitVec {width}) : CodeBytes :=
+  rvBytes dataL.offset ⟨0, {words}⟩
 
 theorem deployed_equiv (p : Nat) (mL mR : Word → NoCompiler.Machine.Byte)
-    (symbols : Nat → Nat → Word) (pages : BitVec 21)
-    (loadedL : AArch64DataPair.Holds originalSection dataL p symbols mL)
-    (loadedR : AArch64DataPair.Holds patchedSection dataR p symbols mR)
-    (reaches : (dataL.target symbols >>> 12) -
-      (AArch64DataPair.dataAddress (placeBase p) canonicalL.words.size >>> 12) = pages.signExtend 64) :
+    (symbols : Nat → Nat → Word) (disp : BitVec {width})
+    (loadedL : {binding}.Holds originalSection dataL p symbols mL)
+    (loadedR : {binding}.Holds patchedSection dataR p symbols mR)
+{assumptions}    (reaches : {reaches}) :
     FileMatches ∧ InMem bytesL p mL ∧ InMem bytesR p mR ∧
-    InMem (dataBytes symbols pages) p mL ∧ InMem (dataBytes symbols pages) p mR ∧
-    (∀ (s l r : Arm64.State), s.pc = placeBase p →
-      RelEntry domainL domainR (shiftPc (-(placeBase p)) s) →
-      Pre certificate (shiftPc (-(placeBase p)) s) →
-      Run (AArch64DataPair.dataImage (placeBase p) canonicalL.words dataL.dest pages (dataL.target symbols))
-        (AArch64DataPair.dataDomain (placeBase p) canonicalL.words.size) s l →
-      Run (AArch64DataPair.dataImage (placeBase p) canonicalR.words dataL.dest pages (dataL.target symbols))
-        (AArch64DataPair.dataDomain (placeBase p) canonicalL.words.size) s r →
-      (obsOf certificate).Eq s l r) := by
+    InMem (dataBytes symbols disp) p mL ∧ InMem (dataBytes symbols disp) p mR ∧
+    (∀ (s l r : {state}), s.pc = placeBase p →
+      RelEntry domainL domainR ({shift} (-(placeBase p)) s) →
+      {pre} ({shift} (-(placeBase p)) s) →
+      Run ({binding}.dataImage (placeBase p) canonicalL.words {image_args})
+        ({binding}.dataDomain (placeBase p) canonicalL.words.size) s l →
+      Run ({binding}.dataImage (placeBase p) canonicalR.words {image_args})
+        ({binding}.dataDomain (placeBase p) canonicalL.words.size) s r →
+      {obs}.Eq s l r) := by
   have pc : BitVec.ofNat 64 (p + dataL.offset) =
-      AArch64DataPair.dataAddress (placeBase p) canonicalL.words.size := by
+      {binding}.dataAddress (placeBase p) canonicalL.words.size := by
     rw [dataOffset, ← Nat.add_assoc, BitVec.ofNat_add]
     rfl
   rw [← dataSites] at loadedR
-  obtain ⟨inL, dataInL⟩ := AArch64DataPair.inMemThroughData boundL loadedL highOpcode lowOpcode (pc ▸ reaches)
-  obtain ⟨inR, dataInR⟩ := AArch64DataPair.inMemThroughData boundR loadedR highOpcode lowOpcode (pc ▸ reaches)
+  obtain ⟨inL, dataInL⟩ := {binding}.inMemThroughData boundL loadedL highOpcode lowOpcode (pc ▸ reaches)
+  obtain ⟨inR, dataInR⟩ := {binding}.inMemThroughData boundR loadedR highOpcode lowOpcode (pc ▸ reaches)
   refine ⟨in_place, inL, inR, dataInL, dataInR, ?_⟩
   intro s l r atEntry entry pre runL runR
-  exact AArch64DataPair.placedTerminal (by native_decide) (by native_decide) (by native_decide)
-    reaches atEntry (by native_decide) (by native_decide)
-    (fun u v => placed (placeBase p) wordsL wordsR canonical s u v atEntry entry pre) runL runR
+  exact {binding}.placedTerminal (by native_decide) (by native_decide) (by native_decide)
+    {placed_args} atEntry (by native_decide) (by native_decide)
+    (fun u v => placed (placeBase p) {prefix_args} s u v atEntry entry pre) runL runR
 
 end ObjectProof
 "#
@@ -1084,7 +1144,7 @@ impl ObjectProof {
             .terminal_call(&left.function, self.offset, size)?;
         let data = if terminal.is_none() {
             left.object
-                .terminal_aarch64_data(&left.function, self.offset, size)?
+                .terminal_data(&left.function, self.offset, size)?
         } else {
             None
         };
@@ -1167,6 +1227,7 @@ impl ObjectProof {
             canonical = true;
             let prefix = size - raw.len();
             terminal_data_proof(
+                isa,
                 &old_code[..prefix],
                 &new_code[..prefix],
                 self.cert.as_deref(),

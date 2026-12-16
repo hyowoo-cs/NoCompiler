@@ -100,7 +100,7 @@ private theorem advance {i : Instr} {s t : State}
   all_goals try (split at executed <;> try contradiction)
   all_goals exact congrArg State.pc (Option.some.inj executed).symm
 
-private theorem stepAdvances {base : Word} {ws : Array (BitVec 32)} {s t : State}
+theorem stepAdvances {base : Word} {ws : Array (BitVec 32)} {s t : State}
     (checked : checkedPrefix ws = true) (stepped : Step ⟨base, ws⟩ .top s t) :
     t.pc = s.pc + 4 := by
   obtain ⟨i, decoded, _, _⟩ := stepped.instrOk
@@ -137,7 +137,7 @@ abbrev callDomain := WordPair.domain
 def callImage (base : Word) (ws : Array (BitVec 32)) (delta : BitVec 32) : Code :=
   WordPair.image base ws (fixAuipc 0x97 delta) (fixJalr 0x000080e7 delta)
 
-private theorem callDomainIn (base : Word) (ws : Array (BitVec 32)) (st : State) :
+theorem callDomainIn (base : Word) (ws : Array (BitVec 32)) (st : State) :
     Rel.inRun (callDomain base ws.size) st ↔
       Rel.inRun (RV64Canonical.dom base ws) st ∨
         ((st.pc = callAddress base ws.size ∨ st.pc = callAddress base ws.size + 4) ∧ st.exit = none) := by

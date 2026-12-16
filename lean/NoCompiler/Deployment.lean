@@ -60,6 +60,7 @@ import NoCompiler.Deployment.Binding.LocalBranch
 import NoCompiler.Deployment.Binding.AArch64Call
 import NoCompiler.Deployment.Binding.AArch64DataPair
 import NoCompiler.Deployment.Binding.RV64CallPair
+import NoCompiler.Deployment.Binding.RV64DataPair
 import NoCompiler.Deployment.Binding.ThumbCall
 import NoCompiler.Deployment.Binding.Target
 import NoCompiler.Deployment.Binding.ThumbCanonical

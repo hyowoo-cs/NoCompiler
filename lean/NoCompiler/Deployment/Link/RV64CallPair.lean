@@ -153,6 +153,60 @@ private theorem uniqueInstructionStep {c : Code} {s a b : State} {i : Instr}
     | sys _ dr _ _ => exact (proper (Option.some.inj (decoded.symm.trans dr))).elim
   | sys _ dl _ _ => exact (proper (Option.some.inj (decoded.symm.trans dl))).elim
 
+/-- A complete run exits from the prefix or executes both terminal instructions.
+    The second instruction has no independent entry. -/
+theorem splitTerminalRun {body image : Code} {bodyDom imageDom : Dom} {site : Word}
+    {s result : State} {effect : State → State} {firstInstr secondInstr : Instr}
+    (domain : ∀ st, Rel.inRun imageDom st ↔ Rel.inRun bodyDom st ∨
+      ((st.pc = site ∨ st.pc = site + 4) ∧ st.exit = none))
+    (outsideBody : ¬ bodyDom.mem site)
+    (outsideResult : ∀ a, a.pc = site → ¬ imageDom.mem (effect a).pc)
+    (same : ∀ pc, bodyDom.mem pc → body.fetch pc = image.fetch pc)
+    (noMiddleEdge : ∀ a b, bodyDom.mem a.pc → Step body .top a b → b.pc ≠ site + 4)
+    (first : image.instr site = some firstInstr)
+    (second : image.instr (site + 4) = some secondInstr)
+    (properFirst : firstInstr ≠ .ecall) (properSecond : secondInstr ≠ .ecall)
+    (transfer : ∀ a, a.pc = site → a.exit = none → ∃ mid, mid.pc = a.pc + 4 ∧
+      Step image .top a mid ∧ Step image .top mid (effect a))
+    (start : s.pc ≠ site + 4) (run : Rel.Run image imageDom s result) :
+    ∃ middle, Rel.Run body bodyDom s middle ∧
+      result = if middle.pc = site ∧ middle.exit = none then effect middle else middle := by
+  have core := run.toCore
+  clear run
+  induction core with
+  | @done a h =>
+    have notCall : ¬ (a.pc = site ∧ a.exit = none) := fun hc =>
+      h ((domain _).mpr (.inr ⟨.inl hc.1, hc.2⟩))
+    exact ⟨_, Rel.Run.ofCore (.done fun hb => h ((domain _).mpr (.inl hb))),
+      by rw [ite_eq_right notCall]⟩
+  | @step a b c inside step rest ih =>
+    rcases (domain a).mp inside with bodyIn | call
+    · have prefixStep := (Rel.step_iff_of_same_fetch (same _ bodyIn.1)).mpr step
+      obtain ⟨mid, ran, result⟩ := ih (noMiddleEdge a b bodyIn.1 prefixStep)
+      exact ⟨mid, .step bodyIn.1 prefixStep ran, result⟩
+    · have atSite := call.1.resolve_right start
+      obtain ⟨mid, midPc, pairFirst, pairSecond⟩ := transfer a atSite call.2
+      have decoded : image.instr a.pc = some firstInstr := atSite ▸ first
+      have firstSame := uniqueInstructionStep decoded properFirst step pairFirst
+      subst b
+      obtain ⟨_, _, _, liveMid⟩ := pairSecond.instrOk
+      have activeMid : Rel.inRun imageDom mid := (domain _).mpr
+        (.inr ⟨.inr (midPc.trans (congrArg (· + 4) atSite)), liveMid⟩)
+      have final : c = effect a := by
+        cases rest with
+        | done stop => exact (stop activeMid).elim
+        | @step _ after _ _ move tail =>
+          have decoded2 : image.instr mid.pc = some secondInstr := by
+            rw [midPc, atSite, second]
+          have secondSame := uniqueInstructionStep decoded2 properSecond move pairSecond
+          cases tail with
+          | done => exact secondSame
+          | step liveAfter =>
+            exact (outsideResult a atSite (by rw [secondSame] at liveAfter; exact liveAfter.1)).elim
+      refine ⟨a, .done (.inl (fun hb => outsideBody (atSite ▸ hb))), ?_⟩
+      rw [ite_eq_left ⟨atSite, call.2⟩]
+      exact final
+
 /-- A complete run either exits from the prefix or executes both words of the
     terminal call. The second word must have no independent entry. -/
 theorem splitCallRun {body image : Code} {bodyDom imageDom : Dom} {site target : Word}
@@ -169,49 +223,13 @@ theorem splitCallRun {body image : Code} {bodyDom imageDom : Dom} {site target :
     (run : Rel.Run image imageDom s result) :
     ∃ middle, Rel.Run body bodyDom s middle ∧
       result = if middle.pc = site ∧ middle.exit = none then callResult middle target else middle := by
-  have core := run.toCore
-  clear run
-  induction core with
-  | @done a h =>
-    have notCall : ¬ (a.pc = site ∧ a.exit = none) := fun hc =>
-      h ((domain _).mpr (.inr ⟨.inl hc.1, hc.2⟩))
-    exact ⟨_, Rel.Run.ofCore (.done fun hb => h ((domain _).mpr (.inl hb))),
-      by rw [ite_eq_right notCall]⟩
-  | @step a b c inside step rest ih =>
-    rcases (domain a).mp inside with bodyIn | call
-    · have prefixStep := (Rel.step_iff_of_same_fetch (same _ bodyIn.1)).mpr step
-      obtain ⟨mid, ran, result⟩ := ih (noMiddleEdge a b bodyIn.1 prefixStep)
-      exact ⟨mid, .step bodyIn.1 prefixStep ran, result⟩
-    · have atSite := call.1.resolve_right start
-      have fetchFirst : image.fetch a.pc = _ := atSite ▸ first
-      have fetchSecond : image.fetch (a.pc + 4) = _ := atSite ▸ second
-      obtain ⟨mid, midPc, callFirst, callSecond⟩ :=
-        transferWithPc delta range (atSite ▸ reaches) alignedTarget call.2 fetchFirst fetchSecond
-      have decoded : image.instr a.pc = some (.auipc Reg.ra (hi20 delta)) := by
-        unfold Code.instr
-        rw [fetchFirst]
-        exact decodeAuipc delta
-      have firstSame := uniqueInstructionStep decoded (by intro h; cases h) step callFirst
-      subst b
-      obtain ⟨_, _, _, liveMid⟩ := callSecond.instrOk
-      have activeMid : Rel.inRun imageDom mid := (domain _).mpr
-        (.inr ⟨.inr (midPc.trans (congrArg (· + 4) atSite)), liveMid⟩)
-      have final : c = callResult a target := by
-        cases rest with
-        | done stop => exact (stop activeMid).elim
-        | @step _ after _ _ move tail =>
-          have decoded2 : image.instr mid.pc = some (.jalr Reg.ra Reg.ra (lo12 delta)) := by
-            unfold Code.instr
-            rw [midPc, fetchSecond]
-            exact decodeJalr delta
-          have secondSame := uniqueInstructionStep decoded2 (by intro h; cases h) move callSecond
-          cases tail with
-          | done => exact secondSame
-          | step liveAfter =>
-            exact (outsideTarget (by rw [secondSame] at liveAfter; exact liveAfter.1)).elim
-      refine ⟨a, .done (.inl (fun hb => outsideBody (atSite ▸ hb))), ?_⟩
-      rw [ite_eq_left ⟨atSite, call.2⟩]
-      exact final
+  apply splitTerminalRun domain outsideBody (fun _ _ => outsideTarget) same noMiddleEdge
+    (firstInstr := .auipc Reg.ra (hi20 delta)) (secondInstr := .jalr Reg.ra Reg.ra (lo12 delta))
+    (by unfold Code.instr; rw [first]; exact decodeAuipc delta)
+    (by unfold Code.instr; rw [second]; exact decodeJalr delta)
+    (by intro h; cases h) (by intro h; cases h) _ start run
+  intro a atSite live
+  exact transferWithPc delta range (atSite ▸ reaches) alignedTarget live (atSite ▸ first) (atSite ▸ second)
 
 /-- Lift a checked prefix theorem across a pair whose displacement is resolved at link time. -/
 theorem equivThroughCall {leftBody rightBody leftImage rightImage : Code}

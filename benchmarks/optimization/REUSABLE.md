@@ -151,8 +151,12 @@ overlapping relocations and RISC-V relaxation are rejected.
 AArch64 can also prove a straight-line prefix followed by an
 `ADRP` / unshifted `ADD` pair using `R_AARCH64_ADR_PREL_PG_HI21` and
 `R_AARCH64_ADD_ABS_LO12_NC`. The two fields must use the same symbol, RELA
-addend and general-purpose destination register. The proof covers address
-materialization for every encodable placement. The CLI reports
+addend and general-purpose destination register. Ordinary RV64 objects support
+a terminal `AUIPC` / `ADDI` pair with `R_RISCV_PCREL_HI20` and
+`R_RISCV_PCREL_LO12_I`. The low relocation must point to the high
+instruction's local anchor. The high relocation identifies the destination
+symbol and its addend. Both proofs cover address materialization for every
+encodable placement. The CLI reports
 `terminal_data_relocation: true`.
 
 RV64C straight-line integer blocks and blocks with direct jumps along a single

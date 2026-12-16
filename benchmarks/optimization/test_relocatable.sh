@@ -451,6 +451,29 @@ assemble aarch64-none-elf "$out/a64-terminal-data-mismatch"
 reject 'overlaps relocation' "$tool" equiv prove "$out/a64-terminal-data-mismatch.o:sample" \
     "$out/a64-terminal-data-mismatch.o:sample" --in-place
 
+# LO12 names the local AUIPC anchor while HI20 names the data and its addend.
+asm_source riscv64-unknown-elf $'addi a0, a0, 1\naddi a1, a1, 2\nlla a2, external_data+4' \
+    > "$out/rv64-terminal-data.s"
+printf '%s\n' $'addi a1, a1, 2\naddi a0, a0, 1\n.word 0x00000617\n.word 0x00060613' \
+    > "$out/rv64-terminal-data-right.s"
+assemble riscv64-unknown-elf "$out/rv64-terminal-data" -march=rv64g -mno-relax
+"$tool" equiv prove "$out/rv64-terminal-data.o:sample" "$out/rv64-terminal-data-right.s" \
+    --in-place --patched "$out/rv64-terminal-data-patched.o" | tee "$out/rv64-terminal-data.json"
+rg -q '"terminal_data_relocation":true' "$out/rv64-terminal-data.json"
+llvm-ar rcsD "$out/rv64-terminal-data.a" "$out/rv64-terminal-data.o"
+"$tool" equiv prove "$out/rv64-terminal-data.a:sample" "$out/rv64-terminal-data-right.s" \
+    --in-place --patched "$out/rv64-terminal-data-patched.a"
+"$tool" equiv prove "$out/rv64-terminal-data.a:sample" "$out/rv64-terminal-data-patched.a:sample" --in-place
+sed 's/00060613/00460613/' "$out/rv64-terminal-data-right.s" > "$out/rv64-terminal-data-bad.s"
+reject 'changes the terminal data relocation fields' "$tool" equiv prove "$out/rv64-terminal-data.o:sample" \
+    "$out/rv64-terminal-data-bad.s" --in-place --patched "$out/rv64-terminal-data-bad.o"
+test ! -e "$out/rv64-terminal-data-bad.o"
+asm_source riscv64-unknown-elf $'misplaced:\naddi a0, a0, 1\naddi a1, a1, 2\n.reloc ., R_RISCV_PCREL_HI20, external_data+4\n.word 0x00000617\n.reloc ., R_RISCV_PCREL_LO12_I, misplaced\n.word 0x00060613' \
+    > "$out/rv64-terminal-data-mismatch.s"
+assemble riscv64-unknown-elf "$out/rv64-terminal-data-mismatch" -march=rv64g -mno-relax
+reject 'overlaps relocation' "$tool" equiv prove "$out/rv64-terminal-data-mismatch.o:sample" \
+    "$out/rv64-terminal-data-mismatch.o:sample" --in-place
+
 asm_source thumbv7em-none-eabi $'mov r1, lr\nsxth.w r2, r12' > "$out/thumb-move-extend.s"
 printf '%s\n' $'sxth.w r2, r12\nmov r1, lr' > "$out/thumb-move-extend-right.s"
 assemble thumbv7em-none-eabi "$out/thumb-move-extend" -mcpu=cortex-m7

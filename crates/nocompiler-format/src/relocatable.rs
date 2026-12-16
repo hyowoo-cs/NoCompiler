@@ -487,14 +487,19 @@ impl<'a> Object<'a> {
         Ok(Some(&self.data[site..site + width]))
     }
 
-    /// Check for a terminal ADRP/ADD pair that refers to a single address.
-    pub fn terminal_aarch64_data(
+    /// Check for a supported terminal pair that materializes a single address.
+    pub fn terminal_data(
         &self,
         f: &Function<'_>,
         offset: usize,
         length: usize,
     ) -> Result<Option<&'a [u8]>, String> {
-        if self.isa != Isa::AArch64 || length <= 8 || length % 4 != 0 {
+        let (high_kind, low_kind) = match self.isa {
+            Isa::AArch64 => (275..=276, 277),
+            Isa::Rv64 if self.flags & 1 == 0 => (23..=23, 24),
+            _ => return Ok(None),
+        };
+        if length <= 8 || length % 4 != 0 {
             return Ok(None);
         }
         let region = self.checked_window(f, offset, length)?;
@@ -503,34 +508,55 @@ impl<'a> Object<'a> {
             return Ok(None);
         }
         let high = fields.iter().find(|(r, field)| {
-            matches!(r.kind, 275 | 276) && field.len() == 4 && field.end == region.end - 4
+            high_kind.contains(&r.kind) && field.len() == 4 && field.end == region.end - 4
         });
         let low = fields
             .iter()
-            .find(|(r, field)| r.kind == 277 && field.len() == 4 && field.end == region.end);
+            .find(|(r, field)| r.kind == low_kind && field.len() == 4 && field.end == region.end);
         let (Some((high, field)), Some((low, _))) = (high, low) else {
             return Ok(None);
         };
-        if high.symbol_table != low.symbol_table
-            || high.symbol != low.symbol
-            || high.addend.is_none()
-            || high.addend != low.addend
-        {
+        let matched = high.addend.is_some()
+            && match self.isa {
+                Isa::AArch64 => {
+                    high.symbol_table == low.symbol_table
+                        && high.symbol == low.symbol
+                        && high.addend == low.addend
+                }
+                Isa::Rv64 => {
+                    low.addend == Some(0)
+                        && self.local_symbol(low, f.section)? == Some(field.start as u64)
+                }
+                Isa::Thumb => false,
+            };
+        if !matched {
             return Ok(None);
         }
         let site = self.sections[f.section].file.start + field.start;
-        let adrp = u32_at(self.data, site)?;
-        let add = u32_at(self.data, site + 4)?;
-        let reg = adrp & 31;
-        if adrp & 0x9f000000 != 0x90000000
-            || add & 0xffc00000 != 0x91000000
-            || reg == 31
-            || add & 31 != reg
-            || (add >> 5) & 31 != reg
-        {
+        let high_word = u32_at(self.data, site)?;
+        let low_word = u32_at(self.data, site + 4)?;
+        let valid = match self.isa {
+            Isa::AArch64 => {
+                let reg = high_word & 31;
+                high_word & 0x9f000000 == 0x90000000
+                    && low_word & 0xffc00000 == 0x91000000
+                    && reg != 31
+                    && low_word & 31 == reg
+                    && (low_word >> 5) & 31 == reg
+            }
+            Isa::Rv64 => {
+                let reg = (high_word >> 7) & 31;
+                high_word & 0x7f == 0x17
+                    && low_word & 0x707f == 0x13
+                    && reg != 0
+                    && (low_word >> 7) & 31 == reg
+                    && (low_word >> 15) & 31 == reg
+            }
+            Isa::Thumb => false,
+        };
+        if !valid {
             return Err(
-                "terminal data relocations require ADRP and an unshifted ADD to the same register"
-                    .into(),
+                "terminal data relocations have an unsupported instruction encoding".into(),
             );
         }
         Ok(Some(&self.data[site..site + 8]))

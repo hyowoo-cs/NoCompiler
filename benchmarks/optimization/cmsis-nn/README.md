@@ -91,3 +91,14 @@ The inner loop goes from 12 to 10 instructions. Cortex-A78AE llvm-mca estimates
 3.01 cycles per iteration for both. The differential harness ran 5,234 cases
 with depth multipliers 1, 4 and 8 under QEMU. The person and speech tests
 also matched. The in-place proof is pending.
+
+The AArch64 depthwise and matrix patches were combined in one experimental
+image with SHA-256
+`ce341fbf912e5b7180c4a47fc05f3141cbde5837884f7b29c537ed86c6ca5dcd`.
+The person detection and micro speech test executables produced identical
+output to the baseline. On this x86-64 host with QEMU user mode, elapsed
+time including process startup and test setup was 74.47 → 57.81 ms for
+person detection and 69.47 → 65.16 ms for micro speech (median of 12 runs
+per image, alternating run order, one warm-up per image). These are test
+executable timings under emulation. Proofs for the AArch64 combined image
+are pending.

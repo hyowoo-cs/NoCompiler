@@ -351,6 +351,11 @@ run reject fp_vmap32_l.s:adds fp_vmap32_r.s:addbad --approx 1 "${VM32[@]}" --fp-
 run accept fp_vmap32_l.s:adds fp_vrem_r.s:addrem --approx 0 "${VM32[@]}" --fp-lanes 1:2
 run reject fp_vmap32_l.s:adds fp_vrem_r.s:addrembad --approx 1 "${VM32[@]}" --fp-lanes 1:2
 run accept fp_vmap32_l.s:adds fp_vrem_r.s:addrem4 --approx 1e-6 "${VM32[@]}" --fp-lanes 1:4
+# eight elements per iteration in two .4s registers, the pointers 16 bytes ahead (clang -O3;
+# stage 1 about 220 s: eight left iterations per segment)
+CASE0=$CASE; CASE=400
+run accept fp_vmap32_l.s:adds fp_vrem_r.s:addrem8 --approx 0 "${VM32[@]}" --fp-lanes 1:8
+CASE=$CASE0
 # a scalar input broadcast before the vector loop (dup v1.2s, v0.s[0]: the register bound at the
 # vector loop's cut to its entry value; a lane of the word read as the input, lanes32); lane 1 of
 # v0 broadcast instead rejected

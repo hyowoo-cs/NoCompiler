@@ -136,7 +136,7 @@ private theorem halfWordNat (n : Word) (small : n.toNat < 2 ^ 31) :
   rw [exactHalf, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
 
 /-- `maskVec`'s equation on words. -/
-theorem maskVec_W (n M : Word) (k : Nat) (hk : k = 1 ∨ k = 2) (hM : M.toNat = 2 ^ 33 - 2 ^ k)
+theorem maskVec_W (n M : Word) (k : Nat) (hk : k = 1 ∨ k = 2 ∨ k = 3) (hM : M.toNat = 2 ^ 33 - 2 ^ k)
     (h0 : 0 < n.toNat) (h1 : n.toNat < 2 ^ 32) :
     M &&& ((0xffffffff#64 &&& (n + 0xffffffffffffffff#64)) + 1#64) =
       n &&& BitVec.ofNat 64 (2 ^ 64 - 2 ^ k) := by
@@ -157,9 +157,9 @@ theorem maskVec_W (n M : Word) (k : Nat) (hk : k = 1 ∨ k = 2) (hM : M.toNat = 
   rw [hin]
   apply BitVec.eq_of_toNat_eq
   have hm : (BitVec.ofNat 64 (2 ^ 64 - 2 ^ k)).toNat = 2 ^ 64 - 2 ^ k := by
-    rw [BitVec.toNat_ofNat]; rcases hk with rfl | rfl <;> simp
+    rw [BitVec.toNat_ofNat]; rcases hk with rfl | rfl | rfl <;> simp
   have hc : 2 ^ 33 - 2 ^ k = (2 ^ 64 - 2 ^ k) &&& (2 ^ 33 - 1) := by
-    rcases hk with rfl | rfl <;> simp
+    rcases hk with rfl | rfl | rfl <;> simp
   rw [BitVec.toNat_and, BitVec.toNat_and, hM, hm, hc, Nat.and_comm, ← Nat.and_assoc,
     Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt]
   exact Nat.lt_of_le_of_lt Nat.and_le_left (by omega)
@@ -462,10 +462,11 @@ theorem inst_sound {l : NLemma} {args : List Tm} {ps cs : List Tm} (h : l.inst a
       have ek : (Tm.rop .and n (.lit m)).W ρ = n.W ρ &&& m := rfl
       have es : (Tm.rop .sub n (.rop .and n (.lit m))).W ρ = n.W ρ - (n.W ρ &&& m) := rfl
       rw [ek, es, lit]
-      have hk : ∃ k, k ≤ 2 ∧ m.toNat = 2 ^ 64 - 2 ^ k ∧ 2 ^ 64 - m.toNat = 2 ^ k := by
-        rcases hm with hm | hm
+      have hk : ∃ k, k ≤ 3 ∧ m.toNat = 2 ^ 64 - 2 ^ k ∧ 2 ^ 64 - m.toNat = 2 ^ k := by
+        rcases hm with hm | hm | hm
         · exact ⟨1, by decide, hm, by rw [hm]⟩
         · exact ⟨2, by decide, hm, by rw [hm]⟩
+        · exact ⟨3, by decide, hm, by rw [hm]⟩
       obtain ⟨k, hk, hm', hu⟩ := hk
       have M := maskW (n.W ρ) m k (by omega) hm'
       have hu' : (BitVec.ofNat 64 (2 ^ 64 - m.toNat)).toNat = 2 ^ k := by
@@ -491,10 +492,11 @@ theorem inst_sound {l : NLemma} {args : List Tm} {ps cs : List Tm} (h : l.inst a
       have ek : (Tm.rop .and n (.lit m)).W ρ = n.W ρ &&& m := rfl
       rw [ek, lit]
       rw [lit] at hp
-      have hk : ∃ k, k ≤ 2 ∧ m.toNat = 2 ^ 64 - 2 ^ k ∧ 2 ^ 64 - m.toNat = 2 ^ k := by
-        rcases hm with hm | hm
+      have hk : ∃ k, k ≤ 3 ∧ m.toNat = 2 ^ 64 - 2 ^ k ∧ 2 ^ 64 - m.toNat = 2 ^ k := by
+        rcases hm with hm | hm | hm
         · exact ⟨1, by decide, hm, by rw [hm]⟩
         · exact ⟨2, by decide, hm, by rw [hm]⟩
+        · exact ⟨3, by decide, hm, by rw [hm]⟩
       obtain ⟨k, hk, hm', hu⟩ := hk
       have M := maskW (n.W ρ) m k (by omega) hm'
       apply BitVec.eq_of_toNat_eq
@@ -514,10 +516,11 @@ theorem inst_sound {l : NLemma} {args : List Tm} {ps cs : List Tm} (h : l.inst a
       have h0 : 0 < (n.W ρ).toNat := by have := hp.1; simpa using this
       have h1 : (n.W ρ).toNat < 2 ^ 32 := by
         have := hp.2; rw [lit, BitVec.toNat_ofNat] at this; simpa using this
-      have hk : ∃ k, (k = 1 ∨ k = 2) ∧ M.toNat = 2 ^ 33 - 2 ^ k ∧ 2 ^ 33 - M.toNat = 2 ^ k := by
-        rcases hM with hM | hM
+      have hk : ∃ k, (k = 1 ∨ k = 2 ∨ k = 3) ∧ M.toNat = 2 ^ 33 - 2 ^ k ∧ 2 ^ 33 - M.toNat = 2 ^ k := by
+        rcases hM with hM | hM | hM
         · exact ⟨1, Or.inl rfl, hM, by rw [hM]⟩
-        · exact ⟨2, Or.inr rfl, hM, by rw [hM]⟩
+        · exact ⟨2, Or.inr (Or.inl rfl), hM, by rw [hM]⟩
+        · exact ⟨3, Or.inr (Or.inr rfl), hM, by rw [hM]⟩
       obtain ⟨k, hk, hM', hu⟩ := hk
       have e : (2 ^ 64 - (2 ^ 33 - M.toNat)) = 2 ^ 64 - 2 ^ k := by rw [hu]
       show _ = (n.W ρ &&& BitVec.ofNat 64 (2 ^ 64 - (2 ^ 33 - M.toNat)))

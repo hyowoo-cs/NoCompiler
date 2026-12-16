@@ -5,7 +5,7 @@ functions × 9 variants, N = 1000, elements in [-1, 1]; observed error under qem
 trials. Regenerate: build.sh, run.py, table.py (REL_TIMEOUT 300 s for dot_prod..rms, 120 s for the
 map functions, unroll and neon rerun at 120 s; after a timeout no other lane hint is tried).
 
-Proved (51): ref and fma for all 10 functions but mean/rms, i.e. dot_prod, power (bound 0.12 at
+Proved (66): ref and fma for all 10 functions but mean/rms, i.e. dot_prod, power (bound 0.12 at
 N = 1000; observed 1.1e-5 / 9.2e-5 for fma) and the six map functions (scale, offset, add, mult,
 negate, abs: bound ~0, the same operations), 3-6 s each; since P2a the unroll variant
 (ARM_MATH_LOOPUNROLL: counter `n >> 2`, four elements per iteration, remainder loop `n & 3`) of
@@ -20,7 +20,9 @@ with no trip multiple, clang's vector loop with a scalar remainder entered also 
 by `dup`), add, mult, negate, abs (bound ~0, or 1.2e-7 / 2.4e-7 for mult/add vec2fast and
 vec4fast, whose fadd/fmul swap operands; 17-300 s, most of it the map bound search) and vec2fast/vec4fast of dot_prod and power (the lanes merged
 once by `faddp` before the remainder: bound 0.24 / 0.48, against 0.12 for the scalar loop; 15-27
-s). All needed 32-bit trip counters (`uint32_t blockSize`, `subs w2`): before `loopFacts` every
+s); and o3/o3fast of the six map functions with neon of scale, offset, negate (eight elements per
+iteration in two `.4s` registers, the pointers 16 bytes ahead: `--fp-lanes 1:8`; accepted at
+EPS = 1e-6, the bound not searched; 150-250 s, nearly all stage 1). All needed 32-bit trip counters (`uint32_t blockSize`, `subs w2`): before `loopFacts` every
 pair was rejected at stage 1.
 
 Not proved, by cause (from the code and the checker's explanation):
@@ -30,10 +32,7 @@ Not proved, by cause (from the code and the checker's explanation):
   keeps its partial sums, while every lane but the first must be +0 at the remainder's cut (one
   lane set for all cuts). o3: 8 elements per iteration with a scalar accumulator (an unrolled
   loop counting elements): no cut pair.
-- o3 / o3fast on the map functions, and neon on scale, offset, negate (clang turned the
-  intrinsics loop into the o3 shape): 8 elements per iteration, the pointers kept 16 bytes ahead
-  (`x15 = x0 + 16`, `ldp q0, q1, [x15, #-16]`), so the pointer step fails (checked on add/o3,
-  225 s; the others time out at 120 s). rms/neon: two accumulators.
+- rms/neon: two accumulators.
 - mean, rms: `ucvtf` of the trip count before the division (int-to-float not in the analysis);
   rms also an FCMP branch to a call of `sqrtf` (errno path) and a stack frame; rms/unroll two
   accumulators.
@@ -79,26 +78,26 @@ Not proved, by cause (from the code and the checker's explanation):
 | scale | ref | accept |  | 6.8e-49 | 4.4 | 0 | 0 |  |
 | scale | fma | accept |  | 6.8e-49 | 5.7 | 0 | 0 |  |
 | scale | unroll | accept |  | 6.8e-49 | 5.3 | 0 | 0 |  |
-| scale | o3 | lean-error |  |  |  | 0 | 0 | timeout (REL_TIMEOUT) |
-| scale | o3fast | lean-error |  |  |  | 0 | 0 | timeout (REL_TIMEOUT) |
-| scale | neon | lean-error |  |  |  | 0 | 0 | timeout (REL_TIMEOUT) |
+| scale | o3 | accept | 1:8 | 1e-06 | 1.5e+02 | 0 | 0 |  |
+| scale | o3fast | accept | 1:8 | 1e-06 | 1.6e+02 | 0 | 0 |  |
+| scale | neon | accept | 1:8 | 1e-06 | 1.5e+02 | 0 | 0 |  |
 | scale | vec2 | accept | 1:2 | 6.8e-49 | 17 | 0 | 0 |  |
 | scale | vec2fast | accept | 1:2 | 6.8e-49 | 17 | 0 | 0 |  |
 | scale | vec4fast | accept | 1:4 | 6.8e-49 | 38 | 0 | 0 |  |
 | offset | ref | accept |  | 6.8e-49 | 2.9 | 0 | 0 |  |
 | offset | fma | accept |  | 6.8e-49 | 2.9 | 0 | 0 |  |
 | offset | unroll | accept |  | 6.8e-49 | 5.5 | 0 | 0 |  |
-| offset | o3 | lean-error |  |  |  | 0 | 0 | timeout (REL_TIMEOUT) |
-| offset | o3fast | lean-error |  |  |  | 0 | 0 | timeout (REL_TIMEOUT) |
-| offset | neon | lean-error |  |  |  | 0 | 0 | timeout (REL_TIMEOUT) |
+| offset | o3 | accept | 1:8 | 1e-06 | 1.5e+02 | 0 | 0 |  |
+| offset | o3fast | accept | 1:8 | 1e-06 | 1.6e+02 | 0 | 0 |  |
+| offset | neon | accept | 1:8 | 1e-06 | 1.5e+02 | 0 | 0 |  |
 | offset | vec2 | accept | 1:2 | 6.8e-49 | 25 | 0 | 0 |  |
 | offset | vec2fast | accept | 1:2 | 6.8e-49 | 25 | 0 | 0 |  |
 | offset | vec4fast | accept | 1:4 | 6.8e-49 | 54 | 0 | 0 |  |
 | add | ref | accept |  | 6.8e-49 | 3 | 0 | 0 |  |
 | add | fma | accept |  | 6.8e-49 | 2.9 | 0 | 0 |  |
 | add | unroll | accept |  | 6.8e-49 | 6.7 | 0 | 0 |  |
-| add | o3 | reject |  |  |  | 0 | 0 | 8 elements per iteration, pointers 16 bytes ahead (pointer step) |
-| add | o3fast | lean-error |  |  |  | 0 | 0 | timeout (REL_TIMEOUT) |
+| add | o3 | accept | 1:8 | 1e-06 | 2.5e+02 | 0 | 0 |  |
+| add | o3fast | accept | 1:8 | 1e-06 | 2.5e+02 | 0 | 0 |  |
 | add | neon | accept | 1:4 | 6.8e-49 | 4.8 | 0 | 0 |  |
 | add | vec2 | accept | 1:2 | 6.8e-49 | 36 | 0 | 0 |  |
 | add | vec2fast | accept | 1:2 | 2.4e-07 | 1.3e+02 | 0 | 0 |  |
@@ -106,8 +105,8 @@ Not proved, by cause (from the code and the checker's explanation):
 | mult | ref | accept |  | 6.8e-49 | 3 | 0 | 0 |  |
 | mult | fma | accept |  | 6.8e-49 | 3 | 0 | 0 |  |
 | mult | unroll | accept |  | 6.8e-49 | 6.8 | 0 | 0 |  |
-| mult | o3 | lean-error |  |  |  | 0 | 0 | timeout (REL_TIMEOUT) |
-| mult | o3fast | lean-error |  |  |  | 0 | 0 | timeout (REL_TIMEOUT) |
+| mult | o3 | accept | 1:8 | 1e-06 | 2.5e+02 | 0 | 0 |  |
+| mult | o3fast | accept | 1:8 | 1e-06 | 2.5e+02 | 0 | 0 |  |
 | mult | neon | accept | 1:4 | 6.8e-49 | 4.8 | 0 | 0 |  |
 | mult | vec2 | accept | 1:2 | 6.8e-49 | 35 | 0 | 0 |  |
 | mult | vec2fast | accept | 1:2 | 1.2e-07 | 1.3e+02 | 0 | 0 |  |
@@ -115,28 +114,27 @@ Not proved, by cause (from the code and the checker's explanation):
 | negate | ref | accept |  | 6.8e-49 | 3 | 0 | 0 |  |
 | negate | fma | accept |  | 6.8e-49 | 2.9 | 0 | 0 |  |
 | negate | unroll | accept |  | 6.8e-49 | 5.4 | 0 | 0 |  |
-| negate | o3 | lean-error |  |  |  | 0 | 0 | timeout (REL_TIMEOUT) |
-| negate | o3fast | lean-error |  |  |  | 0 | 0 | timeout (REL_TIMEOUT) |
-| negate | neon | lean-error |  |  |  | 0 | 0 | timeout (REL_TIMEOUT) |
+| negate | o3 | accept | 1:8 | 1e-06 | 1.5e+02 | 0 | 0 |  |
+| negate | o3fast | accept | 1:8 | 1e-06 | 1.5e+02 | 0 | 0 |  |
+| negate | neon | accept | 1:8 | 1e-06 | 1.5e+02 | 0 | 0 |  |
 | negate | vec2 | accept | 1:2 | 6.8e-49 | 25 | 0 | 0 |  |
 | negate | vec2fast | accept | 1:2 | 6.8e-49 | 25 | 0 | 0 |  |
 | negate | vec4fast | accept | 1:4 | 6.8e-49 | 54 | 0 | 0 |  |
 | abs | ref | accept |  | 6.8e-49 | 2.9 | 0 | 0 |  |
 | abs | fma | accept |  | 6.8e-49 | 3 | 0 | 0 |  |
 | abs | unroll | accept |  | 6.8e-49 | 5.7 | 0 | 0 |  |
-| abs | o3 | lean-error |  |  |  | 0 | 0 | timeout (REL_TIMEOUT) |
-| abs | o3fast | lean-error |  |  |  | 0 | 0 | timeout (REL_TIMEOUT) |
+| abs | o3 | accept | 1:8 | 1e-06 | 1.6e+02 | 0 | 0 |  |
+| abs | o3fast | accept | 1:8 | 1e-06 | 1.5e+02 | 0 | 0 |  |
 | abs | neon | accept | 1:4 | 6.8e-49 | 3.8 | 0 | 0 |  |
 | abs | vec2 | accept | 1:2 | 6.8e-49 | 25 | 0 | 0 |  |
 | abs | vec2fast | accept | 1:2 | 6.8e-49 | 25 | 0 | 0 |  |
 | abs | vec4fast | accept | 1:4 | 6.8e-49 | 53 | 0 | 0 |  |
 
-- proved: 51
-- timeout (REL_TIMEOUT): 15
+- proved: 66
 - loop shapes do not match (no cut pair): 12
 - rejected at stage 1: 3
 - 8 elements per iteration, scalar accumulator (no cut pair): 2
 - two .4s accumulators (v1 not +0 at the remainder's cut): 2
 - accumulator initialised from a .rodata constant pool: 2
 - two accumulators (unrolled reduction): 2
-- 8 elements per iteration, pointers 16 bytes ahead (pointer step): 1
+- timeout (REL_TIMEOUT): 1

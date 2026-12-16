@@ -262,8 +262,8 @@ def approxLoop (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (S : ASp
   let as := if isMap then [] else fresh C.vars (halves R.lanesL)
   let bs := if isMap then [] else fresh (C.vars ++ as) (halves R.lanesR)
   let u := max R.lanesL R.lanesR * R.unroll
-  if rem && !(u == 2 || u == 4) then
-    throw "a vector loop with a scalar remainder: 2 or 4 elements per iteration"
+  if rem && !(u == 2 || u == 4 || u == 8) then
+    throw "a vector loop with a scalar remainder: 2, 4 or 8 elements per iteration"
   if !rem && sp.mul % u != 0 then throw s!"{u} elements per iteration: the trip count must be specified a multiple of {u} (--fp-trip-multiple {u})"
   let slot := 64 + 17 * R.acc + 1
   let xl : List (Nat × Tm) := as.zipIdx.map fun (a, i) => (slot + i, Tm.var a)
@@ -422,8 +422,16 @@ def approxLoop (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (S : ASp
       vars := B1.vars ++ as ++ bs, xregsL := xl ++ keep, xregsR := xr ++ keep,
       facts := B1.facts ++ [live] ++ cle ++ [.br .bltu (.var c) (.lit (BitVec.ofNat 64 u))] ++ fs })
   -- (a reduction with a remainder likewise: its vector counter)
+  -- (clang -O3 keeps a map loop's pointers 16 bytes ahead, `ldp q0, q1, [x15, #-16]`)
+  let ahead : List Tm := if isMap then (ptrs.map (·.1) ++ (po.map (·.1)).toList).map
+      (fun pl => .rop .add pl (.lit 16)) else []
   let C' : Cut := if !(unrel || rem && !isMap) then C' else
-    rebind B'.toList C' (if rem then [.rop .sub (.var c) rT] else [])
+    rebind B'.toList C' ((if rem then [.rop .sub (.var c) rT] else []) ++ ahead)
+  -- a right pointer bound to a left one 16 bytes ahead: the right's pointer is the left's
+  let ptrs := ptrs.map fun (pl, pr) =>
+    if C'.regsR.any (·.2 == .rop .add pl (.lit 16)) then (pl, pl) else (pl, pr)
+  let po := po.map fun (pl, pr) =>
+    if C'.regsR.any (·.2 == .rop .add pl (.lit 16)) then (pl, pl) else (pl, pr)
   -- the remainder cut's right registers the inference left free (a second entry, or a 32-bit
   -- left counter), bound the same way, the counter also as `c` and `n - c`
   let B' := match B' with

@@ -140,3 +140,59 @@ addrem4:
 .LC9:
 	ret
 	.size	addrem4, .-addrem4
+
+# addrem8: as clang -O3 vectorizes it: eight elements per iteration in two .4s registers
+# (ldp/stp q), the pointers kept 16 bytes ahead of the elements (ldp q0, q1, [x15, #-16])
+	.globl	addrem8
+	.p2align	2
+	.type	addrem8,@function
+addrem8:
+	cbz	w3, .LD9
+	sub	w8, w3, #1
+	cmp	w8, #7
+	b.lo	.LD7
+	sub	x9, x2, x0
+	cmp	x9, #32
+	b.lo	.LD7
+	sub	x9, x2, x1
+	cmp	x9, #32
+	b.lo	.LD7
+	add	x11, x8, #1
+	add	x13, x1, #16
+	and	x12, x11, #0x1fffffff8
+	add	x14, x2, #16
+	lsl	x10, x12, #2
+	sub	w3, w3, w12
+	add	x8, x0, x10
+	add	x9, x2, x10
+	add	x10, x1, x10
+	add	x15, x0, #16
+	mov	x16, x12
+.LD5:
+	ldp	q0, q1, [x15, #-16]
+	add	x15, x15, #32
+	subs	x16, x16, #8
+	ldp	q2, q3, [x13, #-16]
+	add	x13, x13, #32
+	fadd	v0.4s, v0.4s, v2.4s
+	fadd	v1.4s, v1.4s, v3.4s
+	stp	q0, q1, [x14, #-16]
+	add	x14, x14, #32
+	b.ne	.LD5
+	cmp	x11, x12
+	b.ne	.LD8
+	b	.LD9
+.LD7:
+	mov	x8, x0
+	mov	x9, x2
+	mov	x10, x1
+.LD8:
+	ldr	s0, [x8], #4
+	ldr	s1, [x10], #4
+	subs	w3, w3, #1
+	fadd	s0, s0, s1
+	str	s0, [x9], #4
+	b.ne	.LD8
+.LD9:
+	ret
+	.size	addrem8, .-addrem8

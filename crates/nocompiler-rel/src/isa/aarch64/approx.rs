@@ -269,9 +269,9 @@ fn lanes(a: &ApproxArgs) -> Result<(u32, u32), String> {
         x.trim()
             .parse::<u32>()
             .ok()
-            .filter(|&k| k == 1 || k == 2 || (k == 4 && a.fp32))
+            .filter(|&k| k == 1 || k == 2 || (k == 4 && a.fp32) || (k == 8 && a.fp32 && a.aout.is_some()))
             .ok_or(format!(
-                "--fp-lanes {t}: 1 or 2 lanes per side (4 with --fp32: a .4s register)"
+                "--fp-lanes {t}: 1 or 2 lanes per side (4 with --fp32: a .4s register; 8 for a map loop: two)"
             ))
     };
     let (l, r) = (p(l)?, p(r)?);

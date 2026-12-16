@@ -1030,11 +1030,12 @@ theorem left_ge {L : ALoop} {ρ : Env} (hmod : L.ModR ρ) (hr : L.rem = false) (
   have := Nat.le_of_dvd this (Nat.dvd_of_mod_eq_zero h2)
   omega
 
-theorem rem_mask (n : Word) {u : Nat} (hu : u = 2 ∨ u = 4) :
+theorem rem_mask (n : Word) {u : Nat} (hu : u = 2 ∨ u = 4 ∨ u = 8) :
     (n - (n &&& BitVec.ofNat 64 (2 ^ 64 - u))).toNat = n.toNat % u := by
-  rcases hu with rfl | rfl
+  rcases hu with rfl | rfl | rfl
   · exact (NLemma.maskW n _ 1 (by decide) (by decide)).2.1
   · exact (NLemma.maskW n _ 2 (by decide) (by decide)).2.1
+  · exact (NLemma.maskW n _ 3 (by decide) (by decide)).2.1
 
 /-- Without a remainder, the counter is not the remainder (0). -/
 theorem remLive_sound {L : ALoop} {ρ : Env} (hr : L.rem = false) (hmod : L.ModR ρ)

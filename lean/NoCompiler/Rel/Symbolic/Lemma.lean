@@ -175,24 +175,24 @@ def inst : NLemma → List Tm → Option (List Tm × List Tm)
       [leT addr next, leT next limit, ltT addr limit])
   | .zeroLtUpper, [a, b] => some ([ltT a b], [ltT (.lit 0) b])
   | .maskRem, [n, .lit m] =>
-    if m.toNat = 2 ^ 64 - 2 ∨ m.toNat = 2 ^ 64 - 4 then
+    if m.toNat = 2 ^ 64 - 2 ∨ m.toNat = 2 ^ 64 - 4 ∨ m.toNat = 2 ^ 64 - 8 then
       let k := Tm.rop .and n (.lit m)
       some ([], [leT k n, ltT (.rop .sub n k) (.lit (BitVec.ofNat 64 (2 ^ 64 - m.toNat))),
         eqT (.rop .and k (.lit (BitVec.ofNat 64 (2 ^ 64 - m.toNat - 1)))) (.lit 0)])
     else none
   | .maskLow, [n, .lit m] =>
-    if m.toNat = 2 ^ 64 - 2 ∨ m.toNat = 2 ^ 64 - 4 then
+    if m.toNat = 2 ^ 64 - 2 ∨ m.toNat = 2 ^ 64 - 4 ∨ m.toNat = 2 ^ 64 - 8 then
       some ([ltT n (.lit (BitVec.ofNat 64 (2 ^ 64 - m.toNat)))], [eqT (.rop .and n (.lit m)) (.lit 0)])
     else none
   | .maskVec, [n, .lit M] =>
-    if M.toNat = 2 ^ 33 - 2 ∨ M.toNat = 2 ^ 33 - 4 then
+    if M.toNat = 2 ^ 33 - 2 ∨ M.toNat = 2 ^ 33 - 4 ∨ M.toNat = 2 ^ 33 - 8 then
       some ([ltT (.lit 0) n, ltT n (.lit (BitVec.ofNat 64 (2 ^ 32)))],
         [eqT (.rop .and (.lit M) (.rop .add (.rop .and (.lit 0xffffffff#64)
             (.rop .add n (.lit 0xffffffffffffffff#64))) (.lit 1#64)))
           (.rop .and n (.lit (BitVec.ofNat 64 (2 ^ 64 - (2 ^ 33 - M.toNat)))))])
     else none
   | .mask32Eq, [n, .lit m] =>
-    if m.toNat = 2 ^ 64 - 2 ∨ m.toNat = 2 ^ 64 - 4 then
+    if m.toNat = 2 ^ 64 - 2 ∨ m.toNat = 2 ^ 64 - 4 ∨ m.toNat = 2 ^ 64 - 8 then
       some ([ltT n (.lit (BitVec.ofNat 64 (2 ^ 32)))],
         [eqT (.rop .and n (.lit (BitVec.ofNat 64 (m.toNat % 2 ^ 32)))) (.rop .and n (.lit m))])
     else none

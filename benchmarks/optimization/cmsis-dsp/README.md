@@ -28,3 +28,26 @@ with `clang --target=thumbv7em-none-eabihf -mcpu=cortex-m7 -c` and link against 
 -ffreestanding -fomit-frame-pointer -nostdlib -static -fuse-ld=lld`.
 
 The Rust checker reports a decode failure at `smlald` (0x800088c). Lean verification is pending.
+
+## FIR and biquad loop schedules
+
+The [FIR candidates](candidates) reschedule packed loads and 64-bit multiply-accumulates
+in two loops. The estimated Cortex-M7 cycle counts per eight taps go from 9.02 to 8.02
+and 11.00 to 9.02. The [biquad candidate](candidates/schedule_8000718.s)
+starts the second sample's feedforward product before saturating the first sample and
+brings forward the next pair's input rotation. Its estimate goes from 28.02 to 26.02
+cycles per two samples. Estimates use llvm-mca over 100 iterations and exclude branches.
+
+`test/diff_filters_q15.c` passed 4,000 QEMU cases per function, comparing firmware bytes
+with their patched copies and checking both output and filter state.
+
+```sh
+python3 ../cmsis-nn/cortex-m/scripts/patch_inplace.py OUT/cmsis-dsp-m7.elf OUT/candidates.elf \
+  arm_fir_q15+0x2a8:48=candidates/schedule_80002b0.s \
+  arm_fir_q15+0x3c8:46=candidates/schedule_80003d0.s \
+  arm_biquad_cascade_df1_q15+0x68:94=candidates/schedule_8000718.s \
+  arm_dot_prod_q15=candidates/dot_prod_q15.s
+```
+
+Candidate image SHA-256 `b1c661050b8db8f0d0b574b93d16173f10b2ad5eeb0cb1edb6ad76031aa89f05`.
+Equivalence proofs for the filter schedules are pending.

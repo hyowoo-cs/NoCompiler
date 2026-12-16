@@ -80,7 +80,7 @@ that region. Each direct proof corresponds to a single in-place archive update.
 | `tflite::tflm_signal::SpectrumToEnergy` | `energy.o` | `0x152` | last-bin energy pair |
 | `tflite::tflm_signal::Sqrt32` | `square_root_32.o` | `0x88` | integer square-root loop |
 | `tflite::tflm_signal::FilterbankSqrt` | `filter_bank_square_root.o` | `0x50` | paired input loads, direct ET_REL proof |
-| `tflite::tflm_signal::FftAutoScale` | `fft_auto_scale.o` | `0x84` | auto-scale schedule |
+| `tflite::tflm_signal::FftAutoScale` | `fft_auto_scale.o` | `0x84` | auto-scale schedule, direct ET_REL proof |
 | `tflite::tflm_signal::FilterbankSpectralSubtraction` | `filter_bank_spectral_subtraction.o` | `0x80` | spectral subtraction schedule |
 | `tflite::tflm_signal::MaxAbs16` | `max_abs.o` | `0xa8` | last absolute-value sample |
 | `tflite::tflm_signal::ApplyPcanAutoGainControlFixed` | `pcan_argc_fixed.o` | `0x14a` | PCAN interpolation |
@@ -111,8 +111,8 @@ ISA checker’s regular exit and memory observations.
 
 The canonical route covers RV64 integer arithmetic, loads, stores and local
 branches, AArch64 immediate arithmetic, logical-register and move-wide operations
-and local branches, and Thumb-2 immediate moves and adds, immediate-offset
-loads and stores, NOPs and local branches.
+and local branches, and Thumb-2 immediate moves, adds and shifts,
+immediate-offset loads and stores, NOPs and local branches.
 Supported leaf functions can end with the standard `ret` on ordinary RV64 and
 AArch64 or `bx lr` on Thumb-2. The checker requires direct edges to stay within
 the function, verifies that the body preserves the link register, and assumes the

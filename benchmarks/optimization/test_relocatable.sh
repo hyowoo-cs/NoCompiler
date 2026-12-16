@@ -361,3 +361,12 @@ printf '%s\n' $'adds r5, #4\nldrsb.w lr, [r6, #3]\nldr.w r2, [r11, #4]' > "$out/
 assemble thumbv7em-none-eabi "$out/thumb-schedule" -mcpu=cortex-m7
 "$tool" equiv prove "$out/thumb-schedule.o:sample" "$out/thumb-schedule-right.s" \
     --in-place --patched "$out/thumb-schedule-patched.o"
+
+# A wide add can be followed by a register shift and by an independent load.
+asm_source thumbv7em-none-eabi $'add.w r7, r10, r9, lsl #1\nldrh r2, [r6, #2]\nlsls r7, r1' \
+    > "$out/thumb-shift-schedule.s"
+printf '%s\n' $'add.w r7, r10, r9, lsl #1\nlsls r7, r1\nldrh r2, [r6, #2]' \
+    > "$out/thumb-shift-schedule-right.s"
+assemble thumbv7em-none-eabi "$out/thumb-shift-schedule" -mcpu=cortex-m7
+"$tool" equiv prove "$out/thumb-shift-schedule.o:sample" "$out/thumb-shift-schedule-right.s" \
+    --in-place --patched "$out/thumb-shift-schedule-patched.o"

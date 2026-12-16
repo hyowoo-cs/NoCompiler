@@ -15,6 +15,12 @@ inductive Safe : Instr → Type
   | cond : Safe (.bCond cc off width)
   | immediate : Safe (.movImm rd imm flags it carry width)
   | addConst : rd ≠ Reg4.pc → rd ≠ Reg4.sp → rn ≠ Reg4.pc → Safe (.addImm rd rn imm flags it width)
+  | addShifted : rd ≠ Reg4.pc → rd ≠ Reg4.sp → rn ≠ Reg4.pc → rm ≠ Reg4.pc →
+      Safe (.addReg rd rn rm shift amt flags it width)
+  | shiftByReg : rd ≠ Reg4.pc → rd ≠ Reg4.sp → rn ≠ Reg4.pc → rm ≠ Reg4.pc →
+      Safe (.shiftReg op rd rn rm flags it width)
+  | shiftByImm : rd ≠ Reg4.pc → rd ≠ Reg4.sp → rm ≠ Reg4.pc →
+      Safe (.shiftImm op rd rm amt flags it width)
   | loadOffset : rt ≠ Reg4.pc → rt ≠ Reg4.sp → rn ≠ Reg4.pc →
       Safe (.ldr w signed rt rn (.off imm) width)
   | storeOffset : rt ≠ Reg4.pc → rn ≠ Reg4.pc → Safe (.str w rt rn (.off imm) width)
@@ -26,6 +32,12 @@ def safe : (i : Instr) → Option (Safe i)
   | .movImm .. => some .immediate
   | .addImm rd rn .. => if h : rd ≠ Reg4.pc ∧ rd ≠ Reg4.sp ∧ rn ≠ Reg4.pc then
       some (.addConst h.1 h.2.1 h.2.2) else none
+  | .addReg rd rn rm .. => if h : rd ≠ Reg4.pc ∧ rd ≠ Reg4.sp ∧ rn ≠ Reg4.pc ∧ rm ≠ Reg4.pc then
+      some (.addShifted h.1 h.2.1 h.2.2.1 h.2.2.2) else none
+  | .shiftReg _ rd rn rm .. => if h : rd ≠ Reg4.pc ∧ rd ≠ Reg4.sp ∧ rn ≠ Reg4.pc ∧ rm ≠ Reg4.pc then
+      some (.shiftByReg h.1 h.2.1 h.2.2.1 h.2.2.2) else none
+  | .shiftImm _ rd rm .. => if h : rd ≠ Reg4.pc ∧ rd ≠ Reg4.sp ∧ rm ≠ Reg4.pc then
+      some (.shiftByImm h.1 h.2.1 h.2.2) else none
   | .ldr _ _ rt rn (.off _) _ => if h : rt ≠ Reg4.pc ∧ rt ≠ Reg4.sp ∧ rn ≠ Reg4.pc then
       some (.loadOffset h.1 h.2.1 h.2.2) else none
   | .str _ rt rn (.off _) _ => if h : rt ≠ Reg4.pc ∧ rn ≠ Reg4.pc then
@@ -155,7 +167,7 @@ private def returnWitness : (i : Instr) → Option (PLift (i = returnInstr))
   | _ => none
 
 private def keepsLink : Instr → Bool
-  | .movImm rd .. | .addImm rd .. | .ldr _ _ rd .. => decide (rd ≠ Reg4.lr)
+  | .movImm rd .. | .addImm rd .. | .addReg rd .. | .shiftReg _ rd .. | .shiftImm _ rd .. | .ldr _ _ rd .. => decide (rd ≠ Reg4.lr)
   | _ => true
 
 private def stays (length : Nat) (offset : Addr32) (i : Instr) : Bool :=
@@ -182,6 +194,7 @@ private def nextPc (i : Instr) (s : State) : Addr32 :=
     else s.pc + BitVec.ofNat 32 i.width
   | _ => s.pc + BitVec.ofNat 32 i.width
 
+set_option maxHeartbeats 1200000 in
 private theorem execLocalFacts {prof : Profile} {s t : State} {i : Instr}
     (valid : Safe i) (noLink : keepsLink i = true) (it : s.itState = 0)
     (acted : exec prof i s = some t) :
@@ -237,11 +250,11 @@ private theorem execLocalFacts {prof : Profile} {s t : State} {i : Instr}
           simp [nextPc, State.setPc, State.setReg, State.reg, Instr.width, it, pc, Ne.symm rdNe]
     all_goals
       simp_all [exec, enabled, clear, itIllegal, spWriteGuard, spWriteOk, Instr.width, evalAddrMode,
-        State.reg, State.setReg, State.setMem, State.setNZCV, State.setPc, State.advanceIT,
+        State.reg, State.setReg, State.setMem, State.setNZC, State.setNZCV, State.setPc, State.advanceIT,
         State.inITBlock, nextPc, keepsLink, Ne.symm]
     all_goals
       repeat' (split at acted <;> simp_all [Instr.width, nextPc, State.setPc, State.setReg,
-        State.reg, State.setMem, State.setNZCV, State.advanceIT, State.inITBlock, Ne.symm])
+        State.reg, State.setMem, State.setNZC, State.setNZCV, State.advanceIT, State.inITBlock, Ne.symm])
     all_goals
       first | subst t; simp [Ne.symm noLink]
             | obtain ⟨_, eq⟩ := acted; subst t; simp [Ne.symm noLink]
@@ -266,7 +279,7 @@ private theorem execLocalInside {prof : Profile} {base : Addr32} {hs : Array Hal
       · simpa [nextPc, h, next, -BitVec.toNat_sub] using localEdge.2
     | branch =>
       simpa [stays, nextPc, far, -BitVec.toNat_sub] using localEdge
-    | nop | immediate | addConst | loadOffset | storeOffset =>
+    | nop | immediate | addConst | addShifted | shiftByReg | shiftByImm | loadOffset | storeOffset =>
       simpa [stays, nextPc, next, -BitVec.toNat_sub] using localEdge
   refine ⟨?_, link, clean, live⟩
   simpa only [dom, NoCompiler.Machine.Dom.mem, List.any_cons, List.any_nil,

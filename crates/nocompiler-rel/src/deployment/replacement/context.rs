@@ -190,6 +190,10 @@ pub struct ReplacementOptions {
 impl ReplacementOptions {
     /// The first option given that only the replacement route takes.
     pub fn first_given(&self) -> Option<&'static str> {
+        self.given().next()
+    }
+
+    pub(crate) fn given(&self) -> impl Iterator<Item = &'static str> {
         [
             ("--in-place", self.in_place),
             ("--certificate", self.certificate.is_some()),
@@ -211,7 +215,7 @@ impl ReplacementOptions {
             ("--indirect-call", !self.indirect_calls.is_empty()),
         ]
         .into_iter()
-        .find_map(|(n, on)| on.then_some(n))
+        .filter_map(|(n, on)| on.then_some(n))
     }
 
     /// The Lean project (`--lean-dir`, default `lean`).
@@ -649,6 +653,13 @@ pub(crate) fn report_level(res: &mut serde_json::Map<String, Value>, route: Rout
         Some("verified-replacement") => "region",
         _ => return,
     };
+    if level == "L2" {
+        res.insert("redistribution_verified".into(), json!(false));
+        res.insert("entry_and_live_out_verified".into(), json!(false));
+        if res.get("target").and_then(Value::as_str) == Some("aarch64") {
+            res.insert("simd_observations".into(), json!("unconstrained"));
+        }
+    }
     let (scope, property) = route.gives();
     res.insert("status".into(), json!("proved"));
     res.insert("level".into(), json!(level));

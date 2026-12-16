@@ -109,10 +109,10 @@ pub struct EquivArgs {
     #[arg(value_name = "ORIG")]
     orig: String,
     /// Byte offset of a relocatable object region within the named function.
-    #[arg(long)]
+    #[arg(long, visible_alias = "offset")]
     object_offset: Option<usize>,
     /// Size of a relocatable object region. Defaults to the rest of the function.
-    #[arg(long)]
+    #[arg(long, visible_alias = "size")]
     object_size: Option<usize>,
     /// The candidate: `FILE.s[:FUNCTION]` (one per function, comma-separated), or a linked
     /// ELF file.
@@ -213,6 +213,10 @@ pub struct FunctionOptions {
     /// Select the architecture of the assembly pair.
     #[arg(long, value_parser = proof_target)]
     target: Option<Target>,
+    /// AArch64 exact proof of all GPRs, all SIMD bits and all memory bytes at exit,
+    /// with the common entry conditions and no certificate input restrictions.
+    #[arg(long)]
+    full_observations: bool,
     /// AArch64: error-bounded equivalence; the declared floating-point outputs (--fp-out) may
     /// differ by at most EPS (N, N/M, 1e-9, 2^-30), everything else stays exact.
     #[arg(long, value_name = "EPS")]
@@ -323,9 +327,13 @@ pub(crate) fn proof_target(value: &str) -> Result<Target, &'static str> {
 enum Route {
     /// Two functions: the relational checker.
     Functions,
+    Object,
     /// A program with functions replaced, two programs, or deployment: the replacement route,
     /// with the inputs `ORIG.elf:F,G CAND`.
-    Replacement { left: String, right: String },
+    Replacement {
+        left: String,
+        right: String,
+    },
 }
 
 /// A whole ELF file given as an input (no `:FUNCTION` or `:START:END` after it).
@@ -352,9 +360,32 @@ impl FunctionOptions {
             ("--no-cap", self.no_cap),
             ("--target", self.target.is_some()),
             ("--approx", self.approx.is_some()),
+            ("--full-observations", self.full_observations),
         ]
         .into_iter()
         .filter_map(|(n, on)| on.then_some(n))
+        .chain(self.fp_given())
+    }
+
+    fn fp_given(&self) -> impl Iterator<Item = &'static str> {
+        [
+            ("--fp-out", !self.fp_out.is_empty()),
+            ("--fp-in", !self.fp_in.is_empty()),
+            ("--fp-near", !self.fp_near.is_empty()),
+            ("--fp32", self.fp32),
+            ("--fp-trip", self.fp_trip.is_some()),
+            ("--fp-array", !self.fp_array.is_empty()),
+            ("--fp-acc", self.fp_acc.is_some()),
+            ("--fp-lanes", self.fp_lanes.is_some()),
+            ("--fp-unroll", self.fp_unroll.is_some()),
+            ("--fp-aout", self.fp_aout.is_some()),
+            ("--fp-elem", self.fp_elem.is_some()),
+            ("--fp-trip-multiple", self.fp_trip_multiple.is_some()),
+            ("--approx-bound", self.approx_bound),
+            ("--approx-rel", self.approx_rel.is_some()),
+        ]
+        .into_iter()
+        .filter_map(|(flag, given)| given.then_some(flag))
     }
 }
 
@@ -374,6 +405,47 @@ impl DevOptions {
 impl EquivArgs {
     /// The route the inputs and options select (`Err`: a usage error).
     fn route(&self) -> Result<Route, String> {
+        if super::object::selector(&self.orig).is_some() {
+            let unsupported = self
+                .functions
+                .given()
+                .find(|flag| *flag != "--lemmas")
+                .or_else(|| self.dev.first_function_only())
+                .or_else(|| {
+                    self.replacement
+                        .given()
+                        .find(|flag| !matches!(*flag, "--in-place" | "--patched" | "--lean-dir"))
+                })
+                .or_else(|| {
+                    [
+                        ("--scope", self.scope.is_some()),
+                        ("--property", self.property.is_some()),
+                        ("--function", self.function.is_some()),
+                        ("--infer", self.infer.is_some()),
+                        ("--log", self.log.is_some()),
+                        ("--safe-secs", self.dev.safe_secs.is_some()),
+                        ("--sat-secs", self.dev.sat_secs.is_some()),
+                        ("--bv-secs", self.dev.bv_secs.is_some()),
+                        ("--lemma-secs", self.dev.lemma_secs.is_some()),
+                    ]
+                    .into_iter()
+                    .find_map(|(flag, given)| given.then_some(flag))
+                });
+            if let Some(flag) = unsupported {
+                return Err(format!(
+                    "{flag} is unsupported for relocatable object proofs"
+                ));
+            }
+            if !self.replacement.in_place {
+                return Err("use equiv prove --in-place for a relocatable object proof".into());
+            }
+            return Ok(Route::Object);
+        }
+        if self.object_offset.is_some() || self.object_size.is_some() {
+            return Err(
+                "--object-offset and --object-size require a relocatable object or archive".into(),
+            );
+        }
         let program = self.function.is_some()
             || self.scope.is_some_and(|s| s > Scope::Function)
             || whole_elf(&self.orig)
@@ -413,32 +485,6 @@ impl EquivArgs {
     }
 
     pub fn run(self, mode: VerificationMode) -> ExitCode {
-        if super::object::selector(&self.orig).is_some() {
-            if mode != VerificationMode::Prove || !self.replacement.in_place {
-                return usage(
-                    "use equiv prove --in-place for an object proof, or equiv object inspect/patch",
-                );
-            }
-            self.settings();
-            return super::object::ObjectProof {
-                original: self.orig,
-                candidate: self.cand,
-                offset: self.object_offset.unwrap_or(0),
-                size: self.object_size,
-                patched: self.replacement.patched.map(Into::into),
-                keep: self.keep.map(Into::into),
-                lean_dir: self.replacement.lean_dir.map(Into::into),
-                cert: self.cert.map(Into::into),
-                lemmas: self.functions.lemmas.map(Into::into),
-            }
-            .run();
-        }
-        if self.object_offset.is_some() || self.object_size.is_some() {
-            return usage(
-                "--object-offset and --object-size require a relocatable object or archive",
-            );
-        }
-
         let route = match self.route() {
             Ok(r) => r,
             Err(e) => return usage(e),
@@ -450,6 +496,25 @@ impl EquivArgs {
         }
         match route {
             Route::Functions => self.run_functions(mode),
+            Route::Object => {
+                if mode != VerificationMode::Prove || !self.replacement.in_place {
+                    return usage(
+                        "use equiv prove --in-place for an object proof, or equiv object inspect/patch",
+                    );
+                }
+                super::object::ObjectProof {
+                    original: self.orig,
+                    candidate: self.cand,
+                    offset: self.object_offset.unwrap_or(0),
+                    size: self.object_size,
+                    patched: self.replacement.patched.map(Into::into),
+                    keep: self.keep.map(Into::into),
+                    lean_dir: self.replacement.lean_dir.map(Into::into),
+                    cert: self.cert.map(Into::into),
+                    lemmas: self.functions.lemmas.map(Into::into),
+                }
+                .run()
+            }
             Route::Replacement { left, right } => {
                 if mode == VerificationMode::Check {
                     return usage(
@@ -524,25 +589,9 @@ impl EquivArgs {
         let f = self.functions;
         // the floating-point options only mean something under --approx: never ignore them
         if f.approx.is_none() {
-            let given = [
-                ("--fp-out", !f.fp_out.is_empty()),
-                ("--fp-in", !f.fp_in.is_empty()),
-                ("--fp-near", !f.fp_near.is_empty()),
-                ("--fp32", f.fp32),
-                ("--fp-trip", f.fp_trip.is_some()),
-                ("--fp-array", !f.fp_array.is_empty()),
-                ("--fp-acc", f.fp_acc.is_some()),
-                ("--fp-lanes", f.fp_lanes.is_some()),
-                ("--fp-unroll", f.fp_unroll.is_some()),
-                ("--fp-aout", f.fp_aout.is_some()),
-                ("--fp-elem", f.fp_elem.is_some()),
-                ("--fp-trip-multiple", f.fp_trip_multiple.is_some()),
-                ("--approx-bound", f.approx_bound),
-                ("--approx-rel", f.approx_rel.is_some()),
-            ];
-            let set: Vec<&str> = given.iter().filter(|g| g.1).map(|g| g.0).collect();
-            if !set.is_empty() {
-                return usage(format!("{} need --approx EPS", set.join(", ")));
+            let given = f.fp_given().collect::<Vec<_>>();
+            if !given.is_empty() {
+                return usage(format!("{} need --approx EPS", given.join(", ")));
             }
         }
         let d = self.dev;
@@ -576,6 +625,7 @@ impl EquivArgs {
             sides: d.sides,
             target: f.target.map(|t| t.as_str().to_owned()),
             replacement: false,
+            full_observations: f.full_observations,
             approx: f.approx.map(|eps| crate::isa::aarch64::approx::ApproxArgs {
                 eps,
                 outs: f.fp_out,
@@ -592,10 +642,9 @@ impl EquivArgs {
                 bound: f.approx_bound,
                 rel: f.approx_rel,
                 unroll: f.fp_unroll,
+                require_same_inputs: self.property == Some(Property::Equivalence),
                 ctr_r: None,
                 two_entry: false,
-                rom_zero: Vec::new(),
-                cvt_trip: None,
                 ctr_l: None,
             }),
         };
@@ -608,7 +657,9 @@ impl EquivArgs {
         report.insert("status".into(), json!(status));
         // What the statement is about (docs/reference/cli.md, "Equivalence scopes").
         report.insert("scope".into(), json!(Scope::Function.as_str()));
-        report.insert("property".into(), json!(Property::Equivalence.as_str()));
+        report
+            .entry("property")
+            .or_insert_with(|| json!(Property::Equivalence.as_str()));
         crate::equivalence::observe::finish(&mut report, code);
         println!("{}", Value::Object(report));
         ExitCode::from(code)
@@ -807,6 +858,36 @@ mod tests {
 
     fn route(line: &str) -> Result<Route, String> {
         args(line)?.route()
+    }
+
+    #[test]
+    fn object_route_rejects_ignored_options() {
+        let base = "prove o.o:f c.o:f --in-place";
+        assert_eq!(route(base), Ok(Route::Object));
+        for flag in [
+            "--scope deployment",
+            "--scope function",
+            "--property refinement",
+            "--outs r0",
+            "--pre x0",
+            "--require-typed",
+            "--approx 1",
+            "--fp-out d0",
+            "--strategy bitvector",
+            "--log report.jsonl",
+            "--place 1000",
+            "--lean-dir lean --stack-zone 8",
+            "--infer lean",
+        ] {
+            let error = route(&format!("{base} {flag}")).unwrap_err();
+            assert!(error.contains("unsupported"), "{flag}: {error}");
+        }
+        assert_eq!(
+            route(&format!(
+                "{base} --offset 4 --size 8 --cert c.rel --lean-dir lean"
+            )),
+            Ok(Route::Object)
+        );
     }
 
     /// A scratch directory with two files that start like ELF files, removed when dropped.

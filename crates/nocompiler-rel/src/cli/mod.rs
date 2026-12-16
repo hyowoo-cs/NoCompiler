@@ -612,6 +612,30 @@ impl InferArgs {
 }
 
 pub(crate) fn validate_prove_inputs(o: &equivalence::Opts, target: Target) -> Result<(), String> {
+    if o.full_observations {
+        if target != Target::Aarch64 || !o.proves() {
+            return Err("--full-observations requires an AArch64 prove request".into());
+        }
+        if o.outs.is_some()
+            || o.zone.is_some()
+            || o.entry_zone != 0
+            || !o.pre.is_empty()
+            || o.approx.is_some()
+            || o.require_typed
+            || o.sides
+            || o.no_sty
+            || !o.region.is_empty()
+            || !o.infer.is_empty()
+            || o.goal_secs.is_some()
+            || o.goal_rounds != 0
+            || !matches!(
+                o.strategy,
+                equivalence::Strategy::Auto | equivalence::Strategy::Path
+            )
+        {
+            return Err("--full-observations requires the exact path checker with a fixed input and output contract".into());
+        }
+    }
     if o.require_typed && !matches!(target, Target::Riscv64 | Target::Aarch64) {
         return Err("--require-typed is only supported for RV64 and AArch64".into());
     }
@@ -676,7 +700,19 @@ pub(crate) fn prove_result(
     let field = |key| report.get(key).and_then(Value::as_str);
     match (code, field("verdict"), field("proof")) {
         (3, Some("sides"), _) => ("sides", 0),
-        (0, _, Some("partial" | "total" | "total-left" | "approx-partial" | "approx-total")) => {
+        (
+            0,
+            _,
+            Some(
+                "partial"
+                | "total"
+                | "total-left"
+                | "approx-partial"
+                | "approx-total"
+                | "approx-perturbation-partial"
+                | "approx-perturbation-total",
+            ),
+        ) => {
             if require_kernel && field("mode") != Some("kernel") {
                 ("proof-mode-mismatch", 1)
             } else {

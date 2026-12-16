@@ -47,9 +47,9 @@ run() {
     v=$(printf '%s' "$j" | jq -r '.verdict // "none"' 2> /dev/null)
     p=$(printf '%s' "$j" | jq -r '.proof // "-"' 2> /dev/null)
     local got=$v
-    if [ "$v" = accept ] && [ "$p" != partial ] && [ "$p" != total ] && [ "$p" != total-left ] && [ "$p" != approx-partial ] && [ "$p" != approx-total ]; then got="accept-unproved"; fi
+    if [ "$v" = accept ] && [ "$p" != partial ] && [ "$p" != total ] && [ "$p" != total-left ] && [ "$p" != approx-partial ] && [ "$p" != approx-total ] && [ "$p" != approx-perturbation-partial ] && [ "$p" != approx-perturbation-total ]; then got="accept-unproved"; fi
     # `approx-total`: accepted with the typed total theorem (ApproxSig.lean, approx_of_sig)
-    if [ "$expect" = approx-total ] && [ "$v" = accept ] && [ "$p" = approx-total ]; then got=approx-total; fi
+    if [ "$v" = accept ] && [[ "$expect" == approx-* ]] && [ "$p" = "$expect" ]; then got=$p; fi
     if [ "$got" = "$expect" ]; then
         ok=$((ok + 1))
         echo "ok   $name: $got ($p, $((SECONDS - t0)) s)"
@@ -466,7 +466,7 @@ run reject fp_recip_l.s:recip fp_recip_r.s:recip --target aarch64 --outs "" --ap
 run reject fp_recip_z.s:recip fp_recip_r.s:recip --target aarch64 --outs "" --approx 1
 # a Lipschitz-style contract: g against g on a perturbed argument (|d0 - d1| <= 1/1000, lipDiff:
 # bound 5e-3 = K·δ, K = 5); below it, and without the gap, rejected
-run accept fp_lip_l.s:g fp_lip_r.s:g --target aarch64 --outs "" --fp-out d0 \
+run approx-perturbation-partial fp_lip_l.s:g fp_lip_r.s:g --target aarch64 --outs "" --fp-out d0 \
     --fp-in d0:-1..1 --fp-in d1:-1..1 --fp-near d0:d1:1/1000 --approx 1e-2
 run reject fp_lip_l.s:g fp_lip_r.s:g --target aarch64 --outs "" --fp-out d0 \
     --fp-in d0:-1..1 --fp-in d1:-1..1 --fp-near d0:d1:1/1000 --approx 4e-3

@@ -769,6 +769,191 @@ end RelCheck
     }
 }
 
+fn prove_full_observations(
+    o: &Opts,
+    l: &Side,
+    r: &Side,
+    tmp: &Path,
+    res: &mut Map<String, Value>,
+) -> Result<u8, String> {
+    if typed(l, r) {
+        res.insert("verdict".into(), json!("cert-error"));
+        res.insert(
+            "error".into(),
+            json!("--full-observations currently proves partial equivalence of untyped code"),
+        );
+        return Ok(2);
+    }
+    let given = o
+        .cert
+        .as_ref()
+        .map(std::fs::read_to_string)
+        .transpose()
+        .map_err(|e| e.to_string())?;
+    let certificate = crate::certificate::parse_certificate(
+        given.as_deref().unwrap_or_default(),
+        crate::certificate::Target::Aarch64,
+        Some((0..32).collect()),
+        Some(0),
+        Some(&l.labels),
+        Some(&r.labels),
+    );
+    let certificate = match certificate {
+        Ok(cert)
+            if cert.frame.is_none()
+                && cert.reorders.is_empty()
+                && cert.sums.is_empty()
+                && cert.raw.calls.is_empty()
+                && cert.raw.contracts.is_empty()
+                && same_addrs(&cert.cert).is_empty()
+                && self_addrs(&cert.cert).is_empty() =>
+        {
+            cert.cert
+        }
+        other => {
+            res.insert("verdict".into(), json!("cert-error"));
+            res.insert(
+                "error".into(),
+                json!(other.err().unwrap_or_else(|| {
+                    "the fixed observation checker requires an ordinary path certificate".into()
+                })),
+            );
+            return Ok(2);
+        }
+    };
+    let goals = crate::checker::general::load_goals(o, tmp)?;
+    if goals.iter().any(|g| !g.proof.proved()) {
+        res.insert("verdict".into(), json!("reject"));
+        res.insert(
+            "why".into(),
+            json!("unproved HandGoal for the fixed contract"),
+        );
+        return Ok(1);
+    }
+    let header = format!(
+        "import NoCompiler.ISA.AArch64.Rel.ExactVec\nimport NoCompiler.Deployment.Replacement.InPlace.L2\n{}",
+        header(l, r)
+    );
+    let (header, check, hand_arg, sound) = if goals.is_empty() {
+        (
+            header,
+            "checkFixed",
+            "",
+            "checkFixed_sound full_observations_ok",
+        )
+    } else {
+        (
+            crate::checker::general::goals_head(&header, &goals)?,
+            "checkFixedH",
+            " hand",
+            "checkFixedH_sound full_observations_ok hand_ok",
+        )
+    };
+    let tactic = if o.kernel {
+        "decide +kernel"
+    } else {
+        "native_decide"
+    };
+    let linked = crate::deployment::image::is_elf_pair(&o.left, &o.right);
+    let proof_statement = if linked {
+        let mut binding = String::new();
+        for (side, input) in [("L", l), ("R", r)] {
+            let path = std::path::absolute(&input.elf).map_err(|e| e.to_string())?;
+            let path = json!(path.to_str().ok_or("ELF path must be UTF-8")?);
+            let base = input.base;
+            binding += &format!(
+                "def bytes{side} : ByteArray := elf_file {path}
+def img{side} : ELF.Image.Image := (ELF.Image.parse bytes{side}).getD (ELF.Image.decode ByteArray.empty)
+theorem parsed{side} : ELF.Image.parse bytes{side} = some img{side} :=
+  Replacement.InPlace.parse_getD (by {tactic})
+theorem bound{side} : Binding.rvBind img{side} {base} code{side} = true := by {tactic}
+"
+            );
+        }
+        format!(
+            "{binding}
+theorem full_observations (mL mR : Arm64.Memory)
+    (hL : Binding.Holds imgL 0 (ISA.AArch64.Rel.view mL)) (xL : Binding.HoldsExec imgL 0 mL)
+    (hR : Binding.Holds imgR 0 (ISA.AArch64.Rel.view mR)) (xR : Binding.HoldsExec imgR 0 mR) :
+    ELF.Image.parse bytesL = some imgL ∧ ELF.Image.parse bytesR = some imgR ∧
+    codeL.LoadedA mL ∧ codeR.LoadedA mR ∧
+      ISA.AArch64.Rel.ExactVec.FixedEquivalence codeL DL eL codeR DR eR :=
+  ⟨parsedL, parsedR, Binding.a64Bind_loaded boundL hL xL (by decide),
+    Binding.a64Bind_loaded boundR hR xR (by decide),
+    ISA.AArch64.Rel.ExactVec.{sound}⟩
+"
+        )
+    } else {
+        format!(
+            "theorem full_observations :
+    ISA.AArch64.Rel.ExactVec.FixedEquivalence codeL DL eL codeR DR eR :=
+  ISA.AArch64.Rel.ExactVec.{sound}
+"
+        )
+    };
+    let module = format!(
+        "{header}
+open NoCompiler.Deployment
+def cert : Cert := {certificate}
+theorem full_observations_ok :
+    ISA.AArch64.Rel.ExactVec.{check} codeL DL eL codeR DR eR cert{hand_arg} = true := by {tactic}
+{proof_statement}
+end RelCheck\n"
+    );
+    let theorem = "RelCheck.full_observations";
+    let policy = if goals.is_empty() {
+        crate::equivalence::relational_policy(o.kernel)
+    } else if o.kernel {
+        nocompiler_proof::axioms::AxiomPolicy::Kernel
+    } else {
+        nocompiler_proof::axioms::AxiomPolicy::Native(&nocompiler_proof::axioms::NATIVE_KINDS)
+    };
+    let proof = crate::equivalence::prove_module(&module, theorem, policy, o.kernel, tmp, res)?;
+    if proof.good {
+        use sha2::{Digest, Sha256};
+
+        for side in [l, r] {
+            let bytes = std::fs::read(&side.elf).map_err(|e| format!("{}: {e}", side.elf))?;
+            if format!("{:x}", Sha256::digest(bytes)) != side.elf_sha256 {
+                return Err(format!(
+                    "{} changed during fixed-contract verification",
+                    side.elf
+                ));
+            }
+        }
+        res.insert("theorem".into(), json!(theorem));
+        if linked {
+            res.insert(
+                "elf_binding".into(),
+                json!({"left": l.elf_sha256, "right": r.elf_sha256}),
+            );
+        }
+        let code_changed = l.words != r.words;
+        res.insert("code_changed".into(), json!(code_changed));
+        res.insert(
+            "fixed_contract_verified".into(),
+            json!(linked && code_changed),
+        );
+        res.insert("proof".into(), json!("partial"));
+        res.insert("verdict".into(), json!("accept"));
+        res.insert(
+            "observations".into(),
+            json!({
+                "general_registers": "all", "simd_register_bits": "all", "memory_bytes": "all",
+            }),
+        );
+        res.insert("input_contract".into(), json!("common-entry"));
+        res.insert("redistribution_verified".into(), json!(false));
+        Ok(0)
+    } else {
+        Ok(crate::equivalence::record_proof_failure(
+            res,
+            &proof.run,
+            proof.audit.as_deref(),
+        ))
+    }
+}
+
 pub fn general(
     o: &Opts,
     l: &Side,
@@ -779,6 +964,12 @@ pub fn general(
     res: &mut Map<String, Value>,
 ) -> Result<u8, String> {
     res.insert("target".into(), json!("aarch64"));
+    if o.full_observations {
+        return prove_full_observations(o, l, r, tmp, res);
+    }
+    if o.approx.is_none() {
+        res.insert("simd_observations".into(), json!("unconstrained"));
+    }
     // a typed pair's zone is the larger `stack` of the signatures (the theorem requires
     // `zone ≤ max stack`, `outsOk`); an untyped pair's, without `--zone`, the larger frame
     let zone = if o.zone.is_some() || zone > 0 || typed(l, r) {

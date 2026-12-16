@@ -90,6 +90,7 @@ pub struct Opts {
     pub(crate) require_typed: bool,
     /// `--approx EPS`: error-bounded equivalence of the declared floating-point outputs (AArch64).
     pub approx: Option<crate::isa::aarch64::approx::ApproxArgs>,
+    pub(crate) full_observations: bool,
 }
 
 impl Opts {
@@ -129,6 +130,7 @@ impl Default for Opts {
             replacement: false,
             require_typed: false,
             approx: None,
+            full_observations: false,
         }
     }
 }

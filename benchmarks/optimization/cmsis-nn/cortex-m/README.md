@@ -92,3 +92,16 @@ iteration. That loop only runs for inputs one column wide (left tap padded and r
 edge), so the gain is negligible. `test/diff_dw3x3.c` (qemu-arm, 3000 random shapes including width
 and height 1, with and without bias): equal; two broken variants of the loop differ (shapes of
 width 3 and more never reach it). Worth doing: a re-allocation of the three-tap loop's registers.
+
+## arm_s8_to_s16_unordered_with_offset
+
+This conversion prepares the im2col buffer for `arm_convolve_s8` and `arm_convolve_1x1_s8_fast`.
+The [candidate](candidates/s8_to_s16_unordered_with_offset.s) folds the rotation into `sxtab16`
+and branches on the decrement's zero flag. The in-place replacement is 108 of 120 bytes.
+
+Cortex-M7 llvm-mca estimates 8 → 6 cycles per four samples over 1,000 iterations, with the
+branch excluded. `test/diff_q7.c` compared 4,000 lengths, offsets and input alignments under
+`qemu-arm`. The original reassembly matched the firmware's 120 bytes and every output and
+guard matched. The [certificate](certs/s8_to_s16_unordered_with_offset.rel) uses a private
+16-byte stack frame and cuts at the packed loop and scalar tail. Rust accepted the
+certificate. Lean verification is pending.

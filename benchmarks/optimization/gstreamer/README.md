@@ -362,7 +362,10 @@ to save a vector move. The compiler already uses `ld3` and `st4` in the RGB
 unpack path. These C functions run for the tested CPU conversions with ORC enabled.
 The combined RGB/BGR candidate matched all 67 video checks, the conversion survey,
 and four 1920×1080 AYUV/RGB and AYUV/BGR conversions under QEMU.
-Relational proofs for these SIMD structure-load/store paths are pending.
+The Cortex-A78AE estimates are 6.02 → 4.01 cycles per 16 pixels for RGB
+pack and 6.02 → 5.01 for BGR pack. BGR unpack estimates are 6.02 → 5.51
+per 16 pixels and 5.01 → 4.21 per 8 pixels. Relational proofs for these SIMD
+structure-load/store paths are pending.
 Jetson hardware decoder and converter throughput was outside these CPU tests.
 
 ```sh
@@ -445,7 +448,9 @@ pack and unpack hashes above also matched on this combined build.
 
 The separate `unpack_RGB_unroll.s` candidate halves steady-state loop
 branches while keeping each original LD3/ST4 pair in order. The extracted
-loop matched 2,560 rows under QEMU. The linked ELF has no suitable unused
+loop matched 2,560 rows under QEMU. The Cortex-A78AE estimate is 5.01
+cycles per 16 pixels for the original and 10.01 per 32 pixels for the
+unrolled loop. The linked ELF has no suitable unused
 text or PT_NOTE header for this larger out-of-place rewrite, and the
 SIMD structure operations remain a proof limitation.
 
@@ -453,3 +458,5 @@ With `FRAMES=1`, the 3840×2160 I422_10LE → AYUV64 survey under
 `../tflm/scripts/qprof.py` executed 956,257,371 → 906,511,037 guest
 instructions across the process, a 5.20% reduction. Both output hashes
 were `b1a479fe`. The totals include setup, input generation and hashing.
+At 1920×1080, the same conversion executed 250,477,786 → 238,049,861
+guest instructions (−4.96%) with matching hash `67368e1c`.

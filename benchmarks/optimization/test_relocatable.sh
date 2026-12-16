@@ -547,3 +547,10 @@ printf '%s\n' $'ldr.w r2, [r5, #4]!\nnop' > "$out/thumb-pre-load-right.s"
 assemble thumbv7em-none-eabi "$out/thumb-pre-load" -mcpu=cortex-m7
 "$tool" equiv prove "$out/thumb-pre-load.o:sample" "$out/thumb-pre-load-right.s" \
     --in-place --patched "$out/thumb-pre-load-patched.o"
+
+# A register ORR whose shifted source can move past an independent extension.
+asm_source thumbv7em-none-eabi $'orr.w r0, r1, r2, lsl #8\nuxtb16 r4, r3' > "$out/thumb-logic-dsp.s"
+printf '%s\n' $'uxtb16 r4, r3\norr.w r0, r1, r2, lsl #8' > "$out/thumb-logic-dsp-right.s"
+assemble thumbv7em-none-eabi "$out/thumb-logic-dsp" -mcpu=cortex-m7
+"$tool" equiv prove "$out/thumb-logic-dsp.o:sample" "$out/thumb-logic-dsp-right.s" \
+    --in-place --patched "$out/thumb-logic-dsp-patched.o"

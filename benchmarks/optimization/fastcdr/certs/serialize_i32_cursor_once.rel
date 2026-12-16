@@ -1,0 +1,7 @@
+zone 0
+exit 0x108cc
+exit 0x10924
+outs x0 x1 x2 x19 x20
+sep x19 + 152, 8, x0, 4
+sep x19 + 152, 8, x20, 4
+sep x0, 4, x20, 4

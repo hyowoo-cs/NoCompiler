@@ -112,13 +112,13 @@ theorem mem_byteLds : ∀ {t x : Tm}, x ∈ byteLds t → ∃ m a, x = .ld .lbu 
 def env0 : Env := ⟨fun _ => 0, fun _ _ => 0, fun _ _ => 0, fun _ _ _ _ => 0⟩
 
 /-- Substitute one byte at a time, pruning a prefix as soon as a literal is false. -/
-def refutes (xs : List Tm) (L : List (Tm × Bool)) : Bool :=
+def refutesPrefix (xs : List Tm) (L : List (Tm × Bool)) : Bool :=
   let (ground, openL) := L.partition fun q => closed q.1
   ground.any (fun q => q.1.B env0 != q.2) ||
     match xs with
     | [] => false
     | x :: rest => (List.range 256).all fun n =>
-        refutes rest (openL.map fun q => (subst x (.lit (BitVec.ofNat 64 n)) q.1, q.2))
+        refutesPrefix rest (openL.map fun q => (subst x (.lit (BitVec.ofNat 64 n)) q.1, q.2))
 
 theorem byte_val {m a : Tm} (ρ : Env) :
     (Tm.ld .lbu m a).eval ρ = (Tm.lit (BitVec.ofNat 64 ((Tm.ld .lbu m a).W ρ).toNat)).eval ρ ∧
@@ -130,19 +130,19 @@ theorem byte_val {m a : Tm} (ρ : Env) :
   · simp only [Tm.eval, BitVec.ofNat_toNat, BitVec.setWidth_eq]; rfl
   · rw [hw, BitVec.toNat_ofNat]; omega
 
-theorem refutes_sound {xs : List Tm} (hx : ∀ x ∈ xs, ∃ m a, x = .ld .lbu m a)
-    {L : List (Tm × Bool)} (h : refutes xs L = true) (ρ : Env) (hL : ∀ q ∈ L, q.1.B ρ = q.2) :
+theorem refutesPrefix_sound {xs : List Tm} (hx : ∀ x ∈ xs, ∃ m a, x = .ld .lbu m a)
+    {L : List (Tm × Bool)} (h : refutesPrefix xs L = true) (ρ : Env) (hL : ∀ q ∈ L, q.1.B ρ = q.2) :
     False := by
   induction xs generalizing L with
   | nil =>
-    simp only [refutes.eq_def, Bool.or_false] at h
+    simp only [refutesPrefix.eq_def, Bool.or_false] at h
     obtain ⟨q, hq, hc⟩ := List.any_eq_true.1 h
     have hm := List.mem_filter.1 (by simpa [List.partition_eq_filter_filter] using hq :
       q ∈ L.filter (fun q => closed q.1))
     have he := closed_eval (ρ := env0) (ρ' := ρ) hm.2
     exact (bne_iff_ne.mp hc) (congrArg V.B he |>.trans (hL q hm.1))
   | cons x xs ih =>
-    unfold refutes at h
+    unfold refutesPrefix at h
     rcases Bool.or_eq_true_iff.mp h with hg | hr
     · obtain ⟨q, hq, hc⟩ := List.any_eq_true.1 hg
       have hm := List.mem_filter.1 (by simpa [List.partition_eq_filter_filter] using hq :
@@ -158,6 +158,15 @@ theorem refutes_sound {xs : List Tm} (hx : ∀ x ∈ xs, ∃ m a, x = .ld .lbu m
       have hm := List.mem_filter.1 (by simpa [List.partition_eq_filter_filter] using hp :
         p ∈ L.filter (fun q => !closed q.1))
       exact (congrArg V.B (subst_eval he p.1)).trans (hL p hm.1)
+
+/-- Remove literals that still depend on other values after both bytes are substituted. -/
+def refutes (xs : List Tm) (L : List (Tm × Bool)) : Bool :=
+  refutesPrefix xs (L.filter fun q => closed (xs.foldl (fun t x => subst x (.lit 0) t) q.1))
+
+theorem refutes_sound {xs : List Tm} (hx : ∀ x ∈ xs, ∃ m a, x = .ld .lbu m a)
+    {L : List (Tm × Bool)} (h : refutes xs L = true) (ρ : Env) (hL : ∀ q ∈ L, q.1.B ρ = q.2) :
+    False :=
+  refutesPrefix_sound hx h ρ (fun q hq => hL q (List.mem_filter.1 hq).1)
 
 /-- The addresses of loads. -/
 def addrs (xs : List Tm) : List Tm := xs.filterMap fun | .ld _ _ a => some a | _ => none

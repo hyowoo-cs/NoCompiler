@@ -97,7 +97,7 @@ theorem translatePointSeed_sound {translate : Tm → Option Tm} {facts : List Tm
 theorem translatePointSeed_of_point {f : ISA.RV64.Typed.Fn} {T : Typed.TokEnv}
     {a : Logic.Val × Typed.TokFp} {s0 u : State} {c : Code} {D : Dom}
     {pc : Word} {side : Bool} {facts : List Tm} {translate : Tm → Option Tm} {seed : Path}
-    (points : PointsHold f T a s0 c D) (history : Steps c D s0 u)
+    (points : PointsHold f T a s0 c D) (args : ArgsAt f a s0) (history : Steps c D s0 u)
     (structureOk : f.StructSpec) (atPC : u.pc = pc) (live : u.exit = none)
     (checked : uniCheck side f pc facts = true)
     (computed : translatePointSeed translate facts = some seed)
@@ -105,7 +105,7 @@ theorem translatePointSeed_of_point {f : ISA.RV64.Typed.Fn} {T : Typed.TokEnv}
       t.B (uniEnv side s0 u) = true → result.B (entryEnv u) = true) :
     seed.Holds (entryEnv u) :=
   translatePointSeed_sound computed
-    (uniCheck_sound checked structureOk (points u history) atPC live) sound
+    (uniCheck_sound checked structureOk args (points u history) atPC live) sound
 
 /-- Translate caller-selected checker terms and use the existing path
     normalizer. Unbound function-entry words require explicit agreement. -/
@@ -115,7 +115,7 @@ def pointSeed (entry : Nat → Tm) (facts : List Tm) : Path :=
 theorem pointSeed_of_point {f : ISA.RV64.Typed.Fn} {T : Typed.TokEnv}
     {a : Logic.Val × Typed.TokFp} {s0 u : State} {c : Code} {D : Dom}
     {pc : Word} {side : Bool} {entry : Nat → Tm} {facts : List Tm}
-    (points : PointsHold f T a s0 c D) (history : Steps c D s0 u)
+    (points : PointsHold f T a s0 c D) (args : ArgsAt f a s0) (history : Steps c D s0 u)
     (structureOk : f.StructSpec) (atPC : u.pc = pc) (live : u.exit = none)
     (checked : uniCheck side f pc facts = true) (unary : facts.all (uniOk side) = true)
     (agree : ∀ t ∈ facts, ∀ r ∈ tmVars t,
@@ -124,7 +124,7 @@ theorem pointSeed_of_point {f : ISA.RV64.Typed.Fn} {T : Typed.TokEnv}
   have computed : translatePointSeed (fun t => some (rebasePointFact entry t)) facts =
       some (pointSeed entry facts) := by
     simp [translatePointSeed, pointSeed, List.filterMap_eq_map', List.all_eq_true]
-  apply translatePointSeed_of_point points history structureOk atPC live checked computed
+  apply translatePointSeed_of_point points args history structureOk atPC live checked computed
   intro t ht result eq known
   cases eq
   unfold Tm.B

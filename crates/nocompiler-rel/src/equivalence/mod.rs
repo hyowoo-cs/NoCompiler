@@ -187,6 +187,7 @@ mod tests {
             labels: BTreeMap::new(),
             callees: Vec::new(),
             export: None,
+            types: None,
             signed: false,
         };
         assert!(straight(&s(vec![0x00a50533, RET])));

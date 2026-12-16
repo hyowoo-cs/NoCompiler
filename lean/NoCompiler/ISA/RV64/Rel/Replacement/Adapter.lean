@@ -126,7 +126,7 @@ theorem uniFrom_leftOnly {cL cR : Code} {fL : Fn} {X : Cert} {T : TokEnv} {DR : 
   obtain ⟨h1, h2⟩ := h
   refine ⟨fun hret u hs hpc hx f hf _ => ?_, fun _ _ _ _ f hf _ => ?_⟩
   · rw [hret] at h1
-    exact uniCheck_sound (by simpa using h1) hsL
+    exact uniCheck_sound (by simpa using h1) hsL (argsAt_of_pre hpL)
       (reach_inv hcL hpL' hnL (fun k hk => fL.pcOf_mem hsL hk) heL hpL u hs) hpc hx f hf
   · rw [h2] at hf; cases hf
 

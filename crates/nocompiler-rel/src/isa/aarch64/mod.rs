@@ -822,9 +822,19 @@ pub fn general(
     };
     // the signatures' entry facts (each entailed by one of them, re-checked in stage 2)
     let auto = if typed(l, r) {
-        "(ISA.AArch64.Rel.sigBounds sigL ++ ISA.AArch64.Rel.sigBounds sigR).eraseDups"
+        let rel = if o.no_sty {
+            String::new()
+        } else {
+            crate::checker::general::sig_entry_facts(
+                l,
+                r,
+                crate::certificate::Target::Aarch64,
+                "ISA.AArch64.Rel.sigEntails",
+            )
+        };
+        format!("(ISA.AArch64.Rel.sigBounds sigL ++ ISA.AArch64.Rel.sigBounds sigR{rel}).eraseDups")
     } else {
-        "[]"
+        "[]".to_string()
     };
     res.insert("typed".into(), json!(typed(l, r)));
     // `--pre`: a Lean term, or the certificate notation (`x0 <=u x0 + 8*x1`)
@@ -860,15 +870,18 @@ pub fn general(
         let mut facts = crate::isa::aarch64::tables::table_pre(l);
         facts.extend(crate::isa::aarch64::tables::table_pre(r));
         facts.dedup();
+        let tables = facts.len();
         facts.extend(crate::isa::aarch64::inference::buffer_pre(l, r, outs, zone));
-        for f in facts {
+        for (i, f) in facts.into_iter().enumerate() {
             let t = crate::certificate::parse_expr(
                 &f,
                 &std::collections::BTreeMap::new(),
                 nocompiler_typed::target::Target::Aarch64,
             )
             .map_err(|e| format!("buffer fact {f}: {e}"))?;
-            if o.infer != "rust" {
+            // (a typed pair's Lean proposer: the signatures' bounds, not the sampled buffers,
+            // whose facts the signatures do not entail: `sigPreOk2`)
+            if o.infer != "rust" && (i < tables || !typed(l, r) || o.no_sty) {
                 lean_pre.push(crate::certificate::lean(&t));
             }
             if let Some(v) = lean_pre_t.as_mut() {
@@ -1138,7 +1151,19 @@ pub fn general(
             "propose_seconds".into(),
             json!(start.elapsed().as_secs_f64()),
         );
+        // a typed pair whose Rust candidates fail (or which gets none): the typed Lean proposer
+        // (`inferT`: the point types' unary facts at the cuts, `equiv_of_sigU`)
+        let typed_fallback = typed(l, r) && !o.no_sty && o.infer.is_empty();
         match proposed {
+            Err(reason) if typed_fallback => {
+                res.insert(
+                    "inference_failure".into(),
+                    json!({"code": reason.code, "message": reason.message}),
+                );
+                res.insert("inference".into(), json!("lean (no rust candidate)"));
+                res.insert("candidates".into(), json!(0));
+                format!("let (X, ok) := {lean_infer}")
+            }
             Err(reason) => {
                 res.insert(
                     "inference_failure".into(),
@@ -1180,7 +1205,9 @@ pub fn general(
   IO.println s!\"REL inference rust\"
   let (X, ok) := if okR then
       ((if {} then ISA.AArch64.Rel.withTable codeL DL eL codeR DR eR XR else XR), true)
-    else (XR, false)",
+    else if {typed_fallback} then {lean_infer}
+    else (XR, false)
+  IO.println s!\"REL fallback {{!okR && {typed_fallback}}}\"",
                     candidates.join(", "),
                     o.kernel,
                 )
@@ -1475,6 +1502,10 @@ end RelCheck
         }
     }
     res.insert("nodes".into(), json!(cert.matches("pcL :=").count()));
+    if crate::equivalence::rel_line(&lr.out, "fallback").is_some_and(|f| f.trim() == "true") {
+        // the Rust candidates failed: the typed Lean proposer's certificate
+        res.insert("inference".into(), json!("lean (rust candidates failed)"));
+    }
     let uni = crate::equivalence::rel_line(&lr.out, "uni")
         .and_then(|u| u.trim().parse::<u64>().ok())
         .unwrap_or(0);

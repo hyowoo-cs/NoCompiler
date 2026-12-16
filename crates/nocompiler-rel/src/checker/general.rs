@@ -624,6 +624,41 @@ theorem uni_ok : cert.uniOkWith fnL fnR = true := (and5 all_ok).2.2.2.2
     }
 }
 
+/// The signatures' entry-fact candidates (`typed::Sig::entry_facts`: the precondition's atoms
+/// and the input registers' relations, `m = 8n`, `a1 = ρ + 8n`) as a Lean list appended to the
+/// signatures' bounds, kept when a signature entails them (`entails`: the ISA's `sigEntails`, the
+/// check `sigPreOk2` repeats). Empty when the pair has no typed export.
+pub(crate) fn sig_entry_facts(
+    l: &Side,
+    r: &Side,
+    isa: crate::certificate::Target,
+    entails: &str,
+) -> String {
+    let names = match isa {
+        crate::certificate::Target::Aarch64 => &crate::certificate::REGS_A64,
+        _ => &crate::certificate::inference::ABI,
+    };
+    let mut rel: Vec<String> = Vec::new();
+    for s in [l, r] {
+        if let Some((_, t)) = &s.types {
+            for f in t.sig.entry_facts(names) {
+                if let Ok(tm) = crate::certificate::fact_term(&f, isa)
+                    && !rel.contains(&tm)
+                {
+                    rel.push(tm);
+                }
+            }
+        }
+    }
+    if rel.is_empty() {
+        return String::new();
+    }
+    format!(
+        " ++ ([{}] : List Tm).filter (fun f => {entails} sigL f || {entails} sigR f)",
+        rel.join(", ")
+    )
+}
+
 /// The general checker (stage 1: the certificate and its check; stage 2: the theorems): the exit code.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn general(
@@ -684,7 +719,12 @@ pub(crate) fn general(
         } else {
             " ++ sigCapSeps sigL ++ sigCapSeps sigR"
         };
-        let sig = format!("(sigBounds sigL ++ sigBounds sigR{caps}).eraseDups");
+        let rel = if o.no_sty {
+            String::new()
+        } else {
+            sig_entry_facts(l, r, crate::certificate::Target::Riscv64, "sigEntails")
+        };
+        let sig = format!("(sigBounds sigL ++ sigBounds sigR{caps}{rel}).eraseDups");
         pre = format!("({pre} ++ {sig})");
         // (a typed pair's certificate precondition must follow from the signatures: sigPreOk2)
         auto_pre = sig;
@@ -874,6 +914,14 @@ pub(crate) fn general(
             // sample-based buffer facts, the signatures' bounds instead
             cmd.arg("--no-buffer-facts");
         }
+        // the signatures guide the sampling (entry states that meet both preconditions)
+        if typed && !o.no_sty {
+            for (flag, s) in [("--left-typed", l), ("--right-typed", r)] {
+                if let Some((p, t)) = &s.types {
+                    cmd.arg(flag).arg(format!("{}:{}", p.display(), t.name));
+                }
+            }
+        }
         let rr = run(&mut cmd)?;
         res.insert(
             "propose_seconds".into(),
@@ -906,7 +954,12 @@ pub(crate) fn general(
             })
             .collect();
         res.insert("candidates".into(), json!(cands.len()));
-        if cands.is_empty() {
+        if cands.is_empty() && typed && differs.is_empty() && o.infer.is_empty() && ez == 0 {
+            // a typed pair (the samples met both signatures, none disagreed) whose loops the
+            // Rust proposer did not align: the Lean proposer, which reads the types at the cuts
+            res.insert("inference".into(), json!("lean (no rust candidate)"));
+            lean_make()
+        } else if cands.is_empty() {
             res.insert("inference".into(), json!("rust"));
             // nothing to check: the sample runs disagree, or no alignment of the loops was found
             res.insert("verdict".into(), json!("reject"));
@@ -926,10 +979,12 @@ pub(crate) fn general(
             // each candidate's precondition and its cuts' facts, as in the Lean proposer
             // each candidate with the signatures' entry facts, the facts that are not inductive
             // dropped (Houdini), then the checker; then again with the types' unary facts
+            // the point types asked about the undecided goals first (`uniAsk`), then every
+            // unary candidate (`uniFor`); `REL_UNI_ASK=0`: only the latter (the ablation)
+            let ask = sty && nocompiler_typed::toolchain::env_or("REL_UNI_ASK", "1") != "0";
             format!(
-                "let A := {pre}\n  let U := {uni}\n  let cands : List Cert := [{}]\n  let prep := fun (u : Bool) (X0 : Cert) => houdini {{ X0 with pre := X0.pre ++ A, cuts := X0.cuts.map fun (C : Cut) => {{ C with facts := A ++ C.facts, uniL := if u then U false C.pcL else [], uniR := if u then U true C.pcR else [] }} }} codeL DL eL codeR DR eR 8\n  let first := fun (u : Bool) => cands.foldl (fun (acc : Cert × Bool) (Y0 : Cert) => if acc.2 then acc else let Y := prep u Y0; (Y, chk Y)) ({base}, false)\n  let r := first false\n  let (X, ok) := if r.2 || !{} then r else first true\n{}",
+                "let A := {pre}\n  let U := {uni}\n  let cands : List Cert := [{}]\n  let prep := fun (u : Bool) (X0 : Cert) => houdini {{ X0 with pre := X0.pre ++ A, cuts := X0.cuts.map fun (C : Cut) => {{ C with facts := A ++ C.facts, uniL := if u then U false C.pcL else [], uniR := if u then U true C.pcR else [] }} }} codeL DL eL codeR DR eR 8\n  let first := fun (u : Bool) => cands.foldl (fun (acc : Cert × Bool) (Y0 : Cert) => if acc.2 then acc else let Y := prep u Y0; (Y, chk Y)) ({base}, false)\n  let r0 := first false\n  let ask : Cert → IO (Cert × Bool) := fun (Y0 : Cert) => do\n    let mut Y := prep false Y0\n    let mut ok := false\n    for _ in [0:8] do\n      log.last.set none\n      if chk Y then\n        ok := true\n        break\n      match ← log.last.get with\n      | some ((c, _) :: P) =>\n        -- the undecided condition and the path's conditions (a branch the type refutes)\n        let Z := P.foldl (fun (Z : Cert) (q : Tm × Bool) => uniAsk fnL fnR Z q.1) (uniAsk fnL fnR Y c)\n        if Z.cuts.map (fun (C : Cut) => C.uniL.length + C.uniR.length) == Y.cuts.map (fun (C : Cut) => C.uniL.length + C.uniR.length) then\n          IO.println s!\"REL unasked {{tmLean c}}\"\n          break\n        Y := Z\n      | _ => break\n    pure (Y, ok)\n  let r ← if r0.2 || !{ask} then pure r0 else cands.foldlM (fun (acc : Cert × Bool) (Y0 : Cert) => if acc.2 then pure acc else ask Y0) r0\n  IO.println s!\"REL uniask {{if r0.2 then \"plain\" else if r.2 then \"asked\" else \"eager\"}}\"\n  let (X, ok) := if r.2 || !{sty} then r else first true\n{}",
                 cands.join(", "),
-                if sty { "true" } else { "false" },
                 if o.kernel {
                     "  let X := if ok then withTableH hand codeL DL eL codeR DR eR X else X"
                 } else {
@@ -1170,6 +1225,15 @@ pub(crate) fn general(
     }
     if let Some(u) = rel_line(&lr.out, "unis").and_then(|u| u.trim().parse::<u64>().ok()) {
         res.insert("uni_facts".into(), json!(u));
+    }
+    if let Some(a) = rel_line(&lr.out, "uniask") {
+        // how the unary facts came: none needed (plain), asked for the undecided goals (`uniAsk`),
+        // or every candidate (eager, also when rejected)
+        res.insert("uni_from".into(), json!(a.trim()));
+    }
+    if let Some(u) = rel_line(&lr.out, "unasked") {
+        // the undecided goal the point types gave no unary fact for
+        res.insert("uni_unasked".into(), json!(u.trim()));
     }
     if typed && rel_line(&lr.out, "uniok").is_some_and(|u| u.trim() != "true") {
         res.insert("verdict".into(), json!("reject"));

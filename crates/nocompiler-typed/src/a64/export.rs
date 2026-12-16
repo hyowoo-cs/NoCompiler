@@ -429,6 +429,10 @@ pub fn to_json(rep: &Report) -> serde_json::Value {
                 "fresh": f.fresh,
                 "loops": loops,
                 "types": types,
+                // the signature and the entry variables in the RV64 export's format (`sigs`,
+                // `regVar`), for the relational checker's sampling
+                "sig": f.sig.as_ref().map(crate::rv64::export::j_sig),
+                "regVar": f.reg_var.iter().map(|(r, v)| serde_json::json!([r, v.0])).collect::<Vec<_>>(),
             })
         })
         .collect();

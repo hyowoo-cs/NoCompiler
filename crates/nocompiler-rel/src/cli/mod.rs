@@ -361,6 +361,13 @@ pub struct InferArgs {
     zone_auto: bool,
     #[arg(long)]
     no_buffer_facts: bool,
+    /// The left function's typed export (`nocompiler-typed check --export-json`), FILE.json:FN:
+    /// entry states are sampled to meet its signature.
+    #[arg(long)]
+    left_typed: Option<String>,
+    /// The right function's typed export, FILE.json:FN.
+    #[arg(long)]
+    right_typed: Option<String>,
     #[arg(long, default_value_t = 48, value_parser = clap::value_parser!(u64).range(1..))]
     runs: u64,
     #[arg(long, default_value_t = 0x9e3779b97f4a7c15)]
@@ -537,7 +544,37 @@ impl InferArgs {
             eprintln!("--runs exceeds the platform limit");
             return ExitCode::from(2);
         };
+        let load = |t: &Option<String>| -> Result<Option<_>, String> {
+            t.as_deref()
+                .map(crate::certificate::typed::FnTypes::load)
+                .transpose()
+        };
+        let (tl, tr) = match (load(&self.left_typed), load(&self.right_typed)) {
+            (Ok(a), Ok(b)) => (a, b),
+            (Err(e), _) | (_, Err(e)) => return input_error(e),
+        };
+        let mut ratio_hints = vec![];
+        if let (Some(a), Some(b)) = (&tl, &tr) {
+            for x in a.trips() {
+                for y in b.trips() {
+                    if let Some((kl, kr)) = crate::certificate::typed::predicted_ratio(
+                        &x,
+                        &y,
+                        inference::MAX_RATIO_HINT,
+                    ) {
+                        ratio_hints.push((x.head, y.head, kl, kr));
+                    }
+                }
+            }
+        }
+        if std::env::var_os("REL_DEBUG").is_some() {
+            eprintln!("typed ratio hints {ratio_hints:x?}");
+        }
+        let (sig_l, sig_r) = (tl.map(|t| t.sig), tr.map(|t| t.sig));
         let o = inference::Opts {
+            sig_l,
+            sig_r,
+            ratio_hints,
             outs: self.pair.outs.0.into_iter().map(usize::from).collect(),
             zone: self.pair.zone.unwrap_or(0),
             zone_auto: self.zone_auto,

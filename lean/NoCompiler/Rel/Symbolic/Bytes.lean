@@ -175,14 +175,16 @@ def addrs (xs : List Tm) : List Tm := xs.filterMap fun | .ld _ _ a => some a | _
 def canonPath (dec : Path → Tm → Option Bool) (P : Path) (xs : List Tm) : Path :=
   let possible := P.filter fun q =>
     closed ((byteLds q.1).foldl (fun t x => subst x (.lit 0) t) q.1)
-  possible.map fun q => (Reorder.canon dec P (addrs xs) q.1, q.2)
+  let rewrite := Reorder.canonWithInputs dec P (addrs xs) (possible.map Prod.fst)
+  possible.map fun q => (rewrite q.1, q.2)
 
 theorem canonPath_holds {dec : Path → Tm → Option Bool} (hd : DecSound dec) {P : Path}
     {ρ : Env} (hP : P.Holds ρ) (xs : List Tm) : (canonPath dec P xs).Holds ρ := by
   intro q hq
   obtain ⟨q0, hq0, rfl⟩ := List.mem_map.1 hq
-  show (Reorder.canon dec P (addrs xs) q0.1).B ρ = q0.2
-  unfold Tm.B; rw [Reorder.canon_eval hd hP]; exact hP q0 (List.mem_filter.1 hq0).1
+  unfold Tm.B
+  rw [Reorder.canonWithInputs_eval hd hP]
+  exact hP q0 (List.mem_filter.1 hq0).1
 
 end Bytes
 

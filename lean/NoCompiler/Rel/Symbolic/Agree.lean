@@ -342,11 +342,14 @@ private def cachedAddr (cache : List (Tm × Thunk Tm)) (a : Tm) : Tm :=
   | some entry => entry.2.get
   | none => pickAddr dec P cands a
 
-/-- Share decisions for addresses that recur in this term. If canon changes a
-    nested address, the changed address still goes through the same picker. -/
-def canon (t : Tm) : Tm :=
-  let cache := (ldAddrs t).eraseDups.map fun a => (a, Thunk.mk (fun _ => pickAddr dec P cands a))
-  canonUsing (cachedAddr dec P cands cache) t
+/-- Share decisions for addresses that recur in the input terms. A changed
+    nested address still goes through the same picker. -/
+def canonWithInputs (inputs : List Tm) : Tm → Tm :=
+  let cache := (inputs.flatMap ldAddrs).eraseDups.map fun a =>
+    (a, Thunk.mk (fun _ => pickAddr dec P cands a))
+  canonUsing (cachedAddr dec P cands cache)
+
+def canon (t : Tm) : Tm := canonWithInputs dec P cands [t] t
 
 end
 
@@ -407,11 +410,16 @@ private theorem canonUsing_eval {pick : Tm → Tm} {ρ : Env}
   | ite c a b ihc iha ihb => simp only [canonUsing, Tm.eval, ihc, iha, ihb]
   | _ => simp_all [canonUsing, Tm.eval]
 
-theorem canon_eval {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {P : Path} {ρ : Env}
-    (hP : P.Holds ρ) (cands : List Tm) (t : Tm) : (canon dec P cands t).eval ρ = t.eval ρ := by
-  unfold canon
+theorem canonWithInputs_eval {dec : Path → Tm → Option Bool} (hdec : DecSound dec)
+    {P : Path} {ρ : Env} (hP : P.Holds ρ) (cands inputs : List Tm) (t : Tm) :
+    (canonWithInputs dec P cands inputs t).eval ρ = t.eval ρ := by
+  unfold canonWithInputs
   apply canonUsing_eval
   intro a
   rw [cachedAddr_eq, pickAddr_W hdec hP]
+
+theorem canon_eval {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {P : Path} {ρ : Env}
+    (hP : P.Holds ρ) (cands : List Tm) (t : Tm) : (canon dec P cands t).eval ρ = t.eval ρ :=
+  canonWithInputs_eval hdec hP cands [t] t
 
 end NoCompiler.Rel.Reorder

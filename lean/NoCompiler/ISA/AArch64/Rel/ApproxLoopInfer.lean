@@ -265,9 +265,16 @@ def approxLoop (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (S : ASp
   if rem && !(u == 2 || u == 4 || u == 8) then
     throw "a vector loop with a scalar remainder: 2, 4 or 8 elements per iteration"
   if !rem && sp.mul % u != 0 then throw s!"{u} elements per iteration: the trip count must be specified a multiple of {u} (--fp-trip-multiple {u})"
-  let slot := 64 + 17 * R.acc + 1
-  let xl : List (Nat × Tm) := as.zipIdx.map fun (a, i) => (slot + i, Tm.var a)
-  let xr : List (Nat × Tm) := bs.zipIdx.map fun (b, i) => (slot + i, Tm.var b)
+  -- the `i`-th 64-bit half of the accumulator: the registers from `acc` on, two halves each (8
+  -- binary32 lanes: two .4s registers, clang -O3)
+  let slot := fun (i : Nat) => 64 + 17 * (R.acc + i / 2) + 1 + i % 2
+  let xl : List (Nat × Tm) := as.zipIdx.map fun (a, i) => (slot i, Tm.var a)
+  let xr : List (Nat × Tm) := bs.zipIdx.map fun (b, i) => (slot i, Tm.var b)
+  -- at a reduction's remainder cut the lanes are merged into the first: the halves past the
+  -- first register's are bound to its high half, `+0` there (`faddp s0` and the scalar
+  -- operations clear it), the second register left as it is
+  let xlB : List (Nat × Tm) := as.zipIdx.map fun (a, i) => (slot (if i < 2 then i else 1), Tm.var a)
+  let xrB : List (Nat × Tm) := bs.zipIdx.map fun (b, i) => (slot (if i < 2 then i else 1), Tm.var b)
   -- a floating-point input in a vector register (`ASpec.rng`), kept through the loop: bound to its
   -- entry value on both sides (the cut's check proves it unchanged)
   -- and the low 64 bits of v8–v15 (callee-saved, observed exactly at the return)
@@ -419,7 +426,7 @@ def approxLoop (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (S : ASp
     -- a reduction: the accumulators as at the vector loop's cut, fewer than `u` elements left
     -- (the lanes merged before, `ALoop.uX`)
     else { B1 with
-      vars := B1.vars ++ as ++ bs, xregsL := xl ++ keep, xregsR := xr ++ keep,
+      vars := B1.vars ++ as ++ bs, xregsL := xlB ++ keep, xregsR := xrB ++ keep,
       facts := B1.facts ++ [live] ++ cle ++ [.br .bltu (.var c) (.lit (BitVec.ofNat 64 u))] ++ fs })
   -- (a reduction with a remainder likewise: its vector counter)
   -- (clang -O3 keeps a map loop's pointers 16 bytes ahead, `ldp q0, q1, [x15, #-16]`)

@@ -379,6 +379,8 @@ run accept fp_vdot_l.s:dotf fp_vpool_r.s:dotpool --approx 0.25 "${VRDOT[@]}"
 run reject fp_vdot_l.s:dotf fp_vpool_r.s:dotpoolbad --approx 1 "${VRDOT[@]}"
 # with a .4s loop: four lanes merged (bound 0.49)
 run accept fp_vdot_l.s:dotf fp_vrdot_r.s:dotrem4 --approx 0.5 "${VRDOT[@]/1:2/1:4}"
+# two .4s accumulators (clang -O3): eight lanes merged before the remainder
+run accept fp_vdot_l.s:dotf fp_vrdot_r.s:dotrem8 --approx 1 "${VRDOT[@]/1:2/1:8}"
 run accept fp_map_off.s:axpy fp_map_fast.s:axpy --outs "" --approx 1e-15 --fp-aout x0 --fp-in d0:1 "${INF[@]}"
 run reject fp_map_off.s:axpy fp_map_fast.s:axpy --outs "" --approx 1e-17 --fp-aout x0 --fp-in d0:1 "${INF[@]}"
 # an accumulator update with a factor (fp_damp.s, Horner's rule s = s * x + c[i] with |x| <= 1):

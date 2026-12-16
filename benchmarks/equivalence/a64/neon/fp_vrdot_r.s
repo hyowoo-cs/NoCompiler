@@ -120,3 +120,51 @@ dotrem4:
 7:  str   s0, [x3]
     ret
 	.size dotrem4, .-dotrem4
+
+# dotrem8: as clang -O3 -ffast-math vectorizes it: two .4s accumulators (eight elements per
+# iteration, the pointers 16 bytes ahead), added lane by lane (fadd v0.4s, v1.4s, v0.4s) and
+# merged by two faddp before the remainder; at the remainder's cut v1 keeps its partial sums
+# (its lanes bound to v0's high half, +0 there)
+	.globl dotrem8
+	.p2align 2
+	.type dotrem8,@function
+dotrem8:
+    movi  d0, #0000000000000000
+    cbz   w2, 7f
+    sub   w8, w2, #1
+    cmp   w8, #7
+    b.hs  3f
+    mov   x8, x0
+    b     6f
+3:  add   x9, x8, #1
+    add   x11, x1, #16
+    and   x10, x9, #0x1fffffff8
+    movi  v0.2d, #0000000000000000
+    lsl   x12, x10, #2
+    movi  v1.2d, #0000000000000000
+    sub   w2, w2, w10
+    add   x8, x0, x12
+    add   x1, x1, x12
+    add   x12, x0, #16
+    mov   x13, x10
+4:  ldp   q2, q3, [x12, #-16]
+    add   x12, x12, #32
+    subs  x13, x13, #8
+    ldp   q4, q5, [x11, #-16]
+    add   x11, x11, #32
+    fmla  v0.4s, v4.4s, v2.4s
+    fmla  v1.4s, v5.4s, v3.4s
+    b.ne  4b
+    fadd  v0.4s, v1.4s, v0.4s
+    cmp   x9, x10
+    faddp v0.4s, v0.4s, v0.4s
+    faddp s0, v0.2s
+    b.eq  7f
+6:  ldr   s1, [x8], #4
+    ldr   s2, [x1], #4
+    subs  w2, w2, #1
+    fmadd s0, s2, s1, s0
+    b.ne  6b
+7:  str   s0, [x3]
+    ret
+	.size dotrem8, .-dotrem8

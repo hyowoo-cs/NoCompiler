@@ -341,9 +341,9 @@ fn lanes(a: &ApproxArgs) -> Result<(u32, u32), String> {
         x.trim()
             .parse::<u32>()
             .ok()
-            .filter(|&k| k == 1 || k == 2 || (k == 4 && a.fp32) || (k == 8 && a.fp32 && a.aout.is_some()))
+            .filter(|&k| k == 1 || k == 2 || (k == 4 && a.fp32) || (k == 8 && a.fp32))
             .ok_or(format!(
-                "--fp-lanes {t}: 1 or 2 lanes per side (4 with --fp32: a .4s register; 8 for a map loop: two)"
+                "--fp-lanes {t}: 1 or 2 lanes per side (4 with --fp32: a .4s register; 8: two)"
             ))
     };
     let (l, r) = (p(l)?, p(r)?);
@@ -902,12 +902,20 @@ pub fn run(
 -- one try: the certificate with the remainder loop's second entry or without; printed when it
 -- is accepted or the last try
 def run1 (two final : Bool) : IO Bool := do
+  -- each phase's time (`REL time`, the report's `stage1_times`)
+  let t0 ← IO.monoMsNow
   let X0 := ISA.AArch64.Rel.Approx.headCert codeL DL eL codeR DR eR
     {{ outs := [{outs_l}], zone := {zone}, pre := [{pre}] }} {kl} {kr} two (!{two})
+  let t1 ← IO.monoMsNow
+  IO.println s!\"REL time {{two}} cuts {{X0.cuts.length}} {{t1 - t0}}\"
   match ISA.AArch64.Rel.Approx.approxLoop codeL DL codeR DR X0 spec {{ req with twoEntry := two }} eL eR with
   | .ok (X1, H) =>
+    let t2 ← IO.monoMsNow
+    IO.println s!\"REL time {{two}} infer ok {{t2 - t1}}\"
     let X := {wt}
     let v := ISA.AArch64.Rel.Approx.checkA codeL DL eL codeR DR eR X spec (some H)
+    let t3 ← IO.monoMsNow
+    IO.println s!\"REL time {{two}} check {{v}} {{t3 - t2}}\"
     if v || final then
       IO.println s!\"REL verdict {{v}}\"
 {bound_h}{typed_h}      IO.println s!\"REL hint {{ISA.AArch64.Rel.Approx.AHint.toLean H}}\"
@@ -917,6 +925,7 @@ def run1 (two final : Bool) : IO Bool := do
       ISA.AArch64.Rel.Approx.explainA codeL DL eL codeR DR eR X spec (some H)
     pure v
   | .error e =>
+    IO.println s!\"REL time {{two}} infer error {{(← IO.monoMsNow) - t1}}\"
     if final then
       IO.println \"REL verdict false\"
       IO.println s!\"REL why {{e}}\"
@@ -966,6 +975,16 @@ def run1 (two final : Bool) : IO Bool := do
             }
             res.insert("bound_exact".into(), json!(b.trim()));
         }
+    }
+    // stage 1's phases: `two-entry phase result ms` per try (`REL time`)
+    let times: Vec<String> = lr
+        .out
+        .lines()
+        .filter_map(|l| l.strip_prefix("REL time "))
+        .map(|l| l.trim().to_string())
+        .collect();
+    if !times.is_empty() {
+        res.insert("stage1_times".into(), json!(times));
     }
     if let Some(w) = crate::equivalence::rel_line(&lr.out, "why") {
         res.insert("why".into(), json!(w.trim()));

@@ -304,7 +304,7 @@ pub struct ObjectProof {
     pub keep: Option<PathBuf>,
     #[arg(long)]
     pub lean_dir: Option<PathBuf>,
-    /// Existing RV64 path-checker certificate with addresses relative to the selected slice.
+    /// Existing path-checker certificate with addresses relative to the selected slice.
     #[arg(long)]
     pub cert: Option<PathBuf>,
 }
@@ -492,11 +492,39 @@ end ObjectProof
 const RV64_CERT_IMPORTS: &str = "import NoCompiler.Deployment.Binding.RV64Canonical\n\
                                  import NoCompiler.ISA.RV64.Rel.Checker.Soundness\n";
 
-fn rv64_certificate_proof(
+const AARCH64_CERT_IMPORTS: &str = "import NoCompiler.Deployment.Binding.AArch64Canonical\n\
+                                    import NoCompiler.ISA.AArch64.Rel.Main\n";
+
+fn canonical_certificate_proof(
+    isa: Isa,
     code_l: &[u8],
     code_r: &[u8],
     cert: Option<&Path>,
 ) -> Result<String, String> {
+    use crate::certificate::Target;
+    let (target, arch, state, shift, pre, obs, sound, placement) = match isa {
+        Isa::Rv64 => (
+            Target::Riscv64,
+            "RV64",
+            "State",
+            "Mixed.shiftPc",
+            "certificate.Pre",
+            "certificate.obs",
+            "check_sound certificateOK (by native_decide)",
+            "placed (placeBase p) align wordsL wordsR canonical",
+        ),
+        Isa::AArch64 => (
+            Target::Aarch64,
+            "AArch64",
+            "Arm64.State",
+            "shiftPc",
+            "(Pre certificate)",
+            "(obsOf certificate)",
+            "check_sound certificateOK",
+            "placed (placeBase p) wordsL wordsR canonical",
+        ),
+        Isa::Thumb => unreachable!("Thumb does not yet have a canonical checker bridge"),
+    };
     let mut certificate = cert
         .map(|cert| fs::read_to_string(cert).map_err(|e| format!("{}: {e}", cert.display())))
         .transpose()?
@@ -504,7 +532,7 @@ fn rv64_certificate_proof(
     certificate.push_str(&format!("\nexit {:#x}\n", code_l.len()));
     let certificate = crate::certificate::parse_certificate(
         &certificate,
-        crate::certificate::Target::Riscv64,
+        target,
         Some((0..32).collect()),
         None,
         None,
@@ -517,15 +545,15 @@ fn rv64_certificate_proof(
         || !certificate.raw.contracts.is_empty()
         || !certificate.raw.contract_pre.is_empty()
     {
-        return Err("relocatable RV64 certificates require the unframed path checker".into());
+        return Err("relocatable certificates require the unframed path checker".into());
     }
     let parsed = certificate.cert;
     let left = words(code_l, 4);
     let right = words(code_r, 4);
     Ok(format!(
         r#"
-open NoCompiler.ISA.RV64 NoCompiler.ISA.RV64.Rel NoCompiler.Rel
-open NoCompiler.Deployment.Binding.RV64Canonical
+open NoCompiler.ISA.{arch} NoCompiler.ISA.{arch}.Rel NoCompiler.Rel
+open NoCompiler.Deployment.Binding.{arch}Canonical
 
 def canonicalL : Code := ⟨0, #[{left}]⟩
 def canonicalR : Code := ⟨0, #[{right}]⟩
@@ -533,12 +561,12 @@ def certificate : Cert := {parsed}
 def domainL : Dom := dom 0 canonicalL.words
 def domainR : Dom := dom 0 canonicalR.words
 
-theorem certificateOK : NoCompiler.ISA.RV64.Rel.check canonicalL domainL 0
+theorem certificateOK : NoCompiler.ISA.{arch}.Rel.check canonicalL domainL 0
     canonicalR domainR 0 certificate = true := by native_decide
 
 theorem canonical : PartialEquiv canonicalL domainL 0 canonicalR domainR 0
-    certificate.Pre certificate.obs :=
-  check_sound certificateOK (by native_decide)
+    {pre} {obs} :=
+  {sound}
 
 theorem wordsL : checkedWords canonicalL.words = true := by native_decide
 theorem wordsR : checkedWords canonicalR.words = true := by native_decide
@@ -553,14 +581,14 @@ theorem deployed_equiv (p : Nat) (mL mR : Word → NoCompiler.Machine.Byte)
     (loadedR : Relocatable.Holds patchedSection p mR)
     (align : aligned (-(placeBase p)) 4) :
     FileMatches ∧ InMem bytesL p mL ∧ InMem bytesR p mR ∧
-    (∀ (s l r : State), s.pc = placeBase p →
-      RelEntry domainL domainR (Mixed.shiftPc (-(placeBase p)) s) →
-      certificate.Pre (Mixed.shiftPc (-(placeBase p)) s) →
+    (∀ (s l r : {state}), s.pc = placeBase p →
+      RelEntry domainL domainR ({shift} (-(placeBase p)) s) →
+      {pre} ({shift} (-(placeBase p)) s) →
       Run ⟨placeBase p, canonicalL.words⟩ (dom (placeBase p) canonicalL.words) s l →
       Run ⟨placeBase p, canonicalR.words⟩ (dom (placeBase p) canonicalR.words) s r →
-      certificate.obs.Eq s l r) :=
+      {obs}.Eq s l r) :=
   ⟨in_place, Relocatable.inMem boundL loadedL, Relocatable.inMem boundR loadedR,
-    placed (placeBase p) align wordsL wordsR canonical⟩
+    {placement}⟩
 
 end ObjectProof
 "#
@@ -678,16 +706,18 @@ impl ObjectProof {
         }
         let old_code = &original[window.clone()];
         let new_code = &patched[window.clone()];
-        let canonical_supported = isa == Isa::Rv64
-            && left.object.flags & 1 == 0
+        let canonical_supported = (isa == Isa::AArch64
+            || (isa == Isa::Rv64 && left.object.flags & 1 == 0))
             && (left.function.offset + self.offset as u64) % 4 == 0
             && size % 4 == 0;
         let mut canonical = self.cert.is_some();
         let semantic = if let Some(cert) = self.cert.as_deref() {
             if !canonical_supported {
-                return Err("--cert on objects requires ordinary word-aligned RV64 code".into());
+                return Err(
+                    "--cert on objects requires word-aligned AArch64 or ordinary RV64 code".into(),
+                );
             }
-            rv64_certificate_proof(old_code, new_code, Some(cert))?
+            canonical_certificate_proof(isa, old_code, new_code, Some(cert))?
         } else if isa == Isa::Thumb
             && old_code == [0x57, 0xf8, 0x08, 0x0f, 0x79, 0x68]
             && new_code == [0xf7, 0xe9, 0x02, 0x01, 0x00, 0xbf]
@@ -707,7 +737,7 @@ impl ObjectProof {
             unchanged_proof(isa, old_code)
         } else if canonical_supported {
             canonical = true;
-            rv64_certificate_proof(old_code, new_code, None)?
+            canonical_certificate_proof(isa, old_code, new_code, None)?
         } else {
             return Err("no placement-independent semantic derivation for this replacement".into());
         };
@@ -733,7 +763,14 @@ impl ObjectProof {
             left.function.offset + self.offset as u64,
         );
         if canonical {
-            module.insert_str(0, RV64_CERT_IMPORTS);
+            module.insert_str(
+                0,
+                if isa == Isa::AArch64 {
+                    AARCH64_CERT_IMPORTS
+                } else {
+                    RV64_CERT_IMPORTS
+                },
+            );
         }
         module.push_str(&semantic.replace("WINDOW_SIZE", &size.to_string()));
         if let Some(dir) = &self.keep {

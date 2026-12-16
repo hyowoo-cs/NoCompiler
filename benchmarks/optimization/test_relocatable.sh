@@ -112,7 +112,7 @@ for name in rv64 a64 thumb; do
 done
 printf '.text\n.globl sample\n.type sample, %%function\nsample:\nadr x0, 1f\n1:\n.size sample, .-sample\n' > "$out/a64-dependent.s"
 assemble aarch64-none-elf "$out/a64-dependent"
-reject 'no placement-independent semantic derivation' "$tool" equiv prove \
+reject 'native_decide' "$tool" equiv prove \
     "$out/a64-dependent.o:sample" "$out/a64-right.o:sample" --in-place --patched "$out/a64-dependent-patched.o"
 
 # Replay a normal path-checker certificate at canonical object-relative addresses.
@@ -139,3 +139,17 @@ printf 'addi a1, a1, 2\naddi a0, a0, 1\n' > "$out/rv64-schedule-right.s"
 assemble riscv64-unknown-elf "$out/rv64-schedule-left" -march=rv64g -mno-relax
 "$tool" equiv prove "$out/rv64-schedule-left.o:sample" "$out/rv64-schedule-right.s" \
     --in-place --patched "$out/rv64-schedule-patched.o"
+
+# The same canonical path checker route binds AArch64 objects and archives.
+printf 'outs x0 x1\n' > "$out/a64-region.rel"
+head=$'add x0, x0, #1\nb 1f'
+tail='1: add x1, x1, #2'
+asm_source aarch64-none-elf "$(printf '%s\nadd x0, x0, #5\n%s' "$head" "$tail")" > "$out/a64-cert-left.s"
+asm_source aarch64-none-elf "$(printf '%s\nadd x0, x0, #6\n%s' "$head" "$tail")" > "$out/a64-cert-right.s"
+assemble aarch64-none-elf "$out/a64-cert-left"
+assemble aarch64-none-elf "$out/a64-cert-right"
+llvm-ar rcsD "$out/a64-cert.a" "$out/a64-cert-left.o"
+"$tool" equiv prove "$out/a64-cert-left.o:sample" "$out/a64-cert-right.o:sample" \
+    --in-place --cert "$out/a64-region.rel" --patched "$out/a64-cert-patched.o"
+"$tool" equiv prove "$out/a64-cert.a:sample" "$out/a64-cert-right.o:sample" \
+    --in-place --cert "$out/a64-region.rel" --patched "$out/a64-cert-patched.a"

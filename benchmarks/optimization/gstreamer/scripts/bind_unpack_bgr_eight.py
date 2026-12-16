@@ -11,10 +11,15 @@ def main():
     parser.add_argument("patched", type=Path)
     parser.add_argument("module", type=Path)
     parser.add_argument("--base", type=Path, help="baseline for the single-region in-place check")
+    parser.add_argument("--pixels", type=int, choices=(8, 16), default=8)
     args = parser.parse_args()
-    proof_path = Path(__file__).resolve().parents[1] / "lean" / "UnpackBgrEight.lean"
+    tag, lo, hi = {
+        8: ("UnpackBgrEight", "0xa4d00", "0xa4d1c"),
+        16: ("UnpackBgrSixteen", "0xa4d8c", "0xa4da8"),
+    }[args.pixels]
+    proof_path = Path(__file__).resolve().parents[1] / "lean" / f"{tag}.lean"
     proof = proof_path.read_text()
-    proof, end = proof.rsplit("end GStreamer.UnpackBgrEight", 1)
+    proof, end = proof.rsplit(f"end GStreamer.{tag}", 1)
     if end.strip():
         raise ValueError("expected the machine proof to end with its namespace")
     original = json.dumps(str(args.original.resolve(strict=True)))
@@ -24,6 +29,7 @@ def main():
 import NoCompiler.ISA.AArch64.Rel.Lemmas
 """
     binding = BINDING.replace("@ORIGINAL@", original).replace("@PATCHED@", patched).replace("@BASE@", base)
+    binding = binding.replace("@TAG@", tag).replace("@LO@", lo).replace("@HI@", hi)
     args.module.write_text(imports + proof + binding)
 
 
@@ -39,8 +45,8 @@ private theorem parsedL : ELF.Image.parse bytesL = some imgL :=
   Replacement.InPlace.parse_getD (by native_decide)
 private theorem parsedR : ELF.Image.parse bytesR = some imgR :=
   Replacement.InPlace.parse_getD (by native_decide)
-private theorem boundL : Binding.rvBind imgL 0xa4d00 codeL = true := by native_decide
-private theorem boundR : Binding.rvBind imgR 0xa4d00 codeR = true := by native_decide
+private theorem boundL : Binding.rvBind imgL @LO@ codeL = true := by native_decide
+private theorem boundR : Binding.rvBind imgR @LO@ codeR = true := by native_decide
 
 theorem deployed_equiv (mL mR : Arm64.Memory)
     (hL : Binding.Holds imgL 0 (ISA.AArch64.Rel.view mL)) (xL : Binding.HoldsExec imgL 0 mL)
@@ -60,7 +66,7 @@ private def baseImg : ELF.Image.Image :=
 theorem in_place :
     ELF.Image.parse baseBytes = some baseImg ∧
     baseImg.entry = imgR.entry ∧ baseImg.phdrs = imgR.phdrs ∧
-    ∀ a, Replacement.InPlace.inRegion 0xa4d00 0xa4d1c a = false →
+    ∀ a, Replacement.InPlace.inRegion @LO@ @HI@ a = false →
       baseImg.byte a = imgR.byte a ∧ baseImg.readable a = imgR.readable a ∧
         baseImg.writable a = imgR.writable a ∧ baseImg.executable a = imgR.executable a :=
   ⟨Replacement.InPlace.parse_getD (by native_decide),
@@ -69,7 +75,7 @@ theorem in_place :
 #print axioms deployed_equiv
 #print axioms in_place
 
-end GStreamer.UnpackBgrEight
+end GStreamer.@TAG@
 """
 
 

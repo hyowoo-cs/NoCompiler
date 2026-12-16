@@ -33,7 +33,7 @@ One library per upstream library with every proved function, proved in one run
 | Library | Functions | Patched sha256 |
 | --- | --- | --- |
 | libgstvideo-1.0.so.0 | the five video rows | `c6e305b6dd5d0fb70dbf052a8e843036afd5408efe4771df22ce735dabfd5246` |
-| libgstvideo-1.0.so.0 | 18 deployed regions including the eight-pixel BGR loop | `9b371282e8ab2e532dda9514839aeb485989c3467a37106df2d2d7ddb048fb15` |
+| libgstvideo-1.0.so.0 | 19 deployed regions including both BGR SIMD loops | `e67d25b3ef3cd10e2af8105f2dfec7e4065f9f292d174ea40f98ffe4dc9f65a1` |
 | libgstaudio-1.0.so.0 | the mixer | `f0a2d46cecc546672249be2276cf64d8afd37a01fc331727a42814b758633a46` |
 | libnav2_costmap_2d_core.so | the five merges | `20f2a03769ca31d2dec7aa09acef649d91009148ac7cf945f20484c17f179d66` |
 

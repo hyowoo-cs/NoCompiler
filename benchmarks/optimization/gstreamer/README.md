@@ -329,7 +329,7 @@ mixer and unpack candidates are tested by their own harnesses (above).
 | `gst_byte_reader_masked_scan_uint32` | 1.68 → 1.41 (1.6 → 1.4) | L2 in place, fast-path region |
 | `pack_RGB` | 6.02 → 4.01 (6.0 → 3.6) | candidate |
 | `pack_BGR` | 6.02 → 5.01 (6.0 → 4.5) | candidate |
-| `unpack_BGR` | 16 pixels 6.02 → 5.51 (6.0 → 5.5), 8-pixel exit 5.07 → 4.27 (4.5 → 4.0) | L2 in place for the eight-pixel loop |
+| `unpack_BGR` | 16 pixels 6.02 → 5.51 (6.0 → 5.5), 8-pixel exit 5.07 → 4.27 (4.5 → 4.0) | L2 in place for both SIMD loops |
 
 These are llvm-mca 23 estimates for Cortex-A78AE. The scan trace is the three-byte
 advance where the high byte fails the start-code test. The format traces are
@@ -364,10 +364,10 @@ The combined RGB/BGR candidate matched all 67 video checks, the conversion surve
 and four 1920×1080 AYUV/RGB and AYUV/BGR conversions under QEMU.
 The Cortex-A78AE estimates are 6.02 → 4.01 cycles per 16 pixels for RGB
 pack and 6.02 → 5.01 for BGR pack. BGR unpack estimates are 6.02 → 5.51
-per 16 pixels and 5.07 → 4.27 for the 8-pixel exit trace. The 16-pixel BGR unpack and the RGB/BGR packing candidates still need ELF equivalence proofs.
+per 16 pixels and 5.07 → 4.27 for the 8-pixel exit trace. The RGB/BGR packing candidates still need ELF equivalence proofs.
 Jetson hardware decoder and converter throughput was outside these CPU tests.
 
-### BGR eight-pixel SIMD loop
+### BGR SIMD loops
 
 At `0xa4d00:0xa4d1c`, the eight-pixel `unpack_BGR` path puts the blue
 channel in its final register and branches directly to the exit when the
@@ -393,11 +393,31 @@ python3 scripts/bind_unpack_bgr_eight.py ORIGINAL.so PATCHED.so \
 (cd ../../../lean && nc-lean -m 4G -t 150 lake env lean /tmp/UnpackBgrEightBound.lean)
 ```
 
-The combined 18-region `libgstvideo-1.0.so.0` returned `proved`, exit 0,
+At `0xa4d8c:0xa4da8`, the 16-pixel `unpack_BGR` main loop also
+loads the blue channel into its final register. The back edge executes
+one fewer vector move. Over the same 2,176 QEMU calls, this change
+reduced the whole function from 197,312 to 194,144 guest instructions
+(−1.61% from the previous delivery and −5.62% from the package binary).
+The unpack hash remained `41f17d09`.
+[UnpackBgrSixteen.lean](lean/UnpackBgrSixteen.lean) proves equivalence of
+finished machine runs at the main loop's entry, with no additional input
+precondition. Reproduce from the 18-region library with:
+
+```sh
+python3 scripts/patch.py PREVIOUS.so PATCHED.so \
+  0xa4d8c 0x1c candidates/unpack_BGR_16.s
+python3 scripts/bind_unpack_bgr_eight.py ORIGINAL.so PATCHED.so \
+  /tmp/UnpackBgrSixteenBound.lean --base PREVIOUS.so --pixels 16
+(cd ../../../lean && nc-lean -m 4G -t 150 lake env lean /tmp/UnpackBgrSixteenBound.lean)
+```
+
+The combined 19-region `libgstvideo-1.0.so.0` returned `proved`, exit 0,
 including the in-place check across the full region list. Its SHA-256 is
-`9b371282e8ab2e532dda9514839aeb485989c3467a37106df2d2d7ddb048fb15`.
+`e67d25b3ef3cd10e2af8105f2dfec7e4065f9f292d174ea40f98ffe4dc9f65a1`.
 QEMU passed 67/67 video checks and matched all 22 conversion hashes.
-The previous 17-region library has SHA-256
+The previous 18-region library has SHA-256
+`9b371282e8ab2e532dda9514839aeb485989c3467a37106df2d2d7ddb048fb15`.
+The 17-region library before either SIMD patch has SHA-256
 `1f0974fbcb58e62084752ac394a31eb9b4d7d277327d589b4eea5d8f90ea3d32`.
 
 The following command assembles the wider RGB/BGR experiment.

@@ -35,6 +35,13 @@ library rows).
 | GStreamer base 1.28.10 | multimedia | `gst_byte_reader_masked_scan_uint32` ˡ | AArch64 | 0 % (bound 2.7 → 2.3) ᵃ | 9 | window base equals the original load pointer | 0 | [region, in place](gstreamer/README.md#additional-aarch64-kernels) |
 | Nav2 costmap_2d (Jazzy) | robotics | `InflationLayer::updateCosts` ˡ | AArch64 | 33.3 % ᵃ | 1 | none | 0 | [region, in place](nav2/README.md#costmap-downsampling-and-inflation) |
 | Nav2 SMAC planner (Jazzy) | robotics | `CostmapDownsampler::setCostOfCell` ˡ | AArch64 | 0 % ᵃ | 3 per path | 8-bit accumulator | 0 | [two regions, in place](nav2/README.md#costmap-downsampling-and-inflation) |
+| GStreamer video 1.28.10 | multimedia | `pack_I420_10LE` ˡ | AArch64 | 37.5 % ᵃ | 5 | none | 0 | [region, in place](gstreamer/README.md#packed-10-bit-formats) |
+| GStreamer video 1.28.10 | multimedia | `pack_P010_10LE` ˡ | AArch64 | 37.5 % ᵃ | 5 | none | 0 | [region, in place](gstreamer/README.md#packed-10-bit-formats) |
+| GStreamer video 1.28.10 | multimedia | `unpack_P010_10LE` ˡ | AArch64 | 50.0 % ᵃ | 4 | zero-extended low halfwords | 0 | [region, in place](gstreamer/README.md#packed-10-bit-formats) |
+| GStreamer video 1.28.10 | multimedia | `pack_NV12_10LE40` ˡ | AArch64 | 0 % (bound 2.0 → 1.0) ᵃ | 2 per region | none | 0 | [region, in place](gstreamer/README.md#packed-10-bit-formats) |
+| GStreamer video 1.28.10 | multimedia | `unpack_NV12_10LE40` ˡ | AArch64 | 50.0 % ᵃ | 2 | zero-extended alpha | 0 | [region, in place](gstreamer/README.md#packed-10-bit-formats) |
+| GStreamer video 1.28.10 | multimedia | `pack_v210` ˡ | AArch64 | 0 % (bound 2.0 → 1.0) ᵃ | 2 | none | 0 | [region, in place](gstreamer/README.md#packed-10-bit-formats) |
+| GStreamer video 1.28.10 | multimedia | `unpack_v210` ˡ | AArch64 | 50.0 % ᵃ | 4 | zero-extended alpha | 0 | [region, in place](gstreamer/README.md#packed-10-bit-formats) |
 
 How to read it:
 

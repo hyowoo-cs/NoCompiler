@@ -1,0 +1,4 @@
+zone 0
+exit 0xa6570
+outs x0 x11 x18
+pre x18 <=u 0xffff

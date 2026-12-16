@@ -328,7 +328,7 @@ mixer and unpack candidates are tested by their own harnesses (above).
 | `unpack_I422_10LE` | 13.01 → 11.68 (13.0 → 11.7) | L2 in place, entire function |
 | `gst_byte_reader_masked_scan_uint32` | 3.01 → 3.01 (2.7 → 2.3) | L2 in place, fast-path region |
 | `pack_RGB` | 23.02 → 11.00 (18.7 → 7.3) | candidate |
-| `pack_BGR` | 23.02 → 11.00 (18.7 → 8.3) | candidate |
+| `pack_BGR` | 23.02 → 11.00 (18.7 → 8.0) | candidate |
 | `unpack_BGR` | 16 pixels 10.01 → 10.01 (8.7 → 8.3), 8 pixels 9.00 → 9.00 (5.7 → 5.3) | candidate |
 
 These are llvm-mca 15 estimates for Cortex-A78. The scan trace is the three-byte
@@ -383,3 +383,57 @@ and widening instructions. The direct QEMU unpack test returned
 `4fb1ceb9` on both libraries. The assembly candidates are at
 `0xa7ae0:0xa7b00` and `0xa7b6c:0xa7bb0`. The structure stores still need
 proof support.
+
+## Packed 10-bit formats
+
+The scalar luma tails in I420_10LE and P010_10LE write a halfword with one
+store. The NV12_10LE40 and v210 replacements coalesce paired byte or
+halfword stores in the indicated regions. The v210 unpack candidate keeps
+the original low-halfword truncation before packing the next halfword.
+
+| Function | Region | Cortex-A78 cycles (resource bound) | Input precondition |
+| --- | --- | --- | --- |
+| `pack_I420_10LE` | `0xa9f40:0xa9f60` | 4.01 → 2.51 (3.3 → 2.3) per luma sample | none |
+| `pack_P010_10LE` | `0xaf828:0xaf848` | 4.01 → 2.51 (3.3 → 2.3) per luma sample | none |
+| `unpack_P010_10LE` | `0xaf3ac:0xaf3bc` | 4.00 → 2.01 (4.0 → 2.0) per odd-tail pixel | both low halfwords are zero-extended |
+| `pack_NV12_10LE40` | `0xb7044:0xb704c`, `0xb70e4:0xb70ec` | 2.00 → 2.00 (2.0 → 1.0) per pair of stores | none |
+| `unpack_NV12_10LE40` | `0xb6f10:0xb6f18` | 2.00 → 1.00 (2.0 → 1.0) for the alpha/luma store pair | alpha is zero-extended from 16 bits |
+| `pack_v210` | `0xa6884:0xa6890` | 2.00 → 2.00 (2.0 → 1.0) per pair of stores | none |
+| `unpack_v210` | `0xa6560:0xa6570` | 4.00 → 2.01 (4.0 → 2.0) per pixel | alpha is zero-extended from 16 bits |
+
+All rows returned `proved`, exit 0, in individual or per-format in-place
+runs. The estimates use llvm-mca 15. The source code that reaches these
+regions establishes their input preconditions, including loading alpha
+as 65535 in NV12_10LE40 and v210. These functions have C implementation
+paths. The changed regions apply to the indicated paths and tails.
+
+The direct pack test covered 2,096 width/alignment pairs per format. Hashes
+were `eec84ac2` (I420_10LE), `89eb851d` (P010_10LE), `29d82503`
+(NV12_10LE40) and `29a9fdb0` (v210). The direct unpack hashes were
+`98764406` (P010_10LE), `7c4ac42d` (NV12_10LE40) and `d8f6f56d`
+(v210). Separate 4K QEMU conversions matched `c774cfa3` (AYUV → RGB)
+and `b1a479fe` (I422_10LE → AYUV64). These were output comparisons.
+
+`scripts/build_hotpaths_video.sh ORIGINAL.so PATCHED.so` applies the
+proved video patches and runs the combined proof.
+
+## Codecparser Exp-Golomb candidate
+
+The original is the AArch64 `libgstcodecparsers-1.0.so.0.2810.0`, built from
+gst-plugins-bad 1.28.10 with the same cross compiler and optimization level as
+gst-plugins-base. Tarball SHA-256
+`d1f977b31a955f2e4056bf76e4140aedb6514dd4ac6cf827677053b6778b37ae`.
+Original library SHA-256
+`cd0350c941e60a03339f6f3e9c654ee359671751da61927f84fa992a77736ba5`.
+
+After a successful one-bit refill from an initialized reader, the pending
+bits are 1–8. The low bit from the older cache is zero after its shift, so the
+candidate reads the bit from the current byte. The QEMU test matched 926,647
+reads, including truncated inputs and emulation-prevention bytes, and compared
+the reader states and decoded values. The candidate's branch-equivalence
+obligations remain open in the relational checker.
+
+```sh
+python3 scripts/patch.py libgstcodecparsers-1.0.so.0.2810.0 codecparsers.candidate.so \
+  0x811c0 0x30 candidates/nal_get_ue_first.s 0x81200 0x2c candidates/nal_get_ue_next.s
+```

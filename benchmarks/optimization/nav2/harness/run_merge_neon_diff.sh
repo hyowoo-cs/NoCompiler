@@ -17,4 +17,10 @@ output.write_text((original[:start] + body + original[end:]).replace("updateWith
 PY
 zig cc -target aarch64-linux-musl -static -O2 "$d/harness/merge_neon_diff.c" \
     "$d/orig/updateWithMax.s" "$out/candidate.s" -o "$out/diff"
-qemu-aarch64-static "$out/diff"
+if [ "${MERGE_PROFILE:-0}" = 1 ]; then
+    python3 "$d/../tflm/scripts/qprof.py" -- "$out/diff" --profile >"$out/profile"
+    cat "$out/profile"
+    grep -Fxq 'exit: 0' "$out/profile"
+else
+    qemu-aarch64-static "$out/diff"
+fi

@@ -76,3 +76,10 @@ theorem nav2_masked_width :
   rw [negMul, ← BitVec.sub_eq_add_neg, widthPreserved _ _ endBound noWrap] at short
   rw [negMul, short] at long
   contradiction
+/-- The scalar merge and the NEON add/max/sub sequence agree on one byte,
+including both uses of 255 as the unknown-cost sentinel. -/
+theorem merge_byte_eq_neon (master layer : BitVec 8) :
+    (if layer == 255#8 then master
+      else if master == 255#8 || master.ult layer then layer else master) =
+      ((if (master + 1#8).ult (layer + 1#8) then layer + 1#8 else master + 1#8) - 1#8) := by
+  bv_decide

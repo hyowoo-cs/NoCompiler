@@ -392,3 +392,23 @@ nocompiler equiv prove ORIGINAL.so:0xedb10:0xedb74 candidates/updateWithMax_neon
   --cert /tmp/updateWithMax-neon-nosearch.rel --lemmas certs/updateWithMax_neon_bounds.lem \
   --strategy path --infer rust
 ```
+
+The [guarded count variant](candidates/updateWithMax_neon_guarded_count.s)
+checks the trip-count bounds before entering the vector loop and counts
+vector steps directly. It passed 16,000 differential cases. It passed the
+earlier trip-count checks with search disabled, then reached an unresolved
+pair of loop cuts. The guarded candidate executed 389,038 guest instructions
+against 623,588 for the original over the first 512 calls (37.61% fewer).
+These counts cover the merge functions. The guarded variant vectorizes only
+when the layer is below the master buffer.
+
+```sh
+MERGE_PROFILE=1 sh harness/run_merge_neon_diff.sh candidates/updateWithMax_neon_guarded_count.s
+```
+
+The same command with `candidates/updateWithMax_neon.s` reproduces the
+two-orientation candidate's 156,901 instructions.
+The one-byte theorem `merge_byte_eq_neon` checks the scalar merge against
+the wrapped add/max/sub operation for all byte pairs, including sentinel
+255. The sampled full replay spends time on the reorder check's memory
+range queries.

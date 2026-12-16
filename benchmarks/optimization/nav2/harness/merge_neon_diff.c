@@ -21,10 +21,11 @@ static uint32_t next(void) {
     return rng >> 8;
 }
 
-int main(void) {
+int main(int argc, char **argv) {
     enum { Capacity = 2 * 130 * 16 + 64 };
+    const unsigned trials = argc == 2 && strcmp(argv[1], "--profile") == 0 ? 512 : 16000;
     unsigned char original[Capacity], patched[Capacity];
-    for (unsigned trial = 0; trial < 16000; ++trial) {
+    for (unsigned trial = 0; trial < trials; ++trial) {
         const unsigned width = trial % 4 ? 1 + next() % 130 : 65;
         const unsigned height = 1 + next() % 16;
         const unsigned size = width * height;
@@ -51,5 +52,5 @@ int main(void) {
         candidate(right, &patched_master, x0, y0, x1, y1);
         assert(memcmp(original, patched, sizeof original) == 0);
     }
-    puts("16000 matching costmap merges");
+    printf("%u matching costmap merges\n", trials);
 }

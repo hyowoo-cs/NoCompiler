@@ -200,3 +200,60 @@ quantization parameters, activation bounds, lengths and buffer alignments.
 The patched SHA-256 is
 `4019a889458866780ee7e03e741cc03506d0fcd91bca73c97af9bb2605c1f393`.
 Proofs pending.
+
+## S4 and row-offset matrix kernels
+
+The S4 matrix kernel unpacks signed nibbles with `sbfx` and packs adjacent
+weights into MAC operands. The row-offset S8 kernel folds rotation into
+`sxtb16`. The S4 vector kernel reschedules the two inner loops. Cortex-M7
+llvm-mca estimates 22.00 → 15.00 cycles for the S4 matrix unpack block,
+19.00 → 18.00 for the row-offset loop, and 26.02 → 24.02 and 26.02 → 24.01
+for the vector loops. Branches are excluded from the estimates.
+
+```sh
+row=arm_nn_mat_mult_kernel_row_offset_s8_s16
+s4=arm_nn_mat_mult_kernel_s4_s16
+vec=arm_nn_vec_mat_mult_t_s4
+python3 scripts/patch_inplace.py OUT/cmsis-nn-m7.elf OUT/mat-kernels.elf \
+  "$row+0x220:88=candidates/mat_mult_row_offset_unpack.s" \
+  "$s4+0x332:100=candidates/mat_mult_kernel_s4_s16_unpack.s" \
+  "$vec+0x178:112=candidates/vec_mat_mult_t_s4_0.s" \
+  "$vec+0x340:112=candidates/vec_mat_mult_t_s4_1.s"
+python3 scripts/diff_inplace.py OUT/cmsis-nn-m7.elf OUT/mat-kernels.elf \
+  test/diff_mat_kernels.c "$row=row" "$s4=s4" "$vec=vec"
+```
+
+All 4,000 comparisons matched per function, including odd channel counts,
+bias and no bias, and varied strides and column tails. Patched SHA-256
+`c4e148d59b15ce363178e1a0b2bf6a47b60d09d48994b06abb6365947587c173`.
+
+## Softmax, average pooling and optimized depthwise convolution
+
+The softmax row-maximum pass reduces four signed bytes per iteration
+using `ssub8`/`sel`. It uses ordinary memory with unaligned word loads
+enabled. Cortex-M7 llvm-mca estimates 11.00 → 5.00 cycles per four bytes
+excluding branches, setup and the horizontal reduction. The average pool
+and depthwise patches reorder independent operations, with estimates of
+21.01 → 19.01 for buffer accumulation and 29.02 → 27.02 for the depthwise
+MAC loop. All 4,000 comparisons matched per function.
+
+```sh
+soft=arm_nn_softmax_common_s8
+python3 scripts/patch_inplace.py OUT/cmsis-nn-m7.elf OUT/softmax.elf \
+  "$soft+0x74:4=candidates/softmax_s8_max_short.s" "$soft+0x88:112=candidates/softmax_s8_max.s"
+python3 scripts/diff_inplace.py OUT/cmsis-nn-m7.elf OUT/softmax.elf test/diff_softmax.c "$soft=soft"
+
+RT_FREESTANDING=1 ./build.sh CMSIS_NN_DIR OUT_RT
+python3 scripts/patch_inplace.py OUT_RT/cmsis-nn-m7.elf OUT_RT/pool-dw.elf \
+  arm_avgpool_s8+0x218:74=candidates/avgpool_schedule.s \
+  arm_depthwise_conv_s8_opt+0x498:128=candidates/depthwise_opt_schedule.s
+python3 scripts/diff_inplace.py OUT_RT/cmsis-nn-m7.elf OUT_RT/pool-dw.elf test/diff_pool_dw.c \
+  arm_avgpool_s8=avg arm_depthwise_conv_s8_opt=dw
+```
+
+Patched SHA-256 values are
+`6ddc91ab12931fbfb26b640f60d4e931b9c2c3a88855f0ee6737738af776e054`
+for softmax and
+`8e802b9dd456372f6e54eadf2bc161a2212f278447144e9e5e69917daea4815a`
+for pooling and depthwise. Proofs for these images and the matrix kernels
+are pending.

@@ -14,6 +14,7 @@ def main():
     loop = parser.add_mutually_exclusive_group()
     loop.add_argument("--pixels", type=int, choices=(8, 16), default=8)
     loop.add_argument("--pack-rgb", action="store_true", help="bind the sixteen-pixel RGB packing loop")
+    loop.add_argument("--pack-bgr", action="store_true", help="bind the sixteen-pixel BGR packing loop")
     args = parser.parse_args()
     tag, lo, hi = {
         8: ("UnpackBgrEight", "0xa4d00", "0xa4d1c"),
@@ -22,7 +23,10 @@ def main():
     entry, pre, tables = "head", "(fun _ => True)", ""
     if args.pack_rgb:
         tag, lo, hi = "PackRgbSixteen", "0xa4bf4", "0xa4c34"
-        entry, pre, tables = "entry", "masks", RGB_TABLES
+        entry, pre, tables = "entry", "masks", PACK_TABLES.replace("@FORMAT@", "Rgb")
+    if args.pack_bgr:
+        tag, lo, hi = "PackBgrSixteen", "0xa4e98", "0xa4ed8"
+        entry, pre, tables = "entry", "masks", PACK_TABLES.replace("@FORMAT@", "Bgr")
     proof_path = Path(__file__).resolve().parents[1] / "lean" / f"{tag}.lean"
     proof = proof_path.read_text()
     proof, end = proof.rsplit(f"end GStreamer.{tag}", 1)
@@ -40,12 +44,12 @@ import NoCompiler.ISA.AArch64.Rel.Lemmas
     args.module.write_text(imports + proof + binding)
 
 
-RGB_TABLES = """
+PACK_TABLES = """
 private def word128 (addr : Nat) : BitVec 128 :=
   (List.range 16).foldl (fun value i =>
     value ||| ((BitVec.ofNat 128 ((imgL.byte (addr + i)).getD 0).toNat) <<< (8 * i))) 0
 
-theorem packRgbOriginalTables :
+theorem pack@FORMAT@OriginalTables :
     ELF.Image.parse bytesL = some imgL ∧
     word128 0x31990 = 0x1c1814100c080400ffffffffffffffff#128 ∧
     word128 0x31b10 = 0xffffffffffffffff1c1814100c080400#128 ∧

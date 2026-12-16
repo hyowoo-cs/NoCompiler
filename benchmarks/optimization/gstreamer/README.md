@@ -328,7 +328,7 @@ mixer and unpack candidates are tested by their own harnesses (above).
 | `unpack_I422_10LE` | 9.01 → 8.01 (8.6 → 7.8) | L2 in place, entire function |
 | `gst_byte_reader_masked_scan_uint32` | 1.68 → 1.41 (1.6 → 1.4) | L2 in place, fast-path region |
 | `pack_RGB` | 6.02 → 4.01 (6.0 → 3.6) | candidate |
-| `pack_BGR` | 6.02 → 5.01 (6.0 → 4.5) | candidate |
+| `pack_BGR` | 6.02 → 5.02 (6.0 → 4.5) | L2 in place for the 16-pixel SIMD loop |
 | `unpack_BGR` | 16 pixels 6.02 → 5.51 (6.0 → 5.5), 8-pixel exit 5.07 → 4.27 (4.5 → 4.0) | L2 in place for both SIMD loops |
 
 These are llvm-mca 23 estimates for Cortex-A78AE. The scan trace is the three-byte
@@ -364,7 +364,7 @@ The combined RGB/BGR candidate matched all 67 video checks, the conversion surve
 and four 1920×1080 AYUV/RGB and AYUV/BGR conversions under QEMU.
 The Cortex-A78AE estimates are 6.02 → 4.01 cycles per 16 pixels for RGB
 pack and 6.02 → 5.01 for BGR pack. BGR unpack estimates are 6.02 → 5.51
-per 16 pixels and 5.07 → 4.27 for the 8-pixel exit trace. The BGR packing candidate still needs an ELF equivalence proof.
+per 16 pixels and 5.07 → 4.27 for the 8-pixel exit trace.
 Jetson hardware decoder and converter throughput was outside these CPU tests.
 
 ### BGR SIMD loops
@@ -419,6 +419,47 @@ The previous 18-region library has SHA-256
 `9b371282e8ab2e532dda9514839aeb485989c3467a37106df2d2d7ddb048fb15`.
 The 17-region library before either SIMD patch has SHA-256
 `1f0974fbcb58e62084752ac394a31eb9b4d7d277327d589b4eea5d8f90ea3d32`.
+
+### BGR 16-pixel packing loop
+
+The [shifted LD4 patch](candidates/pack_BGR_ld4.s) covers the two
+setup instructions and the main loop at `0xa4e98:0xa4ed8`. It preserves
+the table registers and uses two vector moves to put the blue, green,
+and red channels in consecutive registers for ST3. The entire
+`pack_BGR` function executed 112,128 → 100,608 guest instructions
+(−10.27%) in 1,024 direct QEMU calls relative to the 20-region delivery.
+Both runs returned the output hash `ac85ab86`. The combined patched ELF
+passed 67/67 video tests and matched all 22 conversion hashes. The
+Cortex-A78AE llvm-mca 23 estimate is 6.019 → 5.015 cycles per 16 pixels
+over 1,000 steady-state iterations, with a resource bound of 6.0 → 4.5.
+
+The QEMU AYUV → BGR harness matched output hashes with
+`ORC_CODE=backup`. The process counts include harness and library setup.
+
+| Frame size | Frame hash | `pack_BGR` guest instructions | Process guest instructions |
+| --- | --- | --- | --- |
+| 1920×1080 | `4d7e99b6` | 1,941,840 → 914,760 | 199,026,446 → 197,997,647 |
+| 3840×2160 | `377d9947` | 7,512,480 → 3,384,720 | 737,190,485 → 733,066,698 |
+
+[PackBgrSixteen.lean](lean/PackBgrSixteen.lean) relates finished runs of the
+actual two instruction sequences and preserves the table registers across
+loop iterations. Its input precondition is that v0–v5 contain the six masks
+loaded by the immediately preceding `pack_BGR` instructions. The binding
+checks the table bytes in the original ELF. At slice exit, the remaining
+code uses none of the differing SIMD scratch registers.
+
+The delivered 21-region `libgstvideo-1.0.so.0` has SHA-256
+`70ae2a2650019fcc1e9d30e18b00b163e8d1de850baba29002032cf60bced347`.
+The regional proofs and the combined in-place check returned `proved`,
+exit 0. Reproduce the slice from the previous 20-region ELF.
+
+```sh
+python3 scripts/patch.py libgstvideo-20.so libgstvideo-21.so \
+  0xa4e98 0x40 candidates/pack_BGR_ld4.s
+python3 scripts/bind_unpack_bgr_eight.py ORIGINAL.so libgstvideo-21.so \
+  /tmp/PackBgrBound.lean --pack-bgr --base libgstvideo-20.so
+(cd ../../../lean && nc-lean -m 6G -t 215 lake env lean /tmp/PackBgrBound.lean)
+```
 
 ### RGB 16-pixel packing loop
 

@@ -1078,6 +1078,60 @@ def decodeWide (hw1 hw2 : Halfword) : Option Instr :=
     else none
   | _ => none
 
+private theorem bits_eq_extract (word : BitVec 32) (hi lo : Nat) :
+    bits word.toNat hi lo = (word.extractLsb' lo (hi - lo + 1)).toNat := by
+  simp [bits, Nat.shiftLeft_eq, BitVec.extractLsb'_toNat]
+
+private theorem bit_eq_extract (word : BitVec 32) (atBit : Nat) :
+    bit word.toNat atBit = (word.extractLsb' atBit 1 == 1#1) := by
+  rw [Bool.eq_iff_iff]
+  simp only [bit, beq_iff_eq, BitVec.toNat_eq, BitVec.extractLsb'_toNat, Nat.and_one_is_mod]
+  rfl
+
+def blOffset (word : BitVec 32) : BitVec 25 :=
+  let s := word.extractLsb' 26 1 == 1
+  let i1 := (word.extractLsb' 13 1 == 1) == s
+  let i2 := (word.extractLsb' 11 1 == 1) == s
+  let imm10 := (word.extractLsb' 16 10).toNat
+  let imm11 := (word.extractLsb' 0 11).toNat
+  BitVec.ofNat 25 ((s.toNat <<< 24) ||| (i1.toNat <<< 23) ||| (i2.toNat <<< 22) |||
+    (imm10 <<< 12) ||| (imm11 <<< 1))
+
+/-- The BL decoder recovers the displacement from its split immediate fields. -/
+theorem decodeWide_bl (hw1 hw2 : Halfword) (delta : BitVec 25)
+    (major : (hw1 ++ hw2).extractLsb' 27 2 = 2)
+    (wide : (hw1 ++ hw2).extractLsb' 15 1 = 1)
+    (link : (hw1 ++ hw2).extractLsb' 12 3 &&& 5 = 5)
+    (offset : blOffset (hw1 ++ hw2) = delta) :
+    decodeWide hw1 hw2 = some (.bl delta.toInt) := by
+  have tag := congrArg BitVec.toNat link
+  rw [BitVec.toNat_and] at tag
+  change ((hw1 ++ hw2).extractLsb' 12 3).toNat &&& 5 = 5 at tag
+  unfold decodeWide
+  simp only [← BitVec.toNat_append, bits_eq_extract, bit_eq_extract, major, wide]
+  change decodeBranchesMisc (hw1 ++ hw2).toNat = some (.bl delta.toInt)
+  unfold decodeBranchesMisc
+  simp only [bits_eq_extract, bit_eq_extract, tag, show ((5 : Nat) == 0) = false from rfl,
+    show ((5 : Nat) == 1) = false from rfl, beq_self_eq_true, Bool.false_eq_true,
+    ite_false, ite_true]
+  rw [← offset]
+  have signed (raw : Nat) : sextNat raw 25 = (BitVec.ofNat 25 raw).toInt := by
+    rw [BitVec.toInt_eq_toNat_cond, BitVec.toNat_ofNat]
+    change (if raw % 33554432 < 16777216 then Int.ofNat (raw % 33554432)
+        else Int.ofNat (raw % 33554432) - 33554432) = _
+    have test : raw % 33554432 < 16777216 ↔ 2 * (raw % 33554432) < 2^25 := by omega
+    by_cases h : raw % 33554432 < 16777216
+    · rw [ite_eq_left h, ite_eq_left (test.mp h)]
+      rfl
+    · rw [ite_eq_right h, ite_eq_right (fun yes => h (test.mpr yes))]
+      rfl
+  rw [signed]
+  unfold blOffset
+  cases s : ((hw1 ++ hw2).extractLsb' 26 1 == 1) <;>
+    cases j1 : ((hw1 ++ hw2).extractLsb' 13 1 == 1) <;>
+    cases j2 : ((hw1 ++ hw2).extractLsb' 11 1 == 1) <;>
+    simp only [Bool.false_eq_true, ite_false, ite_true] <;> rfl
+
 /-- Decode a fetched raw Thumb-2 instruction (16-bit or 32-bit). -/
 def decodeRaw : RawInstr → Option Instr
   | .narrow hw => decodeNarrow16 hw

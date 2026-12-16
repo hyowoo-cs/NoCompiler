@@ -438,7 +438,7 @@ impl<'a> Object<'a> {
         Ok(())
     }
 
-    /// Check for a terminal AArch64 BL or ordinary RISC-V AUIPC/JALR relocation.
+    /// Check for a supported terminal call relocation.
     pub fn terminal_call(
         &self,
         f: &Function<'_>,
@@ -446,7 +446,7 @@ impl<'a> Object<'a> {
         length: usize,
     ) -> Result<Option<&'a [u8]>, String> {
         let width = match self.isa {
-            Isa::AArch64 => 4,
+            Isa::AArch64 | Isa::Thumb => 4,
             Isa::Rv64 if self.flags & 1 == 0 => 8,
             _ => return Ok(None),
         };
@@ -458,14 +458,17 @@ impl<'a> Object<'a> {
         let [(relocation, field)] = fields.as_slice() else {
             return Ok(None);
         };
-        if !matches!(
-            (self.isa, relocation.kind),
-            (Isa::AArch64, 283) | (Isa::Rv64, 18 | 19)
-        ) || relocation.addend.is_none()
+        let expected = match self.isa {
+            Isa::AArch64 => relocation.kind == 283 && relocation.addend.is_some(),
+            Isa::Rv64 => matches!(relocation.kind, 18 | 19) && relocation.addend.is_some(),
+            Isa::Thumb => relocation.kind == 10 && relocation.addend.is_none(),
+        };
+        let alignment = if self.isa == Isa::Thumb { 2 } else { 4 };
+        if !expected
             || field.end != region.end
             || field.len() != width
-            || region.start % 4 != 0
-            || length % 4 != 0
+            || region.start % alignment != 0
+            || length % alignment != 0
         {
             return Ok(None);
         }
@@ -476,7 +479,7 @@ impl<'a> Object<'a> {
                 u32_at(self.data, site)? & 0xfff == 0x97
                     && u32_at(self.data, site + 4)? & 0xfffff == 0x000080e7
             }
-            Isa::Thumb => false,
+            Isa::Thumb => u32_at(self.data, site)? & 0xd000f800 == 0xd000f000,
         };
         if !valid {
             return Err("terminal call relocation has an unsupported instruction encoding".into());

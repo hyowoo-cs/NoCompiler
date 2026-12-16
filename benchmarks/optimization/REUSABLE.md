@@ -133,6 +133,9 @@ emit the original field bytes as a literal instruction.
 AArch64 can also prove a relocation-free prefix followed by a terminal
 `R_AARCH64_CALL26`. Ordinary RV64 supports a straight-line prefix followed by
 a terminal `R_RISCV_CALL` or `R_RISCV_CALL_PLT` AUIPC/JALR pair through `ra`.
+Thumb-2 supports a terminal `R_ARM_THM_CALL` encoded as BL to a Thumb callee
+after a prefix with checked instruction starts. The prefix's last halfword
+must not be a wide instruction prefix when decoded by itself.
 Use `--object-size` to end the region at the call when the function has a
 continuation. The proof follows the call to an arbitrary encodable
 linker-selected address outside the region and checks the ABI return address. Callee execution and resumption after return are outside the scope of

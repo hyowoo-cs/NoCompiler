@@ -272,7 +272,7 @@ private theorem nextPc_mem {i : Instr} (valid : Safe i) (s : State) (base : Addr
   | nop | immediate | addConst | subConst | dualAccumulate | addShifted | shiftByReg |
     shiftByImm | loadOffset | storeOffset => simp [nextPc, nextTargets, next]
 
-private def checkedStarts (hs : Array Halfword) : Bool :=
+def checkedStarts (hs : Array Halfword) : Bool :=
   let starts := instructionStarts hs
   decide (0 ∈ starts) && starts.all fun offset =>
     match (⟨0, hs⟩ : Code).instr offset with
@@ -288,11 +288,11 @@ private theorem runFromStarts {prof : Profile} {base : Addr32} {hs : Array Halfw
     (even : (-base).getLsbD 0 = false) (checked : checkedStarts hs = true)
     (start : s.pc - base ∈ instructionStarts hs) (it : s.itState = 0)
     (run : Run prof ⟨base, hs⟩ (dom base hs) s t) :
-    Run prof ⟨0, hs⟩ (dom 0 hs) (shiftPc (-base) s) (shiftPc (-base) t) := by
+    Run prof ⟨0, hs⟩ (dom 0 hs) (shiftPc (-base) s) (shiftPc (-base) t) ∧ t.itState = 0 := by
   have zero : base + -base = 0 := by bv_omega
   induction run with
   | done done =>
-    exact .done fun inside => done ((domShift base (-base) hs _).mp (zero.symm ▸ inside))
+    exact ⟨.done (fun inside => done ((domShift base (-base) hs _).mp (zero.symm ▸ inside))), it⟩
   | @step s u t inside one rest tail =>
     have active : InD (dom 0 hs) (shiftPc (-base) s) :=
       zero ▸ (domShift base (-base) hs _).mpr inside
@@ -313,15 +313,15 @@ private theorem runFromStarts {prof : Profile} {base : Addr32} {hs : Array Halfw
       have edge : u.pc - base ∈ nextTargets (s.pc - base) i := facts.1 ▸ nextPc_mem valid s base
       rw [← toOffset] at edge
       have dest := decide_eq_true_eq.mp (List.all_eq_true.mp (Bool.and_eq_true_iff.mp verdict).2 _ edge)
-      refine .step active stepZero ?_
       rcases dest with member | outside
-      · exact tail member facts.2.2.1
+      · obtain ⟨remaining, clear⟩ := tail member facts.2.2.1
+        exact ⟨.step active stepZero remaining, clear⟩
       · have noActive : ¬ InD (dom 0 hs) (shiftPc (-base) u) := by
           intro h
           apply outside
           simpa only [shiftPc, State.setPc, BitVec.sub_eq_add_neg] using h.1
         cases rest with
-        | done => exact .done noActive
+        | done => exact ⟨.step active stepZero (.done noActive), facts.2.2.1⟩
         | step insideU => exact (noActive (zero ▸ (domShift base (-base) hs _).mpr insideU)).elim
 
 private theorem runCanonical {prof : Profile} {base : Addr32} {hs : Array Halfword} {s t : State}
@@ -332,7 +332,15 @@ private theorem runCanonical {prof : Profile} {base : Addr32} {hs : Array Halfwo
   rcases Bool.or_eq_true_iff.mp checked with every | starts
   · exact runEveryOffset prof even every run
   · have start := decide_eq_true_eq.mp (Bool.and_eq_true_iff.mp starts).1
-    exact runFromStarts even starts (by simpa [entry] using start) it run
+    exact (runFromStarts even starts (by simpa [entry] using start) it run).1
+
+/-- A checked prefix keeps the IT state clear from the region entry to its exit. -/
+theorem keepsClearIT {prof : Profile} {base : Addr32} {hs : Array Halfword} {s t : State}
+    (even : (-base).getLsbD 0 = false) (checked : checkedStarts hs = true)
+    (entry : s.pc = base) (it : s.itState = 0)
+    (run : Run prof ⟨base, hs⟩ (dom base hs) s t) : t.itState = 0 := by
+  have start := decide_eq_true_eq.mp (Bool.and_eq_true_iff.mp checked).1
+  exact (runFromStarts even checked (by simpa [entry] using start) it run).2
 
 /-- Transport the existing Thumb-2 relational checker result to an even placement. -/
 theorem placed {wl wr : Array Halfword} {pre : State → Prop} {obs : Obs}

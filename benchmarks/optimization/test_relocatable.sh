@@ -414,3 +414,19 @@ asm_source riscv64-unknown-elf $'addi a0, a0, 1\naddi a1, a1, 2\n.reloc ., R_RIS
 assemble riscv64-unknown-elf "$out/rv64-terminal-call-direct" -march=rv64g -mno-relax
 "$tool" equiv prove "$out/rv64-terminal-call-direct.o:sample" "$out/rv64-terminal-call-right.s" \
     --in-place --patched "$out/rv64-terminal-call-direct-patched.o"
+
+# Thumb BL uses a signed implicit addend in ELF32 REL and writes an odd LR.
+asm_source thumbv7em-none-eabi $'add.w r0, r0, #1\nadd.w r1, r1, #2\nbl thumb_external' \
+    > "$out/thumb-terminal-call.s"
+printf '%s\n' $'add.w r1, r1, #2\nadd.w r0, r0, #1\n.inst.w 0xf7fffffe' \
+    > "$out/thumb-terminal-call-right.s"
+assemble thumbv7em-none-eabi "$out/thumb-terminal-call" -mcpu=cortex-m7
+llvm-ar rcsD "$out/thumb-terminal-call.a" "$out/thumb-terminal-call.o"
+"$tool" equiv prove "$out/thumb-terminal-call.a:sample" "$out/thumb-terminal-call-right.s" \
+    --in-place --patched "$out/thumb-terminal-call-patched.a" | tee "$out/thumb-terminal-call.json"
+rg -q '"terminal_call_relocation":true' "$out/thumb-terminal-call.json"
+"$tool" equiv prove "$out/thumb-terminal-call.a:sample" "$out/thumb-terminal-call-patched.a:sample" --in-place
+sed 's/f7fffffe/f7ffffff/' "$out/thumb-terminal-call-right.s" > "$out/thumb-terminal-call-bad.s"
+reject 'changes the terminal call relocation field' "$tool" equiv prove "$out/thumb-terminal-call.o:sample" \
+    "$out/thumb-terminal-call-bad.s" --in-place --patched "$out/thumb-terminal-call-bad.o"
+test ! -e "$out/thumb-terminal-call-bad.o"

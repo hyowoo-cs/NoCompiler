@@ -32,7 +32,7 @@ All 4,000 QEMU cases matched for each function. The convolution tests
 include original vector and scalar paths, varying channel counts, dilation,
 padding, bias and batch size. The patched SHA-256 is
 `3fbb30f2fcebfec6d5c395afd5a61688216d20a6946291f9ccc457bacc80c74e`.
-Proofs pending.
+The dot-product and rounded-multiply candidates remain under proof.
 
 ## DepthwiseConvPerChannel index block (proved)
 
@@ -50,4 +50,30 @@ python3 ../../cmsis-nn/scripts/patch.py OUT/reference.so OUT/depthwise-spill.so 
 r=0x10e30:0x10e78
 nocompiler equiv prove "OUT/reference.so:$r" "OUT/depthwise-spill.so:$r" \
   --in-place --cert certs/depthwise_keep_spill.rel
+```
+
+## AddElementwise requantization schedule (proved)
+
+The schedule moves the multiply and shift preparation ahead of the
+dependent comparisons. LLVM-MCA estimates 14.00 → 11.01 Cortex-A78
+cycles for this block. L2 proved `[0x10424, 0x10478)` in 9.37 seconds,
+exit 0, with no hand-written Lean. The 4,000 add QEMU comparisons matched.
+The isolated SHA-256 is
+`5e8b7db2aae77a157cc4f3de8dc910a673924a17ba9e7759f4e6d29c31d5bb4f`.
+
+## Combined AArch64 reference library (proved)
+
+The combined library covers the add schedule and the depthwise index block.
+L2 reported `proved`, exit 0, in 24.85 seconds. All three reference kernel
+harnesses matched in QEMU. The patched SHA-256 is
+`7a57757ca7960cb7f7b686c875b913efa571b7530d1431f9d40590cbadadd5e7`.
+
+```sh
+python3 ../../cmsis-nn/scripts/patch.py OUT/reference.so OUT/reference-proved.so \
+  0x10424 84 candidates/add_requant_schedule.s \
+  0x10e30 72 candidates/depthwise_keep_spill.s
+a=0x10424:0x10478
+b=0x10e30:0x10e78
+nocompiler equiv prove OUT/reference.so OUT/reference-proved.so --in-place \
+  --function "$a,$b" --cert "$a=certs/add_requant_schedule.rel,$b=certs/depthwise_keep_spill.rel"
 ```

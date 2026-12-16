@@ -134,29 +134,30 @@ def rightFailed : String := "right exploration failed after this left end"
 
 /-- `checkSeg`, or the first failing pair of path ends (or the failed exploration). -/
 def checkSegR (keep : List Reg) (X : Cert) (cL : Img) (DL : DomT) (cR : Img) (DR : DomT)
-    (stL stR : Bool) (cr : List (Nat × Tm)) (σL σR : Side) (P : Path) (entry : Bool := false) :
-    Option Fail :=
-  match sideRun I (cfgL I dec X cL DL entry) X.fuel stL σL P with
+    (stL stR : Bool) (cr : List (Nat × Tm)) (σL σR : Side) (P : Path) (entry : Bool := false)
+    (st : Option Cut := none) : Option Fail :=
+  match sideRun I (cfgL I dec X cL DL entry st) X.fuel stL σL P with
   | none => some { pcL := σL.pc, what := leftFailed, path := P }
   | some outsL => outsL.findSome? fun oL =>
-    match sideRun I (cfgR I dec X cR DR entry) X.fuel stR σR oL.2 with
+    match sideRun I (cfgR I dec X cR DR entry st) X.fuel stR σR oL.2 with
     | none => some { pcL := oL.1.pc, pcR := σR.pc, what := rightFailed, path := oL.2 }
     | some outsR => outsR.findSome? fun oR =>
       checkPairR I dec keep X cr (I.atCut oL.1) (I.atCut oR.1) oR.2
 
 theorem checkSegR_isNone (keep : List Reg) (X : Cert) (cL : Img) (DL : DomT) (cR : Img)
-    (DR : DomT) (stL stR : Bool) (cr : List (Nat × Tm)) (σL σR : Side) (P : Path) (entry : Bool) :
-    (checkSegR I dec keep X cL DL cR DR stL stR cr σL σR P entry).isNone =
+    (DR : DomT) (stL stR : Bool) (cr : List (Nat × Tm)) (σL σR : Side) (P : Path) (entry : Bool)
+    (st : Option Cut) :
+    (checkSegR I dec keep X cL DL cR DR stL stR cr σL σR P entry st).isNone =
       checkSegWith I dec (defaultChecks I dec keep X) (fun _ _ path => path) X cL DL cR DR stL stR
-        cr σL σR P entry := by
+        cr σL σR P entry st := by
   unfold checkSegR checkSegWith
-  cases sideRun I (cfgL I dec X cL DL entry) X.fuel stL σL P with
+  cases sideRun I (cfgL I dec X cL DL entry st) X.fuel stL σL P with
   | none => rfl
   | some outsL =>
     dsimp only
     simp only [findSome_isNone]
     congr 1; funext oL
-    cases sideRun I (cfgR I dec X cR DR entry) X.fuel stR σR oL.2 with
+    cases sideRun I (cfgR I dec X cR DR entry st) X.fuel stR σR oL.2 with
     | none => rfl
     | some outsR => dsimp only; simp only [findSome_isNone, checkPairR_isNone, checkPair]
 
@@ -171,7 +172,7 @@ def checkWithFromR (keep : List Reg) (cL : Img) (DL : DomT) (cR : Img) (DR : Dom
     (checkSegR I dec keep X cL DL cR DR C.stepL C.stepR C.carry
       (cutSide false C.pcLo C.regsL C.slotsL C.mem C.xregsL)
       (cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory C.xregsR)
-      (factsPath (C.facts ++ []))).map fun f => { f with seg := s!"cut {C.pcL}" }) <|>
+      (factsPath (C.facts ++ [])) false (some C)).map fun f => { f with seg := s!"cut {C.pcL}" }) <|>
   allR X.exits (fun p => !I.inDom DL p && !I.inDom DR p)
     (fun p => { what := s!"exit {p} inside a domain" })
 

@@ -178,12 +178,12 @@ def progress (line : String) : IO Unit := do
     checker's; default `checkPairR`). -/
 def segStat (S : Stats) (name : String) (keep : List Reg) (X : Cert) (cL : Img) (DL : DomT)
     (cR : Img) (DR : DomT) (stL stR : Bool) (cr : List (Nat × Tm)) (σL σR : Side) (P : Path)
-    (entry : Bool) (pairF : Option (List (Nat × Tm) → Side → Side → Path → Option Fail) := none) :
-    IO (SegStat × Option Fail) := do
+    (entry : Bool) (pairF : Option (List (Nat × Tm) → Side → Side → Path → Option Fail) := none)
+    (start : Option Cut := none) : IO (SegStat × Option Fail) := do
   progress s!"REL segstart {name}"
   let c0 ← S.calls.get
   let t0 ← IO.monoNanosNow
-  let outsL := callAt (fun (_ : Unit) => sideRun I (cfgL I dec X cL DL entry) X.fuel stL σL P) () t0
+  let outsL := callAt (fun (_ : Unit) => sideRun I (cfgL I dec X cL DL entry start) X.fuel stL σL P) () t0
   let t1 ← IO.monoNanosNow
   let mut st : SegStat := { seg := name, exploreL_ns := t1 - t0 }
   match outsL with
@@ -194,7 +194,7 @@ def segStat (S : Stats) (name : String) (keep : List Reg) (X : Cert) (cL : Img) 
     st := { st with pathsL := outsL.length }
     for oL in outsL do
       let t2 ← IO.monoNanosNow
-      let outsR := callAt (fun (_ : Unit) => sideRun I (cfgR I dec X cR DR entry) X.fuel stR σR oL.2) () t2
+      let outsR := callAt (fun (_ : Unit) => sideRun I (cfgR I dec X cR DR entry start) X.fuel stR σR oL.2) () t2
       let t3 ← IO.monoNanosNow
       st := { st with exploreR_ns := st.exploreR_ns + (t3 - t2) }
       match outsR with
@@ -233,7 +233,7 @@ def checkStatsFrom (S : Stats) (keep : List Reg) (cL : Img) (DL : DomT) (cR : Im
     let (s, f) ← segStat I dec S s!"cut {hexW C.pcL}" keep X cL DL cR DR C.stepL C.stepR C.carry
       (cutSide false C.pcLo C.regsL C.slotsL C.mem C.xregsL)
       (cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory C.xregsR)
-      (factsPath (C.facts ++ cutFacts C)) false pairF
+      (factsPath (C.facts ++ cutFacts C)) false pairF (some C)
     out := out ++ [s]
     progress s!"REL segdone {s.json}"
     if f.isSome then return (out, f)

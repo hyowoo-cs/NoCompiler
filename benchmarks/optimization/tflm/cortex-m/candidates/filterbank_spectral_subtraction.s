@@ -16,7 +16,9 @@
     cmp r10, #32
     bhs .Lwide
     rsb.w r12, r10, #32
-    b .Lnarrow_loop
+    cmp r11, #0
+    beq .Lnarrow_plain
+    b .Lnarrow_clamp
 
 @ Narrow a shifted 64-bit quantity to its low word.
 .macro shift_pair lo, hi, tmp, wide
@@ -29,7 +31,7 @@
 .endif
 .endm
 
-.macro channel_loop wide
+.macro channel_loop wide, clamp
 .Lchannel\@:
     add.w r0, r4, #4
     tst.w lr, #1
@@ -47,9 +49,13 @@
     mov r0, r1
     it hi
     movhi r0, r2
+.if \clamp == 2
     cmp r11, #0
     it ne
     movne r1, r0
+.elseif \clamp == 1
+    mov r1, r0
+.endif
     subs r0, r2, r0
     str.w r1, [r7], #4
     lsr.w r0, r0, r9
@@ -70,8 +76,10 @@
 
 .Lwide:
     sub.w r10, r10, #32
-    channel_loop 1
-.Lnarrow_loop:
-    channel_loop 0
+    channel_loop 1, 2
+.Lnarrow_plain:
+    channel_loop 0, 0
+.Lnarrow_clamp:
+    channel_loop 0, 1
 .Ldone:
     pop.w {r4-r11, pc}

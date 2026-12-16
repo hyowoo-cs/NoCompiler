@@ -116,7 +116,7 @@ weights and adds a high-word correction when bit 31 of an energy bin is set.
 For lower energy input the Cortex-M7 estimate is 10.00 cycles per bin,
 compared with 48.00 cycles per four bins in the original. The subtraction
 patch specializes the loop for shifts below 32, then uses a separate loop
-for shifts 32–63. For shifts below 32 the estimate is 27.00 cycles per
+for shifts 32–63. For shifts below 32 the estimate is 26.00 cycles per
 channel versus 51.00 per two channels. These llvm-mca estimates omit branches
 and treat predicated instructions in each measured block as executing.
 `FilterbankSqrt` uses one doubleword load and a padding NOP. `Log32`
@@ -142,7 +142,7 @@ python3 "$diff" OUT/filterbank.elf OUT/filterbank-candidate.elf test_filterbank.
 All 4,000 QEMU comparisons matched per function, including signed weights,
 full-range energy, both noise clamping modes and all spectral shifts 0–63.
 The patched SHA-256 is
-`0c68fab0ec76048fdcb3d099e9a998c3503a263f18e8b8d23eb3ba90bf570d8f`.
+`aee7922f641342424a5bade1d7da2d2143a791b8bc5acf2c78c3b3568864a47f`.
 
 For `ApplyPcanAutoGainControlFixed`, build with `build.sh TFLM_DIR OUT pcan`.
 The inlined CLZ removes the call and the corresponding register saves in the

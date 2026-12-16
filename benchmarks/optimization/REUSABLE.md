@@ -43,9 +43,9 @@ that region. Each direct proof corresponds to a single in-place archive update.
 | `arm_avgpool_s8` | `arm_avgpool_s8.o` | `0x256` | 10 | pooling loop head, direct ET_REL proof |
 | `arm_avgpool_s8` | `arm_avgpool_s8.o` | `0x294` | 6 | pooling loop tail, direct ET_REL proof |
 | `arm_depthwise_conv_s8_opt` | `arm_depthwise_conv_s8_opt.o` | `0x4d0` | 128 | depthwise accumulation schedule, direct ET_REL proof |
-| `arm_nn_softmax_common_s8` | `arm_nn_softmax_common_s8.o` | `0xc8` | 50 | row maximum scan |
+| `arm_nn_softmax_common_s8` | `arm_nn_softmax_common_s8.o` | `0xc8` | 50 | row maximum scan, direct ET_REL proof |
 | `arm_nn_mat_mult_kernel_s4_s16` | `arm_nn_mat_mult_kernel_s4_s16.o` | `0x36a` | 52 | S4 weight unpack and accumulation, direct ET_REL proof |
-| `arm_max_pool_s8` | `arm_max_pool_s8.o` | `0xb06` | 10 | max-pool update |
+| `arm_max_pool_s8` | `arm_max_pool_s8.o` | `0xb06` | 10 | max-pool update, direct ET_REL proof |
 
 The [2×2 loop certificate](cmsis-nn/cortex-m/certs/mat_mult_kernel_s8_s16_2x2_etrel.rel)
 and the [row-offset loop certificate](cmsis-nn/cortex-m/certs/mat_mult_row_offset_etrel.rel)
@@ -107,11 +107,11 @@ at `sp + 112` within the 32-bit address space.
 | `kf_work` | `kiss_fft.o` | `0x8be` | 78 | second radix-4 butterfly fragment, direct ET_REL proof |
 | `kf_work` | `kiss_fft.o` | `0x1332` | 94 | packed radix-2 butterfly fragment |
 | `tflite::tflm_signal::SpectrumToEnergy` | `energy.o` | `0x152` | 32 | last-bin energy pair, direct ET_REL proof |
-| `tflite::tflm_signal::Sqrt32` | `square_root_32.o` | `0x88` | 84 | integer square-root loop |
+| `tflite::tflm_signal::Sqrt32` | `square_root_32.o` | `0x88` | 84 | integer square-root loop, direct ET_REL proof |
 | `tflite::tflm_signal::FilterbankSqrt` | `filter_bank_square_root.o` | `0x50` | 6 | paired input loads, direct ET_REL proof |
 | `tflite::tflm_signal::FftAutoScale` | `fft_auto_scale.o` | `0x84` | 16 | auto-scale schedule, direct ET_REL proof |
 | `tflite::tflm_signal::FilterbankSpectralSubtraction` | `filter_bank_spectral_subtraction.o` | `0x80` | 50 | spectral subtraction schedule, direct ET_REL proof |
-| `tflite::tflm_signal::MaxAbs16` | `max_abs.o` | `0xa8` | 14 | last absolute-value sample |
+| `tflite::tflm_signal::MaxAbs16` | `max_abs.o` | `0xa8` | 14 | last absolute-value sample, direct ET_REL proof |
 | `tflite::tflm_signal::ApplyPcanAutoGainControlFixed` | `pcan_argc_fixed.o` | `0x14a` | 36 | PCAN interpolation, direct ET_REL proof |
 | `tflite::tflm_signal::FilterbankAccumulateChannels` | `filter_bank.o` | `0x134` | 90 | channel accumulation, direct ET_REL proof |
 | `tflite::tflm_signal::Log32` | `log.o` | `0x70` | 58 | log interpolation after address materialization, direct ET_REL proof |

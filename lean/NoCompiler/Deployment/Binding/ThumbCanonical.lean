@@ -201,9 +201,30 @@ open NoCompiler.ISA.Armv7EM.Rel
 
 def dom (base : Addr32) (hs : Array Halfword) : Dom32 := [(base, hs.size * 2)]
 
+private inductive OffsetSafe : Instr → Type
+  | ordinary : Safe i → OffsetSafe i
+  | it : OffsetSafe (.it condition mask)
+
+private def offsetSafe : (i : Instr) → Option (OffsetSafe i)
+  | .it .. => some .it
+  | i => (safe i).map .ordinary
+
+private theorem offsetExecShift {i : Instr} (prof : Profile) (d : Addr32) (s : State)
+    (even : d.getLsbD 0 = false) (ok : OffsetSafe i) :
+    exec prof i (shiftPc d s) = (exec prof i s).map (shiftPc d) := by
+  cases ok with
+  | ordinary safeInstr => exact execShift prof d s even safeInstr
+  | @it condition mask =>
+    have swap : s.pc + d + 2#32 = s.pc + 2#32 + d := by bv_omega
+    by_cases active : s.itState.toNat &&& 15 = 0 <;>
+      by_cases invalid : condition = 15#4 ∨ mask = 0#4 <;>
+      simp [exec, shiftPc, itIllegal, State.inITBlock, State.currentCond, spWriteGuard, Instr.width,
+        State.setPc, active, invalid, swap]
+    split <;> rfl
+
 private def checkedEveryOffset (hs : Array Halfword) : Bool :=
   (List.range (hs.size * 2)).all fun off =>
-    ((⟨0, hs⟩ : Code).instr (BitVec.ofNat 32 off)).all fun i => (safe i).isSome
+    ((⟨0, hs⟩ : Code).instr (BitVec.ofNat 32 off)).all fun i => (offsetSafe i).isSome
 
 private theorem instrShift (base d : Addr32) (hs : Array Halfword) (p : Addr32)
     (even : d.getLsbD 0 = false) :
@@ -222,6 +243,14 @@ private theorem allowed {i : Instr} (prof : Profile) (d : Addr32) (s : State)
     InstrOk prof Perm32.top i (shiftPc d s) := by
   cases ok <;> simpa [InstrOk, access, shiftPc, State.setPc, State.inITBlock,
     State.lastInITBlock, State.currentCond, evalAddrMode, evalDualMode, State.reg, *] using prior
+
+private theorem offsetAllowed {i : Instr} (prof : Profile) (d : Addr32) (s : State)
+    (ok : OffsetSafe i) (prior : InstrOk prof Perm32.top i s) :
+    InstrOk prof Perm32.top i (shiftPc d s) := by
+  cases ok with
+  | ordinary safeInstr => exact allowed prof d s safeInstr prior
+  | it => simpa [InstrOk, access, shiftPc, State.setPc, State.inITBlock,
+      State.lastInITBlock, State.currentCond] using prior
 
 private theorem domShift (base d : Addr32) (hs : Array Halfword) (s : State) :
     InD (dom (base+d) hs) (shiftPc d s) ↔ InD (dom base hs) s := by
@@ -251,14 +280,14 @@ private theorem runEveryOffset {base : Addr32} {hs : Array Halfword} {s t : Stat
         rw [BitVec.ofNat_toNat, BitVec.setWidth_eq]
       have verdict := List.all_eq_true.mp ok _ (List.mem_range.mpr qOffset)
       change ((⟨0,hs⟩ : Code).instr (BitVec.ofNat 32 (s.pc-base).toNat)).all
-        (fun i => (safe i).isSome) = true at verdict
+        (fun i => (offsetSafe i).isSome) = true at verdict
       rw [index, ← toOffset, normalized] at verdict
-      change (safe i).isSome = true at verdict
-      cases h : safe i with
+      change (offsetSafe i).isSome = true at verdict
+      cases h : offsetSafe i with
       | none => rw [h] at verdict; contradiction
       | some witness =>
-        refine .exec live normalized (allowed prof (-base) s witness permitted) ?_
-        rw [execShift prof _ s even witness, acted]
+        refine .exec live normalized (offsetAllowed prof (-base) s witness permitted) ?_
+        rw [offsetExecShift prof _ s even witness, acted]
         rfl
 
 def returnInstr : Instr := .bx Reg4.lr

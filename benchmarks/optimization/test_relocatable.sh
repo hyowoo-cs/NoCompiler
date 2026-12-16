@@ -611,3 +611,10 @@ printf '%s\n' $'ldrd r4, r5, [r6, #8]\numull r0, r1, r2, r3' > "$out/thumb-wide-
 assemble thumbv7em-none-eabi "$out/thumb-wide" -mcpu=cortex-m7
 "$tool" equiv prove "$out/thumb-wide.o:sample" "$out/thumb-wide-right.s" \
     --in-place --patched "$out/thumb-wide-patched.o"
+
+# An independent move can cross an IT block without changing conditional execution.
+asm_source thumbv7em-none-eabi $'mov r3, r4\ncmp r0, r1\nit ge\nmovge r0, r1' > "$out/thumb-it-slice.s"
+printf '%s\n' $'cmp r0, r1\nit ge\nmovge r0, r1\nmov r3, r4' > "$out/thumb-it-slice-right.s"
+assemble thumbv7em-none-eabi "$out/thumb-it-slice" -mcpu=cortex-m7
+"$tool" equiv prove "$out/thumb-it-slice.o:sample" "$out/thumb-it-slice-right.s" \
+    --in-place --patched "$out/thumb-it-slice-patched.o"

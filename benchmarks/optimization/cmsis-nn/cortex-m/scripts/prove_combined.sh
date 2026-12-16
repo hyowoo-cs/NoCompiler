@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: prove_combined.sh ORIGINAL.elf PATCHED.elf [--row-offset] [--pool-depthwise] [--elementwise-mul] [--elementwise-add] [additional equiv prove options]
+# Usage: prove_combined.sh ORIGINAL.elf PATCHED.elf [--row-offset] [--pool-depthwise] [--elementwise-mul] [--elementwise-add] [--softmax] [--matrix-s4] [additional equiv prove options]
 set -euo pipefail
 orig=$1
 candidate=$2
@@ -64,6 +64,20 @@ if [[ ${1:-} == --elementwise-add ]]; then
     else
         lemmas[1]+=",$proof"
     fi
+fi
+if [[ ${1:-} == --softmax ]]; then
+    shift
+    softmax=0x80158a0:0x80158d2
+    patches+=("arm_nn_softmax_common_s8+0x90:50=$here/candidates/softmax_s8_scalar_schedule.s")
+    ranges+=",$softmax"
+    extra_bindings+=",$softmax=$cert/softmax_s8_scalar_schedule.rel"
+fi
+if [[ ${1:-} == --matrix-s4 ]]; then
+    shift
+    mats4=0x800ff52:0x800ff86
+    patches+=("arm_nn_mat_mult_kernel_s4_s16+0x332:52=$here/candidates/mat_mult_kernel_s4_s16_schedule.s")
+    ranges+=",$mats4"
+    extra_bindings+=",$mats4=$cert/mat_mult_kernel_s4_s16_schedule.rel"
 fi
 python3 "$here/scripts/patch_inplace.py" "$orig" "$candidate" "${patches[@]}"
 

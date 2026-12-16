@@ -334,6 +334,24 @@ All 4,000 comparisons matched per function, including odd channel counts,
 bias and no bias, and varied strides and column tails. Patched SHA-256
 `c4e148d59b15ce363178e1a0b2bf6a47b60d09d48994b06abb6365947587c173`.
 
+### S4 matrix unpack schedule (proved)
+
+The patch places the independent load between the two sign-extension
+chains and keeps the same packed weights and scratch registers. LLVM-MCA
+estimates 10.00 → 9.00 Cortex-M7 cycles. The L2 proof for
+`[0x800ff52, 0x800ff86)` completed in 4.69 seconds, exit 0, with zero
+hand-written Lean. The QEMU matrix harness matched all 4,000 S4 cases.
+Isolated patched SHA-256
+`cfd66fdf4ec4af1faa35d630d9cb86ac39e80e92a81c7dc4bd4756fbe3e1504f`.
+
+```sh
+python3 scripts/patch_inplace.py OUT/cmsis-nn-m7.elf OUT/s4-schedule.elf \
+  arm_nn_mat_mult_kernel_s4_s16+0x332:52=candidates/mat_mult_kernel_s4_s16_schedule.s
+r=0x800ff52:0x800ff86
+nocompiler equiv prove "OUT/cmsis-nn-m7.elf:$r" "OUT/s4-schedule.elf:$r" \
+  --in-place --cert certs/mat_mult_kernel_s4_s16_schedule.rel
+```
+
 ### Row-offset S8 matrix loop (proved)
 
 The [row-offset loop patch](candidates/mat_mult_row_offset_loop.s) folds the
@@ -402,7 +420,7 @@ for softmax and
 for pooling and depthwise. The two average-pool scheduling fragments and the
 depthwise MAC block were proved together at L2 in 16.01 seconds, exit 0.
 The regions compare matching entry states and use no hand-written Lean.
-The softmax proof is pending.
+The packed softmax candidate remains under proof.
 
 ```sh
 a=0x8000766:0x8000770
@@ -411,6 +429,23 @@ c=0x8008b40:0x8008bc0
 nocompiler equiv prove OUT_RT/cmsis-nn-m7.elf OUT_RT/pool-dw.elf --in-place \
   --function "$a,$b,$c" \
   --cert "$a=certs/avgpool_schedule_head.rel,$b=certs/avgpool_schedule_tail.rel,$c=certs/depthwise_opt_schedule.rel"
+```
+
+### Softmax scalar maximum schedule (proved)
+
+The signed-byte loads execute before the scalar maximum comparisons.
+The Cortex-M7 estimate is 11.00 → 9.00 cycles per four elements, excluding
+the branch and treating the IT-controlled moves as executing. The region
+`[0x80158a0, 0x80158d2)` was proved at L2 in 4.97 seconds, exit 0. All
+4,000 QEMU comparisons matched. The patched SHA-256 is
+`319c8233eb123fef063e67c25b3b30a899ddf61e092ad538bb415264a92ad8cf`.
+
+```sh
+python3 scripts/patch_inplace.py OUT/cmsis-nn-m7.elf OUT/softmax-schedule.elf \
+  arm_nn_softmax_common_s8+0x90:50=candidates/softmax_s8_scalar_schedule.s
+r=0x80158a0:0x80158d2
+nocompiler equiv prove "OUT/cmsis-nn-m7.elf:$r" "OUT/softmax-schedule.elf:$r" \
+  --in-place --cert certs/softmax_s8_scalar_schedule.rel
 ```
 
 ### arm_nn_vec_mat_mult_t_s8 paired loops (proved)

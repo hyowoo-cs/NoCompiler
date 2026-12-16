@@ -34,6 +34,7 @@ library rows).
 | GStreamer video 1.28.10 | multimedia | `unpack_I422_10LE` | AArch64 | 11.1 % ᵃ | 25 | none | 0 | [function, in place](gstreamer/README.md#additional-aarch64-kernels) |
 | GStreamer video 1.28.10 | multimedia | `pack_BGR` ˡ | AArch64 | 3.10 % ᵠ | 6 | none | 0 | [scalar tail, in place](gstreamer/README.md#bgr-scalar-tails) |
 | GStreamer video 1.28.10 | multimedia | `unpack_BGR` ˡ | AArch64 | 3.58 % ᵠ | 7 | none | 0 | [scalar tail, in place](gstreamer/README.md#bgr-scalar-tails) |
+| GStreamer video 1.28.10 | multimedia | `unpack_BGR` ˡ | AArch64 | 0.50 % ᵠ | 6 | none | 458 | [eight-pixel SIMD loop, in place](gstreamer/README.md#bgr-eight-pixel-simd-loop) |
 | GStreamer video 1.28.10 | multimedia | `unpack_GRAY16_LE` ˡ | AArch64 | 3.15 % ᵠ | 5 | none | 0 | [scalar tail, in place](gstreamer/README.md#additional-aarch64-kernels) |
 | GStreamer codecparsers 1.28.10 | multimedia | `nal_reader_get_ue` ˡ | AArch64 | 12.93 % ᵠ | 5 per region | 1–8 pending bits; low word of `x22` is 9 on the loop path | 155 | [two regions, in place](gstreamer/README.md#codecparser-exp-golomb-bit-extraction) |
 | GStreamer base 1.28.10 | multimedia | `gst_byte_reader_masked_scan_uint32` ˡ | AArch64 | 16.1 % ᵃ | 9 | window base equals the original load pointer | 0 | [region, in place](gstreamer/README.md#additional-aarch64-kernels) |

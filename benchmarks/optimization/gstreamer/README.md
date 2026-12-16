@@ -329,7 +329,7 @@ mixer and unpack candidates are tested by their own harnesses (above).
 | `gst_byte_reader_masked_scan_uint32` | 1.68 → 1.41 (1.6 → 1.4) | L2 in place, fast-path region |
 | `pack_RGB` | 6.02 → 4.01 (6.0 → 3.6) | candidate |
 | `pack_BGR` | 6.02 → 5.01 (6.0 → 4.5) | candidate |
-| `unpack_BGR` | 16 pixels 6.02 → 5.51 (6.0 → 5.5), 8-pixel exit 5.07 → 4.27 (4.5 → 4.0) | candidate |
+| `unpack_BGR` | 16 pixels 6.02 → 5.51 (6.0 → 5.5), 8-pixel exit 5.07 → 4.27 (4.5 → 4.0) | L2 in place for the eight-pixel loop |
 
 These are llvm-mca 23 estimates for Cortex-A78AE. The scan trace is the three-byte
 advance where the high byte fails the start-code test. The format traces are
@@ -364,20 +364,43 @@ The combined RGB/BGR candidate matched all 67 video checks, the conversion surve
 and four 1920×1080 AYUV/RGB and AYUV/BGR conversions under QEMU.
 The Cortex-A78AE estimates are 6.02 → 4.01 cycles per 16 pixels for RGB
 pack and 6.02 → 5.01 for BGR pack. BGR unpack estimates are 6.02 → 5.51
-per 16 pixels and 5.07 → 4.27 for the 8-pixel exit trace. Relational proofs for these SIMD
-structure-load/store paths are pending.
+per 16 pixels and 5.07 → 4.27 for the 8-pixel exit trace. The 16-pixel BGR unpack and the RGB/BGR packing candidates still need ELF equivalence proofs.
 Jetson hardware decoder and converter throughput was outside these CPU tests.
 
-At `0xa4d00:0xa4d1c`, the eight-pixel `unpack_BGR` candidate puts the blue
+### BGR eight-pixel SIMD loop
+
+At `0xa4d00:0xa4d1c`, the eight-pixel `unpack_BGR` path puts the blue
 channel in its final register and branches directly to the exit when the
-counter reaches zero. The AArch64 ELF candidate matched the unpack hash
-`41f17d09` and executed 205,696 → 204,672 guest instructions over 2,176
-direct calls. The 200-iteration Cortex-A78AE estimate uses the exit trace.
-[UnpackBgrEight.lean](lean/UnpackBgrEight.lean) checks the actual instruction
-words, including both branch outcomes, for any bounded number of
-permitted iterations. The theorem assumes the same alpha register and
-24 readable input bytes and 32 writable output bytes for each iteration.
-The deployed ELF equivalence proof for this SIMD loop is pending.
+counter reaches zero. Over 2,176 direct QEMU calls, the isolated change
+reduced guest instructions from 205,696 to 204,672. With the scalar tail
+included, the new library reduced them from 198,336 to 197,312 relative
+to the previous delivery. The unpack hash was `41f17d09` in all runs.
+The Cortex-A78AE estimate uses 200 repetitions of the exit trace.
+
+[UnpackBgrEight.lean](lean/UnpackBgrEight.lean) proves equivalence of
+finished machine runs from the loop head, with no additional input
+precondition. The proof extracts readable and writable spans from valid
+machine steps and checks both outcomes of the branch. The binding checks
+the instruction words against the original and patched ELF images.
+To reproduce against the previous 17-region library, run from this
+directory with `ORIGINAL.so` set to the released library:
+
+```sh
+python3 scripts/patch.py PREVIOUS.so PATCHED.so \
+  0xa4d00 0x1c candidates/unpack_BGR_8.s
+python3 scripts/bind_unpack_bgr_eight.py ORIGINAL.so PATCHED.so \
+  /tmp/UnpackBgrEightBound.lean --base PREVIOUS.so
+(cd ../../../lean && nc-lean -m 4G -t 150 lake env lean /tmp/UnpackBgrEightBound.lean)
+```
+
+The combined 18-region `libgstvideo-1.0.so.0` returned `proved`, exit 0,
+including the in-place check across the full region list. Its SHA-256 is
+`9b371282e8ab2e532dda9514839aeb485989c3467a37106df2d2d7ddb048fb15`.
+QEMU passed 67/67 video checks and matched all 22 conversion hashes.
+The previous 17-region library has SHA-256
+`1f0974fbcb58e62084752ac394a31eb9b4d7d277327d589b4eea5d8f90ea3d32`.
+
+The following command assembles the wider RGB/BGR experiment.
 
 ```sh
 python3 scripts/patch.py libgstvideo-1.0.so.0.2810.0 gstvideo-rgb-candidate.so \
@@ -495,13 +518,6 @@ nocompiler equiv prove ORIGINAL.so PATCHED.so --in-place --strategy path --infer
   --cert 0x811c0:0x811f0=certs/nal_get_ue_first.rel,0x81200:0x8122c=certs/nal_get_ue_next.rel \
   --lemmas 0x811c0:0x811f0=lean/nal_get_ue_first.lem,0x81200:0x8122c=lean/nal_get_ue_next.lem
 ```
-
-The combined video build with both BGR scalar tails and the GRAY16_LE
-scalar tail returned `proved`, exit 0, for all 17 regions. Its SHA-256 is
-`1f0974fbcb58e62084752ac394a31eb9b4d7d277327d589b4eea5d8f90ea3d32`.
-It passed 67/67 video checks and matched all 22 conversion survey hashes
-under QEMU. The preceding 15-region build had SHA-256
-`0d5f6e071554d6258b601865dd4f4f036b5d430c46a302967f303286e0a56c07`.
 
 The separate `unpack_RGB_unroll.s` candidate halves steady-state loop
 branches while keeping each original LD3/ST4 pair in order. The extracted

@@ -66,6 +66,7 @@ All four regions are in `libfastcdr.so.2.2.8`.
 | same | `0xa7b2c:0xa7b54` | `unpack_GRAY16_LE` | Part, scalar tail setup and pixel loop through the return instruction entry |
 | same | `0xa4e28:0xa4e54` | `pack_BGR` | Part, scalar remainder and overlap-fallback pixel loop through the return instruction entry |
 | same | `0xa4d48:0xa4d78` | `unpack_BGR` | Part, scalar remainder and overlap-fallback pixel loop through the return instruction entry |
+| same | `0xa4d00:0xa4d1c` | `unpack_BGR` | Part, eight-pixel SIMD loop from LD3 through branch to the remainder dispatch |
 
 The Nav2 NEON merge candidate and the pending candidates listed in the library
 READMEs are outside this proof coverage.

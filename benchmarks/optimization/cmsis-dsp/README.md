@@ -85,3 +85,26 @@ python3 ../cmsis-nn/cortex-m/scripts/diff_inplace.py OUT/dsp.elf OUT/dsp-candida
 ```
 
 The equivalence proofs are pending.
+
+## Q15 vector multiplication and power on Cortex-M7
+
+Build `basic.elf` with `build.sh CMSIS_DSP_DIR CMSIS_CORE_INCLUDE OUT basic`.
+The multiplication loop fuses arithmetic shifts into `ssat`. The power
+loop uses a post-indexed load to increment the input pointer. LLVM-MCA
+estimates 23.00 → 17.00 and 6.00 → 5.00 cycles per four input elements,
+respectively, excluding branches.
+
+```sh
+patch=../cmsis-nn/cortex-m/scripts/patch_inplace.py
+diff=../cmsis-nn/cortex-m/scripts/diff_inplace.py
+python3 "$patch" OUT/basic.elf OUT/basic-candidate.elf \
+  arm_mult_q15+8:94=candidates/mult_q15_fused.s \
+  arm_power_q15+0x10:26=candidates/power_q15_schedule.s
+python3 "$diff" OUT/basic.elf OUT/basic-candidate.elf test/diff_basic.c \
+  arm_mult_q15=mult arm_power_q15=power
+```
+
+All 4,000 QEMU cases matched per function, including zero lengths,
+halfword-aligned buffers, and operands equal to `INT16_MIN`. The patched
+SHA-256 is `7305ea6b3e16b5f7f4e15a645799f61dec47dde2f7e82212d824f84008578536`.
+Proofs pending.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: build.sh CMSIS_DSP_DIR CMSIS_CORE_INCLUDE OUT_DIR [filters|matrix-convolution]
+# Usage: build.sh CMSIS_DSP_DIR CMSIS_CORE_INCLUDE OUT_DIR [filters|matrix-convolution|basic]
 set -euo pipefail
 
 src=$1
@@ -14,6 +14,10 @@ case "$target" in
     matrix-convolution)
         sources=(MatrixFunctions/arm_mat_mult_q15 MatrixFunctions/arm_mat_trans_q15 FilteringFunctions/arm_conv_q15)
         image=dsp.elf
+        ;;
+    basic)
+        sources=(BasicMathFunctions/arm_mult_q15 StatisticsFunctions/arm_power_q15)
+        image=basic.elf
         ;;
     *) echo "unknown target: $target" >&2; exit 2 ;;
 esac
@@ -33,7 +37,7 @@ for source in "${sources[@]}"; do
     objects+=("$obj")
 done
 rt_flags=()
-[[ "$target" != matrix-convolution ]] || rt_flags=(-ffreestanding)
+[[ "$target" == filters ]] || rt_flags=(-ffreestanding)
 "$CC" "${flags[@]}" "${rt_flags[@]}" -c "$runtime/rt.c" -o "$out/obj/rt.o"
 ld.lld --build-id=none -T "$runtime/m7.ld" "${objects[@]}" "$out/obj/rt.o" -o "$out/$image"
 sha256sum "$out/$image"

@@ -1,0 +1,32 @@
+outs
+zone 20
+frame 20
+
+cut L 0x8000018 R 0x8000010
+  vars a b dst n count
+  fact sp <=u 0xffffffff
+  fact 20 <=u sp
+  L sp = sp - 20
+  R sp = sp - 20
+  slot L 0xffffffff & (sp - 4) 4 = r14
+  slot R 0xffffffff & (sp - 4) 4 = r14
+  slot L 0xffffffff & (sp - 8) 4 = r7
+  slot R 0xffffffff & (sp - 8) 4 = r7
+  slot L 0xffffffff & (sp - 12) 4 = r6
+  slot R 0xffffffff & (sp - 12) 4 = r6
+  slot L 0xffffffff & (sp - 16) 4 = r5
+  slot R 0xffffffff & (sp - 16) 4 = r5
+  slot L 0xffffffff & (sp - 20) 4 = r4
+  slot R 0xffffffff & (sp - 20) 4 = r4
+  L r0 = a
+  R r0 = a
+  L r1 = b
+  R r1 = b
+  L r2 = 0xffffffff & (dst - 8)
+  R r2 = dst
+  L r3 = n
+  R r3 = n
+  L r12 = count
+  R r12 = count
+  L free r4 r5 r6 r7 r14
+  R free r4 r5 r6 r7 r14

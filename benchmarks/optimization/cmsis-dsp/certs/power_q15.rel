@@ -1,0 +1,28 @@
+outs
+zone 8
+frame 8
+
+cut L 0x80000c8 R 0x80000c8
+  vars src n result count lo hi
+  fact sp <=u 0xffffffff
+  fact 8 <=u sp
+  L sp = sp - 8
+  R sp = sp - 8
+  slot L 0xffffffff & (sp - 4) 4 = r14
+  slot R 0xffffffff & (sp - 4) 4 = r14
+  slot L 0xffffffff & (sp - 8) 4 = r4
+  slot R 0xffffffff & (sp - 8) 4 = r4
+  L r0 = src
+  R r0 = src
+  L r1 = n
+  R r1 = n
+  L r2 = result
+  R r2 = result
+  L r3 = hi
+  R r3 = hi
+  L r12 = lo
+  R r12 = lo
+  L r14 = count
+  R r14 = count
+  L free r4
+  R free r4

@@ -612,17 +612,34 @@ fn canonical_certificate_proof(
         return Err("relocatable certificates require the unframed path checker".into());
     }
     let parsed = certificate.cert;
-    let has_rv64_return = |code: &[u8]| code.chunks_exact(4).any(|word| word == [0x67, 0x80, 0, 0]);
-    let returning = isa == Isa::Rv64 && has_rv64_return(code_l) && has_rv64_return(code_r);
-    let (shape_check, ret_premises, placement) = if returning {
+    let return_style = match isa {
+        Isa::Rv64 => Some((
+            [0x67, 0x80, 0, 0],
+            "s.reg NoCompiler.Reg.ra",
+            "placedReturns (placeBase p) align wordsL wordsR (by native_decide) (by native_decide) canonical",
+        )),
+        Isa::AArch64 => Some((
+            [0xc0, 0x03, 0x5f, 0xd6],
+            "NoCompiler.ISA.AArch64.reg s NoCompiler.ISA.AArch64.Reg.x30",
+            "placedReturns (placeBase p) wordsL wordsR (by native_decide) (by native_decide) canonical",
+        )),
+        Isa::Thumb => None,
+    };
+    let (shape_check, ret_premises, placement) = if let Some((_, link, goal)) =
+        return_style.filter(|(word, _, _)| {
+            let has_return = |code: &[u8]| code.chunks_exact(4).any(|insn| insn == word);
+            has_return(code_l) && has_return(code_r)
+        }) {
         (
             "checkedReturns",
-            "¬ (dom (placeBase p) canonicalL.words).mem (s.reg NoCompiler.Reg.ra) →\n      \
-             ¬ (dom (placeBase p) canonicalR.words).mem (s.reg NoCompiler.Reg.ra) →\n      ",
-            "placedReturns (placeBase p) align wordsL wordsR (by native_decide) (by native_decide) canonical",
+            format!(
+                "¬ (dom (placeBase p) canonicalL.words).mem ({link}) →\n      \
+                     ¬ (dom (placeBase p) canonicalR.words).mem ({link}) →\n      "
+            ),
+            goal,
         )
     } else {
-        ("checkedWords", "", placement)
+        ("checkedWords", String::new(), placement)
     };
     let left = words(code_l, word_size);
     let right = words(code_r, word_size);

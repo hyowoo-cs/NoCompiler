@@ -175,8 +175,8 @@ reject 'native_decide' "$tool" equiv prove "$out/thumb-cert-left.o:sample" "$out
 test ! -e "$out/thumb-cert-bad.o"
 
 # A complete RV64 leaf with an absolute caller return address.
-asm_source riscv64-unknown-elf $'addi a0, a0, 1\naddi a1, a1, 2\nret' > "$out/rv64-leaf-left.s"
-asm_source riscv64-unknown-elf $'addi a1, a1, 2\naddi a0, a0, 1\nret' > "$out/rv64-leaf-right.s"
+asm_source riscv64-unknown-elf $'addi a0, a0, 1\naddi a1, a1, 2\n.word 0x00060463\naddi a3, a3, 3\nret' > "$out/rv64-leaf-left.s"
+asm_source riscv64-unknown-elf $'addi a1, a1, 2\naddi a0, a0, 1\n.word 0x00060463\naddi a3, a3, 3\nret' > "$out/rv64-leaf-right.s"
 assemble riscv64-unknown-elf "$out/rv64-leaf-left" -march=rv64g -mno-relax
 assemble riscv64-unknown-elf "$out/rv64-leaf-right" -march=rv64g -mno-relax
 llvm-ar rcsD "$out/rv64-leaf.a" "$out/rv64-leaf-left.o"
@@ -196,3 +196,16 @@ printf 'outs a0\nexit 0x14\n' > "$out/rv64-escape.rel"
 reject 'wordsL|native_decide' "$tool" equiv prove "$out/rv64-escape-left.o:sample" "$out/rv64-escape-right.s:sample" \
     --in-place --cert "$out/rv64-escape.rel" --patched "$out/rv64-escape-patched.o"
 test ! -e "$out/rv64-escape-patched.o"
+
+asm_source aarch64-none-elf $'add x0, x0, #1\nadd x1, x1, #2\ncbz x2, 1f\nadd x3, x3, #3\n1: ret' > "$out/a64-leaf-left.s"
+asm_source aarch64-none-elf $'add x1, x1, #2\nadd x0, x0, #1\ncbz x2, 1f\nadd x3, x3, #3\n1: ret' > "$out/a64-leaf-right.s"
+assemble aarch64-none-elf "$out/a64-leaf-left"
+assemble aarch64-none-elf "$out/a64-leaf-right"
+llvm-ar rcsD "$out/a64-leaf.a" "$out/a64-leaf-left.o"
+"$tool" equiv prove "$out/a64-leaf-left.o:sample" "$out/a64-leaf-right.o:sample" \
+    --in-place --patched "$out/a64-leaf-patched.o" | tee "$out/a64-leaf.json"
+rg -q '"covers_whole_function":true' "$out/a64-leaf.json"
+"$tool" equiv prove "$out/a64-leaf.a:sample" "$out/a64-leaf-right.o:sample" \
+    --in-place --patched "$out/a64-leaf-patched.a"
+llvm-ar p "$out/a64-leaf-patched.a" a64-leaf-left.o > "$out/a64-leaf-member.o"
+cmp "$out/a64-leaf-member.o" "$out/a64-leaf-patched.o"

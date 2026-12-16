@@ -110,8 +110,9 @@ ISA checker’s regular exit and memory observations.
 The canonical route covers RV64 integer arithmetic, loads, stores and local
 branches, AArch64 immediate arithmetic, logical-register and move-wide operations
 and local branches, and Thumb-2 immediate moves, NOPs and local branches.
-Ordinary RV64 leaf functions also support the standard `ret`. The checker
-requires direct edges to stay within the function, preserves the link register,
+Ordinary RV64 and supported AArch64 leaf functions also support the standard
+`ret`. The checker requires direct edges to stay within the function, verifies
+that the body preserves the link register,
 and assumes the caller return address is outside the placed and canonical
 regions. PC-dependent values, other absolute transfers, and system calls remain
 outside this route. The checker rejects relocation writes inside the region and

@@ -97,7 +97,7 @@ edge), so the gain is negligible. `test/diff_dw3x3.c` (qemu-arm, 3000 random sha
 and height 1, with and without bias): equal; two broken variants of the loop differ (shapes of
 width 3 and more never reach it). Worth doing: a re-allocation of the three-tap loop's registers.
 
-## arm_s8_to_s16_unordered_with_offset
+## arm_s8_to_s16_unordered_with_offset (proved)
 
 This conversion prepares the im2col buffer for `arm_convolve_s8` and `arm_convolve_1x1_s8_fast`.
 The [candidate](candidates/s8_to_s16_unordered_with_offset.s) folds the rotation into `sxtab16`
@@ -108,7 +108,19 @@ branch excluded. `test/diff_q7.c` compared 4,000 lengths, offsets and input alig
 `qemu-arm`. The [driver](scripts/diff_inplace.py) uses the linked bytes from both images. Every
 output and guard matched. The [certificate](certs/s8_to_s16_unordered_with_offset.rel) uses a private
 16-byte stack frame and cuts at the packed loop and scalar tail. Rust accepted the
-certificate. Lean verification is pending.
+certificate. Lean returned `proved` (L2, exit 0, 383 s) on `bench/hotpaths`.
+`RelCheck.deployed_equiv` binds the equivalence to both images, and `RelCheck.in_place`
+covers the bytes outside [0x801a800, 0x801a878). The assumptions are the private 16-byte
+frame and link-time loading of the two images. The proof uses the standard axioms
+and native-decide axioms for the checker and ELF binding. Hand-written Lean: 0 lines.
+
+```sh
+f=arm_s8_to_s16_unordered_with_offset
+python3 scripts/patch_inplace.py ORIG.elf S8.elf "$f=candidates/s8_to_s16_unordered_with_offset.s"
+nocompiler equiv prove "ORIG.elf:$f" "S8.elf:$f" --in-place --cert certs/s8_to_s16_unordered_with_offset.rel
+```
+
+Patched SHA-256 `332fea67b9f291461c8b99dae15d8c2f85aaf65f9a2f8e9773703bdc38e54db3`.
 
 ## arm_nn_vec_mat_mult_t_s8
 

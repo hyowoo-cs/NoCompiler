@@ -27,6 +27,7 @@ library rows).
 | TFLM | ML inference | `ApplyWindow` first sample | Cortex-M7 (Thumb-2 DSP) | 11.1 % ᵐ | 6 | entry states agree | 0 | [region, in place](tflm/cortex-m/README.md#combined-cortex-m7-signal-firmware-proved) |
 | TFLM / KissFFT fixed16 | ML inference | `kf_bfly2` fragment | Cortex-M7 (Thumb-2 DSP) | 5.3 % ᵐ | 23 | disjoint complex outputs and twiddle storage, bounded addresses | 0 | [region, in place](tflm/cortex-m/README.md#packed-radix-2-region-proved) |
 | TFLM | ML inference | `SpectrumToEnergy` last-bin fragment | Cortex-M7 (Thumb-2 DSP) | 11.8 % ᵐ | 7 | bounded addresses and disjoint input word / preceding stores | 82 | [region, in place](tflm/cortex-m/README.md#spectrumtoenergy-last-bin-region-proved) |
+| CMSIS-NN v8.0.0 | ML inference | `arm_nn_mat_mult_kernel_row_offset_s8_s16` loop | Cortex-M7 (Thumb-2 DSP) | 10.5 % ᵐ | 12 | entry states agree | 0 | [region, in place](cmsis-nn/cortex-m/README.md#row-offset-s8-matrix-loop-proved) |
 | AprilTag 3.4.5 | computer vision | `do_minmax_task` | AArch64 NEON | 53.8 % | 86 | none | 0 | [function, in place](apriltag/README.md) |
 | OctoMap 2.0.1 | robotics | `ColorOcTreeNode::getAverageChildColor` | AArch64 | 52.5 % | 59 | none | 48 (1 lemma) | [function, in place](octomap/README.md) |
 | Nav2 costmap_2d (Jazzy) | robotics | `CostmapLayer::updateWithMax` ˡ | AArch64 | 16.9 % | 8 | the rows do not overlap | 0 | [function, in place](nav2/README.md) |

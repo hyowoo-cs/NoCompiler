@@ -266,6 +266,27 @@ All 4,000 comparisons matched per function, including odd channel counts,
 bias and no bias, and varied strides and column tails. Patched SHA-256
 `c4e148d59b15ce363178e1a0b2bf6a47b60d09d48994b06abb6365947587c173`.
 
+### Row-offset S8 matrix loop (proved)
+
+The [row-offset loop patch](candidates/mat_mult_row_offset_loop.s) folds the
+rotations into `sxtb16` and restores the rotated scratch value on the exit
+path. The Cortex-M7 estimate drops from 19.00 to 17.00 cycles per iteration
+before the branch. The instruction edit distance is 12 across the patch
+region. All 4,000 QEMU comparisons matched. The region
+`[0x800ecf8, 0x800ed50)` was proved at L2 with exit 0 in 5.38 seconds.
+It compares matching entry states and uses no hand-written Lean lines.
+The patched SHA-256 is
+`8c6e7e539bd12f77aafface34cb70c03529bd1e6c9454e2359b526a6714d7f10`.
+
+```sh
+f=arm_nn_mat_mult_kernel_row_offset_s8_s16
+r=0x800ecf8:0x800ed50
+python3 scripts/patch_inplace.py OUT/cmsis-nn-m7.elf OUT/row-offset.elf \
+  "$f+0x220:88=candidates/mat_mult_row_offset_loop.s"
+nocompiler equiv prove "OUT/cmsis-nn-m7.elf:$r" "OUT/row-offset.elf:$r" \
+  --in-place --cert certs/mat_mult_row_offset_loop.rel
+```
+
 ### S4 vector inner loops (proved)
 
 Patch only the two S4 vector regions in the command above to produce

@@ -43,7 +43,8 @@ theorem spec_ok_atP (hI : Sym M I) {dec : Path → Tm → Option Bool} (hdec : D
   -- what one visit gives
   have visit : ∀ {N' k : Nat} {u : M.S}, S.Inv M I w0 N' k u → ∃ ρ : Env,
       (∀ t, decN dec (factsPath S.C.facts) t = some true → t.B (startEnv (M := M) ρ u u) = true) ∧
-      (∀ t, decN dec (factsPath S.C.facts) t = some false → t.B (startEnv (M := M) ρ u u) = false) ∧
+      (∀ a b, visitSingleDistinct dec (factsPath S.C.facts) a b = true →
+        (eqT a b).B (startEnv (M := M) ρ u u) = false) ∧
       (∀ a ∈ S.cells, (S.sT dec a).W (startEnv (M := M) ρ u u) = a.eval (M.reg u) (M.mem u) fun _ => 0) ∧
       (S.sT dec S.N).W (startEnv (M := M) ρ u u) = S.N.eval (M.reg u) (M.mem u) ρ.w ∧
       outT.W (startEnv (M := M) ρ u u) = outT.W (env0 w0) ∧
@@ -55,7 +56,7 @@ theorem spec_ok_atP (hI : Sym M I) {dec : Path → Tm → Option Bool} (hdec : D
     have he : ∀ e : AExp, ∀ b, e.regsOk b = true → (S.sT dec e).W (startEnv (M := M) ρ u u) =
         e.eval (M.reg u) (M.mem u) ρ.w := fun e b he => by
       rw [sT_W hdec hP0, regs_of_rep hrep _ e he]; rfl
-    exact ⟨ρ, fun t h => decN_sound hdec _ _ t true h hP0, fun t h => decN_sound hdec _ _ t false h hP0,
+    exact ⟨ρ, fun t h => decN_sound hdec _ _ t true h hP0, fun _ _ h => visitSingleDistinct_sound hdec hP0 h,
       fun a ha => (he a _ (hcells a ha)).trans (cell_cv a (hcells a ha)), he _ _ hNk,
       pure_W (fun i hi => hw i hi) hpo,
       pure_W (fun i hi => hw i hi) hpl, hw I.sp hI.sp_lt, hN'⟩
@@ -75,7 +76,7 @@ theorem spec_ok_atP (hI : Sym M I) {dec : Path → Tm → Option Bool} (hdec : D
     have := hpairs _ hp
     simp only [List.getElem?_map, List.getElem?_eq_getElem hi, List.getElem?_eq_getElem hj,
       Option.map_some, Option.bind_some, Option.getD_some, beq_iff_eq] at this
-    have hb := dF _ this
+    have hb := dF _ _ this
     rw [eqT_B, hcv _ (List.getElem_mem hi), hcv _ (List.getElem_mem hj), e] at hb
     simp at hb
   · intro k u _; simp [Spec.toSideAtP, Spec.toSideAt, Spec.addrs]
@@ -211,7 +212,8 @@ theorem spec_inside_at (hI : Sym M I) {dec : Path → Tm → Option Bool} (hdec 
   -- what one visit gives
   have visit : ∀ {N' k : Nat} {u : M.S}, S.Inv M I w0 N' k u → ∃ ρ : Env,
       (∀ t, decN dec (factsPath S.C.facts) t = some true → t.B (startEnv (M := M) ρ u u) = true) ∧
-      (∀ t, decN dec (factsPath S.C.facts) t = some false → t.B (startEnv (M := M) ρ u u) = false) ∧
+      (∀ a b, visitSingleDistinct dec (factsPath S.C.facts) a b = true →
+        (eqT a b).B (startEnv (M := M) ρ u u) = false) ∧
       (∀ a ∈ S.cells, (S.sT dec a).W (startEnv (M := M) ρ u u) = a.eval (M.reg u) (M.mem u) fun _ => 0) ∧
       (S.sT dec S.N).W (startEnv (M := M) ρ u u) = S.N.eval (M.reg u) (M.mem u) ρ.w ∧
       outT.W (startEnv (M := M) ρ u u) = outT.W (env0 w0) ∧
@@ -223,7 +225,7 @@ theorem spec_inside_at (hI : Sym M I) {dec : Path → Tm → Option Bool} (hdec 
     have he : ∀ e : AExp, ∀ b, e.regsOk b = true → (S.sT dec e).W (startEnv (M := M) ρ u u) =
         e.eval (M.reg u) (M.mem u) ρ.w := fun e b he => by
       rw [sT_W hdec hP0, regs_of_rep hrep _ e he]; rfl
-    exact ⟨ρ, fun t h => decN_sound hdec _ _ t true h hP0, fun t h => decN_sound hdec _ _ t false h hP0,
+    exact ⟨ρ, fun t h => decN_sound hdec _ _ t true h hP0, fun _ _ h => visitSingleDistinct_sound hdec hP0 h,
       fun a ha => (he a _ (hcells a ha)).trans (cell_cv a (hcells a ha)), he _ _ hNk,
       pure_W (fun i hi => hw i hi) hpo,
       pure_W (fun i hi => hw i hi) hpl, hw I.sp hI.sp_lt, hN'⟩

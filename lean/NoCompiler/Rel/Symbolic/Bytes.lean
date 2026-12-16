@@ -173,38 +173,36 @@ def addrs (xs : List Tm) : List Tm := xs.filterMap fun | .ld _ _ a => some a | _
 
 /-- The path with its load addresses rewritten to those of `xs` where `dec` proves them equal. -/
 def canonPath (dec : Path → Tm → Option Bool) (P : Path) (xs : List Tm) : Path :=
-  P.map fun q => (Reorder.canon dec P (addrs xs) q.1, q.2)
+  let possible := P.filter fun q =>
+    closed ((byteLds q.1).foldl (fun t x => subst x (.lit 0) t) q.1)
+  possible.map fun q => (Reorder.canon dec P (addrs xs) q.1, q.2)
 
 theorem canonPath_holds {dec : Path → Tm → Option Bool} (hd : DecSound dec) {P : Path}
     {ρ : Env} (hP : P.Holds ρ) (xs : List Tm) : (canonPath dec P xs).Holds ρ := by
   intro q hq
   obtain ⟨q0, hq0, rfl⟩ := List.mem_map.1 hq
   show (Reorder.canon dec P (addrs xs) q0.1).B ρ = q0.2
-  unfold Tm.B; rw [Reorder.canon_eval hd hP]; exact hP q0 hq0
+  unfold Tm.B; rw [Reorder.canon_eval hd hP]; exact hP q0 (List.mem_filter.1 hq0).1
 
 end Bytes
 
-/-- `dec`, else for a condition over at most two one-byte loads the enumeration of their values
-    (`Bytes.refutes`) with the condition assumed false (then it holds) or true. -/
-def decBytes (dec : Path → Tm → Option Bool) (P : Path) (c : Tm) : Option Bool :=
-  match dec P c with
-  | some b => some b
-  | none =>
-    let xs := (Bytes.byteLds c).eraseDups
-    if xs.length ≤ 2 then
-      let P' := Bytes.canonPath dec P xs
-      if Bytes.refutes xs ((c, false) :: P') then some true
-      else if Bytes.refutes xs ((c, true) :: P') then some false
-      else none
+/-- Decide a condition by trying both values and refuting closed byte assignments. -/
+def decideByteValues (canonDec : Path → Tm → Option Bool) (P : Path) (c : Tm) : Option Bool :=
+  let xs := (Bytes.byteLds c).eraseDups
+  if xs.length ≤ 2 then
+    let P' := Bytes.canonPath canonDec P xs
+    if Bytes.refutes xs ((c, false) :: P') then some true
+    else if Bytes.refutes xs ((c, true) :: P') then some false
     else none
+  else none
 
-theorem decBytes_sound {dec : Path → Tm → Option Bool} (hd : DecSound dec) :
-    DecSound (decBytes dec) := by
+theorem decideByteValues_sound {canonDec : Path → Tm → Option Bool} (hd : DecSound canonDec) :
+    DecSound (decideByteValues canonDec) := by
   intro ρ P c b h hP
   have hx : ∀ x ∈ (Bytes.byteLds c).eraseDups, ∃ m a, x = .ld .lbu m a :=
     fun x hx => Bytes.mem_byteLds (List.mem_eraseDups.1 hx)
   have hlits : ∀ v : Bool, Bytes.refutes (Bytes.byteLds c).eraseDups
-      ((c, v) :: Bytes.canonPath dec P (Bytes.byteLds c).eraseDups) = true →
+      ((c, v) :: Bytes.canonPath canonDec P (Bytes.byteLds c).eraseDups) = true →
       c.B ρ = !v := by
     intro v hr
     cases hc : c.B ρ <;> cases v <;> try rfl
@@ -215,16 +213,29 @@ theorem decBytes_sound {dec : Path → Tm → Option Bool} (hd : DecSound dec) :
       rcases List.mem_cons.1 hq with rfl | hq
       · exact hc
       · exact Bytes.canonPath_holds hd hP _ q hq
-  unfold decBytes at h
+  unfold decideByteValues at h
+  simp only at h
   split at h
-  · rename_i heq; cases h; exact hd ρ P c _ heq hP
-  · simp only at h
-    split at h
+  · split at h
+    · cases h; exact hlits false (by assumption)
     · split at h
-      · cases h; exact hlits false (by assumption)
-      · split at h
-        · cases h; exact hlits true (by assumption)
-        · cases h
-    · cases h
+      · cases h; exact hlits true (by assumption)
+      · cases h
+  · cases h
+
+/-- Try linear address equalities before asking the full arithmetic decision for aliases. -/
+def decBytes (dec : Path → Tm → Option Bool) (P : Path) (c : Tm) : Option Bool :=
+  (dec P c).orElse fun _ =>
+    (decideByteValues decLin P c).orElse fun _ => decideByteValues dec P c
+
+theorem decBytes_sound {dec : Path → Tm → Option Bool} (hd : DecSound dec) :
+    DecSound (decBytes dec) := by
+  intro ρ P c b h hP
+  unfold decBytes Option.orElse at h
+  split at h
+  · rename_i he; cases h; exact hd ρ P c _ he hP
+  · split at h
+    · rename_i he; cases h; exact decideByteValues_sound decLin_sound ρ P c _ he hP
+    · exact decideByteValues_sound hd ρ P c b h hP
 
 end NoCompiler.Rel

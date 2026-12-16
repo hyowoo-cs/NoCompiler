@@ -108,3 +108,33 @@ All 4,000 QEMU cases matched per function, including zero lengths,
 halfword-aligned buffers, and operands equal to `INT16_MIN`. The patched
 SHA-256 is `7305ea6b3e16b5f7f4e15a645799f61dec47dde2f7e82212d824f84008578536`.
 Proofs pending.
+
+## Additional fixed-point filters
+
+Build with `build.sh CMSIS_DSP_DIR CMSIS_CORE_INCLUDE OUT more-filters`.
+The patched loop schedules move independent loads and products earlier.
+Cortex-M7 llvm-mca estimates the following cycles per iteration, excluding
+the closing branch.
+
+| Function | Original → candidate |
+| --- | --- |
+| `arm_correlate_q15` | 25.02 → 23.02 |
+| `arm_fir_decimate_q15` | 13.02 → 11.01 |
+| `arm_biquad_cascade_df1_q31` | 41.02 → 40.01 |
+
+```sh
+patch=../cmsis-nn/cortex-m/scripts/patch_inplace.py
+diff=../cmsis-nn/cortex-m/scripts/diff_inplace.py
+python3 "$patch" OUT/more-filters.elf OUT/more-filters-candidate.elf \
+  arm_correlate_q15+0x210:104=candidates/correlate_q15_schedule.s \
+  arm_fir_decimate_q15+0x148:58=candidates/fir_decimate_q15_schedule.s \
+  arm_biquad_cascade_df1_q31+0x98:196=candidates/biquad_cascade_df1_q31_schedule.s
+python3 "$diff" OUT/more-filters.elf OUT/more-filters-candidate.elf test/diff_more_filters.c \
+  arm_correlate_q15=corr arm_fir_decimate_q15=dec arm_biquad_cascade_df1_q31=bq
+```
+
+The QEMU run matched all 4,000 cases per function, including filter state.
+The patched SHA-256 is
+`4750d738a3099966aea4c964e08148b3b7ce0db42b921a93a8bd9eebc964a09d`.
+Proofs pending. The initial scheduling search measured no cycle improvement
+in the selected `arm_fir_interpolate_q15` or `arm_fir_q31` loops.

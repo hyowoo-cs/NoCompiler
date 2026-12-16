@@ -105,9 +105,11 @@ def remCert (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word
     | _, _ => none
   let A : Cut := { pcL := hl, pcR := hv, kL := kL, kR := 1, k0L := 1, mem := 1 }
   -- the remainder loop entered also before the vector loop (all the elements, one per
-  -- iteration): run as many times per segment as the left one, so each segment is `u` elements
-  let B : Cut := if twoEntry then { pcL := hl, pcR := hr, kL := kL, kR := kL, k0L := 1, k0R := 1, mem := 1 }
-    else { pcL := hl, pcR := hr, kL := kL, kR := 1, k0L := 1, mem := 1 }
+  -- iteration)
+  -- (a segment from the remainder's cut is one element on each side, `kSL`/`kSR`)
+  let B : Cut := if twoEntry then
+      { pcL := hl, pcR := hr, kL := kL, kR := 1, kSL := 1, kSR := 1, k0L := 1, k0R := 1, mem := 1 }
+    else { pcL := hl, pcR := hr, kL := kL, kR := 1, kSL := 1, kSR := 1, k0L := 1, mem := 1 }
   let X0 := { base with cuts := [A, B] }
   -- (with a second entry the bare cuts leave the counters unrelated, so some ends pair only
   -- under the facts `propose` finds: the check decides)
@@ -231,7 +233,10 @@ def approxLoop (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (S : ASp
     if u = 1 then []
     else if rem then
       [.bnot (.br .beq (.var c) (.rop .sub sp.n (.rop .and sp.n (.lit (BitVec.ofNat 64 (2 ^ 64 - u)))))),
-       .br .beq (.rop .and (.rop .sub (.var c) sp.n) (.lit (BitVec.ofNat 64 (u - 1)))) (.lit 0)]
+       .br .beq (.rop .and (.rop .sub (.var c) sp.n) (.lit (BitVec.ofNat 64 (u - 1)))) (.lit 0),
+       -- the remainder is left (with the two above, a vector iteration has its `u` elements:
+       -- `remLive`)
+       .br .bgeu (.var c) (.rop .sub sp.n (.rop .and sp.n (.lit (BitVec.ofNat 64 (2 ^ 64 - u)))))]
     else [.br .beq (.rop .and (.var c) (.lit (BitVec.ofNat 64 (u - 1)))) (.lit 0)]
   let mapCut := fun (C : Cut) (fs : List Tm) =>
     { C with memRight := some (C.mem + 1), keepMemR := false, xregsL := C.xregsL ++ keep,
@@ -291,8 +296,12 @@ def approxLoop (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (S : ASp
     let keepV0 := fun (regsR : List (Reg × Tm)) (v : Nat) =>
       usedL.contains v || v < 32 || (as ++ bs).contains v ||
         regsR.any (fun (q : Reg × Tm) => q.2 == .var v)
+    let fresh := fun (regsR : List (Reg × Tm)) => regsR.filterMap fun (q : Reg × Tm) =>
+      match q.2 with
+      | .var v => if 1000 ≤ v && !Cx.vars.contains v then some v else none
+      | _ => none
     let mk := fun (regsR : List (Reg × Tm)) =>
-      { Cx with regsR := regsR, vars := Cx.vars.filter (keepV0 regsR),
+      { Cx with regsR := regsR, vars := Cx.vars.filter (keepV0 regsR) ++ fresh regsR,
                 facts := Cx.facts.filter fun t => (tmVars t).all (keepV0 regsR) }
     let holds := fun (Cy : Cut) (r : Nat) (t : Tm) =>
       let X2 : Cert := { X with cuts := Cy :: others }
@@ -301,25 +310,47 @@ def approxLoop (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (S : ASp
         X2.cuts.flatMap fun (D : Cut) =>
           (segEnds X2 cL DL cR DR (cutSide false D.pcLo D.regsL D.slotsL D.mem D.xregsL)
             (cutSide true (some D.pcR) D.regsR D.slotsR D.rightMemory D.xregsR)
-            (factsPath D.facts) D.stepL D.stepR).getD []
+            (factsPath D.facts) D.stepL D.stepR (st := some D)).getD []
       let atC := ends.filter fun (e : NoCompiler.Rel.Side × NoCompiler.Rel.Side × Path) =>
         e.1.pc == some Cy.pcL && e.2.1.pc == some Cy.pcR
       !atC.isEmpty && atC.all fun (e : NoCompiler.Rel.Side × NoCompiler.Rel.Side × Path) =>
         eqUnder (decLem remLems decInfer) 4 e.2.2
           (substUsing (pin Cy Cy.carry e.1 e.2.1) (fun _ => none) t) (get e.2.1 r)
     let regsR := Cx.regsR.foldl (fun (acc : List (Reg × Tm)) (q : Reg × Tm) =>
+      let try1 := fun (t : Tm) => acc.map fun (p : Reg × Tm) => if p.1 == q.1 then (p.1, t) else p
       match q.2 with
       | .var v =>
-        if usedL.contains v || v < 32 then acc else
-        let try1 := fun (t : Tm) => acc.map fun (p : Reg × Tm) => if p.1 == q.1 then (p.1, t) else p
+        if v < 32 then acc else
+        if usedL.contains v then
+          -- a left variable: kept if it holds at every arrival, else as below
+          if holds (mk acc) q.1.val (.var v) then acc else
+          match cands.find? (fun t => holds (mk (try1 t)) q.1.val t) with
+          | some t => try1 t
+          | none =>
+            let w := 1000 + q.1.val
+            let acc' := try1 (.var w)
+            if holds (mk acc') q.1.val (.var w) then acc' else acc
+        else
         match cands.find? (fun t => holds (mk (try1 t)) q.1.val t) with
         | some t => try1 t
         | none => acc
-      | _ => acc) Cx.regsR
+      | t0 =>
+        -- a binding over the cut's variables (from the samples) that does not hold at every
+        -- arrival: the first candidate that does, else a variable of its own (a register the
+        -- remaining segments do not read alike, e.g. a pointer the scalar loop leaves)
+        if (tmVars t0).all (· < 32) || holds (mk acc) q.1.val t0 then acc else
+        match cands.find? (fun t => holds (mk (try1 t)) q.1.val t) with
+        | some t => try1 t
+        | none =>
+          let v := 1000 + q.1.val
+          let acc' := try1 (.var v)
+          if holds (mk acc') q.1.val (.var v) then acc' else acc) Cx.regsR
     mk regsR
   let remT : Tm := rT
-  let B' := Bo.map (mapCut · ([if R.twoEntry then orT (.br .beq (.var c) remT) (.br .beq (.var c) sp.n)
-      else .br .beq (.var c) remT] ++ pfs))
+  -- the remainder's cut: one element per segment from it (`kSL`/`kSR`, the checker's one-element
+  -- step), at most the remainder left (with a second entry, at most `n`)
+  let B' := Bo.map (fun B => mapCut { B with kR := 1, kSL := 1, kSR := 1 }
+      ([if R.twoEntry then .br .bgeu sp.n (.var c) else .br .bgeu remT (.var c)] ++ pfs))
   let C' : Cut := if !unrel then C' else
     rebind B'.toList C' (if rem then [.rop .sub (.var c) rT] else [])
   -- the remainder cut's right registers the inference left free (a second entry, or a 32-bit

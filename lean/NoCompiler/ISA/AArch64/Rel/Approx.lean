@@ -235,16 +235,31 @@ theorem checkWithF_sound {dec : Path → Tm → Option Bool} (hdec : DecSound de
     unfold checkCut at hcc
     simp only [Bool.and_eq_true] at hcc
     obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨_, hvarsC⟩, hMb⟩, hMR⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := hcc
-    have hcut' : ((initOk (decLem X.lemmas dec) L (pin C cr a b) (C.memories a b) (C.base a b) path &&
+    have hcut3 : (((initOk (decLem X.lemmas dec) L (pin C cr a b) (C.memories a b) (C.base a b) path &&
           memInitOk (decLem X.lemmas dec) S.normed L C (pin C cr a b) (C.memories a b) path) ||
         stepOk (decLem X.lemmas dec) S.normed L C (pin C cr a b) (C.memories a b) (C.base a b)
-          path) = true := by
+          path) ||
+        (L.rem && stepOk (decLem X.lemmas dec) S.normed L.one C (pin C cr a b) (C.memories a b)
+          (C.base a b) path)) = true := by
       have : S.normed.loop = some L := by simpa [AFull.normed] using hl
       simpa [approxFinal, approxCut, this] using hcut
-    exact loop_preserve (S := S.normed) hdec' (by rw [loopStatic_normed]; exact hs) (hI L C hl hx)
-      (hJ L C hl hx) (ufSpec_of hu) hr0 (fun i hi => by rw [hw i hi]; simp [entryEnv, Gen.regN, hi])
-      hm0 (hrng.2.1 L hl)
-      (fun p hp => hrng.2.2 p L hp hl) hpath (pin_isW hvarsC) (cutMemories_isM hMb hMR) hcut'
+    have hsN : loopStatic S.normed L C = true := by rw [loopStatic_normed]; exact hs
+    have hwE : ∀ i, i < 32 → ρ.w i = (entryEnv (M := mach) s).w i := fun i hi => by
+      rw [hw i hi]; simp [entryEnv, Gen.regN, hi]
+    rcases Bool.or_eq_true _ _ ▸ hcut3 with hcut' | hone
+    · exact loop_preserve (S := S.normed) hdec' hsN (hI L C hl hx)
+        (hJ L C hl hx) (ufSpec_of hu) hr0 hwE
+        hm0 (hrng.2.1 L hl)
+        (fun p hp => hrng.2.2 p L hp hl) hpath (pin_isW hvarsC) (cutMemories_isM hMb hMR) hcut'
+    · -- a segment of one element (a scalar remainder's)
+      simp only [Bool.and_eq_true] at hone
+      obtain ⟨hrem, hst⟩ := hone
+      have h1 := loop_preserve (S := S.normed) (L := L.one) hdec' (loopStatic_one hsN)
+        (LInv_one (hI L C hl hx)) (MInv_one.2 (hJ L C hl hx)) (ufSpec_of hu) hr0 hwE
+        hm0 (PreE_one (hrng.2.1 L hl))
+        (fun p hp => hrng.2.2 p L hp hl) hpath (pin_isW hvarsC) (cutMemories_isM hMb hMR)
+        (by rw [hst]; simp)
+      exact ⟨LInv_of_one hrem h1.1, MInv_one.1 h1.2⟩
   exact checkWith_sound_with (M := mach) (Inv := AInv X S s)
     (Observation := ObsEq (obsOf X) S s) sym_sound hdec' hck
     (fun _ _ _ _ _ h => h)

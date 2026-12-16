@@ -85,10 +85,11 @@ def loopCands (c : Code) (D : Dom) : List (List Word) :=
 
 /-- The pairs of path ends of one segment (as the checker explores them). -/
 def segEnds (X : Cert) (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (σL σR : Side) (P : Path)
-    (stL stR : Bool := true) (entry : Bool := false) : Option (List (Side × Side × Path)) := do
-  let outsL ← NoCompiler.Rel.Gen.sideRun isa (NoCompiler.Rel.Gen.cfgL isa decInfer X cL DL entry) X.fuel stL σL P
+    (stL stR : Bool := true) (entry : Bool := false) (st : Option Cut := none) :
+    Option (List (Side × Side × Path)) := do
+  let outsL ← NoCompiler.Rel.Gen.sideRun isa (NoCompiler.Rel.Gen.cfgL isa decInfer X cL DL entry st) X.fuel stL σL P
   let ps ← outsL.mapM fun oL => do
-    let outsR ← NoCompiler.Rel.Gen.sideRun isa (NoCompiler.Rel.Gen.cfgR isa decInfer X cR DR entry) X.fuel stR σR oL.2
+    let outsR ← NoCompiler.Rel.Gen.sideRun isa (NoCompiler.Rel.Gen.cfgR isa decInfer X cR DR entry st) X.fuel stR σR oL.2
     -- the ends as the checks see them (`Isa.atCut`)
     pure (outsR.map fun oR => (atCut oL.1, atCut oR.1, oR.2))
   pure ps.flatten

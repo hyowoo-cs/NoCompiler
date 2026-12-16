@@ -220,3 +220,10 @@ frame. The power result occupies eight non-wrapping bytes disjoint from
 its private eight-byte frame. Both certificates use zero hand-written Lean.
 The patched SHA-256 is
 `d28a2e4e1bd891c346f05ecf93208c2d45f0ca568e9fbdfbef2f9e6388e23d6a`.
+
+`test/measure_sensor_q15.sh OUT/filters-power.elf OUT/filters-power-candidate.elf`
+replays a periodic sensor input with a 16-tap smoothing FIR, correlation
+and signal power. All aggregate results matched. On this x86-64 host,
+QEMU user-mode timing was 20.85 → 25.22 ns per input sample (12 paired
+runs, alternating order, 256,000 samples per run). This measures
+emulator wall time. The Cortex-M7 loop estimates above come from LLVM-MCA.

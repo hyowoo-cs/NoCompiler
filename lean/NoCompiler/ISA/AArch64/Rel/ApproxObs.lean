@@ -90,7 +90,7 @@ def approxCutWhy (dec : Path → Tm → Option Bool) (S : AFull) (C : Cut) (cr :
         (if soleStep dec S L C θ P then [] else
         match lanesOf S.dbl θ L.as, lanesOf S.dbl θ L.bs with
          | some lA, some lB =>
-           match lanesStep R S.dbl lA lB with
+           match lanesStep32 R S.dbl lA lB with
            | some (A, gA, gB, e) =>
              tag (pre ++ ": growth") (decide (A * (L.M0 + L.xOld dec P L.MX) + gA ≤ L.M0 + L.xNew dec C L.MX + (L.u : Rat) * L.m) &&
                decide (A * (L.M0 + L.xOld dec P L.MX) + gB ≤ L.M0 + L.xNew dec C L.MX + (L.u : Rat) * L.m) &&

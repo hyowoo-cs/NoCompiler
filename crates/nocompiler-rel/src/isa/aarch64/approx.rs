@@ -307,7 +307,7 @@ fn iter_counter(a: &mut ApproxArgs, r: &Side, inf: &mut Map<String, Value>) -> R
     // an unrolled right loop: its counter (the iterations, not the elements); also a vector loop
     // counting its iterations (`subs w9, w9, #1` against `n >> 2`, ARM_MATH_NEON)
     let (ll, lr) = lanes(a).unwrap_or((1, 1));
-    if lr > ll && !a.two_entry {
+    if (lr > ll || a.unroll.unwrap_or(1) > 1) && !a.two_entry {
         if let Some(sr) = super::approx_shape::shape(r) {
             if sr.second_entry {
                 a.two_entry = true;
@@ -322,6 +322,9 @@ fn iter_counter(a: &mut ApproxArgs, r: &Side, inf: &mut Map<String, Value>) -> R
                 a.ctr_r = Some(c);
                 inf.insert("iteration_counter".into(), json!(format!("x{c}")));
             }
+            // an unrolled loop counting its elements (`subs x14, x14, #8`, clang -O3), a scalar
+            // remainder after it: the counter bound as a vector loop's
+            Some((Some(_), Some(st))) if u64::from(a.unroll.unwrap_or(1) * lr) == st => {}
             _ if a.unroll.unwrap_or(1) > 1 => {
                 return Err("--fp-unroll: no counter (subs xN, xN, #1) in the right loop".into());
             }

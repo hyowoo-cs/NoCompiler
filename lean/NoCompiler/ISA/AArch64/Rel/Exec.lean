@@ -675,6 +675,11 @@ def step1 (ld : LdOp → Tm → Tm → Tm) (pc : Word) (i : Arm64.Instr) (σ : S
     match vAcrossAll σ q u size opc rn rd with | some σ' => go σ' | none => .stuck
   | .simdInsDup q op imm5 imm4 rn rd =>
     match vInsDup σ q op imm5 imm4 rn rd with | some σ' => go σ' | none => .stuck
+  -- `dup` (scalar, `mov s2, v1.s[1]`): lane `k` of `vn` to lane 0 of `vd`, the rest zero
+  | .simdDupScalar imm5 rn rd =>
+    if imm5.extractLsb' 0 4 = 0#4 then .stuck else
+    let e := insE imm5
+    go (wrV σ rd.toNat e fun i => if i = 0 then rdL σ rn.toNat e (insIdx imm5 e) else .lit 0)
   | .simdImmShift q op immh immb opc rn rd =>
     match vImmShiftAll σ q op immh immb opc rn rd with | some σ' => go σ' | none => .stuck
   | .simdFpElem q sz idx op rm rn rd =>

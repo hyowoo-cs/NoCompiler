@@ -286,16 +286,18 @@ theorem lane0_view {ρ : Env} (hu : UfOk ρ.u) (hu1 : UfOk1 ρ.u) (vs : List Nat
   | case4 k a b c hk => rfl
   | case5 t h1 h2 => rfl
 
-/-- The accumulators' words read as their low lanes (binary32 lanes, `lane0`). -/
+/-- The accumulators' words read as their low lanes (binary32 lanes, `lane0`), and the other
+    binary32 operands as `prep32` reads them (a word of lanes as its low lane). -/
 def ALoop.l0 (L : ALoop) (dbl : Bool) (t : Tm) : Tm :=
-  if dbl then t else lane0 ((L.as ++ L.bs).filterMap fun q => if q.2 = 1 then some q.1 else none) t
+  if dbl then t else
+    lane0 ((L.as ++ L.bs).filterMap fun q => if q.2 = 1 then some q.1 else none) (prep32 false t)
 
 theorem ALoop.l0_valW {ρ : Env} (hu : UfOk ρ.u) (hu1 : UfOk1 ρ.u) (L : ALoop) (dbl : Bool) (t : Tm) :
     valW dbl ((L.l0 dbl t).W ρ) = valW dbl (t.W ρ) := by
   unfold ALoop.l0
   cases dbl
-  · show fpVal _ (view false ((lane0 _ t).W ρ)) = fpVal _ (view false _)
-    rw [lane0_view hu hu1]
+  · show fpVal _ (view false ((lane0 _ (strip32 (lanes32 t))).W ρ)) = fpVal _ (view false _)
+    rw [lane0_view hu hu1, strip32_view hu hu1, lanes32_W]
   · rfl
 
 /-- A binary32 operation's result (zero-extended, `Zext32`). -/
@@ -534,6 +536,50 @@ def soleStep (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : Cu
     | _, _ => false
   | _, _ => false
 
+/-- The lanes' next values as binary32 operands are read (`prep32`: a word of lanes `a | 2^32·b`
+    as its low lane `a`, as `mov s2, v1.s[1]` and a scalar `fadd` of `s1` after a `.2s` `fmul`
+    leave them). -/
+def p32 (dbl : Bool) (l : List (Tm × Tm)) : List (Tm × Tm) := l.map fun p => (p.1, prep32 dbl p.2)
+
+/-- `lanesStep` of the lanes' values read as binary32 operands (`p32`). -/
+def lanesStep32 (rng : List (Tm × Range)) (dbl : Bool) (lA lB : List (Tm × Tm)) :
+    Option (Rat × Rat × Rat × Rat) :=
+  lanesStep rng dbl (p32 dbl lA) (p32 dbl lB)
+
+theorem prep32_valW {ρ : Env} (hu : UfOk ρ.u) (hu1 : UfOk1 ρ.u) (dbl : Bool) (t : Tm) :
+    valW dbl ((prep32 dbl t).W ρ) = valW dbl (t.W ρ) := by
+  cases dbl
+  · show fpVal _ (view false ((strip32 (lanes32 t)).W ρ)) = fpVal _ (view false _)
+    rw [strip32_view hu hu1, lanes32_W]
+  · rfl
+
+theorem p32_sum {ρ : Env} (hu : UfOk ρ.u) (hu1 : UfOk1 ρ.u) (dbl : Bool) (l : List (Tm × Tm)) :
+    sumV ρ dbl ((p32 dbl l).map (·.2)) = sumV ρ dbl (l.map (·.2)) := by
+  induction l with
+  | nil => rfl
+  | cons p l ih =>
+    simp only [p32, List.map_cons, List.map_map] at ih ⊢
+    simp only [sumV, List.foldr] at ih ⊢
+    rw [ih]; simp only [Function.comp, leafV, prep32_valW hu hu1]
+
+theorem lanesStep32_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Range)} (hr : RangesOk ρ dbl rng)
+    (hu : UfOk ρ.u) (hu1 : UfOk1 ρ.u) {lA lB : List (Tm × Tm)} {A gA gB e : Rat}
+    (h : lanesStep32 rng dbl lA lB = some (A, gA, gB, e)) :
+    0 ≤ A ∧ A ≤ 1 ∧
+    (∀ p ∈ lA, ∃ v, valW dbl (p.2.W ρ) = some v ∧ v.abs ≤ A * (leafV ρ dbl p.1).abs + gA) ∧
+    (∀ p ∈ lB, ∃ v, valW dbl (p.2.W ρ) = some v ∧ v.abs ≤ A * (leafV ρ dbl p.1).abs + gB) ∧
+    (sumV ρ dbl (lA.map (·.2)) - sumV ρ dbl (lB.map (·.2))).abs ≤
+      A * (sumV ρ dbl (lA.map (·.1)) - sumV ρ dbl (lB.map (·.1))).abs + e := by
+  obtain ⟨h0, h1, sA, sB, sAB⟩ := lanesStep_sound hr hu h
+  have h1s : ∀ l : List (Tm × Tm), (p32 dbl l).map (·.1) = l.map (·.1) := fun l => by
+    simp [p32, List.map_map, Function.comp_def]
+  refine ⟨h0, h1, fun p hp => ?_, fun p hp => ?_, ?_⟩
+  · obtain ⟨v, hv, hb⟩ := sA (p.1, prep32 dbl p.2) (List.mem_map.2 ⟨p, hp, rfl⟩)
+    rw [prep32_valW hu hu1] at hv; exact ⟨v, hv, hb⟩
+  · obtain ⟨v, hv, hb⟩ := sB (p.1, prep32 dbl p.2) (List.mem_map.2 ⟨p, hp, rfl⟩)
+    rw [prep32_valW hu hu1] at hv; exact ⟨v, hv, hb⟩
+  · rw [← p32_sum hu hu1 dbl lA, ← p32_sum hu hu1 dbl lB, ← h1s lA, ← h1s lB]; exact sAB
+
 /-- One iteration from the cut back to it: the counter down by `u` (from a nonzero value), the
     pointers up by `u` elements, the memory unchanged, each accumulator's magnitude up by at most
     `u · m` and the sums' difference by at most `u · d`: an additive update or one with a factor of
@@ -555,7 +601,7 @@ def stepOk (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : Cut)
       L.zlNew dec C S.dbl θ &&
       ((match lanesOf S.dbl θ L.as, lanesOf S.dbl θ L.bs with
         | some lA, some lB =>
-          match lanesStep R S.dbl lA lB with
+          match lanesStep32 R S.dbl lA lB with
           | some (A, gA, gB, e) =>
             decide (A * (L.M0 + L.xOld dec P L.MX) + gA ≤ L.M0 + L.xNew dec C L.MX + (L.u : Rat) * L.m) &&
               decide (A * (L.M0 + L.xOld dec P L.MX) + gB ≤ L.M0 + L.xNew dec C L.MX + (L.u : Rat) * L.m) &&
@@ -1917,7 +1963,7 @@ theorem loop_preserve {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
               · rename_i Af gA gB e hS
                 simp only [Bool.and_eq_true, decide_eq_true_eq] at hacc
                 obtain ⟨⟨h1, h2⟩, h3⟩ := hacc
-                obtain ⟨hA0, hA1, sA1, sB1, sAB⟩ := lanesStep_sound hR (hu.1) hS
+                obtain ⟨hA0, hA1, sA1, sB1, sAB⟩ := lanesStep32_sound hR (hu.1) hu.2.2 hS
                 obtain ⟨lA1, lA2, lA3⟩ := lanesOf_spec (dbl := S.dbl) hu hwv L.as hlA
                 obtain ⟨lB1, lB2, lB3⟩ := lanesOf_spec (dbl := S.dbl) hu hwv L.bs hlB
                 refine ⟨fun a ha => ?_, ?_⟩

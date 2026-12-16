@@ -379,6 +379,12 @@ run accept fp_vdot_l.s:dotf fp_vpool_r.s:dotpool --approx 0.25 "${VRDOT[@]}"
 run reject fp_vdot_l.s:dotf fp_vpool_r.s:dotpoolbad --approx 1 "${VRDOT[@]}"
 # with a .4s loop: four lanes merged (bound 0.49)
 run accept fp_vdot_l.s:dotf fp_vrdot_r.s:dotrem4 --approx 0.5 "${VRDOT[@]/1:2/1:4}"
+# an unrolled loop adding a vector's lanes to a scalar accumulator in order (clang -O3, scalar
+# dup): the reference's bound; lane 1 added twice rejected
+run accept fp_vdot_l.s:dotf fp_vrdot_r.s:dotu2 --approx 0.13 --outs "" --fp32 --fp-out x3 --fp-trip x2:1000 \
+    --fp-array x0:1 --fp-array x1:1 --fp-unroll 2
+run reject fp_vdot_l.s:dotf fp_vrdot_r.s:dotu2bad --approx 1 --outs "" --fp32 --fp-out x3 --fp-trip x2:1000 \
+    --fp-array x0:1 --fp-array x1:1 --fp-unroll 2
 # two .4s accumulators (clang -O3): eight lanes merged before the remainder
 run accept fp_vdot_l.s:dotf fp_vrdot_r.s:dotrem8 --approx 1 "${VRDOT[@]/1:2/1:8}"
 run accept fp_map_off.s:axpy fp_map_fast.s:axpy --outs "" --approx 1e-15 --fp-aout x0 --fp-in d0:1 "${INF[@]}"

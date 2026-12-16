@@ -1896,6 +1896,10 @@ def strip32 : Tm → Tm
   -- a word of two equal lanes (`dup v1.2s, v0.s[0]`): its low lane
   | .rop .or a (.rop .mul (.lit m) b) => if m = 0x100000000#64 then strip32 a
       else .rop .or a (.rop .mul (.lit m) b)
+  -- the same with the lanes in the other order (a `.2s` operation's result, `fmul v1.2s`, read
+  -- as a scalar operand)
+  | .rop .or (.rop .mul (.lit m) b) a => if m = 0x100000000#64 then strip32 a
+      else .rop .or (.rop .mul (.lit m) b) a
   | .uf k a b c => if sp32 k then .uf k (strip32 a) (strip32 b) (strip32 c) else .uf k a b c
   | t => t
 
@@ -1935,7 +1939,13 @@ theorem strip32_view {ρ : Env} (hu : UfOk ρ.u) (hu1 : UfOk1 ρ.u) (t : Tm) :
     show _ = view false (a.W ρ ||| 0x100000000#64 * b.W ρ)
     exact (view32_or_hi _ _).symm
   | case6 a m b hm => rfl
-  | case7 k a b c hk ea eb ec =>
+  | case7 b a hne ih =>
+    rw [ih]
+    show _ = view false (0x100000000#64 * b.W ρ ||| a.W ρ)
+    rw [BitVec.or_comm]
+    exact (view32_or_hi _ _).symm
+  | case8 m b a hne hm => rfl
+  | case9 k a b c hk ea eb ec =>
     show view false (ρ.u k ((strip32 a).W ρ) ((strip32 b).W ρ) ((strip32 c).W ρ)) =
       view false (ρ.u k (a.W ρ) (b.W ρ) (c.W ρ))
     simp only [sp32, Bool.or_eq_true] at hk
@@ -1952,8 +1962,8 @@ theorem strip32_view {ρ : Env} (hu : UfOk ρ.u) (hu1 : UfOk1 ρ.u) (t : Tm) :
     · rw [(hu1 false _ _ _).2.2.2.1 hs, (hu1 false _ _ _).2.2.2.1 hs, ea]
     · obtain ⟨p, hp⟩ := Option.isSome_iff_exists.1 hm
       rw [(hu1 false _ _ _).2.2.2.2.2 p hp, (hu1 false _ _ _).2.2.2.2.2 p hp, ea, eb]
-  | case8 k a b c hk => rfl
-  | case9 t h1 h2 h3 h4 => rfl
+  | case10 k a b c hk => rfl
+  | case11 t h1 h2 h3 h4 h5 => rfl
 
 /-- The low lane of a word of two lanes: `a` when the word normalizes to `a | 2^32·b` (a lane
     broadcast by `dup`, as the executor joins it), under a low-32-bit mask (`loLane_and`). -/

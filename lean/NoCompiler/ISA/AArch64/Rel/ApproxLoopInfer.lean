@@ -74,7 +74,7 @@ def growth (S : AFull) (L : ALoop) (C : Cut) (θ : Nat → Option Tm) : Option (
   let R := loopRng S L C
   let lA ← lanesOf S.dbl θ L.as
   let lB ← lanesOf S.dbl θ L.bs
-  let (A, gA, gB, e) ← lanesStep R S.dbl lA lB
+  let (A, gA, gB, e) ← lanesStep32 R S.dbl lA lB
   pure (A, max gA gB, e)
 
 def growths (S : AFull) (L : ALoop) (C : Cut) (ps : List (Nat → Option Tm)) : Option (Rat × Rat × Rat) := do
@@ -109,7 +109,7 @@ def arrivalNeed (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C :
   let lanes : Option (Rat × Rat × Rat × Rat) := do
     let lA ← lanesOf S.dbl θ L.as
     let lB ← lanesOf S.dbl θ L.bs
-    lanesStep R S.dbl lA lB
+    lanesStep32 R S.dbl lA lB
   match lanes with
   | some (A, gA, gB, e) =>
     let g := max gA gB
@@ -129,6 +129,25 @@ def arrivalNeed (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C :
     else if oA.length ≤ 1 && oB.length ≤ 1 then pure (.inl (cM / uR, (eA + eB) / uR))
     else none
 
+/-- Why `arrivalNeed` has no answer for an arrival: its first failing part (the report's `why`). -/
+def arrivalWhy (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : Cut)
+    (θ : Nat → Option Tm) (P : Path) : String := Id.run do
+  let R := loopRng S L C
+  let at_ := s!"the arrival at ({C.pcL}, {C.pcR})"
+  if (θ L.c).isNone then return s!"{at_}: the counter unbound"
+  if L.xOld dec P 1 == 1 && L.xNew dec C 1 != 1 then return s!"{at_}: the merge undone"
+  let some lA := lanesOf S.dbl θ L.as | return s!"{at_}: the left accumulator lanes unbound"
+  let some lB := lanesOf S.dbl θ L.bs | return s!"{at_}: the right accumulator lanes unbound"
+  let lA := p32 S.dbl lA
+  let lB := p32 S.dbl lB
+  let why := match lanesB R S.dbl lA, lanesB R S.dbl lB with
+    | none, _ => s!"the left's next value not the previous one plus terms (lanesB): {lA.map fun (p : Tm × Tm) => ((NoCompiler.Rel.tmLean p.2).take 600).toString}"
+    | _, none => s!"the right's next value not the previous one plus terms (lanesB): {lB.map fun (p : Tm × Tm) => ((NoCompiler.Rel.tmLean p.2).take 600).toString}"
+    | some (rA, _, _), some (rB, _, _) =>
+      if rA.isPerm rB then "lanesStep (factor)" else
+        s!"the rests differ: left {rA.length} monomials, right {rB.length}; left {lA.map fun (p : Tm × Tm) => ((NoCompiler.Rel.tmLean p.2).take 600).toString} right {lB.map fun (p : Tm × Tm) => ((NoCompiler.Rel.tmLean p.2).take 600).toString}"
+  return s!"{at_}: {why}"
+
 /-- Whether a register's term at a cut mentions variable `v`. -/
 def mentions (v : Nat) : Tm → Bool
   | .var w => w == v
@@ -140,6 +159,18 @@ def andPart : Tm → Option (Tm × Tm)
   | .rop .and a b => some (a, b)
   | .rop _ a b => (andPart a).orElse fun _ => andPart b
   | _ => none
+
+/-- `propose` with `rounds` sampling rounds. -/
+def proposeR (rounds : Nat) (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word)
+    (X0 : Cert) : Cert :=
+  let ss := samples X0 cL DL eL cR DR eR rounds 24
+  let cuts1 := X0.cuts.zipIdx.map fun (C, i) =>
+    let (rL, rR, sL, sR, vars, bR, ints, rels) := invOf X0.zone (ss.filter (·.cut == i))
+    { C with vars := vars, regsL := rL, regsR := rR, slotsL := sL, slotsR := sR, baseR := bR,
+             facts := candFacts ints X0.pre
+               (((rL ++ rR).filter fun (q : Reg × Tm) => q.2 != .var q.1.val).map (·.2) ++
+                 (sL ++ sR).map (·.2.2)) ++ rels }
+  houdini { X0 with cuts := cuts1 } cL DL eL cR DR eR 8
 
 /-- A loop against a vector loop with a scalar remainder on the right (`kL` left iterations per
     vector iteration): two cuts at the left loop's head, one at each right loop's head. The
@@ -163,7 +194,10 @@ def remCert (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word
   -- (with a second entry the bare cuts leave the counters unrelated, so some ends pair only
   -- under the facts `propose` finds: the check decides)
   guard (twoEntry || endsAlign X0 cL DL eL cR DR eR)
-  let X1 := propose cL DL eL cR DR eR X0
+  -- `propose` (Infer.lean) with fewer sampling rounds for eight elements per iteration: the
+  -- samples only propose candidates (`houdini` keeps the inductive ones), and the third round's
+  -- segments, from states after two wide iterations, took most of stage 1 (addrem8: 78 of 148 s)
+  let X1 := if kL ≥ 8 then proposeR 2 cL DL eL cR DR eR X0 else propose cL DL eL cR DR eR X0
   let (A1, B1) ← match X1.cuts with | [a, b] => some (a, b) | _ => none
   let c ← A1.vars.head?
   let vecR := fun (q : Reg × Tm) =>
@@ -463,7 +497,8 @@ def approxLoop (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (S : ASp
     let mut b : Rat × Rat × Rat × Rat := (0, 0, 0, 0)
     for _ in [0:16] do
       let L := { L0 with m := b.1, d := b.2.1, mX := b.2.2.1, dX := b.2.2.2 }
-      let ns ← arr.mapM fun (C, θ, P) => some' (arrivalNeed dec F L C θ P) msg
+      let ns ← arr.mapM fun (C, θ, P) =>
+        some' (arrivalNeed dec F L C θ P) s!"{msg}; {arrivalWhy dec F L C θ P}"
       let m := ns.foldl (fun a n => match n with | .inl q => max a q.1 | .inr _ => a) b.1
       let d := ns.foldl (fun a n => match n with | .inl q => max a q.2 | .inr _ => a) b.2.1
       let mX := ns.foldl (fun a n => match n with | .inr q => max a q.1 | .inl _ => a) b.2.2.1

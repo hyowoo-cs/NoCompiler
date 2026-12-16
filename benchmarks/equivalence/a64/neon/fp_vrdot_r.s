@@ -168,3 +168,91 @@ dotrem8:
 7:  str   s0, [x3]
     ret
 	.size dotrem8, .-dotrem8
+
+# dotu2: as clang -O3 unrolls it without reassociating (eight elements per iteration in CMSIS's
+# arm_dot_prod_f32, two here): the products of a .2s fmul added to a scalar accumulator in order,
+# lane 1 read with `mov s2, v1.s[1]` (scalar dup), a scalar remainder after; dotu2bad adds lane 1
+# twice
+	.globl dotu2
+	.p2align 2
+	.type dotu2,@function
+dotu2:
+    cbz   w2, 5f
+    subs  w8, w2, #1
+    b.eq  6f
+    add   x10, x8, #1
+    movi  d0, #0000000000000000
+    and   x11, x10, #0x1fffffffe
+    lsl   x9, x11, #2
+    sub   w2, w2, w11
+    add   x8, x0, x9
+    add   x9, x1, x9
+    mov   x12, x11
+3:  ldr   d1, [x0], #8
+    ldr   d2, [x1], #8
+    subs  x12, x12, #2
+    fmul  v1.2s, v1.2s, v2.2s
+    mov   s2, v1.s[1]
+    fadd  s0, s0, s1
+    fadd  s0, s0, s2
+    b.ne  3b
+    cmp   x10, x11
+    b.ne  7f
+    b     8f
+5:  movi  d0, #0000000000000000
+    str   s0, [x3]
+    ret
+6:  movi  d0, #0000000000000000
+    mov   x8, x0
+    mov   x9, x1
+7:  ldr   s1, [x8], #4
+    ldr   s2, [x9], #4
+    subs  w2, w2, #1
+    fmul  s1, s1, s2
+    fadd  s0, s0, s1
+    b.ne  7b
+8:  str   s0, [x3]
+    ret
+	.size dotu2, .-dotu2
+
+	.globl dotu2bad
+	.p2align 2
+	.type dotu2bad,@function
+dotu2bad:
+    cbz   w2, 5f
+    subs  w8, w2, #1
+    b.eq  6f
+    add   x10, x8, #1
+    movi  d0, #0000000000000000
+    and   x11, x10, #0x1fffffffe
+    lsl   x9, x11, #2
+    sub   w2, w2, w11
+    add   x8, x0, x9
+    add   x9, x1, x9
+    mov   x12, x11
+3:  ldr   d1, [x0], #8
+    ldr   d2, [x1], #8
+    subs  x12, x12, #2
+    fmul  v1.2s, v1.2s, v2.2s
+    mov   s2, v1.s[1]
+    fadd  s0, s0, s2
+    fadd  s0, s0, s2
+    b.ne  3b
+    cmp   x10, x11
+    b.ne  7f
+    b     8f
+5:  movi  d0, #0000000000000000
+    str   s0, [x3]
+    ret
+6:  movi  d0, #0000000000000000
+    mov   x8, x0
+    mov   x9, x1
+7:  ldr   s1, [x8], #4
+    ldr   s2, [x9], #4
+    subs  w2, w2, #1
+    fmul  s1, s1, s2
+    fadd  s0, s0, s1
+    b.ne  7b
+8:  str   s0, [x3]
+    ret
+	.size dotu2bad, .-dotu2bad

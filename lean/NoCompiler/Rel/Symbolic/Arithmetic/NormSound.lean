@@ -295,11 +295,32 @@ theorem nfSh_isW (op : ShOp) (a : Tm) (n : Nat) : (nfSh op a n).isW = true := by
       · split <;> rfl
     · split
       · rename_i h; exact h.2
-      · rfl
+      · split
+        · split <;> rfl
+        · rfl
     · split
       · rename_i h; exact h.2
       · rfl
     · rfl
+
+private theorem srai_mul_word (x : Word) :
+    (0x100000000#64 * x).sshiftRight 32 = evalRW .addw x 0 := by
+  rw [show 0x100000000#64 = BitVec.twoPow 64 32 from rfl, BitVec.twoPow_mul_eq_shiftLeft]
+  simp only [evalRW, w32]
+  apply BitVec.eq_of_getLsbD_eq
+  intro i
+  simp only [BitVec.getLsbD_sshiftRight, BitVec.getLsbD_signExtend,
+    BitVec.msb_eq_getLsbD_last, BitVec.getLsbD_shiftLeft]
+  by_cases h64 : i < 64
+  · have hn64 : ¬64 ≤ i := by omega
+    by_cases h32 : i < 32
+    · have hsum : 32 + i < 64 := by omega
+      have hnot : ¬32 + i < 32 := by omega
+      simp [h64, hn64, h32, hsum, hnot]
+    · have hsum : ¬32 + i < 64 := by omega
+      simp [h64, hn64, h32, hsum]
+  · have hi : 64 ≤ i := by omega
+    simp [h64, hi]
 
 theorem nfSh_eval (ρ : Env) (op : ShOp) (a : Tm) (n : Nat) :
     (nfSh op a n).eval ρ = (Tm.sh op a n).eval ρ := by
@@ -315,7 +336,14 @@ theorem nfSh_eval (ρ : Env) (op : ShOp) (a : Tm) (n : Nat) :
         · rfl
     · split
       · rename_i h; rw [Tm.eval_of_isW h.2, h.1]; simp [Tm.eval, evalSh]
-      · rfl
+      · split
+        · split
+          · rename_i h
+            rcases h with ⟨rfl, rfl⟩
+            simp only [Tm.eval, evalR, evalSh, V.W_w]
+            exact congrArg V.w (srai_mul_word _).symm
+          · rfl
+        · rfl
     · split
       · rename_i h; rw [Tm.eval_of_isW h.2, h.1]; simp [Tm.eval, evalSh, BitVec.rotateRight, BitVec.rotateRightAux]
       · rfl

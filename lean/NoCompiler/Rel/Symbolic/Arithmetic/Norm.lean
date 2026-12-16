@@ -168,7 +168,12 @@ def nfSh (op : ShOp) (a : Tm) (n : Nat) : Tm :=
       match a with
       | .sh .srli x m => .sh .srli x (m + n)
       | a => .sh .srli a n
-    | .srai => if n = 0 ∧ a.isW then a else .sh .srai a n
+    | .srai =>
+      if n = 0 ∧ a.isW then a else
+      match a with
+      | .rop .mul (.lit k) x =>
+        if n = 32 ∧ k = 0x100000000 then .rwop .addw x (.lit 0) else .sh .srai a n
+      | a => .sh .srai a n
     | .rori => if n = 0 ∧ a.isW then a else .sh .rori a n
     | .slliuw => .sh .slliuw a n
 

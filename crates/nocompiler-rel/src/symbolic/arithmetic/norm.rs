@@ -241,6 +241,12 @@ fn nf_sh(op: ShOp, a: &P, n: u64) -> P {
                 _ => sh(ShOp::Srli, a, n),
             }
         }
+        ShOp::Srai if n == 32 => match &**a {
+            Tm::Rop(ROp::Mul, k, x) if k.as_lit() == Some(0x1_0000_0000) => {
+                rwop(RWOp::Addw, x, &lit(0))
+            }
+            _ => sh(op, a, n),
+        },
         ShOp::Srai | ShOp::Rori => {
             if n == 0 && a.is_w() {
                 a.clone()

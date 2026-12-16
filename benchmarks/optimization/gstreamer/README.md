@@ -437,3 +437,8 @@ obligations remain open in the relational checker.
 python3 scripts/patch.py libgstcodecparsers-1.0.so.0.2810.0 codecparsers.candidate.so \
   0x811c0 0x30 candidates/nal_get_ue_first.s 0x81200 0x2c candidates/nal_get_ue_next.s
 ```
+
+The combined video build returned `proved`, exit 0, for all 14 regions.
+Its SHA-256 is `c530ad84929d8e0696a2a2e2314c339569dbc382f042d3060bcb3a95e3401005`.
+It passed 67/67 video checks and the conversion survey under QEMU. The direct
+pack and unpack hashes above also matched on this combined build.

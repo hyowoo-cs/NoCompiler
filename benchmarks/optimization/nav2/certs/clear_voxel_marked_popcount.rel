@@ -1,0 +1,4 @@
+zone 0
+exit 0x28d8
+exit 0x290c
+outs x3 x8

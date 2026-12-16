@@ -300,3 +300,22 @@ patch triple `0xe05a8 16 candidates/inflation_store_byte.s` and the proof region
 Run `sh harness/run_inflation_store_diff.sh liblayers.so liblayers.patched.so`.
 Combined SHA-256 `aaa9bb54333205ea3355f2ccd6a2f1d447f4bdb7c7397bb3078fe5a7b6956c65`.
 Patched SMAC SHA-256 `e9ba38ee2221cdb649d29f11db9505091ae666d8adc5d286cc41c99bf35ce9e2`.
+
+## Additional voxel candidates
+
+In `VoxelLayer::updateBounds`, the inlined `markVoxelInMap` sets both bits
+of a marked voxel. The candidate at `0x155f48:0x155f54` shifts the combined
+two-plane mask once. The extracted region matched 131,072 inputs under QEMU.
+The relational proof still needs the word-shift identity at that region.
+
+In `clearVoxelLineInMap`, `ClearVoxelInMap::operator()` tests the marked
+population after writing the cleared column. The candidate at
+`0x28ac:0x28d8` replaces per-bit iteration with `cnt` and `addv` for the
+first threshold check in the z-major path. All 1,179,648 combinations of
+column and threshold 0–17 matched under QEMU. The candidate awaits the
+population-count proof.
+
+The single-orientation NEON merge candidate and its certificate restrict
+vector execution to layer rows below the master. It retains the scalar
+path for the opposite orientation. The proof trace reaches the reorder
+block's arithmetic and load-alias checks.

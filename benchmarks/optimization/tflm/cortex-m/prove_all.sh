@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: prove_all.sh OUT_DIR [--radix2] [--spectrum] [--sqrt] [--filterbank-sqrt] [--scale] [additional equiv prove options]
+# Usage: prove_all.sh OUT_DIR [--radix2] [--spectrum] [--sqrt] [--filterbank-sqrt] [--scale] [--log] [additional equiv prove options]
 set -euo pipefail
 out=$1
 shift
@@ -89,6 +89,27 @@ if [[ ${1:-} == --scale ]]; then
     ranges+=",$h"
     extra_bindings+=",$h=$out/fft_auto_scale_schedule.rel"
     sed "s/0x8000154/$scale_exit/" "$here/certs/fft_auto_scale_schedule.rel" > "$out/fft_auto_scale_schedule.rel"
+fi
+
+if [[ ${1:-} == --log ]]; then
+    shift
+    cand="$out/tflm-all-proved-with-log.elf"
+    log=_ZN6tflite11tflm_signal5Log32Ejj
+    table=_ZN6tflite11tflm_signal12_GLOBAL__N_17kLogLutE
+    log_symbol=$(llvm-nm --defined-only "$orig" | awk -v name="$log" '$3 == name { print $1 }')
+    table_symbol=$(llvm-nm --defined-only "$orig" | awk -v name="$table" '$3 == name { print $1 }')
+    log_base=$((16#$log_symbol))
+    table_base=$((16#$table_symbol))
+    printf -v log_start '0x%x' "$((log_base + 0x2e))"
+    printf -v log_exit '0x%x' "$((log_base + 0x72))"
+    i="$log_start:$log_exit"
+    sed -e "s/^\.equ log_table_lo,.*/.equ log_table_lo, $((table_base & 0xffff))/" \
+        -e "s/^\.equ log_table_hi,.*/.equ log_table_hi, $((table_base >> 16))/" \
+        "$here/candidates/log32_interp_schedule.s" > "$out/log32_interp_schedule.s"
+    patches+=("$log+0x2e:68=$out/log32_interp_schedule.s")
+    ranges+=",$i"
+    extra_bindings+=",$i=$out/log32_interp_schedule.rel"
+    sed "s/0x800054a/$log_exit/" "$here/certs/log32_interp_schedule.rel" > "$out/log32_interp_schedule.rel"
 fi
 
 python3 "$patch" "$orig" "$cand" "${patches[@]}"

@@ -40,6 +40,7 @@ void _start(void)
 {
     int failed = 0;
     for (unsigned trial = 0; trial < 4000 && !failed; ++trial) {
+#ifndef FILTERBANK_LOG_ONLY
         int channels = (int)(trial % MaxChannels) - 1;
 #ifndef FILTERBANK_SQRT_ONLY
         struct filter_config config = { channels, frequency, offset, width, weight, unweight };
@@ -86,6 +87,10 @@ void _start(void)
             failed |= noise_original[i] != noise_candidate[i];
         }
 
+#endif
+#endif
+
+#ifndef FILTERBANK_SQRT_ONLY
         uint32_t x = next();
         if (trial % 2 == 0)
             x = 1u << (trial % 32);

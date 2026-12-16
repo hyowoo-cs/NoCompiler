@@ -81,6 +81,7 @@ void _start(void)
         for (unsigned i = 0; i < MaxState; ++i)
             failed |= state15_o[i] != state15_c[i];
 
+#ifndef SKIP_FIR_Q31
         struct fir31 firo = { 1 + next() % 20, state31_o, coeff31 };
         struct fir31 firc = { firo.taps, state31_c, coeff31 };
         fir_o(&firo, input31, output31_o, n);
@@ -89,6 +90,7 @@ void _start(void)
             failed |= output31_o[i] != output31_c[i];
         for (unsigned i = 0; i < MaxState; ++i)
             failed |= state31_o[i] != state31_c[i];
+#endif
 
 #endif
 

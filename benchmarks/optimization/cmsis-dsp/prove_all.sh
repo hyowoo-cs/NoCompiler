@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: prove_all.sh OUT_DIR [--expanded [--mult [--rfft]]] [additional equiv prove options]
+# Usage: prove_all.sh OUT_DIR [--expanded [--mult [--rfft [--interp]]]] [additional equiv prove options]
 set -euo pipefail
 out=$1
 shift
@@ -60,10 +60,18 @@ if [[ ${1:-} == --mult ]]; then
     extra_bindings+=",$mult=$out/mult.rel"
 fi
 
+if [[ ${1:-} == --interp ]]; then
+    echo '--interp requires --rfft' >&2
+    exit 2
+fi
 if [[ ${1:-} == --rfft ]]; then
     shift
     orig="$out/all-schedules-rfft.elf"
     candidate="$out/all-schedules-rfft-candidate.elf"
+    if [[ ${1:-} == --interp ]]; then
+        orig="$out/all-schedules-interp.elf"
+        candidate="$out/all-schedules-interp-candidate.elf"
+    fi
     rfft_symbol=$(llvm-nm --defined-only "$orig" | awk '$3 == "arm_rfft_q15" { print $1 }')
     rfft_base=$((16#$rfft_symbol))
     printf -v rfft_start '0x%x' "$((rfft_base + 0x9c))"
@@ -75,6 +83,19 @@ if [[ ${1:-} == --rfft ]]; then
         "$cert/rfft_q15_split.rel" > "$out/rfft.rel"
     functions+=",$rfft"
     extra_bindings+=",$rfft=$out/rfft.rel"
+fi
+
+if [[ ${1:-} == --interp ]]; then
+    shift
+    interp_symbol=$(llvm-nm --defined-only "$orig" | awk '$3 == "arm_fir_interpolate_q15" { print $1 }')
+    interp_base=$((16#$interp_symbol))
+    printf -v interp_start '0x%x' "$((interp_base + 0x170))"
+    printf -v interp_exit '0x%x' "$((interp_base + 0x180))"
+    interp="$interp_start:$interp_exit"
+    patches+=("arm_fir_interpolate_q15+0x17e:2=$here/candidates/fir_interp_skip_reload.s")
+    sed "s/0x8000d40/$interp_exit/" "$cert/fir_interpolate_q15_reload.rel" > "$out/interp.rel"
+    functions+=",$interp"
+    extra_bindings+=",$interp=$out/interp.rel"
 fi
 
 python3 "$patch" "$orig" "$candidate" "${patches[@]}"

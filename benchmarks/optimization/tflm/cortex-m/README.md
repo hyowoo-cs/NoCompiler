@@ -286,6 +286,24 @@ shift from 0 to 63. The patched SHA-256 is
 `ef44e7d09c0a08947c7b77637bfb05c4a689f97bfbeb9574d8d59698a42752f6`.
 These proof results are pending.
 
+### Log32 interpolation schedule (proved)
+
+This schedule overlaps the two lookup-table loads with the independent
+arithmetic that prepares the interpolation. The Cortex-M7 estimate for
+the block is about 20 → 19 cycles. L2 proved `[0x8000506, 0x800054a)`
+in 4.73 seconds, exit 0, with matching entry states and zero hand-written
+Lean. The 4,000 QEMU comparisons matched, and the isolated SHA-256 is
+`d3e3793aea77833132050a5740b0eee727e3b26431e279dd6216e1d364fb660e`.
+
+```sh
+log=_ZN6tflite11tflm_signal5Log32Ejj
+python3 ../../cmsis-nn/cortex-m/scripts/patch_inplace.py OUT/filterbank.elf OUT/log32-schedule.elf \
+  "$log+0x2e:68=candidates/log32_interp_schedule.s"
+r=0x8000506:0x800054a
+nocompiler equiv prove "OUT/filterbank.elf:$r" "OUT/log32-schedule.elf:$r" \
+  --in-place --cert certs/log32_interp_schedule.rel
+```
+
 ## Combined Cortex-M7 signal firmware (proved)
 
 ```sh
@@ -354,4 +372,14 @@ SHA-256 is `ac36b979cad329cfecb222f3b176c9a5276c20a764949fe148df09e66065b961`.
 ```sh
 ./build_proved.sh TFLM_DIR KISS_FFT_DIR OUT --sqrt --filterbank-sqrt --scale
 ./prove_all.sh OUT --radix2 --spectrum --sqrt --filterbank-sqrt --scale
+```
+
+The nine-region build adds `Log32` table lookup and interpolation at
+`[0x800193e, 0x8001982)`. L2 reported `proved`, exit 0, in 81.02
+seconds. All six QEMU harnesses matched this exact image. The patched
+SHA-256 is `6154524eaf200e3313cc1f14324ca32b3e263067236340148182e8438ead70d6`.
+
+```sh
+./build_proved.sh TFLM_DIR KISS_FFT_DIR OUT --sqrt --filterbank-sqrt --scale --log
+./prove_all.sh OUT --radix2 --spectrum --sqrt --filterbank-sqrt --scale --log
 ```

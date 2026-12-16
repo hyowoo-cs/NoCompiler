@@ -265,6 +265,24 @@ nocompiler equiv prove "OUT/rms.elf:$r" "OUT/rms-candidate.elf:$r" \
   --in-place --cert certs/rms_q15_loop.rel
 ```
 
+### Q15 interpolation reload (proved)
+
+The narrow patch replaces a reload with a NOP after the same value has
+already been stored to the private stack slot. The block retains its
+instruction count and issues one fewer load. L2 proved
+`[0x8000d30, 0x8000d40)` in 4.47 seconds, exit 0, assuming a non-wrapping
+stack access and a 32-bit source register. The interpolation QEMU test
+matched all 4,000 cases. The standalone SHA-256 is
+`2b53298a28bb1c60aa8963cfebd84446b66a3480d46ba11ec325192188b647f4`.
+
+```sh
+python3 ../cmsis-nn/cortex-m/scripts/patch_inplace.py OUT/more-filters.elf OUT/fir-interp.elf \
+  arm_fir_interpolate_q15+0x17e:2=candidates/fir_interp_skip_reload.s
+r=0x8000d30:0x8000d40
+nocompiler equiv prove "OUT/more-filters.elf:$r" "OUT/fir-interp.elf:$r" \
+  --in-place --cert certs/fir_interpolate_q15_reload.rel
+```
+
 ### Forward real FFT split loop (proved)
 
 The split loop proof starts at the reverse-counter initialization and
@@ -356,3 +374,15 @@ All integrated QEMU harnesses matched. The sensor replay measured
 The original and patched SHA-256 values are
 `4c33a368799b3cfc751544ffeb059888ad062638bd1dc706c171d8acdf3c234c` and
 `9a724a5a54ad75d6cdbdf8c313a2e425f1e7dc90c43b3dc0050b4d87f2e43661`.
+
+To add the real FFT split loop, build and replay the thirteen-region
+fixture. L2 reported `proved`, exit 0, in 513.61 seconds. All integrated
+QEMU comparisons matched. The sensor replay measured 20.87 → 21.38 ns per
+sample in QEMU. The original and patched SHA-256 values are
+`47447d579f83fdc7d66b84109be97bff209a377ef3f75f399780669ebb22da1a` and
+`37f1044fe39942f2dba1c3df48eb03a2feb2f9b0aa092815582dd1f33422e568`.
+
+```sh
+./build.sh CMSIS_DSP_DIR CMSIS_CORE_INCLUDE OUT all-schedules-rfft
+REL_STAGE1_NOCHECK=1 ./prove_all.sh OUT --expanded --mult --rfft
+```

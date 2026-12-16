@@ -38,6 +38,8 @@ library rows).
 | TFLM | ML inference | `FilterbankSqrt` load pair | Cortex-M7 (Thumb-2) | ~3 → ~3 cycles ᵐ, one fewer load | 2 | entry states agree | 0 | [region, in place](tflm/cortex-m/README.md#filterbanksqrt-load-pair-proved) |
 | CMSIS-DSP | signal processing | `arm_rfft_q15` forward split loop | Cortex-M7 (Thumb-2 DSP) | ~10 → ~10 cycles ᵐ, fewer loads | 10 | entry states agree | 0 | [region, in place](cmsis-dsp/README.md#forward-real-fft-split-loop-proved) |
 | TFLM | ML inference | `FftAutoScale` first load block | Cortex-M7 (Thumb-2) | 20.0 % ᵐ | 2 | entry states agree | 0 | [region, in place](tflm/cortex-m/README.md#fftautoscale-first-load-schedule-proved) |
+| TFLM | ML inference | `Log32` lookup and interpolation | Cortex-M7 (Thumb-2) | 5.0 % ᵐ | 8 | entry states agree | 0 | [region, in place](tflm/cortex-m/README.md#log32-interpolation-schedule-proved) |
+| CMSIS-DSP | signal processing | `arm_fir_interpolate_q15` tap spill reload | Cortex-M7 (Thumb-2) | one fewer load | 1 | matching entry states, non-wrapping stack access, 32-bit source | 0 | [region, in place](cmsis-dsp/README.md#q15-interpolation-reload-proved) |
 | AprilTag 3.4.5 | computer vision | `do_minmax_task` | AArch64 NEON | 53.8 % | 86 | none | 0 | [function, in place](apriltag/README.md) |
 | OctoMap 2.0.1 | robotics | `ColorOcTreeNode::getAverageChildColor` | AArch64 | 52.5 % | 59 | none | 48 (1 lemma) | [function, in place](octomap/README.md) |
 | Nav2 costmap_2d (Jazzy) | robotics | `CostmapLayer::updateWithMax` ˡ | AArch64 | 16.9 % | 8 | the rows do not overlap | 0 | [function, in place](nav2/README.md) |

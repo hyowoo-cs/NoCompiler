@@ -14,17 +14,28 @@ inductive Safe : Instr → Type
   | branch : Safe (.b off width)
   | cond : Safe (.bCond cc off width)
   | immediate : Safe (.movImm rd imm flags it carry width)
+  | addConst : rd ≠ Reg4.pc → rd ≠ Reg4.sp → rn ≠ Reg4.pc → Safe (.addImm rd rn imm flags it width)
+  | loadOffset : rt ≠ Reg4.pc → rt ≠ Reg4.sp → rn ≠ Reg4.pc →
+      Safe (.ldr w signed rt rn (.off imm) width)
+  | storeOffset : rt ≠ Reg4.pc → rn ≠ Reg4.pc → Safe (.str w rt rn (.off imm) width)
 
 def safe : (i : Instr) → Option (Safe i)
   | .nop .. => some .nop
   | .b .. => some .branch
   | .bCond .. => some .cond
   | .movImm .. => some .immediate
+  | .addImm rd rn .. => if h : rd ≠ Reg4.pc ∧ rd ≠ Reg4.sp ∧ rn ≠ Reg4.pc then
+      some (.addConst h.1 h.2.1 h.2.2) else none
+  | .ldr _ _ rt rn (.off _) _ => if h : rt ≠ Reg4.pc ∧ rt ≠ Reg4.sp ∧ rn ≠ Reg4.pc then
+      some (.loadOffset h.1 h.2.1 h.2.2) else none
+  | .str _ rt rn (.off _) _ => if h : rt ≠ Reg4.pc ∧ rn ≠ Reg4.pc then
+      some (.storeOffset h.1 h.2) else none
   | _ => none
 
 private theorem parityShift (a d : Addr32) (even : d.getLsbD 0 = false) :
     (a+d).getLsbD 0 = a.getLsbD 0 := by bv_decide
 
+set_option maxHeartbeats 1200000 in
 theorem execShift (prof : Profile) (d : Addr32) (s : State) {i : Instr}
     (even : d.getLsbD 0 = false) (ok : Safe i) :
     exec prof i (shiftPc d s) = (exec prof i s).map (shiftPc d) := by
@@ -33,8 +44,10 @@ theorem execShift (prof : Profile) (d : Addr32) (s : State) {i : Instr}
   cases ok <;>
     simp [exec, shiftPc, itIllegal, Instr.isBranch, spWriteGuard, Instr.width,
       State.setPc, State.advanceIT, State.inITBlock, State.lastInITBlock, State.currentCond, swap, low]
+  all_goals try simp_all [State.reg, State.setPc, spWriteOk, evalAddrMode]
   all_goals
-    repeat' (split <;> simp_all [State.setReg, State.setNZC, State.setPc, shiftPc, low])
+    repeat' (split <;> simp_all [State.setReg, State.setNZC, State.setNZCV, State.setMem,
+      State.setPc, shiftPc, low, State.reg, spWriteOk, evalAddrMode])
   case cond.isFalse =>
     rename_i cc off width _
     by_cases it : s.itState.toNat &&& 15 = 0 <;>
@@ -67,7 +80,7 @@ private theorem allowed {i : Instr} (prof : Profile) (d : Addr32) (s : State)
     (ok : Safe i) (prior : InstrOk prof Perm32.top i s) :
     InstrOk prof Perm32.top i (shiftPc d s) := by
   cases ok <;> simpa [InstrOk, access, shiftPc, State.setPc, State.inITBlock,
-    State.lastInITBlock, State.currentCond] using prior
+    State.lastInITBlock, State.currentCond, evalAddrMode, State.reg, *] using prior
 
 private theorem domShift (base d : Addr32) (hs : Array Halfword) (s : State) :
     InD (dom (base+d) hs) (shiftPc d s) ↔ InD (dom base hs) s := by
@@ -142,7 +155,7 @@ private def returnWitness : (i : Instr) → Option (PLift (i = returnInstr))
   | _ => none
 
 private def keepsLink : Instr → Bool
-  | .movImm rd .. => decide (rd ≠ Reg4.lr)
+  | .movImm rd .. | .addImm rd .. | .ldr _ _ rd .. => decide (rd ≠ Reg4.lr)
   | _ => true
 
 private def stays (length : Nat) (offset : Addr32) (i : Instr) : Bool :=
@@ -222,6 +235,17 @@ private theorem execLocalFacts {prof : Profile} {s t : State} {i : Instr}
               finish _ _ writtenIt] using acted
           subst t
           simp [nextPc, State.setPc, State.setReg, State.reg, Instr.width, it, pc, Ne.symm rdNe]
+    all_goals
+      simp_all [exec, enabled, clear, itIllegal, spWriteGuard, spWriteOk, Instr.width, evalAddrMode,
+        State.reg, State.setReg, State.setMem, State.setNZCV, State.setPc, State.advanceIT,
+        State.inITBlock, nextPc, keepsLink, Ne.symm]
+    all_goals
+      repeat' (split at acted <;> simp_all [Instr.width, nextPc, State.setPc, State.setReg,
+        State.reg, State.setMem, State.setNZCV, State.advanceIT, State.inITBlock, Ne.symm])
+    all_goals
+      first | subst t; simp [Ne.symm noLink]
+            | obtain ⟨_, eq⟩ := acted; subst t; simp [Ne.symm noLink]
+            | obtain ⟨_, eq⟩ := acted; subst t; simp
   · simp [exec, enabled] at acted
 
 private theorem execLocalInside {prof : Profile} {base : Addr32} {hs : Array Halfword}
@@ -242,7 +266,7 @@ private theorem execLocalInside {prof : Profile} {base : Addr32} {hs : Array Hal
       · simpa [nextPc, h, next, -BitVec.toNat_sub] using localEdge.2
     | branch =>
       simpa [stays, nextPc, far, -BitVec.toNat_sub] using localEdge
-    | nop | immediate =>
+    | nop | immediate | addConst | loadOffset | storeOffset =>
       simpa [stays, nextPc, next, -BitVec.toNat_sub] using localEdge
   refine ⟨?_, link, clean, live⟩
   simpa only [dom, NoCompiler.Machine.Dom.mem, List.any_cons, List.any_nil,

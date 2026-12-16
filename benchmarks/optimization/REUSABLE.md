@@ -23,7 +23,9 @@ The AArch64 shared libraries have linked ET_DYN in-place L2 proofs.
 
 ## Thumb patch regions
 
-The offsets below are relative to the start of the named `.o` member.
+The offsets below are relative to the start of the named `.o` member. A direct
+ET_REL proof checks instruction equivalence at any allowed section placement for
+that region. Each direct proof corresponds to a single in-place archive update.
 
 ### cmsis-nn
 
@@ -38,8 +40,8 @@ The offsets below are relative to the start of the named `.o` member.
 | `arm_nn_vec_mat_mult_t_s4` | `arm_nn_vec_mat_mult_t_s4.o` | `0x1b0` | first S4 unpack and accumulation loop |
 | `arm_nn_vec_mat_mult_t_s4` | `arm_nn_vec_mat_mult_t_s4.o` | `0x378` | second S4 unpack and accumulation loop |
 | `arm_nn_mat_mult_kernel_row_offset_s8_s16` | `arm_nn_mat_mult_kernel_row_offset_s8_s16.o` | `0x258` | row-offset accumulation loop |
-| `arm_avgpool_s8` | `arm_avgpool_s8.o` | `0x256` | pooling loop head |
-| `arm_avgpool_s8` | `arm_avgpool_s8.o` | `0x294` | pooling loop tail |
+| `arm_avgpool_s8` | `arm_avgpool_s8.o` | `0x256` | pooling loop head, direct ET_REL proof |
+| `arm_avgpool_s8` | `arm_avgpool_s8.o` | `0x294` | pooling loop tail, direct ET_REL proof |
 | `arm_depthwise_conv_s8_opt` | `arm_depthwise_conv_s8_opt.o` | `0x4d0` | depthwise accumulation schedule |
 | `arm_nn_softmax_common_s8` | `arm_nn_softmax_common_s8.o` | `0xc8` | row maximum scan |
 | `arm_nn_mat_mult_kernel_s4_s16` | `arm_nn_mat_mult_kernel_s4_s16.o` | `0x36a` | S4 weight unpack and accumulation |
@@ -77,7 +79,7 @@ The offsets below are relative to the start of the named `.o` member.
 | `kf_work` | `kiss_fft.o` | `0x1332` | packed radix-2 butterfly fragment |
 | `tflite::tflm_signal::SpectrumToEnergy` | `energy.o` | `0x152` | last-bin energy pair |
 | `tflite::tflm_signal::Sqrt32` | `square_root_32.o` | `0x88` | integer square-root loop |
-| `tflite::tflm_signal::FilterbankSqrt` | `filter_bank_square_root.o` | `0x50` | paired input loads |
+| `tflite::tflm_signal::FilterbankSqrt` | `filter_bank_square_root.o` | `0x50` | paired input loads, direct ET_REL proof |
 | `tflite::tflm_signal::FftAutoScale` | `fft_auto_scale.o` | `0x84` | auto-scale schedule |
 | `tflite::tflm_signal::FilterbankSpectralSubtraction` | `filter_bank_spectral_subtraction.o` | `0x80` | spectral subtraction schedule |
 | `tflite::tflm_signal::MaxAbs16` | `max_abs.o` | `0xa8` | last absolute-value sample |
@@ -109,7 +111,8 @@ ISA checker’s regular exit and memory observations.
 
 The canonical route covers RV64 integer arithmetic, loads, stores and local
 branches, AArch64 immediate arithmetic, logical-register and move-wide operations
-and local branches, and Thumb-2 immediate moves, NOPs and local branches.
+and local branches, and Thumb-2 immediate moves and adds, immediate-offset
+loads and stores, NOPs and local branches.
 Supported leaf functions can end with the standard `ret` on ordinary RV64 and
 AArch64 or `bx lr` on Thumb-2. The checker requires direct edges to stay within
 the function, verifies that the body preserves the link register, and assumes the

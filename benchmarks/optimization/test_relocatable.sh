@@ -353,3 +353,11 @@ sed 's/94000000/94000001/' "$out/a64-terminal-call-right.s" > "$out/a64-terminal
 reject 'changes the terminal CALL26 relocation field' "$tool" equiv prove "$out/a64-terminal-call.o:sample" \
     "$out/a64-terminal-call-bad.s" --in-place --patched "$out/a64-terminal-call-bad.o"
 test ! -e "$out/a64-terminal-call-bad.o"
+
+# Keep the effective addresses and flags while moving an independent load.
+asm_source thumbv7em-none-eabi $'ldr.w r2, [r11, #4]\nadds r5, #4\nldrsb.w lr, [r6, #3]' \
+    > "$out/thumb-schedule.s"
+printf '%s\n' $'adds r5, #4\nldrsb.w lr, [r6, #3]\nldr.w r2, [r11, #4]' > "$out/thumb-schedule-right.s"
+assemble thumbv7em-none-eabi "$out/thumb-schedule" -mcpu=cortex-m7
+"$tool" equiv prove "$out/thumb-schedule.o:sample" "$out/thumb-schedule-right.s" \
+    --in-place --patched "$out/thumb-schedule-patched.o"

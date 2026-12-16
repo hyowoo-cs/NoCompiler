@@ -85,9 +85,9 @@ def callAddress (base : Addr32) (count : Nat) : Addr32 := base + BitVec.ofNat 32
 def callDomain (base : Addr32) (count : Nat) : Dom32 := [(base, count * 2), (callAddress base count, 1)]
 
 def callImage (base : Addr32) (ws : Array Halfword) (delta : BitVec 25) : NoCompiler.ISA.Armv7EM.Code :=
-  ⟨base, (ws.push (Link.ThumbCall.first delta)).push (Link.ThumbCall.second delta)⟩
+  ⟨base, ws ++ callHalfwords delta⟩
 
-private theorem offsetOf (base : Addr32) (n : Nat) (fit : n < 2^32) :
+theorem offsetOf (base : Addr32) (n : Nat) (fit : n < 2^32) :
     (base + BitVec.ofNat 32 n - base).toNat = n := by
   have h : base + BitVec.ofNat 32 n - base = BitVec.ofNat 32 n := by bv_omega
   rw [h, BitVec.toNat_ofNat, Nat.mod_eq_of_lt fit]
@@ -108,27 +108,26 @@ private theorem callDomainIn (base : Addr32) (ws : Array Halfword) (st : State) 
   exact ⟨fun ⟨loc, live⟩ => loc.elim (fun h => .inl ⟨h, live⟩) (fun h => .inr ⟨h, live⟩),
     fun h => h.elim (fun ⟨loc, live⟩ => ⟨.inl loc, live⟩) (fun ⟨loc, live⟩ => ⟨.inr loc, live⟩)⟩
 
-private theorem fetch16_eq {base pc : Addr32} {ws : Array Halfword} {delta : BitVec 25}
+private theorem fetch16_append {base pc : Addr32} {ws : Array Halfword} {suffix : Array Halfword}
     (inside : (pc - base).toNat < ws.size * 2) :
-    (⟨base, ws⟩ : NoCompiler.ISA.Armv7EM.Code).fetch16 pc = (callImage base ws delta).fetch16 pc := by
-  unfold Code.fetch16 callImage
+    (⟨base, ws⟩ : NoCompiler.ISA.Armv7EM.Code).fetch16 pc = (⟨base, ws ++ suffix⟩ : NoCompiler.ISA.Armv7EM.Code).fetch16 pc := by
+  unfold Code.fetch16
   dsimp only
   split
   · rfl
   · split
-    · rw [Array.getElem?_push, ite_eq_right (by simp only [Array.size_push]; omega),
-        Array.getElem?_push, ite_eq_right (by omega)]
+    · rw [Array.getElem?_append_left (by omega)]
     · rfl
 
-private theorem sameInstr {base pc : Addr32} {ws : Array Halfword} {delta : BitVec 25}
+theorem sameInstrAppend {base pc : Addr32} {ws : Array Halfword} {suffix : Array Halfword}
     (fit : ws.size * 2 + 2 < 2^32) (tail : checkedTail ws = true)
     (inside : (ThumbCanonical.dom base ws).mem pc) :
-    (⟨base, ws⟩ : NoCompiler.ISA.Armv7EM.Code).instr pc = (callImage base ws delta).instr pc := by
+    (⟨base, ws⟩ : NoCompiler.ISA.Armv7EM.Code).instr pc = (⟨base, ws ++ suffix⟩ : NoCompiler.ISA.Armv7EM.Code).instr pc := by
   have valid : (pc - base).toNat < ws.size * 2 := by
     simpa only [ThumbCanonical.dom, Machine.Dom.mem, List.any_cons, List.any_nil,
       Bool.or_false, decide_eq_true_eq] using inside
   unfold NoCompiler.ISA.Armv7EM.Code.instr Code.fetchRaw
-  rw [← fetch16_eq (delta := delta) valid]
+  rw [← fetch16_append (suffix := suffix) valid]
   cases heard : (⟨base, ws⟩ : NoCompiler.ISA.Armv7EM.Code).fetch16 pc with
   | none => rfl
   | some hw =>
@@ -155,7 +154,7 @@ private theorem sameInstr {base pc : Addr32} {ws : Array Halfword} {delta : BitV
         rw [same, BitVec.toNat_add]
         change ((pc - base).toNat + 2) % 2^32 = _
         exact Nat.mod_eq_of_lt (by omega)
-      rw [fetch16_eq (delta := delta) (by rw [plus]; exact beforeTail)]
+      rw [fetch16_append (suffix := suffix) (by rw [plus]; exact beforeTail)]
     · simp only [ite_eq_right wide]
 
 private theorem terminalInstr {base : Addr32} {ws : Array Halfword} {delta : BitVec 25}
@@ -172,21 +171,24 @@ private theorem terminalInstr {base : Addr32} {ws : Array Halfword} {delta : Bit
   have even2 : (callAddress base ws.size + 2#32).getLsbD 0 = false := by bv_decide
   have first : (callImage base ws delta).fetch16 (callAddress base ws.size) =
       some (Link.ThumbCall.first delta) := by
-    unfold Code.fetch16 callImage
+    unfold Code.fetch16 callImage callHalfwords halves Link.ThumbCall.first
     dsimp only
     have rem : (ws.size * 2) % 2 = 0 := by omega
     have index : (ws.size * 2) / 2 = ws.size := by omega
     simp only [even, Bool.false_eq_true, ite_false, pos, rem, ite_true, index,
-      Array.getElem?_push, Array.size_push, Nat.ne_of_lt (Nat.lt_succ_self _)]
+      Array.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
+    rfl
   have second : (callImage base ws delta).fetch16 (callAddress base ws.size + 2#32) =
       some (Link.ThumbCall.second delta) := by
-    unfold Code.fetch16 callImage
+    unfold Code.fetch16 callImage callHalfwords halves Link.ThumbCall.second
     dsimp only
     have index : (ws.size * 2 + 2) / 2 = ws.size + 1 := by omega
     have rem : (ws.size * 2 + 2) % 2 = 0 := by omega
     simp only [even2, Bool.false_eq_true, ite_false, succ, rem, index, ite_true]
-    rw [show ws.size + 1 = (ws.push (Link.ThumbCall.first delta)).size by simp]
-    exact Array.getElem?_push_size
+    rw [Array.getElem?_append_right (by omega)]
+    have idx : ws.size + 1 - ws.size = 1 := by omega
+    rw [idx]
+    rfl
   simp only [NoCompiler.ISA.Armv7EM.Code.instr, Code.fetchRaw, first, Link.ThumbCall.wide, ite_true, second,
     Option.bind_some, decodeRaw, Link.ThumbCall.decode delta align]
 
@@ -217,7 +219,8 @@ theorem placedTerminal {prof : Profile} {base target : Addr32}
     clear reaches
     bv_decide
   apply Link.ThumbCall.equivThroughCall (callDomainIn base left) outsideBody outsideTarget
-    (fun _ hp => sameInstr fit tailL hp) (fun _ hp => sameInstr (size ▸ fit) tailR (sameDom ▸ hp))
+    (fun _ hp => sameInstrAppend fit tailL hp)
+    (fun _ hp => sameInstrAppend (size ▸ fit) tailR (sameDom ▸ hp))
     (terminalInstr fit evenSite align) (by rw [size]; exact terminalInstr (size ▸ fit) (size ▸ evenSite) align)
     reaches evenTarget
     (fun _ run => ThumbCanonical.keepsClearIT evenBase prefixL entry it run)

@@ -479,3 +479,32 @@ printf '%s\n' $'sxth.w r2, r12\nmov r1, lr' > "$out/thumb-move-extend-right.s"
 assemble thumbv7em-none-eabi "$out/thumb-move-extend" -mcpu=cortex-m7
 "$tool" equiv prove "$out/thumb-move-extend.o:sample" "$out/thumb-move-extend-right.s" \
     --in-place --patched "$out/thumb-move-extend-patched.o"
+
+# Both REL fields use the same symbol and their encoded addends are zero.
+asm_source thumbv7em-none-eabi $'mov r0, r2\nmov r1, r3\nmovw r8, :lower16:external_data\nmovt r8, :upper16:external_data' \
+    > "$out/thumb-terminal-data.s"
+printf '%s\n' $'mov r1, r3\nmov r0, r2\n.inst.w 0xf2400800\n.inst.w 0xf2c00800' \
+    > "$out/thumb-terminal-data-right.s"
+assemble thumbv7em-none-eabi "$out/thumb-terminal-data" -mcpu=cortex-m7
+"$tool" equiv prove "$out/thumb-terminal-data.o:sample" "$out/thumb-terminal-data-right.s" \
+    --in-place --patched "$out/thumb-terminal-data-patched.o" | tee "$out/thumb-terminal-data.json"
+rg -q '"terminal_data_relocation":true' "$out/thumb-terminal-data.json"
+llvm-ar rcsD "$out/thumb-terminal-data.a" "$out/thumb-terminal-data.o"
+"$tool" equiv prove "$out/thumb-terminal-data.a:sample" "$out/thumb-terminal-data-right.s" \
+    --in-place --patched "$out/thumb-terminal-data-patched.a"
+"$tool" equiv prove "$out/thumb-terminal-data.a:sample" "$out/thumb-terminal-data-patched.a:sample" --in-place
+sed 's/f2c00800/f2c00801/' "$out/thumb-terminal-data-right.s" > "$out/thumb-terminal-data-bad.s"
+reject 'changes the terminal data relocation fields' "$tool" equiv prove "$out/thumb-terminal-data.o:sample" \
+    "$out/thumb-terminal-data-bad.s" --in-place --patched "$out/thumb-terminal-data-bad.o"
+test ! -e "$out/thumb-terminal-data-bad.o"
+sed 's/:upper16:external_data/:upper16:other_data/' "$out/thumb-terminal-data.s" > "$out/thumb-terminal-data-mismatch.s"
+assemble thumbv7em-none-eabi "$out/thumb-terminal-data-mismatch" -mcpu=cortex-m7
+reject 'overlaps relocation' "$tool" equiv prove "$out/thumb-terminal-data-mismatch.o:sample" \
+    "$out/thumb-terminal-data-mismatch.o:sample" --in-place
+asm_source thumbv7em-none-eabi $'b.n .Lhigh\nnop\nmovw r8, :lower16:external_data\n.Lhigh:\nmovt r8, :upper16:external_data' \
+    > "$out/thumb-terminal-data-skip-low.s"
+assemble thumbv7em-none-eabi "$out/thumb-terminal-data-skip-low" -mcpu=cortex-m7
+# Allow the branch as a prefix exit so the terminal-pair edge check rejects it.
+printf 'exit 0x8\n' > "$out/thumb-terminal-data-skip-low.rel"
+reject 'native_decide' "$tool" equiv prove "$out/thumb-terminal-data-skip-low.o:sample" \
+    "$out/thumb-terminal-data-skip-low.o:sample" --in-place --cert "$out/thumb-terminal-data-skip-low.rel"

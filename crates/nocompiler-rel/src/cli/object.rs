@@ -406,7 +406,11 @@ fn bind_object(
                     "RV64DataPair",
                     "0, 0, 0, 0, 0, 0, 0, 0",
                 ),
-                Isa::Thumb => unreachable!("Thumb terminal data is unsupported"),
+                Isa::Thumb => (
+                    "import NoCompiler.Deployment.Binding.ThumbData",
+                    "ThumbData",
+                    "0, 0, 0, 0",
+                ),
             };
             (
                 imports,
@@ -899,6 +903,43 @@ fn terminal_data_proof(
     let (prefix, _) = generated
         .split_once("\ntheorem deployed_equiv")
         .ok_or("missing terminal data prefix proof")?;
+    if isa == Isa::Thumb {
+        return Ok(format!(
+            r#"{prefix}
+theorem dataSites : dataL = dataR := by native_decide
+theorem dataOffset : dataL.offset = sectionOffset + canonicalL.halfwords.size * 2 := by native_decide
+
+def dataBytes (symbols : Nat → Nat → Addr32) : CodeBytes :=
+  thumbBytes dataL.offset ⟨0, NoCompiler.Deployment.Link.ThumbData.halfwords dataL.dest (dataL.target symbols)⟩
+
+theorem deployed_equiv (p : Nat) (mL mR : Addr32 → NoCompiler.Machine.Byte)
+    (symbols : Nat → Nat → Addr32)
+    (loadedL : ThumbData.Holds originalSection dataL p symbols mL)
+    (loadedR : ThumbData.Holds patchedSection dataR p symbols mR)
+    (align : (-(placeBase p)).getLsbD 0 = false) :
+    FileMatches ∧ InMem bytesL p mL ∧ InMem bytesR p mR ∧
+    InMem (dataBytes symbols) p mL ∧ InMem (dataBytes symbols) p mR ∧
+    (∀ (s l r : NoCompiler.ISA.Armv7EM.State), s.pc = placeBase p →
+      RelEntry domainL domainR (obsOf certificate).zone (shiftPc (-(placeBase p)) s) →
+      Pre .withDsp certificate (shiftPc (-(placeBase p)) s) →
+      Run .withDsp (ThumbData.dataImage (placeBase p) canonicalL.halfwords dataL.dest (dataL.target symbols))
+        (ThumbData.dataDomain (placeBase p) canonicalL.halfwords.size) s l →
+      Run .withDsp (ThumbData.dataImage (placeBase p) canonicalR.halfwords dataL.dest (dataL.target symbols))
+        (ThumbData.dataDomain (placeBase p) canonicalL.halfwords.size) s r →
+      (obsOf certificate).Eq s l r) := by
+  rw [← dataSites] at loadedR
+  obtain ⟨inL, dataInL⟩ := ThumbData.inMemThroughData boundL loadedL
+  obtain ⟨inR, dataInR⟩ := ThumbData.inMemThroughData boundR loadedR
+  refine ⟨in_place, inL, inR, dataInL, dataInR, ?_⟩
+  intro s l r atEntry entry pre runL runR
+  exact ThumbData.placedTerminal (by native_decide) (by native_decide) (by native_decide) (by native_decide)
+    align atEntry entry.itClear (by native_decide) (by native_decide) (by native_decide) (by native_decide)
+    (fun u v => placed .withDsp (placeBase p) align wordsL wordsR canonical s u v atEntry entry pre) runL runR
+
+end ObjectProof
+"#
+        ));
+    }
     let (
         binding,
         state,

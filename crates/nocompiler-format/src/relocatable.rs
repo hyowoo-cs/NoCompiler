@@ -494,65 +494,79 @@ impl<'a> Object<'a> {
         offset: usize,
         length: usize,
     ) -> Result<Option<&'a [u8]>, String> {
-        let (high_kind, low_kind) = match self.isa {
+        let (first_kind, second_kind) = match self.isa {
             Isa::AArch64 => (275..=276, 277),
             Isa::Rv64 if self.flags & 1 == 0 => (23..=23, 24),
+            Isa::Thumb => (47..=47, 48),
             _ => return Ok(None),
         };
-        if length <= 8 || length % 4 != 0 {
+        let align = if self.isa == Isa::Thumb { 2 } else { 4 };
+        if length <= 8 || length % align != 0 {
             return Ok(None);
         }
         let region = self.checked_window(f, offset, length)?;
         let fields = self.window_relocations(f, &region)?;
-        if fields.len() != 2 || region.start % 4 != 0 {
+        if fields.len() != 2 || region.start % align != 0 {
             return Ok(None);
         }
-        let high = fields.iter().find(|(r, field)| {
-            high_kind.contains(&r.kind) && field.len() == 4 && field.end == region.end - 4
+        let first = fields.iter().find(|(r, field)| {
+            first_kind.contains(&r.kind) && field.len() == 4 && field.end == region.end - 4
         });
-        let low = fields
-            .iter()
-            .find(|(r, field)| r.kind == low_kind && field.len() == 4 && field.end == region.end);
-        let (Some((high, field)), Some((low, _))) = (high, low) else {
+        let second = fields.iter().find(|(r, field)| {
+            r.kind == second_kind && field.len() == 4 && field.end == region.end
+        });
+        let (Some((first, field)), Some((second, _))) = (first, second) else {
             return Ok(None);
         };
-        let matched = high.addend.is_some()
-            && match self.isa {
-                Isa::AArch64 => {
-                    high.symbol_table == low.symbol_table
-                        && high.symbol == low.symbol
-                        && high.addend == low.addend
-                }
-                Isa::Rv64 => {
-                    low.addend == Some(0)
-                        && self.local_symbol(low, f.section)? == Some(field.start as u64)
-                }
-                Isa::Thumb => false,
-            };
+        let matched = match self.isa {
+            Isa::AArch64 => {
+                first.addend.is_some()
+                    && first.symbol_table == second.symbol_table
+                    && first.symbol == second.symbol
+                    && first.addend == second.addend
+            }
+            Isa::Rv64 => {
+                first.addend.is_some()
+                    && second.addend == Some(0)
+                    && self.local_symbol(second, f.section)? == Some(field.start as u64)
+            }
+            Isa::Thumb => {
+                first.addend.is_none()
+                    && second.addend.is_none()
+                    && first.symbol_table == second.symbol_table
+                    && first.symbol == second.symbol
+            }
+        };
         if !matched {
             return Ok(None);
         }
         let site = self.sections[f.section].file.start + field.start;
-        let high_word = u32_at(self.data, site)?;
-        let low_word = u32_at(self.data, site + 4)?;
+        let first_word = u32_at(self.data, site)?;
+        let second_word = u32_at(self.data, site + 4)?;
         let valid = match self.isa {
             Isa::AArch64 => {
-                let reg = high_word & 31;
-                high_word & 0x9f000000 == 0x90000000
-                    && low_word & 0xffc00000 == 0x91000000
+                let reg = first_word & 31;
+                first_word & 0x9f000000 == 0x90000000
+                    && second_word & 0xffc00000 == 0x91000000
                     && reg != 31
-                    && low_word & 31 == reg
-                    && (low_word >> 5) & 31 == reg
+                    && second_word & 31 == reg
+                    && (second_word >> 5) & 31 == reg
             }
             Isa::Rv64 => {
-                let reg = (high_word >> 7) & 31;
-                high_word & 0x7f == 0x17
-                    && low_word & 0x707f == 0x13
+                let reg = (first_word >> 7) & 31;
+                first_word & 0x7f == 0x17
+                    && second_word & 0x707f == 0x13
                     && reg != 0
-                    && (low_word >> 7) & 31 == reg
-                    && (low_word >> 15) & 31 == reg
+                    && (second_word >> 7) & 31 == reg
+                    && (second_word >> 15) & 31 == reg
             }
-            Isa::Thumb => false,
+            Isa::Thumb => {
+                let reg = (first_word >> 24) & 15;
+                first_word & 0xf0ffffff == 0x0000f240
+                    && second_word & 0xf0ffffff == 0x0000f2c0
+                    && (second_word >> 24) & 15 == reg
+                    && !matches!(reg, 13 | 15)
+            }
         };
         if !valid {
             return Err(

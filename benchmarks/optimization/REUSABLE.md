@@ -156,8 +156,11 @@ a terminal `AUIPC` / `ADDI` pair with `R_RISCV_PCREL_HI20` and
 `R_RISCV_PCREL_LO12_I`. The low relocation must point to the high
 instruction's local anchor. The high relocation identifies the destination
 symbol and its addend. Both proofs cover address materialization for every
-encodable placement. The CLI reports
-`terminal_data_relocation: true`.
+encodable placement. Thumb-2 also supports terminal `MOVW` / `MOVT` with
+`R_ARM_THM_MOVW_ABS_NC` and `R_ARM_THM_MOVT_ABS`. Both fields must have
+zero implicit addends and use the same symbol and destination register.
+The Thumb proof checks that the prefix cannot enter directly at `MOVT`.
+The CLI reports `terminal_data_relocation: true`.
 
 RV64C straight-line integer blocks and blocks with direct jumps along a single
 static path use the existing mixed-width symbolic lowering. The checker compares register and memory effects and permits different

@@ -280,6 +280,39 @@ private theorem nextPc_mem {i : Instr} (valid : Safe i) (s : State) (base : Addr
   | nop | immediate | movRegister | extendRegister | addConst | subConst | dualAccumulate | addShifted | shiftByReg |
     shiftByImm | loadOffset | storeOffset => simp [nextPc, nextTargets, next]
 
+/-- Exclude one offset from all possible prefix successors, keeping IT clear. -/
+def checkedAvoid (hs : Array Halfword) (forbidden : Addr32) : Bool :=
+  (List.range (hs.size * 2)).all fun n =>
+    let offset := BitVec.ofNat 32 n
+    ((⟨0, hs⟩ : Code).instr offset).all fun i =>
+      (safe i).isSome && keepsLink i && !(nextTargets offset i).contains forbidden
+
+theorem stepAvoid {prof : Profile} {base forbidden : Addr32} {hs : Array Halfword} {s t : State}
+    (even : (-base).getLsbD 0 = false) (checked : checkedAvoid hs forbidden = true)
+    (inside : (dom base hs).mem s.pc) (clear : s.itState = 0)
+    (step : Step prof ⟨base, hs⟩ .top s t) :
+    t.itState = 0 ∧ t.pc ≠ base + forbidden := by
+  have atOffset : s.pc + -base = s.pc - base := by bv_omega
+  have bound : (s.pc - base).toNat < hs.size * 2 := by
+    simpa [dom, NoCompiler.Machine.Dom.mem, -BitVec.toNat_sub] using inside
+  cases step with
+  | @exec i _ decoded _ acted =>
+    have normalized := instrShift base (-base) hs s.pc even
+    rw [show base + -base = 0 by bv_omega, decoded, atOffset] at normalized
+    have verdict := List.all_eq_true.mp checked _ (List.mem_range.mpr bound)
+    change ((⟨0, hs⟩ : Code).instr (BitVec.ofNat 32 (s.pc - base).toNat)).all _ = true at verdict
+    rw [BitVec.ofNat_toNat, BitVec.setWidth_eq, normalized] at verdict
+    obtain ⟨witness, avoids⟩ := Bool.and_eq_true_iff.mp verdict
+    obtain ⟨safeInstr, keeps⟩ := Bool.and_eq_true_iff.mp witness
+    obtain ⟨valid, _⟩ := Option.isSome_iff_exists.mp safeInstr
+    have facts := execLocalFacts valid keeps clear acted
+    have edge : t.pc - base ∈ nextTargets (s.pc - base) i := facts.1 ▸ nextPc_mem valid s base
+    refine ⟨facts.2.2.1, fun hit => ?_⟩
+    have bad : t.pc - base = forbidden := by rw [hit]; bv_omega
+    rw [bad] at edge
+    simp at avoids
+    exact avoids edge
+
 def checkedStarts (hs : Array Halfword) : Bool :=
   let starts := instructionStarts hs
   decide (0 ∈ starts) && starts.all fun offset =>

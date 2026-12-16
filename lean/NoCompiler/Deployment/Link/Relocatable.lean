@@ -135,6 +135,15 @@ def patchWord (kind : Kind) (word : BitVec 32) (value : Address) : BitVec 32 :=
   | .thumbMovt => thumbMove word (low >>> 16)
   | .armAbs32 => low
 
+theorem patchThumbMove (word imm : BitVec 32) (top : Bool) :
+    patchWord (if top then .thumbMovt else .thumbMovw) word (imm.setWidth 64) =
+      let value := if top then imm >>> 16 else imm
+      word &&& 0x8f00fbf0 ||| ((((value >>> 12) &&& 0xf) |||
+        (((value >>> 11) &&& 1) <<< 10) ||| (((value >>> 8) &&& 7) <<< 28) |||
+        ((value &&& 0xff) <<< 16)) &&& 0x70ff040f) := by
+  have narrow : (imm.setWidth 64).setWidth 32 = imm := by bv_decide
+  cases top <;> simp [patchWord, thumbMove, replaceBits, narrow]
+
 private def readWord (bytes : ByteArray) (p : Nat) : BitVec 32 :=
   BitVec.ofNat 32 (NoCompiler.Deployment.ELF.Image.le bytes p 4)
 

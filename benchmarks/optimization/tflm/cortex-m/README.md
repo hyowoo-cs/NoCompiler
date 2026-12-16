@@ -83,6 +83,27 @@ All 393,212 QEMU cases matched, including both sides of the rounding boundary
 for every positive 16-bit unsigned root and the maximum 32-bit input. The
 [certificate](certs/sqrt32.rel) is for the original and patched ELF. Proof pending.
 
+### Sqrt32 radix-4 loop (proved)
+
+The [loop patch](candidates/sqrt32_loop_it.s) groups consecutive carry-clear
+instructions under a single Thumb IT instruction. A taken iteration has
+30 instruction slots instead of 33, including the back-edge. The
+LLVM-MCA model rejects IT instructions, so the comparison uses instruction
+counts. All 393,212 QEMU comparisons matched. Lean proved the loop region
+`[0x8000058, 0x80000ac)` at L2 with exit 0 in 6.75 seconds, including the
+back-edge and the fall-through. The certificate compares matching entry
+states and contains no hand-written Lean lines. Its patched SHA-256 is
+`7230b85d5b332050933a75d9c4e89f88dc606bc3888724d4b37289be24e9a996`.
+
+```sh
+f=_ZN6tflite11tflm_signal6Sqrt32Ej
+r=0x8000058:0x80000ac
+python3 ../../cmsis-nn/cortex-m/scripts/patch_inplace.py OUT/sqrt.elf OUT/sqrt-loop.elf \
+  "$f+0x50:84=candidates/sqrt32_loop_it.s"
+nocompiler equiv prove "OUT/sqrt.elf:$r" "OUT/sqrt-loop.elf:$r" \
+  --in-place --cert certs/sqrt32_loop_it.rel
+```
+
 ## Fixed-point FFT butterflies
 
 `build_fft.sh KISS_FFT_DIR OUT` builds the KissFFT 131.2.0 sources from TFLM's

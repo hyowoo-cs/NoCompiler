@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: build_proved.sh TFLM_DIR KISS_FFT_DIR OUT_DIR
+# Usage: build_proved.sh TFLM_DIR KISS_FFT_DIR OUT_DIR [--sqrt]
 set -euo pipefail
 src=$1
 fft=$2
@@ -8,5 +8,18 @@ here=$(cd "$(dirname "$0")" && pwd)
 runtime="$here/../../cmsis-nn/cortex-m/support"
 "$here/build.sh" "$src" "$out/signal"
 "$here/build_fft.sh" "$fft" "$out/fft"
-ld.lld --gc-sections --build-id=none -T "$runtime/m7.ld"     -u _ZN6tflite11tflm_signal16SpectrumToEnergyEPK7ComplexIsEiiiPj     -u _ZN11tflm_signal11ApplyWindowEPKsS1_iiPs -u kf_work     "$out/signal/energy.o" "$out/signal/window.o" "$out/fft/kiss_fft-global.o"     "$out/fft/fft-runtime.o" "$out/signal/rt.o" -o "$out/tflm-proved.elf"
+link_objects=(
+    "$out/signal/energy.o" "$out/signal/window.o"
+    "$out/fft/kiss_fft-global.o" "$out/fft/fft-runtime.o"
+    "$out/signal/rt.o"
+)
+roots=(-u _ZN6tflite11tflm_signal16SpectrumToEnergyEPK7ComplexIsEiiiPj
+       -u _ZN11tflm_signal11ApplyWindowEPKsS1_iiPs -u kf_work)
+if [[ ${4:-} == --sqrt ]]; then
+    "$here/build.sh" "$src" "$out/sqrt" sqrt
+    link_objects+=("$out/sqrt/square_root_32.o" "$out/sqrt/msb_32.o")
+    roots+=(-u _ZN6tflite11tflm_signal6Sqrt32Ej)
+fi
+ld.lld --gc-sections --build-id=none -T "$runtime/m7.ld" \
+    "${roots[@]}" "${link_objects[@]}" -o "$out/tflm-proved.elf"
 sha256sum "$out/tflm-proved.elf"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: prove_all.sh OUT_DIR [--radix2 [--spectrum]] [additional equiv prove options]
+# Usage: prove_all.sh OUT_DIR [--radix2] [--spectrum] [--sqrt] [additional equiv prove options]
 set -euo pipefail
 out=$1
 shift
@@ -48,6 +48,21 @@ if [[ ${1:-} == --spectrum ]]; then
         outputs[1]+=",$live"
     fi
     lemmas=(--lemmas "$e=$here/certs/spectrum_to_energy_last_pair.lem")
+fi
+
+if [[ ${1:-} == --sqrt ]]; then
+    shift
+    cand="$out/tflm-all-proved-with-sqrt.elf"
+    sqrt=_ZN6tflite11tflm_signal6Sqrt32Ej
+    f=0x8001370:0x80013c4
+    patches+=("$sqrt+0x50:84=$here/candidates/sqrt32_loop_it.s")
+    ranges+=",$f"
+    extra_bindings+=",$f=$out/sqrt32_loop_it.rel"
+    sed -e 's/0x8000058/0x8001370/g' -e 's/0x80000ac/0x80013c4/g' \
+        -e 's/0x8000076/0x800138e/g' -e 's/0x8000074/0x800138c/g' \
+        -e 's/0x800008a/0x80013a2/g' -e 's/0x8000086/0x800139e/g' \
+        -e 's/0x80000a2/0x80013ba/g' -e 's/0x800009c/0x80013b4/g' \
+        "$here/certs/sqrt32_loop_it.rel" > "$out/sqrt32_loop_it.rel"
 fi
 
 python3 "$patch" "$orig" "$cand" "${patches[@]}"

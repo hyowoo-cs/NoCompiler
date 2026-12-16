@@ -1,5 +1,6 @@
 import NoCompiler.Rel.Reorder.CheckerSound
 import NoCompiler.Rel.Symbolic.Copy
+import Std.Tactic.BVDecide
 
 /-!
 The per-visit queries of the reorder rule, all `dec` queries under the head cut's facts: the
@@ -54,15 +55,45 @@ private theorem differentLowNibble_sound {a b : Tm} (h : differentLowNibble a b 
     evalLowNibbleZero ρ d.ts hh.2] at hbits
   exact (bne_iff_ne.1 hh.1) (by simpa using hbits)
 
-private def visitDistinct (P : Path) (a b : Tm) : Bool :=
-  differentLowNibble a b || decN dec P (eqT a b) == some false
+private def scaledRank (r s : Tm) : LinW := ((lin r).sub (lin s)).smul 16
 
-theorem visitDistinct_sound (hdec : DecSound dec) {P : Path} {a b : Tm}
-    {ρ : Env} (hP : P.Holds ρ) (h : visitDistinct dec P a b = true) :
+/-- For the same lane in a 16-byte visit, multiplication by 16 preserves the
+    difference between ranks that both fit in 60 bits. Share the bound checks
+    across the cell pairs and fall back to the general solver for other layouts. -/
+private def visitDistinct (P : Path) (r s : Tm) : Tm → Tm → Bool :=
+  let bounded : Thunk Bool := ⟨fun _ =>
+    decN dec P (NLemma.ltT r (.lit (pow2 60))) == some true &&
+      decN dec P (NLemma.ltT s (.lit (pow2 60))) == some true⟩
+  let rankDiff := scaledRank r s
+  fun a b => differentLowNibble a b ||
+    (((lin a).sub (lin b)).sub rankDiff).const? == some 0 && bounded.get ||
+    decN dec P (eqT a b) == some false
+
+private theorem scaledRanksDiffer (a b : Word)
+    (ha : a.ult 0x1000000000000000#64 = true) (hb : b.ult 0x1000000000000000#64 = true)
+    (hne : a ≠ b) : 16 * (a - b) ≠ 0 := by
+  bv_decide
+
+theorem visitDistinct_sound (hdec : DecSound dec) {P : Path} {a b r s : Tm}
+    {ρ : Env} (hP : P.Holds ρ) (hne : (eqT r s, false) ∈ P)
+    (h : visitDistinct dec P r s a b = true) :
     (eqT a b).B ρ = false := by
-  simp only [visitDistinct, Bool.or_eq_true, beq_iff_eq] at h
-  rcases h with h | h
+  simp only [visitDistinct, Thunk.get, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at h
+  rcases h with (h | ⟨hd, hr, hs⟩) | h
   · exact differentLowNibble_sound h ρ
+  · have hr' := decN_sound hdec ρ P _ true hr hP
+    have hs' := decN_sound hdec ρ P _ true hs hP
+    rw [NLemma.ltT_B, Tm.W_lit] at hr' hs'
+    have hneq := hP _ hne
+    rw [eqT_B, beq_eq_false_iff_ne] at hneq
+    have hz := LinW.const?_eval ρ hd
+    simp only [scaledRank, LinW.eval_sub, LinW.eval_smul, lin_eval] at hz
+    rw [eqT_B, beq_eq_false_iff_ne]
+    intro hab
+    rw [hab, BitVec.sub_self] at hz
+    have hscale : 16 * (r.W ρ - s.W ρ) = 0 := by bv_omega
+    exact scaledRanksDiffer _ _ (by rwa [BitVec.ult_eq_decide])
+      (by rwa [BitVec.ult_eq_decide]) hneq hscale
   · exact decN_sound hdec ρ P _ false h hP
 
 def Spec.visitOk (outT lenT : Tm) (lim : Nat) : Bool :=
@@ -72,6 +103,7 @@ def Spec.visitOk (outT lenT : Tm) (lim : Nat) : Bool :=
   let rA := S.sT dec S.rank
   let pf := S.C.facts.filter (Tm.pure lim)
   let P2 := factsPath pf ++ factsPath (pf.map (Tm.shift lim)) ++ [(eqT rA (Tm.shift lim rA), false)]
+  let distinct := visitDistinct dec P2 rA (Tm.shift lim rA)
   decide (32 ≤ lim) && Tm.pure 32 outT && Tm.pure 32 lenT && decide (S.zone + S.zoneHi < 2 ^ 64) &&
     decide (0 < k) && decide (k < 2 ^ 64) && Tm.pure lim rA && cs.all (Tm.pure lim) &&
     (pairs k).all (fun p => (cs[p.1]?.bind fun a => cs[p.2]?.map fun b =>
@@ -82,7 +114,7 @@ def Spec.visitOk (outT lenT : Tm) (lim : Nat) : Bool :=
       (.rop .sub c (.rop .sub (.var I.sp) (.lit (BitVec.ofNat 64 S.zone))))) == some true) &&
     decN dec P0 (eqT (.rop .mul (S.sT dec S.N) (.lit (BitVec.ofNat 64 k))) lenT) == some true &&
     (k == 1 || decN dec P0 (NLemma.leT (S.sT dec S.N) (.lit (BitVec.ofNat 64 ((2 ^ 64 - 1) / k)))) == some true) &&
-    cs.all (fun a => cs.all fun b => visitDistinct dec P2 a (Tm.shift lim b)) &&
+    cs.all (fun a => cs.all fun b => distinct a (Tm.shift lim b)) &&
     decide (S.wz ≤ S.zone ∧ S.wzh ≤ S.zoneHi)
 
 end
@@ -276,7 +308,7 @@ theorem spec_ok_at (hI : Sym M I) {dec : Path → Tm → Option Bool} (hdec : De
     have hpa := hpcs _ (List.mem_map.2 ⟨a, ha, rfl⟩)
     have hpb := hpcs _ (List.mem_map.2 ⟨b, hb, rfl⟩)
     have hq := hinj _ (List.mem_map.2 ⟨a, ha, rfl⟩) _ (List.mem_map.2 ⟨b, hb, rfl⟩)
-    have hfalse := visitDistinct_sound dec hdec hP2 hq
+    have hfalse := visitDistinct_sound dec hdec hP2 (by simp) hq
     rw [eqT_B, evA _ _ (hcells a ha) hpa, evB _ _ (hcells b hb) hpb,
       cell_cv a (hcells a ha) (cv := ρa.w) (cv' := fun _ => 0),
       cell_cv b (hcells b hb) (cv := ρb.w) (cv' := fun _ => 0), e] at hfalse

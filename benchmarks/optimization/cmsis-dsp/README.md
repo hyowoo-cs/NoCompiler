@@ -155,6 +155,15 @@ nocompiler equiv prove "OUT/basic.elf:$r" "OUT/mult-saturation.elf:$r" --in-plac
   --cert certs/mult_q15_saturation.rel
 ```
 
+The same 22-byte region at function offset `0x32` also has a direct
+relocatable-object proof. The command writes a reusable patched archive.
+
+```sh
+nocompiler equiv prove libcmsis-dsp.a:arm_mult_q15.o:arm_mult_q15 \
+  candidates/mult_q15_saturation.s --in-place --object-offset 50 --object-size 22 \
+  --patched libcmsis-dsp-mult.a
+```
+
 ### arm_power_q15 (proved)
 
 Patch only the power function when reproducing the single-function deployment

@@ -27,6 +27,8 @@ inductive Safe : Instr → Type
       Safe (.shiftReg op rd rn rm flags it width)
   | shiftByImm : rd ≠ Reg4.pc → rd ≠ Reg4.sp → rm ≠ Reg4.pc →
       Safe (.shiftImm op rd rm amt flags it width)
+  | saturate : rd ≠ Reg4.pc → rd ≠ Reg4.sp → rn ≠ Reg4.pc →
+      Safe (.sat signed rd rn satBits sh amt)
   | loadOffset : rt ≠ Reg4.pc → rt ≠ Reg4.sp → rn ≠ Reg4.pc →
       Safe (.ldr w signed rt rn (.off imm) width)
   | storeOffset : rt ≠ Reg4.pc → rn ≠ Reg4.pc → Safe (.str w rt rn (.off imm) width)
@@ -52,6 +54,8 @@ def safe : (i : Instr) → Option (Safe i)
       some (.shiftByReg h.1 h.2.1 h.2.2.1 h.2.2.2) else none
   | .shiftImm _ rd rm .. => if h : rd ≠ Reg4.pc ∧ rd ≠ Reg4.sp ∧ rm ≠ Reg4.pc then
       some (.shiftByImm h.1 h.2.1 h.2.2) else none
+  | .sat _ rd rn .. => if h : rd ≠ Reg4.pc ∧ rd ≠ Reg4.sp ∧ rn ≠ Reg4.pc then
+      some (.saturate h.1 h.2.1 h.2.2) else none
   | .ldr _ _ rt rn (.off _) _ => if h : rt ≠ Reg4.pc ∧ rt ≠ Reg4.sp ∧ rn ≠ Reg4.pc then
       some (.loadOffset h.1 h.2.1 h.2.2) else none
   | .str _ rt rn (.off _) _ => if h : rt ≠ Reg4.pc ∧ rn ≠ Reg4.pc then
@@ -72,7 +76,7 @@ theorem execShift (prof : Profile) (d : Addr32) (s : State) {i : Instr}
       State.setPc, State.advanceIT, State.inITBlock, State.lastInITBlock, State.currentCond, swap, low]
   all_goals try simp_all [State.reg, State.setPc, spWriteOk, evalAddrMode]
   all_goals
-    repeat' (split <;> simp_all [State.setReg, State.setNZC, State.setNZCV, State.setMem,
+    repeat' (split <;> simp_all [State.setReg, State.setNZC, State.setNZCV, State.setQ, State.setMem,
       State.setPc, shiftPc, low, State.reg, spWriteOk, evalAddrMode])
   case cond.isFalse =>
     rename_i cc off width _
@@ -154,7 +158,7 @@ private def returnWitness : (i : Instr) → Option (PLift (i = returnInstr))
 
 private def keepsLink : Instr → Bool
   | .smlald rdLo rdHi .. => decide (rdLo ≠ Reg4.lr ∧ rdHi ≠ Reg4.lr)
-  | .movImm rd .. | .movReg rd .. | .extend _ _ rd .. | .addImm rd .. | .subImm rd .. | .addReg rd .. | .shiftReg _ rd .. | .shiftImm _ rd .. | .ldr _ _ rd .. => decide (rd ≠ Reg4.lr)
+  | .movImm rd .. | .movReg rd .. | .extend _ _ rd .. | .addImm rd .. | .subImm rd .. | .addReg rd .. | .shiftReg _ rd .. | .shiftImm _ rd .. | .sat _ rd .. | .ldr _ _ rd .. => decide (rd ≠ Reg4.lr)
   | _ => true
 
 private def stays (length : Nat) (offset : Addr32) (i : Instr) : Bool :=
@@ -241,7 +245,7 @@ private theorem execLocalFacts {prof : Profile} {s t : State} {i : Instr}
         State.inITBlock, nextPc, keepsLink, Ne.symm]
     all_goals
       repeat' (split at acted <;> simp_all [Instr.width, nextPc, State.setPc, State.setReg,
-        State.reg, State.setMem, State.setNZC, State.setNZCV, State.advanceIT, State.inITBlock, Ne.symm])
+        State.reg, State.setMem, State.setNZC, State.setNZCV, State.setQ, State.advanceIT, State.inITBlock, Ne.symm])
     all_goals try
       first | subst t; exact ⟨rfl, rfl, rfl, rfl⟩
             | subst t; simp [Ne.symm noLink]
@@ -278,7 +282,7 @@ private theorem nextPc_mem {i : Instr} (valid : Safe i) (s : State) (base : Addr
     split <;> simp [next, far, Instr.width]
   | branch => simp [nextPc, nextTargets, far]
   | nop | immediate | movRegister | extendRegister | addConst | subConst | dualAccumulate | addShifted | shiftByReg |
-    shiftByImm | loadOffset | storeOffset => simp [nextPc, nextTargets, next]
+    shiftByImm | saturate | loadOffset | storeOffset => simp [nextPc, nextTargets, next]
 
 /-- Exclude one offset from all possible prefix successors, keeping IT clear. -/
 def checkedAvoid (hs : Array Halfword) (forbidden : Addr32) : Bool :=
@@ -429,7 +433,7 @@ private theorem execLocalInside {prof : Profile} {base : Addr32} {hs : Array Hal
       · simpa [nextPc, h, next, -BitVec.toNat_sub] using localEdge.2
     | branch =>
       simpa [stays, nextPc, far, -BitVec.toNat_sub] using localEdge
-    | nop | immediate | movRegister | extendRegister | addConst | subConst | dualAccumulate | addShifted | shiftByReg | shiftByImm | loadOffset | storeOffset =>
+    | nop | immediate | movRegister | extendRegister | addConst | subConst | dualAccumulate | addShifted | shiftByReg | shiftByImm | saturate | loadOffset | storeOffset =>
       simpa [stays, nextPc, next, -BitVec.toNat_sub] using localEdge
   refine ⟨?_, link, clean, live⟩
   simpa only [dom, NoCompiler.Machine.Dom.mem, List.any_cons, List.any_nil,

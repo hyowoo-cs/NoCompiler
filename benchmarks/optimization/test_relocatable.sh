@@ -508,3 +508,10 @@ assemble thumbv7em-none-eabi "$out/thumb-terminal-data-skip-low" -mcpu=cortex-m7
 printf 'exit 0x8\n' > "$out/thumb-terminal-data-skip-low.rel"
 reject 'native_decide' "$tool" equiv prove "$out/thumb-terminal-data-skip-low.o:sample" \
     "$out/thumb-terminal-data-skip-low.o:sample" --in-place --cert "$out/thumb-terminal-data-skip-low.rel"
+
+# Saturation of a separate arithmetic shift and the fused SSAT form.
+asm_source thumbv7em-none-eabi $'asrs r1, r5, #15\nssat r1, #16, r1' > "$out/thumb-saturate.s"
+printf '%s\n' $'ssat r1, #16, r5, asr #15\nnop' > "$out/thumb-saturate-right.s"
+assemble thumbv7em-none-eabi "$out/thumb-saturate" -mcpu=cortex-m7
+"$tool" equiv prove "$out/thumb-saturate.o:sample" "$out/thumb-saturate-right.s" \
+    --in-place --patched "$out/thumb-saturate-patched.o"

@@ -62,7 +62,7 @@ that region. Each direct proof corresponds to a single in-place archive update.
 | `arm_fir_decimate_q15` | `arm_fir_decimate_q15.o` | `0x180` | decimation accumulation loop |
 | `arm_biquad_cascade_df1_q31` | `arm_biquad_cascade_df1_q31.o` | `0xd0` | Q31 DF1 accumulation loop |
 | `arm_rms_q15` | `arm_rms_q15.o` | `0x50` | sum-of-squares loop |
-| `arm_mult_q15` | `arm_mult_q15.o` | `0x6a` | multiply and saturation |
+| `arm_mult_q15` | `arm_mult_q15.o` | `0x6a` | 22-byte shift and saturation region, direct ET_REL proof |
 | `arm_rfft_q15` | `arm_rfft_q15.o` | `0xd4` | real FFT split |
 | `arm_fir_interpolate_q15` | `arm_fir_interpolate_q15.o` | `0x1a8` | interpolation reload, direct ET_REL proof |
 | `arm_cfft_radix4by2_q15` | `arm_cfft_q15.o` | `0x348` | forward radix-4-by-2 scaling |

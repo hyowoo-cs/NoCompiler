@@ -316,8 +316,9 @@ def isIteLit (q : Tm × Bool) : Bool :=
     disjunctive ones only slow the arithmetic down, and the cases that matter have been split),
     then under all of them. -/
 def provesConj (dec : Path → Tm → Option Bool) (P : Path) (cs : List (List Tm)) : Bool :=
-  (cs.any fun conj => conj.all fun l => dec (P.filter (!isIteLit ·)) (norm l) == some true) ||
-    (cs.any fun conj => conj.all fun l => dec P (norm l) == some true)
+  let plain := P.filter (!isIteLit ·)
+  (cs.any fun conj => conj.all fun l => dec plain (norm l) == some true) ||
+    (plain != P && cs.any fun conj => conj.all fun l => dec P (norm l) == some true)
 
 /-- One of the conjunctions `cs` holds under `P`: literal by literal, or by cases on a conditional
     literal of the path (`ite c x y = b`: `c` and `x = b`, or `¬c` and `y = b`). Each query is
@@ -579,6 +580,21 @@ def sextB : Tm → Tm
 /-- The normal form with `sextB`, normalized again when it changed something. -/
 def normB (t : Tm) : Tm := let t' := sextB t; if t' == t then t else norm t'
 
+/-- Reuse the normal form when substituting path constants leaves the term unchanged. -/
+def simpWithLits (dec : Path → Tm → Option Bool) (P : Path) (t plain : Tm) : Tm :=
+  let t' := litsP P t
+  normB (if t' == t then plain else norm (simpP dec P t'))
+
+theorem simpWithLits_eq (dec : Path → Tm → Option Bool) (P : Path) (t : Tm) :
+    simpWithLits dec P t (norm (simpP dec P t)) =
+      normB (norm (simpP dec P (litsP P t))) := by
+  dsimp only [simpWithLits]
+  split
+  · rename_i h
+    rw [beq_iff_eq] at h
+    rw [h]
+  · rfl
+
 /-- Two words are equal under the path: equal normal forms once the conditionals the path decides
     are resolved, or an equality the decision procedure proves, or both by cases on the condition
     of a remaining conditional (`n` levels). -/
@@ -592,8 +608,8 @@ def eqUnder (dec : Path → Tm → Option Bool) : Nat → Path → Tm → Tm →
     -- two words (what a goal log keeps), not a side query of `simpP`
     let a0 := norm (simpP dec P a)
     let b0 := norm (simpP dec P b)
-    let a' := normB (norm (simpP dec P (litsP P a)))
-    let b' := normB (norm (simpP dec P (litsP P b)))
+    let a' := simpWithLits dec P a a0
+    let b' := simpWithLits dec P b b0
     a0 == b0 || a' == b' || dec P (norm (.br .beq a0 b0)) == some true ||
     ((a' != a0 || b' != b0) && dec P (norm (.br .beq a' b')) == some true) ||
       match splitCond a' b' with

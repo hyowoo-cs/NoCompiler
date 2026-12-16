@@ -291,7 +291,7 @@ theorem provesCases_sound {dec : Path → Tm → Option Bool} (hdec : DecSound d
     unfold provesConj at h
     rcases Bool.or_eq_true_iff.1 h with h | h
     · exact direct0 _ cs (fun q hq => hP q (List.mem_filter.1 hq).1) h
-    · exact direct0 P cs hP h
+    · exact direct0 P cs hP (Bool.and_eq_true_iff.1 h).2
   intro n
   induction n with
   | zero => intro P cs h hP; exact direct P cs hP h
@@ -949,7 +949,7 @@ theorem eqUnder_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec) 
   | zero => intro _ _ _ h; simp [eqUnder] at h
   | succ n ih =>
     intro P a b h hP
-    simp only [eqUnder, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at h
+    simp only [eqUnder, simpWithLits_eq, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at h
     rcases h with h | (((h | h) | h) | ⟨-, h⟩) | h
     · have := congrArg (Tm.W ρ) h
       rwa [norm_W, norm_W] at this

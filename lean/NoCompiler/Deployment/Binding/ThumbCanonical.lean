@@ -14,6 +14,9 @@ inductive Safe : Instr → Type
   | branch : Safe (.b off width)
   | cond : Safe (.bCond cc off width)
   | immediate : Safe (.movImm rd imm flags it carry width)
+  | movRegister : rd ≠ Reg4.pc → rd ≠ Reg4.sp → rm ≠ Reg4.pc → Safe (.movReg rd rm flags width)
+  | extendRegister : rd ≠ Reg4.pc → rd ≠ Reg4.sp → rm ≠ Reg4.pc →
+      Safe (.extend signed half rd rm rot width)
   | addConst : rd ≠ Reg4.pc → rd ≠ Reg4.sp → rn ≠ Reg4.pc → Safe (.addImm rd rn imm flags it width)
   | subConst : rd ≠ Reg4.pc → rd ≠ Reg4.sp → rn ≠ Reg4.pc → Safe (.subImm rd rn imm flags it width)
   | dualAccumulate : rdLo ≠ Reg4.pc → rdHi ≠ Reg4.pc → rn ≠ Reg4.pc → rm ≠ Reg4.pc →
@@ -33,6 +36,10 @@ def safe : (i : Instr) → Option (Safe i)
   | .b .. => some .branch
   | .bCond .. => some .cond
   | .movImm .. => some .immediate
+  | .movReg rd rm .. => if h : rd ≠ Reg4.pc ∧ rd ≠ Reg4.sp ∧ rm ≠ Reg4.pc then
+      some (.movRegister h.1 h.2.1 h.2.2) else none
+  | .extend _ _ rd rm .. => if h : rd ≠ Reg4.pc ∧ rd ≠ Reg4.sp ∧ rm ≠ Reg4.pc then
+      some (.extendRegister h.1 h.2.1 h.2.2) else none
   | .addImm rd rn .. => if h : rd ≠ Reg4.pc ∧ rd ≠ Reg4.sp ∧ rn ≠ Reg4.pc then
       some (.addConst h.1 h.2.1 h.2.2) else none
   | .subImm rd rn .. => if h : rd ≠ Reg4.pc ∧ rd ≠ Reg4.sp ∧ rn ≠ Reg4.pc then
@@ -54,7 +61,7 @@ def safe : (i : Instr) → Option (Safe i)
 private theorem parityShift (a d : Addr32) (even : d.getLsbD 0 = false) :
     (a+d).getLsbD 0 = a.getLsbD 0 := by bv_decide
 
-set_option maxHeartbeats 1200000 in
+set_option maxHeartbeats 2800000 in
 theorem execShift (prof : Profile) (d : Addr32) (s : State) {i : Instr}
     (even : d.getLsbD 0 = false) (ok : Safe i) :
     exec prof i (shiftPc d s) = (exec prof i s).map (shiftPc d) := by
@@ -147,7 +154,7 @@ private def returnWitness : (i : Instr) → Option (PLift (i = returnInstr))
 
 private def keepsLink : Instr → Bool
   | .smlald rdLo rdHi .. => decide (rdLo ≠ Reg4.lr ∧ rdHi ≠ Reg4.lr)
-  | .movImm rd .. | .addImm rd .. | .subImm rd .. | .addReg rd .. | .shiftReg _ rd .. | .shiftImm _ rd .. | .ldr _ _ rd .. => decide (rd ≠ Reg4.lr)
+  | .movImm rd .. | .movReg rd .. | .extend _ _ rd .. | .addImm rd .. | .subImm rd .. | .addReg rd .. | .shiftReg _ rd .. | .shiftImm _ rd .. | .ldr _ _ rd .. => decide (rd ≠ Reg4.lr)
   | _ => true
 
 private def stays (length : Nat) (offset : Addr32) (i : Instr) : Bool :=
@@ -174,7 +181,7 @@ private def nextPc (i : Instr) (s : State) : Addr32 :=
     else s.pc + BitVec.ofNat 32 i.width
   | _ => s.pc + BitVec.ofNat 32 i.width
 
-set_option maxHeartbeats 1200000 in
+set_option maxHeartbeats 2800000 in
 private theorem execLocalFacts {prof : Profile} {s t : State} {i : Instr}
     (valid : Safe i) (noLink : keepsLink i = true) (it : s.itState = 0)
     (acted : exec prof i s = some t) :
@@ -235,12 +242,13 @@ private theorem execLocalFacts {prof : Profile} {s t : State} {i : Instr}
     all_goals
       repeat' (split at acted <;> simp_all [Instr.width, nextPc, State.setPc, State.setReg,
         State.reg, State.setMem, State.setNZC, State.setNZCV, State.advanceIT, State.inITBlock, Ne.symm])
-    all_goals
-      first | subst t; simp [Ne.symm noLink]
+    all_goals try
+      first | subst t; exact ⟨rfl, rfl, rfl, rfl⟩
+            | subst t; simp [Ne.symm noLink]
             | subst t; simp [Ne.symm noLink.1, Ne.symm noLink.2]
             | obtain ⟨_, eq⟩ := acted; subst t; simp [Ne.symm noLink]
             | obtain ⟨_, eq⟩ := acted; subst t; simp
-    all_goals simp [Ne.symm noLink.1, Ne.symm noLink.2]
+    all_goals first | rfl | exact it | simp [Ne.symm noLink.1, Ne.symm noLink.2] | simp_all | skip
   · simp [exec, enabled] at acted
 
 /-- Candidate starts obtained by walking decoded instruction widths. The check
@@ -269,7 +277,7 @@ private theorem nextPc_mem {i : Instr} (valid : Safe i) (s : State) (base : Addr
     simp only [nextPc, nextTargets]
     split <;> simp [next, far, Instr.width]
   | branch => simp [nextPc, nextTargets, far]
-  | nop | immediate | addConst | subConst | dualAccumulate | addShifted | shiftByReg |
+  | nop | immediate | movRegister | extendRegister | addConst | subConst | dualAccumulate | addShifted | shiftByReg |
     shiftByImm | loadOffset | storeOffset => simp [nextPc, nextTargets, next]
 
 def checkedStarts (hs : Array Halfword) : Bool :=
@@ -388,7 +396,7 @@ private theorem execLocalInside {prof : Profile} {base : Addr32} {hs : Array Hal
       · simpa [nextPc, h, next, -BitVec.toNat_sub] using localEdge.2
     | branch =>
       simpa [stays, nextPc, far, -BitVec.toNat_sub] using localEdge
-    | nop | immediate | addConst | subConst | dualAccumulate | addShifted | shiftByReg | shiftByImm | loadOffset | storeOffset =>
+    | nop | immediate | movRegister | extendRegister | addConst | subConst | dualAccumulate | addShifted | shiftByReg | shiftByImm | loadOffset | storeOffset =>
       simpa [stays, nextPc, next, -BitVec.toNat_sub] using localEdge
   refine ⟨?_, link, clean, live⟩
   simpa only [dom, NoCompiler.Machine.Dom.mem, List.any_cons, List.any_nil,

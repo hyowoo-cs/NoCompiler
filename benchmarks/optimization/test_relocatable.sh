@@ -450,3 +450,9 @@ sed 's/:lo12:external_data+4/:lo12:external_data+8/' "$out/a64-terminal-data.s" 
 assemble aarch64-none-elf "$out/a64-terminal-data-mismatch"
 reject 'overlaps relocation' "$tool" equiv prove "$out/a64-terminal-data-mismatch.o:sample" \
     "$out/a64-terminal-data-mismatch.o:sample" --in-place
+
+asm_source thumbv7em-none-eabi $'mov r1, lr\nsxth.w r2, r12' > "$out/thumb-move-extend.s"
+printf '%s\n' $'sxth.w r2, r12\nmov r1, lr' > "$out/thumb-move-extend-right.s"
+assemble thumbv7em-none-eabi "$out/thumb-move-extend" -mcpu=cortex-m7
+"$tool" equiv prove "$out/thumb-move-extend.o:sample" "$out/thumb-move-extend-right.s" \
+    --in-place --patched "$out/thumb-move-extend-patched.o"

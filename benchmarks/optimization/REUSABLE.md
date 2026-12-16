@@ -64,10 +64,15 @@ that region. Each direct proof corresponds to a single in-place archive update.
 | `arm_rms_q15` | `arm_rms_q15.o` | `0x50` | sum-of-squares loop |
 | `arm_mult_q15` | `arm_mult_q15.o` | `0x6a` | multiply and saturation |
 | `arm_rfft_q15` | `arm_rfft_q15.o` | `0xd4` | real FFT split |
-| `arm_fir_interpolate_q15` | `arm_fir_interpolate_q15.o` | `0x1a8` | interpolation reload |
+| `arm_fir_interpolate_q15` | `arm_fir_interpolate_q15.o` | `0x1a8` | interpolation reload, direct ET_REL proof |
 | `arm_cfft_radix4by2_q15` | `arm_cfft_q15.o` | `0x348` | forward radix-4-by-2 scaling |
 | `arm_cfft_radix4by2_inverse_q15` | `arm_cfft_q15.o` | `0x180` | inverse radix-4-by-2 scaling |
 | `arm_fir_q31` | `arm_fir_q31.o` | `0x386` | Q31 FIR tail |
+
+The interpolation reload proof uses
+[its object-region certificate](cmsis-dsp/certs/fir_interpolate_q15_etrel.rel).
+The precondition `sp <=u 0xffffff8c` keeps the four-byte stack access
+at `sp + 112` within the 32-bit address space.
 
 ### tflm-signal
 
@@ -112,7 +117,8 @@ ISA checker’s regular exit and memory observations.
 The canonical route covers RV64 integer arithmetic, loads, stores and local
 branches, AArch64 immediate arithmetic, logical-register and move-wide operations
 and local branches, and Thumb-2 immediate moves, adds and shifts,
-immediate-offset loads and stores, dual long accumulation, NOPs and local
+immediate-offset loads and stores, register moves and sign or zero extension,
+dual long accumulation, NOPs and local
 branches. Thumb-2 regions can use a verified set of instruction starts when the
 code contains wide instructions. Every in-region branch and fallthrough must
 land at a checked start.

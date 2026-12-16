@@ -930,4 +930,230 @@ theorem fp2Op_add (fmt : FpFormat) (a b : BitVec fmt.width) :
 theorem fp2Op_sub (fmt : FpFormat) (a b : BitVec fmt.width) :
     (fp2Op fmt 3#4 a b) = fpSub fmt .RNE a b := rfl
 
+/-! ## FMAX / FMIN: exact on finite values (`fpLt` is `<`) -/
+
+/-- A nonnegative finite pattern's magnitude in units of the least subnormal. -/
+def magG (F e m : Nat) : Nat := if e = 0 then m else (2 ^ F + m) * 2 ^ (e - 1)
+
+theorem magG_lt_top (F e m : Nat) (hm : m < 2 ^ F) : magG F e m < 2 ^ F * 2 ^ e := by
+  unfold magG; split
+  · subst_vars; simp; exact hm
+  · have : 2 ^ e = 2 * 2 ^ (e - 1) := by rw [← Nat.pow_succ']; congr 1; omega
+    rw [this]
+    have := Nat.two_pow_pos (e - 1)
+    have h2 : 2 ^ F + m < 2 * 2 ^ F := by omega
+    calc (2 ^ F + m) * 2 ^ (e - 1) < (2 * 2 ^ F) * 2 ^ (e - 1) := Nat.mul_lt_mul_of_pos_right h2 this
+      _ = 2 ^ F * (2 * 2 ^ (e - 1)) := by rw [Nat.mul_comm 2, Nat.mul_assoc]
+
+theorem magG_ge_bot (F e m : Nat) (he : 0 < e) : 2 ^ F * 2 ^ (e - 1) ≤ magG F e m := by
+  unfold magG; rw [if_neg (show ¬ e = 0 by omega)]
+  exact Nat.mul_le_mul_right _ (Nat.le_add_right _ _)
+
+theorem magG_mono (F e1 m1 e2 m2 : Nat) (h1 : m1 < 2 ^ F) (h2 : m2 < 2 ^ F)
+    (h : 2 ^ F * e1 + m1 < 2 ^ F * e2 + m2) : magG F e1 m1 < magG F e2 m2 := by
+  rcases Nat.lt_trichotomy e1 e2 with he | he | he
+  · have t := magG_lt_top F e1 m1 h1
+    have b := magG_ge_bot F e2 m2 (by omega)
+    have : 2 ^ F * 2 ^ e1 ≤ 2 ^ F * 2 ^ (e2 - 1) :=
+      Nat.mul_le_mul_left _ (Nat.pow_le_pow_right (by decide) (by omega))
+    omega
+  · subst he
+    have hm : m1 < m2 := by omega
+    unfold magG; split
+    · exact hm
+    · exact Nat.mul_lt_mul_of_pos_right (by omega) (Nat.two_pow_pos _)
+  · exfalso
+    have := Nat.mul_le_mul_left (2 ^ F) (show e2 + 1 ≤ e1 by omega)
+    rw [Nat.mul_add] at this; omega
+
+/-- The raw fields of a pattern. -/
+def exOf (fmt : FpFormat) (x : BitVec fmt.width) : Nat := (x.toNat / 2 ^ fmt.fracBits) % 2 ^ fmt.expBits
+def frOf (fmt : FpFormat) (x : BitVec fmt.width) : Nat := x.toNat % 2 ^ fmt.fracBits
+
+theorem toNat_split (fmt : FpFormat) (x : BitVec fmt.width) :
+    x.toNat = 2 ^ (fmt.expBits + fmt.fracBits) * (if x.msb then 1 else 0) +
+      (2 ^ fmt.fracBits * exOf fmt x + frOf fmt x) := by
+  have hw : fmt.width = fmt.expBits + fmt.fracBits + 1 := by unfold FpFormat.width; omega
+  have hlt : x.toNat < 2 ^ (fmt.expBits + fmt.fracBits) * 2 := by
+    have h1 := x.isLt
+    have h2 : 2 ^ fmt.width = 2 ^ (fmt.expBits + fmt.fracBits) * 2 := by rw [hw, Nat.pow_succ]
+    omega
+  have hs := unpackRaw_sign fmt x
+  rw [unpackRaw_spec] at hs
+  simp only at hs
+  have hP := Nat.two_pow_pos (fmt.expBits + fmt.fracBits)
+  have hd : x.toNat / 2 ^ (fmt.expBits + fmt.fracBits) < 2 := Nat.div_lt_of_lt_mul hlt
+  have e1 := Nat.div_add_mod x.toNat (2 ^ (fmt.expBits + fmt.fracBits))
+  have e2 : x.toNat % 2 ^ (fmt.expBits + fmt.fracBits) = 2 ^ fmt.fracBits * exOf fmt x + frOf fmt x := by
+    unfold exOf frOf
+    rw [Nat.pow_add, Nat.mul_comm (2 ^ fmt.expBits), Nat.mod_mul]
+    omega
+  have e3 : (if x.msb then 1 else 0) = x.toNat / 2 ^ (fmt.expBits + fmt.fracBits) := by
+    rw [← hs]
+    rw [Nat.mod_eq_of_lt hd]
+    generalize x.toNat / 2 ^ (fmt.expBits + fmt.fracBits) = d at hd ⊢
+    rcases (show d = 0 ∨ d = 1 by omega) with rfl | rfl <;> rfl
+  rw [e3, ← e2]; exact e1.symm
+
+/-- A finite pattern's value: its sign, the least subnormal and `magG`. -/
+theorem fpVal_mag (fmt : FpFormat) (x : BitVec fmt.width) {v : Rat} (h : fpVal fmt x = some v) :
+    v = sgnR x.msb * (p2 fmt.minExp2 * (magG fmt.fracBits (exOf fmt x) (frOf fmt x) : Nat)) := by
+  have he : exOf fmt x < fmt.maxExp := raw_exp_lt fmt x h
+  have hE : exOf fmt x < 2 ^ fmt.expBits := Nat.mod_lt _ (Nat.two_pow_pos _)
+  have hm : frOf fmt x < 2 ^ fmt.fracBits := Nat.mod_lt _ (Nat.two_pow_pos _)
+  have hx : x = BitVec.ofNat fmt.width (fmt.packNat x.msb (exOf fmt x) (frOf fmt x)) := by
+    apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (packNat_lt fmt _ _ _ hE hm), packNat_eq fmt _ _ _ hE hm]
+    exact toNat_split fmt x
+  have hv := fpVal_pack fmt x.msb (exOf fmt x) (frOf fmt x) he hm
+  rw [← hx, h] at hv
+  cases hv
+  congr 1
+  unfold magG
+  split
+  · rw [Rat.mul_comm]
+  · rename_i h0
+    have : ((exOf fmt x : Nat) : Int) - fmt.bias - fmt.fracBits = fmt.minExp2 + ((exOf fmt x - 1 : Nat) : Int) := by
+      rw [minExp2_eq]; omega
+    rw [this, p2_add, p2_nat]
+    push_cast
+    generalize p2 fmt.minExp2 = P
+    generalize (2 ^ (exOf fmt x - 1) : Rat) = Q
+    generalize (2 ^ fmt.fracBits + (frOf fmt x : Rat)) = R
+    rw [← Rat.mul_assoc, Rat.mul_comm R P, Rat.mul_assoc]
+
+theorem fpAbs_toNat' (fmt : FpFormat) (x : BitVec fmt.width) :
+    (fpAbs fmt x).toNat = 2 ^ fmt.fracBits * exOf fmt x + frOf fmt x := fpAbs_toNat fmt x
+
+/-- The magnitudes of finite patterns compare as the patterns without their signs. -/
+theorem abs_lt_iff (fmt : FpFormat) (a b : BitVec fmt.width) :
+    fpAbs fmt a < fpAbs fmt b ↔
+      magG fmt.fracBits (exOf fmt a) (frOf fmt a) < magG fmt.fracBits (exOf fmt b) (frOf fmt b) := by
+  have ha : frOf fmt a < 2 ^ fmt.fracBits := Nat.mod_lt _ (Nat.two_pow_pos _)
+  have hb : frOf fmt b < 2 ^ fmt.fracBits := Nat.mod_lt _ (Nat.two_pow_pos _)
+  rw [BitVec.lt_def, fpAbs_toNat', fpAbs_toNat']
+  constructor
+  · exact magG_mono _ _ _ _ _ ha hb
+  · intro h
+    rcases Nat.lt_or_ge (2 ^ fmt.fracBits * exOf fmt a + frOf fmt a)
+        (2 ^ fmt.fracBits * exOf fmt b + frOf fmt b) with h' | h'
+    · exact h'
+    · exfalso
+      rcases Nat.lt_or_eq_of_le h' with h'' | h''
+      · have := magG_mono _ _ _ _ _ hb ha h''; omega
+      · have e1 : exOf fmt b = exOf fmt a := by
+          have := congrArg (· / 2 ^ fmt.fracBits) h''
+          simp only [Nat.mul_add_div (Nat.two_pow_pos _), Nat.div_eq_of_lt ha, Nat.div_eq_of_lt hb] at this
+          omega
+        have e2 : frOf fmt b = frOf fmt a := by
+          have := congrArg (· % 2 ^ fmt.fracBits) h''
+          simp only [Nat.mul_add_mod, Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb] at this
+          omega
+        rw [e1, e2] at h; omega
+
+theorem magG_zero_iff (F e m : Nat) : magG F e m = 0 ↔ e = 0 ∧ m = 0 := by
+  unfold magG; split
+  · simp_all
+  · have := Nat.two_pow_pos (e - 1); have := Nat.two_pow_pos F
+    constructor
+    · intro h; exfalso; have := Nat.mul_pos (show 0 < 2 ^ F + m by omega) (Nat.two_pow_pos (e - 1)); omega
+    · intro h; omega
+
+theorem fpIsZero_mag (fmt : FpFormat) (a : BitVec fmt.width) :
+    fpIsZero fmt a = decide (magG fmt.fracBits (exOf fmt a) (frOf fmt a) = 0) := by
+  unfold fpIsZero
+  have hp := Nat.two_pow_pos fmt.fracBits
+  have key : fpAbs fmt a = 0#(fmt.width) ↔ magG fmt.fracBits (exOf fmt a) (frOf fmt a) = 0 := by
+    rw [magG_zero_iff, ← BitVec.toNat_inj, fpAbs_toNat', BitVec.toNat_zero]
+    constructor
+    · intro h
+      have h1 : 2 ^ fmt.fracBits * exOf fmt a = 0 := by omega
+      rcases Nat.mul_eq_zero.1 h1 with h2 | h2 <;> omega
+    · rintro ⟨h1, h2⟩; rw [h1, h2]; simp
+  rw [Bool.eq_iff_iff, beq_iff_eq, decide_eq_true_eq]
+  exact key
+
+/-- `fpLt` on finite values is `<`. -/
+theorem fpLt_val (fmt : FpFormat) (a b : BitVec fmt.width) {x y : Rat}
+    (ha : fpVal fmt a = some x) (hb : fpVal fmt b = some y) : fpLt fmt a b = decide (x < y) := by
+  have vx := fpVal_mag fmt a ha
+  have vy := fpVal_mag fmt b hb
+  have na := fpIsNaN_false fmt a ha
+  have nb := fpIsNaN_false fmt b hb
+  have za := fpIsZero_mag fmt a
+  have zb := fpIsZero_mag fmt b
+  have lab := abs_lt_iff fmt a b
+  have lba := abs_lt_iff fmt b a
+  generalize magG fmt.fracBits (exOf fmt a) (frOf fmt a) = A at vx za lab lba
+  generalize magG fmt.fracBits (exOf fmt b) (frOf fmt b) = B at vy zb lab lba
+  have hc := p2_pos fmt.minExp2
+  generalize p2 fmt.minExp2 = c at vx vy hc
+  unfold fpLt
+  rw [na, nb, za, zb]
+  have hlt : ∀ P Q : Nat, ((P : Rat) < Q) ↔ P < Q := fun P Q => by exact_mod_cast Iff.rfl
+  have cA : 0 ≤ c * (A : Rat) := Rat.mul_nonneg (Rat.le_of_lt hc) (by exact_mod_cast Nat.zero_le A)
+  have cB : 0 ≤ c * (B : Rat) := Rat.mul_nonneg (Rat.le_of_lt hc) (by exact_mod_cast Nat.zero_le B)
+  have mono : ∀ P Q : Nat, (c * (P : Rat) < c * Q) ↔ P < Q := fun P Q => by
+    rw [← hlt]; constructor
+    · intro h; exact (Rat.mul_lt_mul_left hc).1 h
+    · intro h; exact (Rat.mul_lt_mul_left hc).2 h
+  have z0 : ∀ P : Nat, c * (P : Rat) = 0 ↔ P = 0 := fun P => by
+    constructor
+    · intro h; rcases Rat.mul_eq_zero.1 h with h | h
+      · exact absurd h (Rat.ne_of_gt hc)
+      · exact_mod_cast h
+    · intro h; subst h; simp
+  cases sa : a.msb <;> cases sb : b.msb <;> simp only [sgnR, sa, sb] at vx vy <;> subst vx vy <;>
+    simp only [Bool.not_false, Bool.true_and, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte,
+      bne_iff_ne, ne_eq, not_false_eq_true, reduceCtorEq, Bool.not_eq_true']
+  all_goals
+    have m1 := mono A B; have m2 := mono B A; have z1 := z0 A; have z2 := z0 B
+    have dl : decide (fpAbs fmt a < fpAbs fmt b) = decide (A < B) := decide_eq_decide.2 lab
+    have dr : decide (fpAbs fmt b < fpAbs fmt a) = decide (B < A) := decide_eq_decide.2 lba
+    rw [Bool.eq_iff_iff]
+    simp only [dl, dr, Bool.and_eq_true, Bool.not_eq_true', Bool.and_eq_false_iff, decide_eq_true_eq,
+      decide_eq_false_iff_not, Bool.and_true, Bool.and_false, Bool.false_eq_true, iff_false]
+    constructor
+    all_goals intro h
+    all_goals grind
+
+
+theorem fpIsZero_val (fmt : FpFormat) (a : BitVec fmt.width) {x : Rat} (ha : fpVal fmt a = some x)
+    (h : fpIsZero fmt a = true) : x = 0 := by
+  rw [fpIsZero_mag, decide_eq_true_eq] at h
+  rw [fpVal_mag fmt a ha, h]; simp
+
+/-- FMAX/FMIN (and FMAXNM/FMINNM) of finite values: their maximum (minimum), exactly. -/
+theorem fpMinMax_val (fmt : FpFormat) (hF : FmtOk fmt) (isMax isNum : Bool) (a b : BitVec fmt.width)
+    {x y : Rat} (ha : fpVal fmt a = some x) (hb : fpVal fmt b = some y) :
+    fpVal fmt (fpMinMaxVal fmt isMax isNum a b) = some (if isMax then max x y else min x y) := by
+  have na := fpIsNaN_false fmt a ha
+  have nb := fpIsNaN_false fmt b hb
+  have lab := fpLt_val fmt a b ha hb
+  have lba := fpLt_val fmt b a hb ha
+  unfold fpMinMaxVal
+  simp only [na, nb, Bool.not_false, Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
+    Bool.and_true]
+  have e : (if (isNum && !fpIsSignalingNaN fmt a && !fpIsSignalingNaN fmt b) = true then (a, b)
+      else (a, b)) = (a, b) := by split <;> rfl
+  rw [e]
+  simp only [processNaNs2_none fmt a b ha hb]
+  split
+  · rename_i hz
+    simp only [Bool.and_eq_true] at hz
+    have hx := fpIsZero_val fmt a ha hz.1
+    have hy := fpIsZero_val fmt b hb hz.2
+    rw [fpVal_zero fmt hF]; subst hx hy; cases isMax <;> simp <;> grind
+  · cases isMax <;> simp only [Bool.false_eq_true, ↓reduceIte]
+    · rw [lab]; split
+      · rename_i h; rw [ha]; simp only [decide_eq_true_eq] at h
+        congr 1; grind
+      · rename_i h; rw [hb]; simp only [decide_eq_true_eq] at h
+        congr 1; grind
+    · rw [lba]; split
+      · rename_i h; rw [ha]; simp only [decide_eq_true_eq] at h
+        congr 1; grind
+      · rename_i h; rw [hb]; simp only [decide_eq_true_eq] at h
+        congr 1; grind
+
 end NoCompiler.FP

@@ -504,10 +504,12 @@ theorem cov_vPairLong (C : Ctx ld ρ σ s p) (q u : Bool) (size : BitVec 2) (opc
   · have hq : (q || decide (i < 64 / (2 * e))) = false := by cases q <;> simp_all
     rw [if_neg hl, if_neg (by simp [hq])]
 
-theorem cov_simdTwoRegMisc (C : Ctx ld ρ σ s p) (q u : Bool) (size : BitVec 2) (opc rn rd : BitVec 5) :
+/-- The integer two-register miscellaneous operations (`step1`'s case after the vector floating
+    point ones, `cov_simdTwoRegMisc` in SoundVecFp.lean). -/
+theorem cov_vTwoMiscAll (C : Ctx ld ρ σ s p) (q u : Bool) (size : BitVec 2) (opc rn rd : BitVec 5) :
     Cov ρ (exec (.simdTwoRegMisc q u size opc rn rd) s)
-      (step1 ld p (.simdTwoRegMisc q u size opc rn rd) σ) := by
-  simp only [step1]
+      (match vTwoMiscAll σ q u size opc rn rd with
+        | some σ' => Res.next { σ' with pc := some (p + 4) } | none => .stuck) := by
   split
   · rename_i σ' hv
     unfold vTwoMiscAll at hv

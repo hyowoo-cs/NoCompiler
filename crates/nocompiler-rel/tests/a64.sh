@@ -332,6 +332,12 @@ run accept fp_map_fast.s:fma3 fp_map3.s:fma3 --outs "" --approx 1e-15 "${MAP3[@]
 run reject fp_map_fast.s:fma3 fp_map3.s:fma3 --outs "" --approx 1e-16 "${MAP3[@]}"
 run reject fp_map_off.s:fma3 fp_map3.s:fma3sub --outs "" --approx 1 "${MAP3[@]}"
 run reject fp_map_off.s:fma3 fp_map3.s:fma3skip --outs "" --approx 1 "${MAP3[@]}"
+# vector fneg/fabs (.4s, CMSIS-DSP's ARM_MATH_NEON shape: the counter n >> 2, n a multiple of 4):
+# exact (eps 0); fabs in place of fneg rejected
+VNEG=(--outs "" --fp32 --fp-aout x1 --fp-trip x2:1000 --fp-array x0:1 --fp-trip-multiple 4 --fp-lanes 1:4)
+run accept fp_vneg_l.s:negf fp_vneg_r.s:negf --approx 0 "${VNEG[@]}"
+run accept fp_vneg_l.s:absf fp_vneg_r.s:absf --approx 0 "${VNEG[@]}"
+run reject fp_vneg_l.s:negf fp_vneg_r.s:negbad --approx 1 "${VNEG[@]}"
 run accept fp_map_off.s:axpy fp_map_fast.s:axpy --outs "" --approx 1e-15 --fp-aout x0 --fp-in d0:1 "${INF[@]}"
 run reject fp_map_off.s:axpy fp_map_fast.s:axpy --outs "" --approx 1e-17 --fp-aout x0 --fp-in d0:1 "${INF[@]}"
 # an accumulator update with a factor (fp_damp.s, Horner's rule s = s * x + c[i] with |x| <= 1):

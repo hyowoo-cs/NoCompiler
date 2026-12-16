@@ -25,7 +25,9 @@ if os.environ.get('CANDS'):
 # per candidate: the unrolled loop (ARM_MATH_LOOPUNROLL) pairs with the plain one when the trip
 # count is a multiple of 4 (an assumption of the theorem, listed in the report; with a typed
 # signature `where 4 | n` it is entailed)
-EXTRA = {'unroll': ['--fp-trip-multiple', '4', '--fp-unroll', '4']}
+EXTRA = {'unroll': ['--fp-trip-multiple', '4', '--fp-unroll', '4'],
+         # ARM_MATH_NEON: a .4s loop counting n >> 2, its straight-line remainder skipped
+         'neon': ['--fp-trip-multiple', '4']}
 
 def prove(f, v, eps, lanes, bound):
     args = [BIN, 'prove', f'{SDIR}/{f}.ref.s:arm_{f}_f32', f'{SDIR}/{f}.{v}.s:arm_{f}_f32',

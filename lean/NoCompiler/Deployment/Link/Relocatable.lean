@@ -48,6 +48,21 @@ def operand (kind : Kind) (place target : Address) : Address :=
   | .a64AddLo12 | .a64LoadStoreLo12 _ => target &&& 0xfff#64
   | .thumbMovw | .thumbMovt | .armAbs32 => target
 
+/-- Relocations encoded from a byte displacement between target and instruction. -/
+def Kind.pcRelative : Kind → Bool
+  | .riscvCall | .riscvBranch | .riscvJal | .riscvPcRelHi20
+  | .riscvPcRelLo12I | .riscvPcRelLo12S
+  | .a64Call26 | .a64Jump26 | .thumbCall | .thumbJump24 => true
+  | _ => false
+
+/-- When both addresses are in the same section, byte-displacement relocations
+    encode a value independent of that section's placement. -/
+theorem operand_local {kind : Kind} (relative : kind.pcRelative = true)
+    (base site target : Address) :
+    operand kind (base + site) (base + target) = target - site := by
+  cases kind <;> simp [Kind.pcRelative] at relative <;> simp [operand] <;> bv_omega
+
+
 def relocationOperand (r : Relocation) (base : Address) (symbols : Nat → Address) : Address :=
   let pcOffset := match r.kind with
     | .riscvPcRelLo12I | .riscvPcRelLo12S => r.highOffset.getD r.offset

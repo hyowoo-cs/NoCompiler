@@ -160,16 +160,38 @@ pub(super) fn read_candidate(
             .check_patch(&found.function, 0, found.function.bytes.len())?;
         return Ok(found.function.bytes.to_vec());
     }
-    let (file, name) = specification
-        .split_once(':')
-        .unwrap_or((specification, original.function));
+    let explicit = specification.split_once(':');
+    let (file, name) = explicit.unwrap_or((specification, original.function));
     if Path::new(file).extension().and_then(|s| s.to_str()) != Some("s") {
         return Err(
             "expected FILE.o:FUNCTION, FILE.a[:MEMBER]:FUNCTION or FILE.s[:FUNCTION]".into(),
         );
     }
     let bytes = assemble(file, isa, flags)?;
-    let selected = relocatable::locate(&bytes, None, name)?;
+    let object = relocatable::Object::parse(&bytes)?;
+    if let Some(function) = object.function(name)? {
+        object.check_patch(&function, 0, function.bytes.len())?;
+        return Ok(function.bytes.to_vec());
+    }
+    if explicit.is_some() {
+        return Err(format!("{file}: no defined function {name}"));
+    }
+    // Plain assembly snippets need no function declarations at the call site.
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let source = dir.path().join("snippet.s");
+    let body = fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
+    let mode = if isa == Isa::Thumb {
+        ".syntax unified\n.thumb\n.thumb_func\n"
+    } else {
+        ""
+    };
+    let wrapped = format!(
+        ".text\n.globl nc_patch_snippet\n.type nc_patch_snippet, %function\n{mode}\
+         nc_patch_snippet:\n{body}\n.size nc_patch_snippet, .-nc_patch_snippet\n"
+    );
+    fs::write(&source, wrapped).map_err(|e| e.to_string())?;
+    let bytes = assemble(source.to_str().ok_or("invalid temporary path")?, isa, flags)?;
+    let selected = relocatable::locate(&bytes, None, "nc_patch_snippet")?;
     selected
         .object
         .check_patch(&selected.function, 0, selected.function.bytes.len())?;
@@ -200,13 +222,18 @@ pub(super) fn padded(
     Ok(code)
 }
 
-pub(super) fn write_new(path: &Path, data: &[u8]) -> Result<(), String> {
-    fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)
-        .and_then(|mut output| output.write_all(data))
-        .map_err(|e| format!("{}: {e}", path.display()))
+fn write_new(path: &Path, data: &[u8]) -> Result<(), String> {
+    let parent = path
+        .parent()
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let result = (|| -> std::io::Result<()> {
+        let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
+        temporary.write_all(data)?;
+        temporary.persist_noclobber(path)?;
+        Ok(())
+    })();
+    result.map_err(|e| format!("{}: {e}", path.display()))
 }
 
 fn patch(args: &Patch) -> Result<(), String> {
@@ -301,10 +328,10 @@ fn bind_object(
     index: usize,
     offset: u64,
 ) -> String {
-    let machine = match isa {
-        Isa::Thumb => "thumb",
-        Isa::Rv64 => "rv64",
-        Isa::AArch64 => "aarch64",
+    let (machine, semantics) = match isa {
+        Isa::Thumb => ("thumb", "ThumbLoadPair"),
+        Isa::Rv64 => ("rv64", "RV64Discard"),
+        Isa::AArch64 => ("aarch64", "AArch64Discard"),
     };
     let old_hex = hex(original);
     let new_hex = hex(patched);
@@ -315,9 +342,7 @@ fn bind_object(
     let file_section_start = window_start - start - offset as usize;
     format!(
         r#"import NoCompiler.Deployment.Binding.ObjectCode
-import NoCompiler.Deployment.Binding.ThumbLoadPair
-import NoCompiler.Deployment.Binding.RV64Discard
-import NoCompiler.Deployment.Binding.AArch64Discard
+import NoCompiler.Deployment.Binding.{semantics}
 
 open NoCompiler
 open NoCompiler.Deployment.Binding
@@ -383,14 +408,18 @@ end ObjectProof
 
 /// Lift byte equality to execution-relation equality for all placements. This
 /// does not assume determinism of an ISA's external environment.
-fn discard_proof(isa: Isa, compressed: bool) -> String {
+fn discard_proof(isa: Isa, compressed: bool, old_code: &[u8], new_code: &[u8]) -> String {
     let (code, byte_view, run, alignment, proof) = match isa {
         Isa::AArch64 => (
-            "AArch64Discard.code base".to_owned(),
+            format!(
+                "fun (candidate : Bool) => AArch64Discard.image base (if candidate then {} else {})",
+                words(new_code, 4),
+                words(old_code, 4)
+            ),
             "rvBytes sectionOffset".to_owned(),
             "NoCompiler.Core.Run (NoCompiler.ISA.AArch64.Step (code base SIDE) .top) (fun u => u.pc = base) s t",
             "4",
-            "AArch64Discard.equivalent base s t",
+            "AArch64Discard.equivalentWords base decodeL decodeR acceptedL acceptedR s t",
         ),
         Isa::Rv64 => (
             format!("RV64Discard.image base {compressed}"),
@@ -405,12 +434,38 @@ fn discard_proof(isa: Isa, compressed: bool) -> String {
         ),
         Isa::Thumb => unreachable!("Thumb discards are handled by the Thumb proof"),
     };
+    let witnesses = if isa == Isa::AArch64 {
+        let definitions = [("L", old_code, false), ("R", new_code, true)];
+        definitions
+            .into_iter()
+            .map(|(side, bytes, candidate)| {
+                let raw = u32::from_le_bytes(bytes.try_into().expect("one instruction word"));
+                let reg = |n| {
+                    if n == 31 {
+                        ".xzr".to_owned()
+                    } else {
+                        format!("(.gpr {n})")
+                    }
+                };
+                let rn = reg((raw >> 5) & 31);
+                let rm = reg((raw >> 16) & 31);
+                format!(
+                    "\ndef instr{side} : Arm64.Instr := .logicalShift .W64 .ORR .xzr {rn} {rm} .LSL 0\n\
+                     theorem decode{side} : Arm64.decode ((code 0 {candidate}).words[0]!) = some instr{side} := by decide\n\
+                     theorem accepted{side} : AArch64Discard.Accepted instr{side} := ⟨_, _, rfl⟩\n"
+                )
+            })
+            .collect()
+    } else {
+        String::new()
+    };
     let left = run.replace("SIDE", "false");
     let right = run.replace("SIDE", "true");
     let proof = proof.replace(" base ", " (BitVec.ofNat 64 (p + sectionOffset)) ");
     format!(
         r#"
 def code (base : Word) := {code}
+{witnesses}
 def bytesL : CodeBytes := {byte_view} (code 0 false)
 def bytesR : CodeBytes := {byte_view} (code 0 true)
 theorem checkedL : check originalSection sectionOffset bytesL.bytes = true := by native_decide
@@ -429,6 +484,14 @@ theorem deployed_equiv (p : Nat) (mL mR : Word → Byte)
 end ObjectProof
 "#
     )
+}
+
+fn aarch64_discarded_orr(code: &[u8]) -> bool {
+    let Ok(word) = <[u8; 4]>::try_from(code) else {
+        return false;
+    };
+    // ORR XZR, Xn, Xm, LSL #0. Only Rn and Rm may vary.
+    u32::from_le_bytes(word) & !((31 << 5) | (31 << 16)) == 0xaa00001f
 }
 
 fn unchanged_proof(isa: Isa, code: &[u8]) -> String {
@@ -458,7 +521,7 @@ fn unchanged_proof(isa: Isa, code: &[u8]) -> String {
             ),
             "rvcBytes sectionOffset (at 0)",
             "BitVec 64 → Byte",
-            "NoCompiler.Core.Run (NoCompiler.ISA.RV64.Mixed.Step (at p) .top) (fun s => ([( (at p).base, WINDOW_SIZE)] : NoCompiler.Dom).mem s.integer.pc) s t",
+            "NoCompiler.Core.Run (NoCompiler.ISA.RV64.Mixed.Step (at p) .top) (fun s => NoCompiler.Machine.Dom.mem [((at p).base, WINDOW_SIZE)] s.integer.pc) s t",
         ),
     };
     // Use an identifier other than Lean's 'at' tactic keyword.
@@ -540,15 +603,15 @@ impl ObjectProof {
         {
             thumb_load_pair_proof().to_owned()
         } else if (isa == Isa::AArch64
-            && old_code == [0x1f, 0x00, 0x01, 0xaa]
-            && new_code == [0x1f, 0x00, 0x02, 0xaa])
+            && aarch64_discarded_orr(old_code)
+            && aarch64_discarded_orr(new_code))
             || (isa == Isa::Rv64
                 && old_code == [0x13, 0x00, 0x10, 0x00]
                 && new_code == [0x13, 0x00, 0x00, 0x00])
         {
-            discard_proof(isa, false)
+            discard_proof(isa, false, old_code, new_code)
         } else if isa == Isa::Rv64 && old_code == [0x05, 0x00] && new_code == [0x01, 0x00] {
-            discard_proof(isa, true)
+            discard_proof(isa, true, old_code, new_code)
         } else if old_code == new_code {
             unchanged_proof(isa, old_code)
         } else {

@@ -29,61 +29,61 @@ The offsets below are relative to the start of the named `.o` member.
 
 | Function | Member | Object file offset | Bytes | Scope |
 | --- | --- | ---: | ---: | --- |
-| `arm_elementwise_add_s8` | `arm_elementwise_add_s8.o` | `0xf2` | 70 | region |
-| `arm_elementwise_mul_s8` | `arm_elementwise_mul_s8.o` | `0xaa` | 44 | region |
-| `arm_s8_to_s16_unordered_with_offset` | `arm_s8_to_s16_unordered_with_offset.o` | `0x38` | 120 | whole-function |
-| `arm_nn_mat_mult_kernel_s8_s16` | `arm_nn_mat_mult_kernel_s8_s16.o` | `0x270` | 94 | region |
-| `arm_nn_vec_mat_mult_t_s8` | `arm_nn_vec_mat_mult_t_s8.o` | `0x1c0` | 56 | region |
-| `arm_nn_vec_mat_mult_t_s8` | `arm_nn_vec_mat_mult_t_s8.o` | `0x4c0` | 56 | region |
-| `arm_nn_vec_mat_mult_t_s4` | `arm_nn_vec_mat_mult_t_s4.o` | `0x1b0` | 112 | region |
-| `arm_nn_vec_mat_mult_t_s4` | `arm_nn_vec_mat_mult_t_s4.o` | `0x378` | 112 | region |
-| `arm_nn_mat_mult_kernel_row_offset_s8_s16` | `arm_nn_mat_mult_kernel_row_offset_s8_s16.o` | `0x258` | 88 | region |
-| `arm_avgpool_s8` | `arm_avgpool_s8.o` | `0x256` | 10 | region |
-| `arm_avgpool_s8` | `arm_avgpool_s8.o` | `0x294` | 6 | region |
-| `arm_depthwise_conv_s8_opt` | `arm_depthwise_conv_s8_opt.o` | `0x4d0` | 128 | region |
-| `arm_nn_softmax_common_s8` | `arm_nn_softmax_common_s8.o` | `0xc8` | 50 | region |
-| `arm_nn_mat_mult_kernel_s4_s16` | `arm_nn_mat_mult_kernel_s4_s16.o` | `0x36a` | 52 | region |
-| `arm_max_pool_s8` | `arm_max_pool_s8.o` | `0xb06` | 10 | region |
+| `arm_elementwise_add_s8` | `arm_elementwise_add_s8.o` | `0xf2` | packed add lanes |
+| `arm_elementwise_mul_s8` | `arm_elementwise_mul_s8.o` | `0xaa` | packed multiply lanes |
+| `arm_s8_to_s16_unordered_with_offset` | `arm_s8_to_s16_unordered_with_offset.o` | `0x38` | whole function |
+| `arm_nn_mat_mult_kernel_s8_s16` | `arm_nn_mat_mult_kernel_s8_s16.o` | `0x270` | 2×2 accumulation loop |
+| `arm_nn_vec_mat_mult_t_s8` | `arm_nn_vec_mat_mult_t_s8.o` | `0x1c0` | first paired accumulation loop |
+| `arm_nn_vec_mat_mult_t_s8` | `arm_nn_vec_mat_mult_t_s8.o` | `0x4c0` | second paired accumulation loop |
+| `arm_nn_vec_mat_mult_t_s4` | `arm_nn_vec_mat_mult_t_s4.o` | `0x1b0` | first S4 unpack and accumulation loop |
+| `arm_nn_vec_mat_mult_t_s4` | `arm_nn_vec_mat_mult_t_s4.o` | `0x378` | second S4 unpack and accumulation loop |
+| `arm_nn_mat_mult_kernel_row_offset_s8_s16` | `arm_nn_mat_mult_kernel_row_offset_s8_s16.o` | `0x258` | row-offset accumulation loop |
+| `arm_avgpool_s8` | `arm_avgpool_s8.o` | `0x256` | pooling loop head |
+| `arm_avgpool_s8` | `arm_avgpool_s8.o` | `0x294` | pooling loop tail |
+| `arm_depthwise_conv_s8_opt` | `arm_depthwise_conv_s8_opt.o` | `0x4d0` | depthwise accumulation schedule |
+| `arm_nn_softmax_common_s8` | `arm_nn_softmax_common_s8.o` | `0xc8` | row maximum scan |
+| `arm_nn_mat_mult_kernel_s4_s16` | `arm_nn_mat_mult_kernel_s4_s16.o` | `0x36a` | S4 weight unpack and accumulation |
+| `arm_max_pool_s8` | `arm_max_pool_s8.o` | `0xb06` | max-pool update |
 
 ### cmsis-dsp
 
 | Function | Member | Object file offset | Bytes | Scope |
 | --- | --- | ---: | ---: | --- |
-| `arm_dot_prod_q15` | `arm_dot_prod_q15.o` | `0x38` | 108 | whole-function |
-| `arm_power_q15` | `arm_power_q15.o` | `0x38` | 104 | whole-function |
-| `arm_fir_q15` | `arm_fir_q15.o` | `0x2e0` | 48 | region |
-| `arm_fir_q15` | `arm_fir_q15.o` | `0x400` | 46 | region |
-| `arm_biquad_cascade_df1_q15` | `arm_biquad_cascade_df1_q15.o` | `0xa0` | 94 | region |
-| `arm_mat_mult_q15` | `arm_mat_mult_q15.o` | `0xd0` | 34 | region |
-| `arm_conv_q15` | `arm_conv_q15.o` | `0x1b8` | 34 | region |
-| `arm_correlate_q15` | `arm_correlate_q15.o` | `0x248` | 104 | region |
-| `arm_fir_decimate_q15` | `arm_fir_decimate_q15.o` | `0x180` | 58 | region |
-| `arm_biquad_cascade_df1_q31` | `arm_biquad_cascade_df1_q31.o` | `0xd0` | 196 | region |
-| `arm_rms_q15` | `arm_rms_q15.o` | `0x50` | 24 | region |
-| `arm_mult_q15` | `arm_mult_q15.o` | `0x6a` | 22 | region |
-| `arm_rfft_q15` | `arm_rfft_q15.o` | `0xd4` | 118 | region |
-| `arm_fir_interpolate_q15` | `arm_fir_interpolate_q15.o` | `0x1a8` | 16 | region |
-| `arm_cfft_radix4by2_q15` | `arm_cfft_q15.o` | `0x348` | 168 | region |
-| `arm_cfft_radix4by2_inverse_q15` | `arm_cfft_q15.o` | `0x180` | 168 | region |
-| `arm_fir_q31` | `arm_fir_q31.o` | `0x386` | 60 | region |
+| `arm_dot_prod_q15` | `arm_dot_prod_q15.o` | `0x38` | whole function |
+| `arm_power_q15` | `arm_power_q15.o` | `0x38` | whole function |
+| `arm_fir_q15` | `arm_fir_q15.o` | `0x2e0` | first FIR accumulation loop |
+| `arm_fir_q15` | `arm_fir_q15.o` | `0x400` | second FIR accumulation loop |
+| `arm_biquad_cascade_df1_q15` | `arm_biquad_cascade_df1_q15.o` | `0xa0` | DF1 accumulation loop |
+| `arm_mat_mult_q15` | `arm_mat_mult_q15.o` | `0xd0` | matrix inner loop |
+| `arm_conv_q15` | `arm_conv_q15.o` | `0x1b8` | convolution inner loop |
+| `arm_correlate_q15` | `arm_correlate_q15.o` | `0x248` | correlation accumulation loop |
+| `arm_fir_decimate_q15` | `arm_fir_decimate_q15.o` | `0x180` | decimation accumulation loop |
+| `arm_biquad_cascade_df1_q31` | `arm_biquad_cascade_df1_q31.o` | `0xd0` | Q31 DF1 accumulation loop |
+| `arm_rms_q15` | `arm_rms_q15.o` | `0x50` | sum-of-squares loop |
+| `arm_mult_q15` | `arm_mult_q15.o` | `0x6a` | multiply and saturation |
+| `arm_rfft_q15` | `arm_rfft_q15.o` | `0xd4` | real FFT split |
+| `arm_fir_interpolate_q15` | `arm_fir_interpolate_q15.o` | `0x1a8` | interpolation reload |
+| `arm_cfft_radix4by2_q15` | `arm_cfft_q15.o` | `0x348` | forward radix-4-by-2 scaling |
+| `arm_cfft_radix4by2_inverse_q15` | `arm_cfft_q15.o` | `0x180` | inverse radix-4-by-2 scaling |
+| `arm_fir_q31` | `arm_fir_q31.o` | `0x386` | Q31 FIR tail |
 
 ### tflm-signal
 
 | Function | Member | Object file offset | Bytes | Scope |
 | --- | --- | ---: | ---: | --- |
-| `tflm_signal::ApplyWindow` | `window.o` | `0x70` | 28 | region |
-| `kf_work` | `kiss_fft.o` | `0x854` | 40 | region |
-| `kf_work` | `kiss_fft.o` | `0x8be` | 78 | region |
-| `kf_work` | `kiss_fft.o` | `0x1332` | 94 | region |
-| `tflite::tflm_signal::SpectrumToEnergy` | `energy.o` | `0x152` | 32 | region |
-| `tflite::tflm_signal::Sqrt32` | `square_root_32.o` | `0x88` | 84 | region |
-| `tflite::tflm_signal::FilterbankSqrt` | `filter_bank_square_root.o` | `0x50` | 6 | region |
-| `tflite::tflm_signal::FftAutoScale` | `fft_auto_scale.o` | `0x84` | 16 | region |
-| `tflite::tflm_signal::FilterbankSpectralSubtraction` | `filter_bank_spectral_subtraction.o` | `0x80` | 50 | region |
-| `tflite::tflm_signal::MaxAbs16` | `max_abs.o` | `0xa8` | 14 | region |
-| `tflite::tflm_signal::ApplyPcanAutoGainControlFixed` | `pcan_argc_fixed.o` | `0x14a` | 36 | region |
-| `tflite::tflm_signal::FilterbankAccumulateChannels` | `filter_bank.o` | `0x134` | 90 | region |
-| `tflite::tflm_signal::Log32` | `log.o` | `0x70` | 58 | region |
+| `tflm_signal::ApplyWindow` | `window.o` | `0x70` | first window sample |
+| `kf_work` | `kiss_fft.o` | `0x854` | first radix-4 butterfly fragment |
+| `kf_work` | `kiss_fft.o` | `0x8be` | second radix-4 butterfly fragment |
+| `kf_work` | `kiss_fft.o` | `0x1332` | packed radix-2 butterfly fragment |
+| `tflite::tflm_signal::SpectrumToEnergy` | `energy.o` | `0x152` | last-bin energy pair |
+| `tflite::tflm_signal::Sqrt32` | `square_root_32.o` | `0x88` | integer square-root loop |
+| `tflite::tflm_signal::FilterbankSqrt` | `filter_bank_square_root.o` | `0x50` | paired input loads |
+| `tflite::tflm_signal::FftAutoScale` | `fft_auto_scale.o` | `0x84` | auto-scale schedule |
+| `tflite::tflm_signal::FilterbankSpectralSubtraction` | `filter_bank_spectral_subtraction.o` | `0x80` | spectral subtraction schedule |
+| `tflite::tflm_signal::MaxAbs16` | `max_abs.o` | `0xa8` | last absolute-value sample |
+| `tflite::tflm_signal::ApplyPcanAutoGainControlFixed` | `pcan_argc_fixed.o` | `0x14a` | PCAN interpolation |
+| `tflite::tflm_signal::FilterbankAccumulateChannels` | `filter_bank.o` | `0x134` | channel accumulation |
+| `tflite::tflm_signal::Log32` | `log.o` | `0x70` | log interpolation after address materialization |
 
 ## Relocatable object commands
 
@@ -101,10 +101,11 @@ Use `--object-offset` and `--object-size` to select a byte range within the
 function. The output preserves all bytes outside the region. The proof binds the
 replacement to the ELF section and quantifies over section placements and the
 contents of relocation fields outside the region. The semantic proofs cover
-identical regions, the RV64/RVC and AArch64 discarded-result instructions in the
-test fixtures, and the Thumb FilterbankSqrt paired-load replacement. The object
-proof currently rejects other replacement patterns, relocation writes inside the
-region, and RISC-V relaxation.
+identical regions, the RV64/RVC ADDI forms in the test fixtures, AArch64 register
+ORR to XZR, and the Thumb FilterbankSqrt paired-load replacement. The FilterbankSqrt
+proof covers the six-byte slice at function offset 24 in the TFLM object and in
+an archive containing that patch. The object proof rejects other replacement
+patterns, relocation writes inside the region, and RISC-V relaxation.
 
 `equiv object patch` provides a structural checker and writer with the same
 file-preservation rule. It reports `tool-checked`. `archive-check --emit-binding`

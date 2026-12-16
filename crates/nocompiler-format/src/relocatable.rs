@@ -375,14 +375,14 @@ impl<'a> Object<'a> {
         if length == 0 || offset % self.isa.alignment() != 0 || end % self.isa.alignment() != 0 {
             return Err("patch must be nonempty and instruction-aligned".into());
         }
+        if self.isa == Isa::Rv64 && f.relocations.iter().any(|r| matches!(r.kind, 43 | 51)) {
+            return Err("RISC-V ALIGN/RELAX in the patched section".into());
+        }
         let function = size(f.offset)?;
         let region = function + offset..function + end;
         for relocation in &f.relocations {
             let width = match (self.isa, relocation.kind) {
                 (_, 0) => continue,
-                (Isa::Rv64, 43 | 51) => {
-                    return Err("RISC-V ALIGN/RELAX in the patched section".into());
-                }
                 (Isa::Rv64, 18 | 19) => 8,
                 (Isa::Rv64, 44 | 45) => 2,
                 (Isa::Rv64, 2) | (Isa::AArch64, 257) => 8,

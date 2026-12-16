@@ -8,6 +8,13 @@ namespace NoCompiler.Deployment.Binding.ObjectCode
 
 open NoCompiler NoCompiler.Machine
 
+/-- Fixed-width code lookup is relative to the image base. This applies to
+    AArch64 and the ordinary RV64 instruction model. -/
+theorem fixedWidthFetchAtOffset (base offset : Word) (words : Array (BitVec 32)) :
+    (⟨base, words⟩ : Code).fetch (base + offset) = (⟨0, words⟩ : Code).fetch offset := by
+  have delta : base + offset - base = offset := by bv_omega
+  simp [Code.fetch, delta, -BitVec.toNat_sub]
+
 theorem rv64Loaded {sec : Relocatable.Section} {offset placement : Nat}
     {code : Code} {mem : Word → Byte}
     (checked : Relocatable.check sec offset (rvBytes offset code).bytes = true)

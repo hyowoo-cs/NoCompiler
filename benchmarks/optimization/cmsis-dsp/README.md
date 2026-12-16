@@ -151,7 +151,7 @@ Build with `build.sh CMSIS_DSP_DIR CMSIS_CORE_INCLUDE OUT transforms` or
   radix-4-by-2 helpers. The scaling pass doubles 16 halfwords with
   `sadd16`. The Cortex-M7 estimate is 42.00 → 20.00 cycles per loop
   iteration. The replacement uses word loads and stores.
-- `arm_rfft_q15` reuses loaded packed products in its forward split
+- `arm_rfft_q15` reuses packed operands in its forward split
   kernel. The estimated instruction block remains approximately 10 cycles.
 - `arm_rms_q15` uses a post-indexed load in its sum-of-squares loop.
   The estimate is 6.00 → 5.00 cycles per four samples. The freestanding
@@ -174,6 +174,6 @@ python3 "$diff" OUT/rms.elf OUT/rms-candidate.elf test/diff_rms.c arm_rms_q15=rm
 All 4,000 QEMU comparisons matched per function, including forward and
 inverse transforms for five sizes and halfword-aligned buffers. The test
 does not request FFT output bit reversal. Patched SHA-256 values are
-`2a30ca98c6709d153511c871202ae467a5f375a3cf184067e345adef30566c8d`
+`2e38dcc2761a3298e75cf4fd63be78e5875892933ac3afa6a023fc190587b532`
 for transforms and `5c46448914ba4608e10024d276d951a3e4badad2bea36bc9840835c7eed8827a`
 for RMS. Proofs pending.

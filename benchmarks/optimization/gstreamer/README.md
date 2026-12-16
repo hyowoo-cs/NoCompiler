@@ -420,6 +420,20 @@ The previous 18-region library has SHA-256
 The 17-region library before either SIMD patch has SHA-256
 `1f0974fbcb58e62084752ac394a31eb9b4d7d277327d589b4eea5d8f90ea3d32`.
 
+### RGB 16-pixel packing candidate
+
+The [shifted LD4 candidate](candidates/pack_RGB_ld4.s) at
+`0xa4bf4:0xa4c34` retains the original input address and table registers.
+It loads the three color channels and the following alpha lane, then
+stores the color channels with ST3. The test ELF passed 67/67 video
+checks and matched all 22 conversion hashes. Over 1,024 direct QEMU
+calls, `pack_RGB` executed 109,568 → 94,976 guest instructions (−13.32%).
+Both outputs hashed to `bb844d06`.
+
+[PackRgbStages.lean](lean/PackRgbStages.lean) checks the decoded vector
+loads, table shuffles and interleaved stores. The finished-run theorem
+and its in-place ELF binding are pending.
+
 The following command assembles the wider RGB/BGR experiment.
 
 ```sh

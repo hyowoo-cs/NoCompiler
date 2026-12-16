@@ -106,7 +106,7 @@ at `sp + 112` within the 32-bit address space.
 | `kf_work` | `kiss_fft.o` | `0x854` | 40 | first radix-4 butterfly fragment, direct ET_REL proof |
 | `kf_work` | `kiss_fft.o` | `0x8be` | 78 | second radix-4 butterfly fragment |
 | `kf_work` | `kiss_fft.o` | `0x1332` | 94 | packed radix-2 butterfly fragment |
-| `tflite::tflm_signal::SpectrumToEnergy` | `energy.o` | `0x152` | 32 | last-bin energy pair |
+| `tflite::tflm_signal::SpectrumToEnergy` | `energy.o` | `0x152` | 32 | last-bin energy pair, direct ET_REL proof |
 | `tflite::tflm_signal::Sqrt32` | `square_root_32.o` | `0x88` | 84 | integer square-root loop |
 | `tflite::tflm_signal::FilterbankSqrt` | `filter_bank_square_root.o` | `0x50` | 6 | paired input loads, direct ET_REL proof |
 | `tflite::tflm_signal::FftAutoScale` | `fft_auto_scale.o` | `0x84` | 16 | auto-scale schedule, direct ET_REL proof |
@@ -119,6 +119,11 @@ at `sp + 112` within the 32-bit address space.
 The [window sample certificate](tflm/cortex-m/certs/apply_window_first_etrel.rel)
 checks the live registers and memory at the slice exit. With arithmetic search
 disabled, the checker keeps paths whose conditions remain unresolved.
+
+The [last-bin certificate](tflm/cortex-m/certs/spectrum_to_energy_last_pair_etrel.rel)
+bounds the input and output addresses and requires the packed input word to be
+disjoint from the preceding output stores. The [hand-proved goal](tflm/cortex-m/certs/spectrum_to_energy_last_pair.lem)
+establishes the signed square-sum identity used by the path checker.
 
 ## Relocatable object commands
 
@@ -138,7 +143,9 @@ replacement to the ELF section and quantifies over section placements and the
 contents of relocation fields outside the region. For supported regions on ordinary
 RV64, AArch64 and Thumb-2, the existing path checker checks a canonical region at
 offset zero and Lean transports the result to each aligned placement. Supply a
-`.rel` file with slice-relative addresses using `--cert`, or use the default
+`.rel` file with slice-relative addresses using `--cert`. Thumb proofs can also
+pass a hand-goal file with `--lemmas`. Lean checks those goals before certifying
+the generated archive. Without a certificate, use the default
 certificate, which observes every general-purpose register in addition to the
 ISA checker’s regular exit and memory observations.
 

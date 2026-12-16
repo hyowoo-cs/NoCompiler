@@ -572,3 +572,35 @@ printf '%s\n' $'smuad r6, r0, r1\npkhbt r2, r3, r4, lsl #16\nstrh r2, [r5], #4' 
 assemble thumbv7em-none-eabi "$out/thumb-pack-post-store" -mcpu=cortex-m7
 "$tool" equiv prove "$out/thumb-pack-post-store.o:sample" "$out/thumb-pack-post-store-right.s" \
     --in-place --patched "$out/thumb-pack-post-store-patched.o"
+
+# A signed long product and independent pre-indexed store.
+asm_source thumbv7em-none-eabi $'smull r0, r1, r2, r3\nstr r4, [r5, #8]!' > "$out/thumb-q31-store.s"
+printf '%s\n' $'str r4, [r5, #8]!\nsmull r0, r1, r2, r3' > "$out/thumb-q31-store-right.s"
+assemble thumbv7em-none-eabi "$out/thumb-q31-store" -mcpu=cortex-m7
+"$tool" equiv prove "$out/thumb-q31-store.o:sample" "$out/thumb-q31-store-right.s" \
+    --in-place --patched "$out/thumb-q31-store-patched.o"
+
+# A named hand goal is checked when compiling a Thumb object certificate.
+asm_source thumbv7em-none-eabi 'mov r0, r1' > "$out/thumb-hand.s"
+printf '%s\n' 'mov r0, r1' > "$out/thumb-hand-right.s"
+assemble thumbv7em-none-eabi "$out/thumb-hand" -mcpu=cortex-m7
+printf '%s\n' 'outs r0' > "$out/thumb-hand.rel"
+cat > "$out/thumb-hand.lean" <<'LEAN'
+theorem impossible : HandGoal [(.blit false, true)] := by
+  intro valuation holds
+  have impossible := holds (.blit false, true) (by simp)
+  contradiction
+LEAN
+cat > "$out/thumb-hand.lem" <<'LEMMAS'
+(goal sample_goal
+  (lits [(.blit false, true)])
+  (proof lean thumb-hand.lean impossible))
+LEMMAS
+"$tool" equiv prove "$out/thumb-hand.o:sample" "$out/thumb-hand-right.s" \
+    --in-place --cert "$out/thumb-hand.rel" --lemmas "$out/thumb-hand.lem" \
+    --patched "$out/thumb-hand-patched.o"
+sed 's/false, true/true, true/' "$out/thumb-hand.lem" > "$out/thumb-hand-bad.lem"
+reject 'type mismatch|Type mismatch' "$tool" equiv prove "$out/thumb-hand.o:sample" "$out/thumb-hand-right.s" \
+    --in-place --cert "$out/thumb-hand.rel" --lemmas "$out/thumb-hand-bad.lem" \
+    --patched "$out/thumb-hand-bad.o"
+test ! -e "$out/thumb-hand-bad.o"

@@ -429,6 +429,7 @@ impl EquivArgs {
                 keep: self.keep.map(Into::into),
                 lean_dir: self.replacement.lean_dir.map(Into::into),
                 cert: self.cert.map(Into::into),
+                lemmas: self.functions.lemmas.map(Into::into),
             }
             .run();
         }

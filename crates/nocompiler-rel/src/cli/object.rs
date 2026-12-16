@@ -307,6 +307,9 @@ pub struct ObjectProof {
     /// Existing path-checker certificate with addresses relative to the selected slice.
     #[arg(long)]
     pub cert: Option<PathBuf>,
+    /// Hand-proved Thumb path-checker goals.
+    #[arg(long)]
+    pub lemmas: Option<PathBuf>,
 }
 
 fn words(code: &[u8], length: usize) -> String {
@@ -590,6 +593,7 @@ fn canonical_certificate_proof(
     code_l: &[u8],
     code_r: &[u8],
     cert: Option<&Path>,
+    has_hand: bool,
 ) -> Result<String, String> {
     use crate::certificate::Target;
     let (target, arch, state, shift, pre, obs, sound, placement) = match isa {
@@ -730,6 +734,11 @@ fn canonical_certificate_proof(
     } else {
         ("checkedWords", String::new(), placement)
     };
+    let (check, hand, sound) = if has_hand {
+        ("checkH", " hand", "checkH_sound certificateOK hand_ok")
+    } else {
+        ("check", "", sound)
+    };
     let left = words(code_l, word_size);
     let right = words(code_r, word_size);
     Ok(format!(
@@ -743,8 +752,8 @@ def certificate : Cert := {parsed}
 def domainL : {domain} := dom 0 canonicalL.{units}
 def domainR : {domain} := dom 0 canonicalR.{units}
 
-theorem certificateOK : NoCompiler.ISA.{arch}.Rel.check {profile}canonicalL domainL 0
-    canonicalR domainR 0 certificate = true := by native_decide
+theorem certificateOK : NoCompiler.ISA.{arch}.Rel.{check} {profile}canonicalL domainL 0
+    canonicalR domainR 0 certificate{hand} = true := by native_decide
 
 theorem canonical : PartialEquiv {profile}canonicalL domainL 0 canonicalR domainR 0
     {pre} {obs} :=
@@ -782,8 +791,9 @@ fn terminal_call_proof(
     code_l: &[u8],
     code_r: &[u8],
     cert: Option<&Path>,
+    has_hand: bool,
 ) -> Result<String, String> {
-    let generated = canonical_certificate_proof(isa, code_l, code_r, cert)?;
+    let generated = canonical_certificate_proof(isa, code_l, code_r, cert, has_hand)?;
     let (prefix, _) = generated
         .split_once("\ntheorem deployed_equiv")
         .ok_or("missing terminal call prefix proof")?;
@@ -898,8 +908,9 @@ fn terminal_data_proof(
     code_l: &[u8],
     code_r: &[u8],
     cert: Option<&Path>,
+    has_hand: bool,
 ) -> Result<String, String> {
-    let generated = canonical_certificate_proof(isa, code_l, code_r, cert)?;
+    let generated = canonical_certificate_proof(isa, code_l, code_r, cert, has_hand)?;
     let (prefix, _) = generated
         .split_once("\ntheorem deployed_equiv")
         .ok_or("missing terminal data prefix proof")?;
@@ -1177,6 +1188,9 @@ impl ObjectProof {
         let selected = selector(&self.original).ok_or("invalid original object selector")?;
         let original = read(selected.file)?;
         let left = locate(&original, &selected)?;
+        if self.lemmas.is_some() && (left.object.isa != Isa::Thumb || self.cert.is_none()) {
+            return Err("--lemmas on relocatable objects requires Thumb and --cert".into());
+        }
         let size = self
             .size
             .unwrap_or_else(|| left.function.bytes.len().saturating_sub(self.offset));
@@ -1260,6 +1274,7 @@ impl ObjectProof {
                 &old_code[..prefix],
                 &new_code[..prefix],
                 self.cert.as_deref(),
+                self.lemmas.is_some(),
             )?
         } else if let Some(raw) = data {
             if !new_code.ends_with(raw) {
@@ -1272,6 +1287,7 @@ impl ObjectProof {
                 &old_code[..prefix],
                 &new_code[..prefix],
                 self.cert.as_deref(),
+                self.lemmas.is_some(),
             )?
         } else if let Some(cert) = self.cert.as_deref() {
             if !canonical_supported {
@@ -1280,10 +1296,10 @@ impl ObjectProof {
                         .into(),
                 );
             }
-            canonical_certificate_proof(isa, old_code, new_code, Some(cert))?
+            canonical_certificate_proof(isa, old_code, new_code, Some(cert), self.lemmas.is_some())?
         } else if local && canonical_supported {
             canonical = true;
-            canonical_certificate_proof(isa, old_code, new_code, None)?
+            canonical_certificate_proof(isa, old_code, new_code, None, self.lemmas.is_some())?
         } else if local {
             if isa != Isa::Rv64 || left.object.flags & 1 == 0 {
                 return Err("unsupported instruction alignment for a local relocation".into());
@@ -1309,7 +1325,7 @@ impl ObjectProof {
             unchanged_proof(isa, old_code)
         } else if canonical_supported {
             canonical = true;
-            canonical_certificate_proof(isa, old_code, new_code, None)?
+            canonical_certificate_proof(isa, old_code, new_code, None, self.lemmas.is_some())?
         } else if isa == Isa::Rv64 && left.object.flags & 1 != 0 {
             mixed_block = true;
             rvc_block_proof(old_code, new_code)
@@ -1372,6 +1388,21 @@ impl ObjectProof {
                 }
             }
             semantic = semantic.replace("Relocatable.inMem", "LocalBranch.inMem");
+        }
+        if let Some(file) = self.lemmas.as_deref() {
+            use crate::checker::general::{goals_head_in, load_goals_from};
+
+            let tmp = nocompiler_proof::lean_runtime::workspace("nocompiler-object-goals-", None)
+                .map_err(|e| e.to_string())?;
+            let goals = load_goals_from(file, false, tmp.path())?;
+            if goals.is_empty() || goals.iter().any(|goal| !goal.proof.proved()) {
+                return Err(
+                    "the object proof requires at least one proved goal in --lemmas".into(),
+                );
+            }
+            module.insert_str(0, "import NoCompiler.ISA.Armv7EM.Rel.Hand\n");
+            module.push_str("\nopen NoCompiler.Rel\n");
+            module = goals_head_in(&module, &goals, "ObjectProof")?;
         }
         module.push_str(&semantic);
         if let Some(dir) = &self.keep {

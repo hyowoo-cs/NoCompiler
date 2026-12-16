@@ -60,6 +60,14 @@ inductive Safe : Instr → Type
       Safe (.smuad rd rn rm swap)
   | storePost : rt ≠ Reg4.pc → rn ≠ Reg4.pc → rn ≠ Reg4.sp →
       Safe (.str w rt rn (.post imm) width)
+  | multiplyLong : rdLo ≠ Reg4.pc → rdHi ≠ Reg4.pc → rn ≠ Reg4.pc → rm ≠ Reg4.pc →
+      Safe (.smull rdLo rdHi rn rm)
+  | storePre : rt ≠ Reg4.pc → rn ≠ Reg4.pc → rn ≠ Reg4.sp →
+      Safe (.str w rt rn (.pre imm) width)
+  | accumulateHalfwords : rd ≠ Reg4.pc → rd ≠ Reg4.sp → rn ≠ Reg4.pc → rm ≠ Reg4.pc → ra ≠ Reg4.pc →
+      Safe (.smlaxy rd rn rm ra nTop mTop)
+  | storeDouble : rt ≠ Reg4.pc → rt2 ≠ Reg4.pc → rn ≠ Reg4.pc →
+      Safe (.strd rt rt2 rn (.off imm))
   | storeOffset : rt ≠ Reg4.pc → rn ≠ Reg4.pc → Safe (.str w rt rn (.off imm) width)
 
 def safe : (i : Instr) → Option (Safe i)
@@ -117,6 +125,14 @@ def safe : (i : Instr) → Option (Safe i)
       some (.multiplyLanes h.1 h.2.1 h.2.2.1 h.2.2.2) else none
   | .str _ rt rn (.post _) _ => if h : rt ≠ Reg4.pc ∧ rn ≠ Reg4.pc ∧ rn ≠ Reg4.sp then
       some (.storePost h.1 h.2.1 h.2.2) else none
+  | .smull rdLo rdHi rn rm => if h : rdLo ≠ Reg4.pc ∧ rdHi ≠ Reg4.pc ∧ rn ≠ Reg4.pc ∧ rm ≠ Reg4.pc then
+      some (.multiplyLong h.1 h.2.1 h.2.2.1 h.2.2.2) else none
+  | .str _ rt rn (.pre _) _ => if h : rt ≠ Reg4.pc ∧ rn ≠ Reg4.pc ∧ rn ≠ Reg4.sp then
+      some (.storePre h.1 h.2.1 h.2.2) else none
+  | .smlaxy rd rn rm ra .. => if h : rd ≠ Reg4.pc ∧ rd ≠ Reg4.sp ∧ rn ≠ Reg4.pc ∧ rm ≠ Reg4.pc ∧ ra ≠ Reg4.pc then
+      some (.accumulateHalfwords h.1 h.2.1 h.2.2.1 h.2.2.2.1 h.2.2.2.2) else none
+  | .strd rt rt2 rn (.off _) => if h : rt ≠ Reg4.pc ∧ rt2 ≠ Reg4.pc ∧ rn ≠ Reg4.pc then
+      some (.storeDouble h.1 h.2.1 h.2.2) else none
   | .str _ rt rn (.off _) _ => if h : rt ≠ Reg4.pc ∧ rn ≠ Reg4.pc then
       some (.storeOffset h.1 h.2) else none
   | _ => none
@@ -133,10 +149,10 @@ theorem execShift (prof : Profile) (d : Addr32) (s : State) {i : Instr}
   cases ok <;>
     simp [exec, shiftPc, itIllegal, Instr.isBranch, spWriteGuard, Instr.width,
       State.setPc, State.advanceIT, State.inITBlock, State.lastInITBlock, State.currentCond, swap, low]
-  all_goals try simp_all [State.reg, State.setPc, spWriteOk, evalAddrMode]
+  all_goals try simp_all [State.reg, State.setPc, spWriteOk, evalAddrMode, evalDualMode]
   all_goals
     repeat' (split <;> simp_all [State.setReg, State.setNZC, State.setNZCV, State.setQ, State.setMem,
-      State.setPc, shiftPc, low, State.reg, spWriteOk, evalAddrMode])
+      State.setPc, shiftPc, low, State.reg, spWriteOk, evalAddrMode, evalDualMode])
   case cond.isFalse =>
     rename_i cc off width _
     by_cases it : s.itState.toNat &&& 15 = 0 <;>
@@ -169,7 +185,7 @@ private theorem allowed {i : Instr} (prof : Profile) (d : Addr32) (s : State)
     (ok : Safe i) (prior : InstrOk prof Perm32.top i s) :
     InstrOk prof Perm32.top i (shiftPc d s) := by
   cases ok <;> simpa [InstrOk, access, shiftPc, State.setPc, State.inITBlock,
-    State.lastInITBlock, State.currentCond, evalAddrMode, State.reg, *] using prior
+    State.lastInITBlock, State.currentCond, evalAddrMode, evalDualMode, State.reg, *] using prior
 
 private theorem domShift (base d : Addr32) (hs : Array Halfword) (s : State) :
     InD (dom (base+d) hs) (shiftPc d s) ↔ InD (dom base hs) s := by
@@ -216,9 +232,9 @@ private def returnWitness : (i : Instr) → Option (PLift (i = returnInstr))
   | _ => none
 
 private def keepsLink : Instr → Bool
-  | .str _ _ rn (.post _) _ => decide (rn ≠ Reg4.lr)
-  | .pkh _ rd .. | .smuad rd .. => decide (rd ≠ Reg4.lr)
-  | .smlald rdLo rdHi .. | .smlal rdLo rdHi .. => decide (rdLo ≠ Reg4.lr ∧ rdHi ≠ Reg4.lr)
+  | .str _ _ rn (.pre _) _ | .str _ _ rn (.post _) _ => decide (rn ≠ Reg4.lr)
+  | .pkh _ rd .. | .smuad rd .. | .smlaxy rd .. => decide (rd ≠ Reg4.lr)
+  | .smlald rdLo rdHi .. | .smlal rdLo rdHi .. | .smull rdLo rdHi .. => decide (rdLo ≠ Reg4.lr ∧ rdHi ≠ Reg4.lr)
   | .ldr _ _ rt rn (.pre _) _ | .ldr _ _ rt rn (.post _) _ => decide (rt ≠ Reg4.lr ∧ rn ≠ Reg4.lr)
   | .movImm rd .. | .movReg rd .. | .extend _ _ rd .. | .addImm rd .. | .subImm rd .. | .addReg rd .. | .shiftReg _ rd .. | .shiftImm _ rd .. | .sat _ rd .. | .mul rd .. | .mls rd .. | .bfc rd .. | .logReg _ rd .. | .extend16 _ rd .. | .smlad rd .. | .ldr _ _ rd .. => decide (rd ≠ Reg4.lr)
   | _ => true
@@ -306,7 +322,7 @@ private theorem execLocalFacts {prof : Profile} {s t : State} {i : Instr}
           intro ne eq
           exact (ne eq.symm).elim
     all_goals
-      simp_all [exec, enabled, clear, itIllegal, spWriteGuard, spWriteOk, Instr.width, evalAddrMode,
+      simp_all [exec, enabled, clear, itIllegal, spWriteGuard, spWriteOk, Instr.width, evalAddrMode, evalDualMode,
         State.reg, State.setReg, State.setMem, State.setNZC, State.setNZCV, State.setPc, State.advanceIT,
         State.inITBlock, nextPc, keepsLink, Ne.symm]
     all_goals
@@ -347,7 +363,7 @@ private theorem nextPc_mem {i : Instr} (valid : Safe i) (s : State) (base : Addr
     split <;> simp [next, far, Instr.width]
   | branch => simp [nextPc, nextTargets, far]
   | nop | immediate | movRegister | extendRegister | addConst | subConst | dualAccumulate | addShifted | shiftByReg |
-    shiftByImm | saturate | multiply | multiplySubtract | clearBits | storeRegister | logicRegister | extendLanes | accumulateLanes | compareImmediate | compareRegister | longAccumulate | loadRegister | loadPre | loadPost | loadOffset | packHalfwords | multiplyLanes | storePost | storeOffset =>
+    shiftByImm | saturate | multiply | multiplySubtract | clearBits | storeRegister | logicRegister | extendLanes | accumulateLanes | compareImmediate | compareRegister | longAccumulate | loadRegister | loadPre | loadPost | loadOffset | packHalfwords | multiplyLanes | storePost | multiplyLong | storePre | accumulateHalfwords | storeDouble | storeOffset =>
       simp [nextPc, nextTargets, next]
 
 /-- Exclude one offset from all possible prefix successors, keeping IT clear. -/
@@ -500,7 +516,7 @@ private theorem execLocalInside {prof : Profile} {base : Addr32} {hs : Array Hal
       · simpa [nextPc, h, next, -BitVec.toNat_sub] using localEdge.2
     | branch =>
       simpa [stays, nextPc, far, -BitVec.toNat_sub] using localEdge
-    | nop | immediate | movRegister | extendRegister | addConst | subConst | dualAccumulate | addShifted | shiftByReg | shiftByImm | saturate | multiply | multiplySubtract | clearBits | storeRegister | logicRegister | extendLanes | accumulateLanes | compareImmediate | compareRegister | longAccumulate | loadRegister | loadPre | loadPost | loadOffset | packHalfwords | multiplyLanes | storePost | storeOffset =>
+    | nop | immediate | movRegister | extendRegister | addConst | subConst | dualAccumulate | addShifted | shiftByReg | shiftByImm | saturate | multiply | multiplySubtract | clearBits | storeRegister | logicRegister | extendLanes | accumulateLanes | compareImmediate | compareRegister | longAccumulate | loadRegister | loadPre | loadPost | loadOffset | packHalfwords | multiplyLanes | storePost | multiplyLong | storePre | accumulateHalfwords | storeDouble | storeOffset =>
       simpa [stays, nextPc, next, -BitVec.toNat_sub] using localEdge
   refine ⟨?_, link noLink, clean, live⟩
   simpa only [dom, NoCompiler.Machine.Dom.mem, List.any_cons, List.any_nil,

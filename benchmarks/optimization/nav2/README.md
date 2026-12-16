@@ -397,9 +397,11 @@ The [guarded count variant](candidates/updateWithMax_neon_guarded_count.s)
 checks the trip-count bounds before entering the vector loop and counts
 vector steps directly. It passed 16,000 differential cases. It passed the
 earlier trip-count checks with search disabled, then reached an unresolved
-pair of loop cuts. The guarded candidate executed 389,038 guest instructions
-against 623,588 for the original over the first 512 calls (37.61% fewer).
-These counts cover the merge functions. The guarded variant vectorizes only
+pair of loop cuts. The guarded candidate executed 388,767 guest instructions
+against 623,588 for the original over the first 512 calls (37.66% fewer).
+These counts cover the merge functions. Its vector loop takes an estimated
+3.02 Cortex-A78AE cycles per 16 cells with LLVM 23. Rust explanation
+accepts the certificate. The guarded variant vectorizes only
 when the layer is below the master buffer.
 
 ```sh

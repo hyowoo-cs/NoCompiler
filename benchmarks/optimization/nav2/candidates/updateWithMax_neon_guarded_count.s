@@ -13,26 +13,25 @@ region:
     add w1, w2, w9
     cmp w24, w22
     b.ge .Lnext
-    sub w10, w9, w1
-    cmp w10, #16
-    b.ls .Lscalar
     cmp w9, w1
     b.lo .Lscalar
+    sub x14, x9, x1
+    cmp x14, #16
+    b.ls .Lscalar
     // Restrict address arithmetic to 48-bit user pointers.
-    mov x14, #0x1000000000000
-    cmp x6, x14
+    mov x7, #0x1000000000000
+    cmp x6, x7
     b.hs .Lscalar
-    cmp x19, x14
+    cmp x19, x7
     b.hs .Lscalar
     // Require the layer row to end at least 8 bytes before the master row.
-    sub x14, x9, x1
     add x12, x6, x14
     add x12, x12, #8
     cmp x12, x19
     b.hi .Lscalar
 .Lbelow:
     // q = (W - 1) / 16 vector steps, leaving between 1 and 16 scalar cells.
-    sub w12, w10, #1
+    sub x12, x14, #1
     lsr x12, x12, #4
     // Check the bounds used by the reorder certificate.
     lsl x7, x12, #4

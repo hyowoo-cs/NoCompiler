@@ -1,0 +1,25 @@
+outs r4 r6 r8 r9 r10 r11 r13 r14
+exit 0x800055a
+
+cut L 0x8000508 R 0x8000508
+  vars reverse length table out_lo out_hi coeff_b coeff_a step
+  L r1 = reverse
+  R r1 = reverse
+  L r2 = 0xffffffff & (length - reverse)
+  R r2 = 0xffffffff & (length - reverse)
+  L r9 = length
+  R r9 = length
+  L r3 = table
+  R r3 = table
+  L r4 = out_hi
+  R r4 = out_hi
+  L r6 = out_lo
+  R r6 = out_lo
+  L r8 = coeff_b
+  R r8 = coeff_b
+  L r10 = coeff_a
+  R r10 = coeff_a
+  L r14 = step
+  R r14 = step
+  L free r0 r5 r7 r12
+  R free r0 r5 r7 r12

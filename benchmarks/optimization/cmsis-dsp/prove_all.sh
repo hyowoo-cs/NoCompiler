@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: prove_all.sh OUT_DIR [--expanded [--mult]] [additional equiv prove options]
+# Usage: prove_all.sh OUT_DIR [--expanded [--mult [--rfft]]] [additional equiv prove options]
 set -euo pipefail
 out=$1
 shift
@@ -58,6 +58,23 @@ if [[ ${1:-} == --mult ]]; then
     sed 's/0x8000050/0x8002670/' "$cert/mult_q15_saturation.rel" > "$out/mult.rel"
     functions+=",$mult"
     extra_bindings+=",$mult=$out/mult.rel"
+fi
+
+if [[ ${1:-} == --rfft ]]; then
+    shift
+    orig="$out/all-schedules-rfft.elf"
+    candidate="$out/all-schedules-rfft-candidate.elf"
+    rfft_symbol=$(llvm-nm --defined-only "$orig" | awk '$3 == "arm_rfft_q15" { print $1 }')
+    rfft_base=$((16#$rfft_symbol))
+    printf -v rfft_start '0x%x' "$((rfft_base + 0x9c))"
+    printf -v rfft_cut '0x%x' "$((rfft_base + 0xc0))"
+    printf -v rfft_exit '0x%x' "$((rfft_base + 0x112))"
+    rfft="$rfft_start:$rfft_exit"
+    patches+=("arm_rfft_q15+0xc0:52=$here/candidates/rfft_q15_split.s")
+    sed -e "s/0x8000508/$rfft_cut/g" -e "s/0x800055a/$rfft_exit/g" \
+        "$cert/rfft_q15_split.rel" > "$out/rfft.rel"
+    functions+=",$rfft"
+    extra_bindings+=",$rfft=$out/rfft.rel"
 fi
 
 python3 "$patch" "$orig" "$candidate" "${patches[@]}"

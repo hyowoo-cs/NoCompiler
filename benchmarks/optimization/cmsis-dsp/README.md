@@ -257,12 +257,30 @@ does not request FFT output bit reversal. Patched SHA-256 values are
 for transforms and `5c46448914ba4608e10024d276d951a3e4badad2bea36bc9840835c7eed8827a`
 for RMS. The RMS loop region was proved at L2 in 10.08 seconds with
 exit 0. The certificate compares matching entry states and uses zero
-hand-written Lean lines. The transform proofs are pending.
+hand-written Lean lines. The complex transform scale proof is pending.
 
 ```sh
 r=0x8000020:0x8000038
 nocompiler equiv prove "OUT/rms.elf:$r" "OUT/rms-candidate.elf:$r" \
   --in-place --cert certs/rms_q15_loop.rel
+```
+
+### Forward real FFT split loop (proved)
+
+The split loop proof starts at the reverse-counter initialization and
+covers the stores and backedge. Its invariant relates the forward and
+reverse indices to the half-length. The certificate uses zero hand-written
+Lean lines. The multiply block's Cortex-M7 estimate is about 10 cycles
+before and after. The isolated SHA-256 is
+`07f44995e19f9cedc564a4dfb27873d3a2ee434b5c6d3f3cabd866fa7903c381`.
+L2 reported `proved`, exit 0, in 5.36 seconds. The transform QEMU harness matched.
+
+```sh
+python3 ../cmsis-nn/cortex-m/scripts/patch_inplace.py OUT/transforms.elf OUT/rfft-split.elf \
+  arm_rfft_q15+0xc0:52=candidates/rfft_q15_split.s
+r=0x80004e4:0x800055a
+nocompiler equiv prove "OUT/transforms.elf:$r" "OUT/rfft-split.elf:$r" \
+  --in-place --cert certs/rfft_q15_split.rel
 ```
 
 ## Combined Q15 firmware (proved)

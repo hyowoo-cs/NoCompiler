@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: prove_all.sh OUT_DIR [--radix2] [--spectrum] [--sqrt] [--filterbank-sqrt] [additional equiv prove options]
+# Usage: prove_all.sh OUT_DIR [--radix2] [--spectrum] [--sqrt] [--filterbank-sqrt] [--scale] [additional equiv prove options]
 set -euo pipefail
 out=$1
 shift
@@ -74,6 +74,21 @@ if [[ ${1:-} == --filterbank-sqrt ]]; then
     ranges+=",$g"
     extra_bindings+=",$g=$out/filterbank_sqrt_ldrd.rel"
     sed 's/0x80004be/0x800146e/' "$here/certs/filterbank_sqrt_ldrd.rel" > "$out/filterbank_sqrt_ldrd.rel"
+fi
+
+if [[ ${1:-} == --scale ]]; then
+    shift
+    cand="$out/tflm-all-proved-with-scale.elf"
+    scale=_ZN6tflite11tflm_signal12FftAutoScaleEPKsiPs
+    scale_symbol=$(llvm-nm --defined-only "$orig" | awk -v name="$scale" '$3 == name { print $1 }')
+    scale_base=$((16#$scale_symbol))
+    printf -v scale_start '0x%x' "$((scale_base + 0x4c))"
+    printf -v scale_exit '0x%x' "$((scale_base + 0x5c))"
+    h="$scale_start:$scale_exit"
+    patches+=("$scale+0x4c:16=$here/candidates/fft_auto_scale_schedule.s")
+    ranges+=",$h"
+    extra_bindings+=",$h=$out/fft_auto_scale_schedule.rel"
+    sed "s/0x8000154/$scale_exit/" "$here/certs/fft_auto_scale_schedule.rel" > "$out/fft_auto_scale_schedule.rel"
 fi
 
 python3 "$patch" "$orig" "$cand" "${patches[@]}"

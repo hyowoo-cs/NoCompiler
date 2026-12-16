@@ -94,6 +94,11 @@ SHA-256 values are
 `262ae400cfdeafa1eaba4eb500baf08507189f341b3d772ace4b32a872f6dfbc` and
 `a7ead7c7b10a00e185178ce0ed511fd55f5cd429d2445fa8b6ccc818948a034e`.
 
+Add `--elementwise-mul` to include the packed S8 multiply offset below.
+The eleven-region L2 result was `proved`, exit 0, in 369.33 seconds.
+The integrated QEMU comparisons matched. The patched SHA-256 is
+`9b72d4d08cd104895fdafe36c9dae30ce210f3a65db399d3c897d51ce5a558fc`.
+
 ## arm_q7_to_q15_with_offset (proved)
 
 `candidates/q7_to_q15.s`: clang's software-pipelined loop with the byte rotation folded into

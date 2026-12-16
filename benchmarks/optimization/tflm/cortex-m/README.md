@@ -198,6 +198,24 @@ All 4,000 QEMU comparisons matched per function. The patched SHA-256 is
 `9f4c9f2dc04147035e9464ed9b9db91d37128f6116434935c0170bf9caaa9790`.
 Proofs pending.
 
+### FftAutoScale first load schedule (proved)
+
+The schedule issues the halfword load before an independent address
+calculation and keeps the original memory access order. The Cortex-M7
+estimate for the six-instruction block is 5.00 → 4.00 cycles. The
+region `[0x8000144, 0x8000154)` was proved at L2 in 4.84 seconds, exit 0.
+The scale QEMU harness matched all 4,000 cases. The isolated SHA-256 is
+`bf6af6c94c91d248d2c6f1a33836d9aae4c96cc5babd204ce9094c02618ee377`.
+
+```sh
+scale=_ZN6tflite11tflm_signal12FftAutoScaleEPKsiPs
+python3 ../../cmsis-nn/cortex-m/scripts/patch_inplace.py OUT/maxabs.elf OUT/fft-scale-schedule.elf \
+  "$scale+0x4c:16=candidates/fft_auto_scale_schedule.s"
+r=0x8000144:0x8000154
+nocompiler equiv prove "OUT/maxabs.elf:$r" "OUT/fft-scale-schedule.elf:$r" \
+  --in-place --cert certs/fft_auto_scale_schedule.rel
+```
+
 ## Filterbank and PCAN
 
 Build `filterbank.elf` with `build.sh TFLM_DIR OUT filterbank`.

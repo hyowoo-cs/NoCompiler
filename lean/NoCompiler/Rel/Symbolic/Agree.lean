@@ -144,11 +144,13 @@ variable (dec : Path → Tm → Option Bool) (P : Path) (outT lenT spT : Tm) (z 
 
 /-- The 8 bytes at `a` are outside out ∪ zone (the zone: `z` bytes below `spT`). -/
 def outside8 (a : Tm) : Bool :=
+  let outEnd := Tm.rop .add outT lenT
+  -- This query is independent of the byte offset and is only needed on the second path.
+  let noWrap : Thunk Bool := ⟨fun _ => dec P (NLemma.leT outT outEnd) == some true⟩
   (List.range 8).all fun i =>
     let y := Tm.rop .add a (.lit (BitVec.ofNat 64 i))
     (dec P (NLemma.leT lenT (.rop .sub y outT)) == some true ||
-      dec P (NLemma.leT outT (.rop .add outT lenT)) == some true &&
-        dec P (NLemma.leT (.rop .add outT lenT) y) == some true) &&
+      noWrap.get && dec P (NLemma.leT outEnd y) == some true) &&
       (z == 0 || dec P (NLemma.leT (.lit (BitVec.ofNat 64 z))
         (.rop .sub y (.rop .sub spT (.lit (BitVec.ofNat 64 z))))) == some true)
 
@@ -161,7 +163,8 @@ def cellByte (op : LdOp) (a : Tm) : Bool :=
 def agreeR : Tm → Tm
   | .ld op (.mvar j) a =>
     let a' := agreeR a
-    if j == mR && (outside8 dec P outT lenT spT z a' || cellByte dec P spT z c op a') then
+    -- A load of the current byte can use cell agreement without a range query.
+    if j == mR && (cellByte dec P spT z c op a' || outside8 dec P outT lenT spT z a') then
       .ld op (.mvar mL) a' else .ld op (.mvar j) a'
   | .ld op m a => .ld op (agreeR m) (agreeR a)
   | .rop op a b => .rop op (agreeR a) (agreeR b)
@@ -200,8 +203,7 @@ theorem agreeR_eval {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {P
       split
       · rename_i hc
         simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hc
-        obtain ⟨hj, ho | hcb⟩ := hc
-        rotate_left
+        obtain ⟨hj, hcb | ho⟩ := hc
         · simp only [Tm.eval, iha]
           rw [hj]
           have ha' : (agreeR dec P outT lenT spT z mR mL c a).W ρ = a.W ρ := by unfold Tm.W; rw [iha]
@@ -226,7 +228,7 @@ theorem agreeR_eval {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {P
         have ha' : (agreeR dec P outT lenT spT z mR mL c a).W ρ = a.W ρ := by unfold Tm.W; rw [iha]
         refine congrArg _ (loadVal_congr op _ fun i hi => (hag _ ?_ ?_).symm)
         · have this := List.all_eq_true.1 ho i (List.mem_range.2 hi)
-          simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at this
+          simp only [Thunk.get, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at this
           rcases this.1 with h1 | ⟨h1, h2⟩
           · have h := hdec ρ P _ true h1 hP
             rw [NLemma.leT_B, decide_eq_true_eq] at h

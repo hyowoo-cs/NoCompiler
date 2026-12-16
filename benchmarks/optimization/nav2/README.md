@@ -190,3 +190,29 @@ original's two loop-alignment `nop`s are dropped). Certificate
 which the harness never reaches). Harness: the original's hash on 1000 cases (2af60cfc; built with
 `zig cc -target aarch64-linux-musl`, run under `qemu-aarch64-static`). mca: `to_copy`, `th_copy` (the
 estimate does not change; the resource bound does).
+
+## Voxel column and cell candidates
+
+The pinned ROS 2 Jazzy arm64 `ros-jazzy-nav2-voxel-grid` package is
+`1.3.14-1noble.20261106.005204`, SHA-256
+`25d0bb13f49ddf6db8365dad884ca4a2ea2ab871baae9053f4d056e6133b2d2e`.
+Its `libvoxel_grid.so` inlines both helpers.
+
+- `getVoxel` only tests whether the masked cell contains zero, one or more than one set
+  bit. [The candidate](candidates/voxel_state_num_bits.s) uses one bit-clearing step
+  for that classification in place of `cnt` and `addv`.
+- `getVoxelColumn` applies `bitsBelowThreshold` to the marked and unknown masks.
+  [The candidate](candidates/voxel_column_popcount.s) retains the zero shortcuts and
+  uses `cnt` and `addv` for the general threshold comparison. Performance depends
+  on how many bits the original early-exit loops visit.
+
+```sh
+python3 ../gstreamer/scripts/patch.py libvoxel_grid.so libvoxel_grid.candidate.so \
+  0x2fe0 32 candidates/voxel_state_num_bits.s 0x31dc 80 candidates/voxel_column_popcount.s
+```
+
+The combined candidate SHA-256 is
+`2fd4a6100850f2ed09c17b405b2a9c5a081a3429729d4a3e2c5626689d5357cc`.
+The QEMU harness `harness/voxel_diff.c` compared 100,000 generated two-layer columns
+and all 16 cells in each column using the regions extracted from both libraries.
+Both match. Equivalence and timing on recorded voxel data are pending.

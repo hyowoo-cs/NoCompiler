@@ -323,3 +323,18 @@ The original and patched image SHA-256 values are
 The integrated QEMU comparisons matched, including filter state and RMS.
 The sensor replay produced identical aggregates and measured
 20.86 → 20.86 ns per input sample in QEMU (12 paired runs of 256,000 samples).
+
+To include the Q15 multiply saturation fragment as well, build the
+`all-schedules-mult` fixture and replay both switches.
+
+```sh
+./build.sh CMSIS_DSP_DIR CMSIS_CORE_INCLUDE OUT all-schedules-mult
+REL_STAGE1_NOCHECK=1 ./prove_all.sh OUT --expanded --mult
+```
+
+The twelve-region L2 result was `proved`, exit 0, after 455.87 seconds.
+All integrated QEMU harnesses matched. The sensor replay measured
+20.95 → 21.45 ns per sample in QEMU with identical output aggregates.
+The original and patched SHA-256 values are
+`4c33a368799b3cfc751544ffeb059888ad062638bd1dc706c171d8acdf3c234c` and
+`9a724a5a54ad75d6cdbdf8c313a2e425f1e7dc90c43b3dc0050b4d87f2e43661`.

@@ -97,3 +97,11 @@ person detection and 69.47 → 65.16 ms for micro speech (median of 12 runs
 per image, alternating run order, one warm-up per image). These are test
 executable timings under emulation. Proofs for the AArch64 combined image
 are pending.
+
+```sh
+python3 scripts/patch.py OUT/libcmsis-nn.so PATCHED/libcmsis-nn.so \
+  0x185f4 232 candidates/dw3x3_taps.s \
+  0x272a0 128 candidates/matmul_nt_t_sadalp.s \
+  0x1b5f8 56 candidates/depthwise_conv_s8_smlal.s
+python3 ../tflm/scripts/compare_qemu_time.py SYSROOT OUT PATCHED
+```

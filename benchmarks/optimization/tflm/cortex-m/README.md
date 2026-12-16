@@ -82,6 +82,15 @@ FFT sizes 2 through 256, forward and inverse transforms, and input strides.
 The two scheduled radix-4 regions were proved in the same image. The
 radix-2 trial's proof is pending.
 
+The [second radix-2 candidate](candidates/kf_bfly2_packed_disjoint.s)
+reuses the loaded operands and removes an intermediate store. Its
+single-butterfly estimate is 19.00 → 18.00 cycles. It assumes the two
+complex outputs and twiddle-table entries occupy disjoint storage, as
+in the FFT fixture. Replay it from `OUT/fft.elf` with
+`kf_work+0xce2:94=candidates/kf_bfly2_packed_disjoint.s` and the same
+`test_fft.c` command. All 4,000 cases matched. The patched SHA-256 is
+`ec24476970802fd4aa72531d8ce254c935c634480e544177bce8d7cef2d8c135`.
+
 #### Radix-4 regions (proved)
 
 ```sh

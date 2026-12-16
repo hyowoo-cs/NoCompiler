@@ -177,10 +177,11 @@ variable (dec : Path → Tm → Option Bool) (P : Path) (outT lenT spT : Tm) (z 
 /-- A non-wrapping load lies entirely before a non-wrapping output interval. -/
 private def belowOutput8 (a : Tm) : Bool :=
   let last := Tm.rop .add a (.lit 7)
+  let simple := P.filter (fun q => !isDisj q)
   z == 0 &&
-    dec P (NLemma.leT a last) == some true &&
-    dec P (NLemma.ltT last outT) == some true &&
-    dec P (NLemma.leT outT (.rop .add outT lenT)) == some true
+    decFast simple (NLemma.ltT last outT) == some true &&
+    decFast simple (NLemma.leT a last) == some true &&
+    decFast simple (NLemma.leT outT (.rop .add outT lenT)) == some true
 
 private def outside8ByByte (a : Tm) : Bool :=
   let outEnd := Tm.rop .add outT lenT
@@ -195,7 +196,7 @@ private def outside8ByByte (a : Tm) : Bool :=
 
 /-- The 8 bytes at `a` are outside out ∪ zone (the zone: `z` bytes below `spT`). -/
 def outside8 (a : Tm) : Bool :=
-  belowOutput8 dec P outT lenT z a || outside8ByByte dec P outT lenT spT z a
+  belowOutput8 P outT lenT z a || outside8ByByte dec P outT lenT spT z a
 
 /-- A one-byte load at the cell `c`, outside the zone. -/
 def cellByte (op : LdOp) (a : Tm) : Bool :=
@@ -234,15 +235,17 @@ theorem sub_ge {o l y : Word} (h1 : o.toNat ≤ (evalR .add o l).toNat)
   simp only [evalR] at *
   bv_omega
 
-private theorem belowOutput8_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec)
-    {P : Path} {ρ : Env} (hP : P.Holds ρ) {a outT lenT : Tm} {z : Nat}
-    (h : belowOutput8 dec P outT lenT z a = true) {i : Nat} (hi : i < 8) :
+private theorem belowOutput8_sound {P : Path} {ρ : Env} (hP : P.Holds ρ)
+    {a outT lenT : Tm} {z : Nat}
+    (h : belowOutput8 P outT lenT z a = true) {i : Nat} (hi : i < 8) :
     z = 0 ∧ (lenT.W ρ).toNat ≤ (a.W ρ + BitVec.ofNat 64 i - outT.W ρ).toNat := by
   simp only [belowOutput8, Bool.and_eq_true, beq_iff_eq] at h
-  obtain ⟨⟨⟨hz, ha⟩, hb⟩, hc⟩ := h
-  have ha' := hdec ρ P _ true ha hP
-  have hb' := hdec ρ P _ true hb hP
-  have hc' := hdec ρ P _ true hc hP
+  obtain ⟨⟨⟨hz, hb⟩, ha⟩, hc⟩ := h
+  have hSimple : Path.Holds ρ (P.filter (fun q => !isDisj q)) :=
+    fun q hq => hP q (List.mem_filter.1 hq).1
+  have ha' := decFast_sound ρ _ _ true ha hSimple
+  have hb' := decFast_sound ρ _ _ true hb hSimple
+  have hc' := decFast_sound ρ _ _ true hc hSimple
   rw [NLemma.leT_B, decide_eq_true_eq, Tm.W_rop, Tm.W_lit, evalR] at ha'
   rw [NLemma.ltT_B, decide_eq_true_eq, Tm.W_rop, Tm.W_lit, evalR] at hb'
   rw [NLemma.leT_B, decide_eq_true_eq, Tm.W_rop, evalR] at hc'
@@ -294,14 +297,14 @@ private theorem agreeUsing_eval {dec : Path → Tm → Option Bool} (hdec : DecS
         rw [hj]
         have ha' : (agreeUsing dec P spT z mR mL c (outside8 dec P outT lenT spT z) a).W ρ = a.W ρ := by unfold Tm.W; rw [iha]
         let addr := agreeUsing dec P spT z mR mL c (outside8 dec P outT lenT spT z) a
-        change (belowOutput8 dec P outT lenT z addr ||
+        change (belowOutput8 P outT lenT z addr ||
           outside8ByByte dec P outT lenT spT z addr) = true at ho
         rcases Bool.or_eq_true_iff.1 ho with hbelow | ho
         · refine congrArg _ (loadVal_congr op _ fun i hi => (hag _ ?_ ?_).symm)
-          · have hb := (belowOutput8_sound hdec hP hbelow hi).2
+          · have hb := (belowOutput8_sound hP hbelow hi).2
             rw [ha'] at hb
             exact hb
-          · rw [(belowOutput8_sound hdec hP hbelow hi).1]
+          · rw [(belowOutput8_sound hP hbelow hi).1]
             exact Nat.zero_le _
         · refine congrArg _ (loadVal_congr op _ fun i hi => (hag _ ?_ ?_).symm)
           · have this := List.all_eq_true.1 ho i (List.mem_range.2 hi)

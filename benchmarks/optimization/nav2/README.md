@@ -426,3 +426,13 @@ formula. Lean checks these local rules and retains its general solver for
 other layouts. A sampled full replay still spent time searching for
 equivalent read addresses. The five deployed scalar regions replayed
 successfully with the updated checker.
+
+The guarded vector endpoint has 65 read occurrences and 33 distinct read
+addresses in each of its two explored paths. The checker shares address
+choices and read-range decisions within an expression and shares choices
+across byte-dependent path literals. A second guarded variant used
+`[base, w1, uxtw]` for the three vector memory instructions. It matched all
+16,000 QEMU cases and the existing 512-call instruction count. Rust accepted
+both variants and made 1,836 refutation calls for the extended-index variant
+versus 1,742 for the existing variant. The extended-index Lean replay
+reached its 220-second diagnostic limit.

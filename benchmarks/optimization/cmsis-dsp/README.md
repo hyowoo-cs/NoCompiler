@@ -59,3 +59,29 @@ python3 ../cmsis-nn/cortex-m/scripts/patch_inplace.py OUT/cmsis-dsp-m7.elf OUT/c
 
 Candidate image SHA-256 `b1c661050b8db8f0d0b574b93d16173f10b2ad5eeb0cb1edb6ad76031aa89f05`.
 Equivalence proofs for the filter schedules are pending.
+
+## Q15 matrix multiply and convolution
+
+Run `build.sh CMSIS_DSP_DIR CMSIS_CORE_INCLUDE OUT_DIR matrix-convolution` to
+produce `OUT/dsp.elf`, SHA-256
+`9a531471e793dcbe59eed3fe0342413f01a360e73990de635b021accb535da80`.
+This image also links the matrix transpose called by `arm_mat_mult_q15`.
+
+| Hot loop | Candidate | Cortex-M7 cycles per four products |
+| --- | --- | --- |
+| `arm_mat_mult_q15` | [Shared second-pair index](candidates/mat_mult_q15_loop.s) | 6.00 → 5.00 |
+| `arm_conv_q15` | [Advance the input pointers directly](candidates/conv_q15_loop.s) | 7.00 → 6.00 |
+
+The llvm-mca estimates exclude the back edge. The QEMU harness
+`test/diff_mat_conv_q15.c` compared 4,000 cases for each kernel, including
+transpose scratch, odd matrix dimensions and short convolution tails.
+
+```sh
+python3 ../cmsis-nn/cortex-m/scripts/patch_inplace.py OUT/dsp.elf OUT/dsp-candidate.elf \
+  arm_mat_mult_q15+0x98:34=candidates/mat_mult_q15_loop.s \
+  arm_conv_q15+0x180:34=candidates/conv_q15_loop.s
+python3 ../cmsis-nn/cortex-m/scripts/diff_inplace.py OUT/dsp.elf OUT/dsp-candidate.elf \
+  test/diff_mat_conv_q15.c arm_mat_mult_q15=mat arm_conv_q15=conv
+```
+
+The equivalence proofs are pending.

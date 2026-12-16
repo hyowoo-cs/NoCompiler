@@ -1,10 +1,22 @@
 #!/usr/bin/env bash
-# Usage: build.sh CMSIS_DSP_DIR CMSIS_CORE_INCLUDE OUT_DIR
+# Usage: build.sh CMSIS_DSP_DIR CMSIS_CORE_INCLUDE OUT_DIR [filters|matrix-convolution]
 set -euo pipefail
 
 src=$1
 core=$2
 out=$3
+target=${4:-filters}
+case "$target" in
+    filters)
+        sources=(FilteringFunctions/arm_fir_q15 FilteringFunctions/arm_biquad_cascade_df1_q15 BasicMathFunctions/arm_dot_prod_q15)
+        image=cmsis-dsp-m7.elf
+        ;;
+    matrix-convolution)
+        sources=(MatrixFunctions/arm_mat_mult_q15 MatrixFunctions/arm_mat_trans_q15 FilteringFunctions/arm_conv_q15)
+        image=dsp.elf
+        ;;
+    *) echo "unknown target: $target" >&2; exit 2 ;;
+esac
 here=$(cd "$(dirname "$0")" && pwd)
 runtime="$here/../cmsis-nn/cortex-m/support"
 CC=${CC:-$HOME/.local/opt/llvm23/clang-23}
@@ -15,11 +27,13 @@ flags=(--target=thumbv7em-none-eabihf -mcpu=cortex-m7 -mthumb -mfloat-abi=hard -
 
 mkdir -p "$out/obj"
 objects=()
-for source in FilteringFunctions/arm_fir_q15 FilteringFunctions/arm_biquad_cascade_df1_q15 BasicMathFunctions/arm_dot_prod_q15; do
+for source in "${sources[@]}"; do
     obj="$out/obj/${source##*/}.o"
     "$CC" "${flags[@]}" -c "$src/Source/$source.c" -o "$obj"
     objects+=("$obj")
 done
-"$CC" "${flags[@]}" -c "$runtime/rt.c" -o "$out/obj/rt.o"
-ld.lld --build-id=none -T "$runtime/m7.ld" "${objects[@]}" "$out/obj/rt.o" -o "$out/cmsis-dsp-m7.elf"
-sha256sum "$out/cmsis-dsp-m7.elf"
+rt_flags=()
+[[ "$target" != matrix-convolution ]] || rt_flags=(-ffreestanding)
+"$CC" "${flags[@]}" "${rt_flags[@]}" -c "$runtime/rt.c" -o "$out/obj/rt.o"
+ld.lld --build-id=none -T "$runtime/m7.ld" "${objects[@]}" "$out/obj/rt.o" -o "$out/$image"
+sha256sum "$out/$image"

@@ -14,6 +14,7 @@ inductive Kind where
   | riscvCall
   | riscvBranch
   | riscvJal
+  | riscvRvcJump
   | riscvPcRelHi20
   | riscvPcRelLo12I
   | riscvPcRelLo12S
@@ -42,7 +43,7 @@ structure Relocation where
 /-- Inputs to the individual instruction-field encoders. ADRP depends on page numbers. -/
 def operand (kind : Kind) (place target : Address) : Address :=
   match kind with
-  | .riscvCall | .riscvBranch | .riscvJal | .riscvPcRelHi20
+  | .riscvCall | .riscvBranch | .riscvJal | .riscvRvcJump | .riscvPcRelHi20
   | .riscvPcRelLo12I | .riscvPcRelLo12S
   | .a64Call26 | .a64Jump26 | .a64CondBranch19 | .thumbCall | .thumbJump24 => target - place
   | .a64Adrp => (target >>> 12) - (place >>> 12)
@@ -51,7 +52,7 @@ def operand (kind : Kind) (place target : Address) : Address :=
 
 /-- Relocations encoded from a byte displacement between target and instruction. -/
 def Kind.pcRelative : Kind → Bool
-  | .riscvCall | .riscvBranch | .riscvJal | .riscvPcRelHi20
+  | .riscvCall | .riscvBranch | .riscvJal | .riscvRvcJump | .riscvPcRelHi20
   | .riscvPcRelLo12I | .riscvPcRelLo12S
   | .a64Call26 | .a64Jump26 | .a64CondBranch19 | .thumbCall | .thumbJump24 => true
   | _ => false
@@ -117,6 +118,12 @@ def patchWord (kind : Kind) (word : BitVec 32) (value : Address) : BitVec 32 :=
     replaceBits word 0xfffff000
       (((low &&& 0x100000) <<< 11) ||| ((low &&& 0x7fe) <<< 20) |||
         ((low &&& 0x800) <<< 9) ||| (low &&& 0xff000))
+  | .riscvRvcJump =>
+    replaceBits word 0x1ffc
+      (((low &&& 0x800) <<< 1) ||| ((low &&& 0x10) <<< 7) |||
+        ((low &&& 0x300) <<< 1) ||| ((low &&& 0x400) >>> 2) |||
+        ((low &&& 0x40) <<< 1) ||| ((low &&& 0x80) >>> 1) |||
+        ((low &&& 0xe) <<< 2) ||| ((low &&& 0x20) >>> 3))
   | .a64Call26 | .a64Jump26 => replaceBits word 0x03ffffff (low >>> 2)
   | .a64CondBranch19 => replaceBits word 0x00ffffe0 ((low >>> 2) <<< 5)
   | .a64Adrp =>
@@ -131,14 +138,15 @@ def patchWord (kind : Kind) (word : BitVec 32) (value : Address) : BitVec 32 :=
 private def readWord (bytes : ByteArray) (p : Nat) : BitVec 32 :=
   BitVec.ofNat 32 (NoCompiler.Deployment.ELF.Image.le bytes p 4)
 
-private def writeWord (bytes : ByteArray) (p : Nat) (word : BitVec 32) : ByteArray :=
-  ⟨(List.range 4).foldl
+private def writeWord (bytes : ByteArray) (p : Nat) (word : BitVec 32) (width := 4) : ByteArray :=
+  ⟨(List.range width).foldl
     (fun out i => out.set! (p + i) (UInt8.ofNat (word.toNat / 256 ^ i))) bytes.data⟩
 
 /-- Apply a resolved relocation to the corresponding field(s). -/
 def apply (bytes : ByteArray) (relocation : Relocation) (value : Address) : ByteArray :=
   let p := relocation.offset
-  let first := writeWord bytes p (patchWord relocation.kind (readWord bytes p) value)
+  let width := if relocation.kind = .riscvRvcJump then 2 else 4
+  let first := writeWord bytes p (patchWord relocation.kind (readWord bytes p) value) width
   if relocation.kind = .riscvCall then
     writeWord first (p + 4) (fixJalr (readWord bytes (p + 4)) (value.setWidth 32))
   else first

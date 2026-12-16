@@ -483,6 +483,7 @@ impl<'a> Object<'a> {
             let (mask, opcode, bound, align) = match (self.isa, relocation.kind) {
                 (Isa::Rv64, 16) => (0x7f, 0x63, 4096, 2),
                 (Isa::Rv64, 17) => (0x7f, 0x6f, 1048576, 2),
+                (Isa::Rv64, 45) => (0xe003, 0xa001, 2048, 2),
                 (Isa::AArch64, 280) => (0xff000010, 0x54000000, 1048576, 4),
                 (Isa::AArch64, 282) => (0xfc000000, 0x14000000, 134217728, 4),
                 (Isa::Thumb, 30) => (0xd000f800, 0x9000f000, 16777216, 2),
@@ -492,9 +493,10 @@ impl<'a> Object<'a> {
                 return Err(problem());
             }
             let at = field.start - region.start;
+            let width = field.len();
             if result
                 .iter()
-                .any(|b| intersects(&(at..at + 4), &(b.at..b.at + 4)))
+                .any(|b| intersects(&(at..at + width), &(b.at..b.at + b.width)))
             {
                 return Err("overlapping local branch relocation fields".into());
             }
@@ -506,7 +508,12 @@ impl<'a> Object<'a> {
             let symbol = self
                 .local_symbol(relocation, f.section)?
                 .ok_or_else(problem)?;
-            let raw = u32_at(self.data, section.file.start + field.start)?;
+            let site = section.file.start + field.start;
+            let raw = if width == 2 {
+                u32::from(u16_at(self.data, site)?)
+            } else {
+                u32_at(self.data, site)?
+            };
             let (addend, pc_bias) = match (self.isa, relocation.addend) {
                 (Isa::Thumb, None) if symbol & 1 == 0 => (i64::from(thumb_branch_addend(raw)), 4),
                 (Isa::Thumb, _) | (_, None) => return Err(problem()),
@@ -528,6 +535,17 @@ impl<'a> Object<'a> {
             let bits = delta as u32;
             let linked = match relocation.kind {
                 30 => thumb_branch_word(raw, bits),
+                45 => {
+                    (raw & !0x1ffc)
+                        | ((bits & 0x800) << 1)
+                        | ((bits & 0x10) << 7)
+                        | ((bits & 0x300) << 1)
+                        | ((bits & 0x400) >> 2)
+                        | ((bits & 0x40) << 1)
+                        | ((bits & 0x80) >> 1)
+                        | ((bits & 0xe) << 2)
+                        | ((bits & 0x20) >> 3)
+                }
                 16 => {
                     (raw & !0xfe000f80)
                         | ((bits & 0x1000) << 19)
@@ -548,6 +566,7 @@ impl<'a> Object<'a> {
             };
             result.push(LocalBranch {
                 at,
+                width,
                 raw: raw.to_le_bytes(),
                 linked: linked.to_le_bytes(),
             });
@@ -583,6 +602,7 @@ fn thumb_branch_word(word: u32, delta: u32) -> u32 {
 /// A verified relocation footprint and its section-relative linked encoding.
 pub struct LocalBranch {
     at: usize,
+    width: usize,
     raw: [u8; 4],
     linked: [u8; 4],
 }
@@ -591,15 +611,15 @@ impl LocalBranch {
     /// Substitute linked bytes in a proof-only copy and enforce the raw field.
     pub fn normalize(&self, code: &mut [u8]) -> Result<(), String> {
         let field = code
-            .get_mut(self.at..self.at + 4)
+            .get_mut(self.at..self.at + self.width)
             .ok_or("local branch is outside the region")?;
-        if field != self.raw {
+        if field != &self.raw[..self.width] {
             return Err(format!(
                 "patch changes a local branch relocation field at region offset {:#x}",
                 self.at
             ));
         }
-        field.copy_from_slice(&self.linked);
+        field.copy_from_slice(&self.linked[..self.width]);
         Ok(())
     }
 }

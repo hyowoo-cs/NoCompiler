@@ -330,3 +330,11 @@ assemble riscv64-unknown-elf "$out/rvc-local-jump" -march=rv64gc -mno-relax
 "$tool" equiv prove "$out/rvc-local-jump.o:sample" "$out/rvc-local-jump-right.s" \
     --in-place --patched "$out/rvc-local-jump-patched.o" | tee "$out/rvc-local-jump.json"
 rg -q '"resolved_local_relocations":1' "$out/rvc-local-jump.json"
+
+asm_source riscv64-unknown-elf $'c.addi a1, 1\n.reloc ., R_RISCV_RVC_JUMP, target\n.half 0xa001\nc.addi a0, 5\ntarget: c.jr ra' > "$out/rvc-local-cj.s"
+printf '%s\n' $'c.addi a1, 1\n.half 0xa001\nc.nop\nc.jr ra' > "$out/rvc-local-cj-right.s"
+assemble riscv64-unknown-elf "$out/rvc-local-cj" -march=rv64gc -mno-relax
+llvm-ar rcsD "$out/rvc-local-cj.a" "$out/rvc-local-cj.o"
+"$tool" equiv prove "$out/rvc-local-cj.a:sample" "$out/rvc-local-cj-right.s" \
+    --in-place --patched "$out/rvc-local-cj-patched.a" | tee "$out/rvc-local-cj.json"
+rg -q '"resolved_local_relocations":1' "$out/rvc-local-cj.json"

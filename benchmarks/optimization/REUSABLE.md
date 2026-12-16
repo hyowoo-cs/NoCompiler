@@ -116,7 +116,7 @@ the function, verifies that the body preserves the link register, and assumes th
 caller return address is outside the placed and canonical regions. PC-dependent
 values, other absolute transfers, and system calls remain outside this route.
 A region may contain a same-section local branch relocation on RV64
-(`R_RISCV_BRANCH`, `R_RISCV_JAL`), AArch64 (`R_AARCH64_CONDBR19`,
+(`R_RISCV_BRANCH`, `R_RISCV_JAL`, `R_RISCV_RVC_JUMP`), AArch64 (`R_AARCH64_CONDBR19`,
 `R_AARCH64_JUMP26`), or Thumb-2 (`R_ARM_THM_JUMP24` with a same-section
 even-valued local symbol and implicit REL addend). The proof reads the ELF
 symbol and addend, and checks the resulting instruction at every allowed section

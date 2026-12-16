@@ -12,6 +12,7 @@ open NoCompiler.Deployment.Link.Relocatable (Kind operand patchWord operand_loca
 
 structure Rule where
   site : Nat
+  width : Nat
   target : Nat
   kind : Kind
   pcBias : Nat
@@ -43,12 +44,13 @@ private def resolveOne (file : ByteArray) (isa : Relocatable.Isa) (secStart secS
   let (kind, mask, op, bound, align) ← match isa, entry.kind with
     | .rv64, 16 => some (.riscvBranch, 0x7f, 0x63, 4096, 2)
     | .rv64, 17 => some (.riscvJal, 0x7f, 0x6f, 1048576, 2)
+    | .rv64, 45 => some (.riscvRvcJump, 0xe003, 0xa001, 2048, 2)
     | .aarch64, 280 => some (.a64CondBranch19, 0xff000010, 0x54000000, 1048576, 4)
     | .aarch64, 282 => some (.a64Jump26, 0xfc000000, 0x14000000, 134217728, 4)
     | .thumb, 30 => some (.thumbJump24, 0xd000f800, 0x9000f000, 16777216, 2)
     | _, _ => none
   let symbol ← localSymbol file isa entry.symbolTable entry.symbol sectionIndex
-  let raw := BitVec.ofNat 32 (le file (secStart + entry.field.offset) 4)
+  let raw := BitVec.ofNat 32 (le file (secStart + entry.field.offset) entry.field.width)
   let (addend, pcBias) ← match isa, entry.addend with
     | .thumb, none =>
       if symbol % 2 = 0 then some (thumbBranchAddend raw, 4) else none
@@ -61,7 +63,7 @@ private def resolveOne (file : ByteArray) (isa : Relocatable.Isa) (secStart secS
     (isa == .aarch64 && entry.kind == 280 && raw &&& 0x7e000000 == 0x34000000)
   if target < 0 || Int.ofNat secSize ≤ target || delta % Int.ofNat align != 0 ||
       delta < -Int.ofNat bound || Int.ofNat bound ≤ delta || !opcodeMatches then none
-  return ⟨entry.field.offset, target.toNat, kind, pcBias, raw⟩
+  return ⟨entry.field.offset, entry.field.width, target.toNat, kind, pcBias, raw⟩
 
 /-- Every relocation meeting the window must be a supported, complete, disjoint
     local branch field. Resolve the target and addend from the raw object. -/
@@ -75,7 +77,7 @@ def resolve (file : ByteArray) (isa : Relocatable.Isa) (sectionIndex offset leng
     if e.field.offset < offset + length && offset < e.field.offset + e.field.width then
       if e.field.offset < offset || offset + length < e.field.offset + e.field.width then none
       let r ← resolveOne file isa start sec.bytes.size sectionIndex e
-      if rules.any (fun q => q.site < r.site + 4 && r.site < q.site + 4) then none
+      if rules.any (fun q => q.site < r.site + r.width && r.site < q.site + q.width) then none
       rules := r :: rules
   return rules.reverse
 
@@ -91,11 +93,11 @@ private def expectedByte (r : Rule) (k : Nat) : UInt8 :=
     bytes produced by the placement and the section-relative symbol resolution. -/
 def Holds (sec : Relocatable.Section) (rules : List Rule) (placement : Nat) (mem : BitVec w → Byte) : Prop :=
   Relocatable.Holds sec placement mem ∧
-  ∀ r ∈ rules, ∀ k < 4, mem (BitVec.ofNat w (placement + r.site + k)) =
+  ∀ r ∈ rules, ∀ k < r.width, mem (BitVec.ofNat w (placement + r.site + k)) =
     linkedByte (BitVec.ofNat 64 placement) r k
 
 private def byteAt (sec : Relocatable.Section) (rules : List Rule) (i : Nat) : Option UInt8 :=
-  match rules.find? (fun r => r.site ≤ i && i < r.site + 4) with
+  match rules.find? (fun r => r.site ≤ i && i < r.site + r.width) with
   | some r => some (expectedByte r (i-r.site))
   | none => if Relocatable.outside sec i then sec.bytes[i]? else none
 
@@ -120,7 +122,7 @@ theorem inMem {sec : Relocatable.Section} {rules : List Rule} {offset placement 
     have span := List.find?_some found
     simp only [Bool.and_eq_true, decide_eq_true_eq] at span
     let k := offset+i-r.site
-    have bound : k < 4 := by dsimp [k]; omega
+    have bound : k < r.width := by dsimp [k]; omega
     have sum : offset+i = r.site+k := by dsimp [k]; omega
     have pcRel := List.all_eq_true.mp relative r member
     rw [sum, ← Nat.add_assoc, linked.2 r member k bound, ← Option.some.inj atI]

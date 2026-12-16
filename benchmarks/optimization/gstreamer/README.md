@@ -364,7 +364,7 @@ The combined RGB/BGR candidate matched all 67 video checks, the conversion surve
 and four 1920×1080 AYUV/RGB and AYUV/BGR conversions under QEMU.
 The Cortex-A78AE estimates are 6.02 → 4.01 cycles per 16 pixels for RGB
 pack and 6.02 → 5.01 for BGR pack. BGR unpack estimates are 6.02 → 5.51
-per 16 pixels and 5.07 → 4.27 for the 8-pixel exit trace. The RGB/BGR packing candidates still need ELF equivalence proofs.
+per 16 pixels and 5.07 → 4.27 for the 8-pixel exit trace. The BGR packing candidate still needs an ELF equivalence proof.
 Jetson hardware decoder and converter throughput was outside these CPU tests.
 
 ### BGR SIMD loops
@@ -420,12 +420,12 @@ The previous 18-region library has SHA-256
 The 17-region library before either SIMD patch has SHA-256
 `1f0974fbcb58e62084752ac394a31eb9b4d7d277327d589b4eea5d8f90ea3d32`.
 
-### RGB 16-pixel packing candidate
+### RGB 16-pixel packing loop
 
-The [shifted LD4 candidate](candidates/pack_RGB_ld4.s) at
+The [shifted LD4 patch](candidates/pack_RGB_ld4.s) at
 `0xa4bf4:0xa4c34` retains the original input address and table registers.
 It loads the three color channels and the following alpha lane, then
-stores the color channels with ST3. The test ELF passed 67/67 video
+stores the color channels with ST3. The patched ELF passed 67/67 video
 checks and matched all 22 conversion hashes. Over 1,024 direct QEMU
 calls, `pack_RGB` executed 109,568 → 94,976 guest instructions (−13.32%).
 Both outputs hashed to `bb844d06`. The Cortex-A78AE steady-state loop
@@ -433,24 +433,34 @@ estimate from llvm-mca 23 is 6.019 → 4.014 cycles per 16 pixels over
 1,000 iterations, with a resource bound of 6.0 → 3.6.
 
 The QEMU AYUV → RGB conversion harness, with `ORC_CODE=backup`, matched
-output hashes at both frame sizes. Counts compare the current delivery
-with the candidate ELF. Totals include the harness and GStreamer setup.
+output hashes at both frame sizes. Counts compare the previous 19-region delivery
+with the 20-region ELF. Totals include the harness and GStreamer setup.
 
 | Frame size | Frame hash | `pack_RGB` guest instructions | Process guest instructions |
 | --- | --- | --- | --- |
 | 1920×1080 | `77c5a2f2` | 1,937,520 → 653,400 | 199,020,189 → 197,739,473 |
 | 3840×2160 | `c774cfa3` | 7,503,840 → 2,343,600 | 737,183,008 → 732,022,009 |
 
-[PackRgbStages.lean](lean/PackRgbStages.lean) checks the decoded vector
-loads, table shuffles and interleaved stores. The finished-run theorem
-and its in-place ELF binding are pending.
+[PackRgbSixteen.lean](lean/PackRgbSixteen.lean) checks all pairs of
+finished runs from the slice entry at `0xa4bf4` through the 16-pixel loop
+and its exit at `0xa4c34`. The precondition is that v0–v5 contain the six
+TBL masks. The immediately preceding setup loads those registers from the
+original ELF's checked read-only table addresses. The original loop
+preserves the masks across iterations. At exit the remaining code uses
+no values from the differing SIMD scratch registers.
 
-The following command assembles the wider RGB/BGR experiment.
+The delivered 20-region `libgstvideo-1.0.so.0` returned `proved`, exit 0.
+Its SHA-256 is
+`0ac5812e8376aea515cec401293138a1b3c1cfd5f1bbd06c90b152a727b95d79`.
+The ELF binding uses `scripts/bind_unpack_bgr_eight.py --pack-rgb` with
+the original ELF, the 20-region ELF, the output Lean file, and
+`--base` pointing to the previous 19-region ELF.
+
+Apply the RGB packing slice to the previous 19-region ELF.
 
 ```sh
-python3 scripts/patch.py libgstvideo-1.0.so.0.2810.0 gstvideo-rgb-candidate.so \
-  0xa4bf4 0x40 candidates/pack_RGB_ld4.s 0xa4e98 0x40 candidates/pack_BGR_ld4.s \
-  0xa4d00 0x1c candidates/unpack_BGR_8.s 0xa4d8c 0x1c candidates/unpack_BGR_16.s
+python3 scripts/patch.py libgstvideo-19.so libgstvideo-20.so \
+  0xa4bf4 0x40 candidates/pack_RGB_ld4.s
 ```
 
 The six proved video functions were also checked together. Add

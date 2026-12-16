@@ -97,8 +97,8 @@ at `sp + 112` within the 32-bit address space.
 
 | Function | Member | Object file offset | Bytes | Scope |
 | --- | --- | ---: | ---: | --- |
-| `tflm_signal::ApplyWindow` | `window.o` | `0x70` | 28 | first window sample |
-| `kf_work` | `kiss_fft.o` | `0x854` | 40 | first radix-4 butterfly fragment |
+| `tflm_signal::ApplyWindow` | `window.o` | `0x70` | 28 | first window sample, direct ET_REL proof |
+| `kf_work` | `kiss_fft.o` | `0x854` | 40 | first radix-4 butterfly fragment, direct ET_REL proof |
 | `kf_work` | `kiss_fft.o` | `0x8be` | 78 | second radix-4 butterfly fragment |
 | `kf_work` | `kiss_fft.o` | `0x1332` | 94 | packed radix-2 butterfly fragment |
 | `tflite::tflm_signal::SpectrumToEnergy` | `energy.o` | `0x152` | 32 | last-bin energy pair |
@@ -107,9 +107,13 @@ at `sp + 112` within the 32-bit address space.
 | `tflite::tflm_signal::FftAutoScale` | `fft_auto_scale.o` | `0x84` | 16 | auto-scale schedule, direct ET_REL proof |
 | `tflite::tflm_signal::FilterbankSpectralSubtraction` | `filter_bank_spectral_subtraction.o` | `0x80` | 50 | spectral subtraction schedule |
 | `tflite::tflm_signal::MaxAbs16` | `max_abs.o` | `0xa8` | 14 | last absolute-value sample |
-| `tflite::tflm_signal::ApplyPcanAutoGainControlFixed` | `pcan_argc_fixed.o` | `0x14a` | 36 | PCAN interpolation |
+| `tflite::tflm_signal::ApplyPcanAutoGainControlFixed` | `pcan_argc_fixed.o` | `0x14a` | 36 | PCAN interpolation, direct ET_REL proof |
 | `tflite::tflm_signal::FilterbankAccumulateChannels` | `filter_bank.o` | `0x134` | 90 | channel accumulation |
 | `tflite::tflm_signal::Log32` | `log.o` | `0x70` | 58 | log interpolation after address materialization |
+
+The [window sample certificate](tflm/cortex-m/certs/apply_window_first_etrel.rel)
+checks the live registers and memory at the slice exit. With arithmetic search
+disabled, the checker keeps paths whose conditions remain unresolved.
 
 ## Relocatable object commands
 

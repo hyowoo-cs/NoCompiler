@@ -554,3 +554,12 @@ printf '%s\n' $'uxtb16 r4, r3\norr.w r0, r1, r2, lsl #8' > "$out/thumb-logic-dsp
 assemble thumbv7em-none-eabi "$out/thumb-logic-dsp" -mcpu=cortex-m7
 "$tool" equiv prove "$out/thumb-logic-dsp.o:sample" "$out/thumb-logic-dsp-right.s" \
     --in-place --patched "$out/thumb-logic-dsp-patched.o"
+
+# Independent product and bitfield operations feeding an indexed store.
+asm_source thumbv7em-none-eabi $'mul r4, r1, r2\nmls r6, r0, r1, r3\nbfc r7, #8, #12\nstrh.w r4, [r5, r6]' \
+    > "$out/thumb-product-store.s"
+printf '%s\n' $'bfc r7, #8, #12\nmls r6, r0, r1, r3\nmul r4, r1, r2\nstrh.w r4, [r5, r6]' \
+    > "$out/thumb-product-store-right.s"
+assemble thumbv7em-none-eabi "$out/thumb-product-store" -mcpu=cortex-m7
+"$tool" equiv prove "$out/thumb-product-store.o:sample" "$out/thumb-product-store-right.s" \
+    --in-place --patched "$out/thumb-product-store-patched.o"

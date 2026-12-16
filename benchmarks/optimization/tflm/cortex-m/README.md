@@ -79,7 +79,26 @@ with `kf_work+0xce2:94=candidates/kf_bfly2_fixed16.s`. Its single-butterfly
 path executes 28 → 25 instructions and llvm-mca estimates 19.00 → 20.00 cycles.
 QEMU matched the original on all 4,000 cases for each patched image across
 FFT sizes 2 through 256, forward and inverse transforms, and input strides.
-Proofs of the butterfly regions are pending.
+The two scheduled radix-4 regions were proved in the same image. The
+radix-2 trial's proof is pending.
+
+#### Radix-4 regions (proved)
+
+```sh
+a=0x800020c:0x8000234
+b=0x8000276:0x80002c4
+nocompiler equiv prove OUT/fft.elf OUT/fft-radix4.elf --function "$a,$b" \
+  --in-place --cert "$a=certs/kf_bfly4_204.rel,$b=certs/kf_bfly4_26e.rel"
+```
+
+The combined L2 result was `proved`, exit 0, in 11.23 seconds.
+`RelCheck.deployed_equiv` binds the register and memory equivalence at
+each region's fall-through to the image. `RelCheck.in_place` certifies
+unchanged bytes and permissions outside the two regions and identical
+entry and program headers. The continuation in each case overwrites
+the condition flags before its next conditional instruction. The
+certificates require zero hand-written Lean lines. The proved artifact
+has SHA-256 `3c7b40db51424db69ebf855228ec5053c28adc3c298a4793defd0d67203664ae`.
 
 ## MaxAbs16 and FftAutoScale
 

@@ -178,3 +178,25 @@ padding, strides, narrow and wide channels, and randomized activation bounds.
 The patched SHA-256 is
 `ea783d8220750cb519c627d62aecbe250835142cdf132f2bf16df414b432a53b`.
 Proof pending.
+
+## arm_elementwise_add_s8 and arm_elementwise_mul_s8
+
+The [add](candidates/elementwise_add_s8_unpack.s) and
+[multiply](candidates/elementwise_mul_s8_unpack.s) patches combine rotation,
+byte extension and offset addition using `sxtab16`. LLVM-MCA estimates
+13.00 → 10.00 and 8.00 → 4.00 cycles per four elements for the respective
+patched blocks, excluding the branch back into each original loop.
+
+```sh
+python3 scripts/patch_inplace.py OUT/cmsis-nn-m7.elf OUT/elementwise.elf \
+  arm_elementwise_add_s8+0xba:70=candidates/elementwise_add_s8_unpack.s \
+  arm_elementwise_mul_s8+0x72:44=candidates/elementwise_mul_s8_unpack.s
+python3 scripts/diff_inplace.py OUT/cmsis-nn-m7.elf OUT/elementwise.elf \
+  test/diff_elementwise.c arm_elementwise_add_s8=add arm_elementwise_mul_s8=mul
+```
+
+All 4,000 QEMU comparisons matched per operator across randomized
+quantization parameters, activation bounds, lengths and buffer alignments.
+The patched SHA-256 is
+`4019a889458866780ee7e03e741cc03506d0fcd91bca73c97af9bb2605c1f393`.
+Proofs pending.

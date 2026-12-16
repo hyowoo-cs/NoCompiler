@@ -612,6 +612,18 @@ fn canonical_certificate_proof(
         return Err("relocatable certificates require the unframed path checker".into());
     }
     let parsed = certificate.cert;
+    let has_rv64_return = |code: &[u8]| code.chunks_exact(4).any(|word| word == [0x67, 0x80, 0, 0]);
+    let returning = isa == Isa::Rv64 && has_rv64_return(code_l) && has_rv64_return(code_r);
+    let (shape_check, ret_premises, placement) = if returning {
+        (
+            "checkedReturns",
+            "¬ (dom (placeBase p) canonicalL.words).mem (s.reg NoCompiler.Reg.ra) →\n      \
+             ¬ (dom (placeBase p) canonicalR.words).mem (s.reg NoCompiler.Reg.ra) →\n      ",
+            "placedReturns (placeBase p) align wordsL wordsR (by native_decide) (by native_decide) canonical",
+        )
+    } else {
+        ("checkedWords", "", placement)
+    };
     let left = words(code_l, word_size);
     let right = words(code_r, word_size);
     Ok(format!(
@@ -632,8 +644,8 @@ theorem canonical : PartialEquiv {profile}canonicalL domainL 0 canonicalR domain
     {pre} {obs} :=
   {sound}
 
-theorem wordsL : checkedWords canonicalL.{units} = true := by native_decide
-theorem wordsR : checkedWords canonicalR.{units} = true := by native_decide
+theorem wordsL : {shape_check} canonicalL.{units} = true := by native_decide
+theorem wordsR : {shape_check} canonicalR.{units} = true := by native_decide
 def bytesL : CodeBytes := {bytes} sectionOffset canonicalL
 def bytesR : CodeBytes := {bytes} sectionOffset canonicalR
 theorem boundL : Relocatable.check originalSection sectionOffset bytesL.bytes = true := by native_decide
@@ -647,7 +659,7 @@ theorem deployed_equiv (p : Nat) (mL mR : {address} → NoCompiler.Machine.Byte)
     FileMatches ∧ InMem bytesL p mL ∧ InMem bytesR p mR ∧
     (∀ (s l r : {state}), s.pc = placeBase p →
       RelEntry domainL domainR {zone}({shift} (-(placeBase p)) s) →
-      {pre} ({shift} (-(placeBase p)) s) →
+      {ret_premises}{pre} ({shift} (-(placeBase p)) s) →
       Run {profile}⟨placeBase p, canonicalL.{units}⟩ (dom (placeBase p) canonicalL.{units}) s l →
       Run {profile}⟨placeBase p, canonicalR.{units}⟩ (dom (placeBase p) canonicalR.{units}) s r →
       {obs}.Eq s l r) :=
@@ -855,6 +867,7 @@ impl ObjectProof {
             json!({
                 "status": "proved", "scope": "relocatable-region", "isa": format!("{isa:?}"),
                 "member": left.member, "function": selected.function, "offset": self.offset, "size": size,
+                "covers_whole_function": self.offset == 0 && size == left.function.bytes.len(),
                 "theorem": "ObjectProof.deployed_equiv", "axioms": axioms,
                 "sha256": format!("{:x}", Sha256::digest(&patched)),
             })

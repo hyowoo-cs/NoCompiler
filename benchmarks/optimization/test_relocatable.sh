@@ -173,3 +173,26 @@ asm_source thumbv7em-none-eabi $'b 1f\nmovs r0, #6\n1: movs r1, #3' > "$out/thum
 reject 'native_decide' "$tool" equiv prove "$out/thumb-cert-left.o:sample" "$out/thumb-cert-bad.s:sample" \
     --in-place --cert "$out/thumb-region.rel" --patched "$out/thumb-cert-bad.o"
 test ! -e "$out/thumb-cert-bad.o"
+
+# A complete RV64 leaf with an absolute caller return address.
+asm_source riscv64-unknown-elf $'addi a0, a0, 1\naddi a1, a1, 2\nret' > "$out/rv64-leaf-left.s"
+asm_source riscv64-unknown-elf $'addi a1, a1, 2\naddi a0, a0, 1\nret' > "$out/rv64-leaf-right.s"
+assemble riscv64-unknown-elf "$out/rv64-leaf-left" -march=rv64g -mno-relax
+assemble riscv64-unknown-elf "$out/rv64-leaf-right" -march=rv64g -mno-relax
+llvm-ar rcsD "$out/rv64-leaf.a" "$out/rv64-leaf-left.o"
+"$tool" equiv prove "$out/rv64-leaf-left.o:sample" "$out/rv64-leaf-right.o:sample" \
+    --in-place --patched "$out/rv64-leaf-patched.o" | tee "$out/rv64-leaf.json"
+rg -q '"covers_whole_function":true' "$out/rv64-leaf.json"
+"$tool" equiv prove "$out/rv64-leaf.a:sample" "$out/rv64-leaf-right.o:sample" \
+    --in-place --patched "$out/rv64-leaf-patched.a"
+llvm-ar p "$out/rv64-leaf-patched.a" rv64-leaf-left.o > "$out/rv64-leaf-member.o"
+cmp "$out/rv64-leaf-member.o" "$out/rv64-leaf-patched.o"
+
+# A direct exit besides ret is not eligible for the whole-leaf transport.
+asm_source riscv64-unknown-elf $'addi a1, a1, 1\n.word 0x0100006f\nret' > "$out/rv64-escape-left.s"
+asm_source riscv64-unknown-elf $'addi a1, a1, 2\n.word 0x0100006f\nret' > "$out/rv64-escape-right.s"
+assemble riscv64-unknown-elf "$out/rv64-escape-left" -march=rv64g -mno-relax
+printf 'outs a0\nexit 0x14\n' > "$out/rv64-escape.rel"
+reject 'wordsL|native_decide' "$tool" equiv prove "$out/rv64-escape-left.o:sample" "$out/rv64-escape-right.s:sample" \
+    --in-place --cert "$out/rv64-escape.rel" --patched "$out/rv64-escape-patched.o"
+test ! -e "$out/rv64-escape-patched.o"

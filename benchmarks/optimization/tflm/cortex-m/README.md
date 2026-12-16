@@ -177,3 +177,26 @@ All 4,000 QEMU comparisons matched across both lookup paths and every
 shift from 0 to 63. The patched SHA-256 is
 `ef44e7d09c0a08947c7b77637bfb05c4a689f97bfbeb9574d8d59698a42752f6`.
 These proof results are pending.
+
+## Combined Cortex-M7 signal firmware (proved)
+
+```sh
+./build_proved.sh TFLM_DIR KISS_FFT_DIR OUT
+./prove_all.sh OUT
+```
+
+This image combines the two radix-4 regions with the first window
+sample's independent-load schedule. The window change lowers the
+estimated block cost from 9.00 to 8.00 cycles per sample while keeping
+the comparison supplying the unchanged loop branch. The combined L2
+result was `proved`, exit 0, in 46.01 seconds. The regions were
+`[0x80001a0, 0x80001bc)`, `[0x8000474, 0x800049c)`, and
+`[0x80004de, 0x800052c)`. `RelCheck.deployed_equiv` establishes
+register and memory equivalence at each region's fall-through.
+`RelCheck.in_place` certifies unchanged bytes and permissions outside
+their union and identical entry and program headers. These certificates
+use zero hand-written Lean lines.
+
+The FFT and signal QEMU harnesses also passed against this exact image.
+Patched SHA-256
+`4d99a17d03353a4b60eef5c5b26c122a8784a8283eb040d9a0f776b969d0193f`.

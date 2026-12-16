@@ -73,6 +73,12 @@ The four kernel harnesses matched on 4,000 QEMU cases each against this
 exact image. The patched SHA-256 is
 `d30c6cc90a70b1c68331581aea40c9bc17fa9db4d1a41a2418411f6f802445af`.
 
+Add `--row-offset` after the two ELF paths to include the row-offset matrix
+loop below. The seven-region L2 result was `proved`, exit 0, in 293.89 seconds.
+All five kernel harnesses matched this exact image in QEMU. The patched
+SHA-256 is
+`1de1cb008b1bc1343f525ce118cd7597ebc5bae514c6bb123dc5d5ddc6e16615`.
+
 ## arm_q7_to_q15_with_offset (proved)
 
 `candidates/q7_to_q15.s`: clang's software-pipelined loop with the byte rotation folded into

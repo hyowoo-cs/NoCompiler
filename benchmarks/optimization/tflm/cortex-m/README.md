@@ -284,3 +284,16 @@ Run `./prove_all.sh OUT --radix2 --spectrum` to add the proved last-bin
 spectrum patch. The five-region L2 result was `proved`, exit 0, in
 81.75 seconds. Both QEMU harnesses matched for this image. Its SHA-256 is
 `40093515c88ecb28607d309dae2ea32c7c3937ebfff34cd6c5767f6fbcd4a537`.
+
+To include all six proved regions, build and replay the image with the
+`Sqrt32` loop as well.
+
+```sh
+./build_proved.sh TFLM_DIR KISS_FFT_DIR OUT --sqrt
+./prove_all.sh OUT --radix2 --spectrum --sqrt
+```
+
+The final L2 result was `proved`, exit 0, in 91.50 seconds. The
+additional loop is `[0x8001370, 0x80013c4)` in this image. The FFT,
+signal and square-root QEMU comparisons matched. The patched SHA-256 is
+`6b8fac21d5bdaea17ff90a365e87a335eea5b146083873d09e40d496219d795f`.

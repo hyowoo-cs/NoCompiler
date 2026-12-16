@@ -1,4 +1,5 @@
 zone 0
+nosearch
 exit 0x811f0
 exit 0x8122c
 outs x0 x9 x11 x19 x20 x21 x22

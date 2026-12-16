@@ -448,25 +448,41 @@ and `b1a479fe` (I422_10LE → AYUV64). These were output comparisons.
 `scripts/build_hotpaths_video.sh ORIGINAL.so PATCHED.so` applies the
 proved video patches and runs the combined proof.
 
-## Codecparser Exp-Golomb candidate
+## Codecparser Exp-Golomb bit extraction
 
-The original is the AArch64 `libgstcodecparsers-1.0.so.0.2810.0`, built from
+The original AArch64 `libgstcodecparsers-1.0.so.0.2810.0` was built from
 gst-plugins-bad 1.28.10 with the same cross compiler and optimization level as
 gst-plugins-base. Tarball SHA-256
 `d1f977b31a955f2e4056bf76e4140aedb6514dd4ac6cf827677053b6778b37ae`.
 Original library SHA-256
 `cd0350c941e60a03339f6f3e9c654ee359671751da61927f84fa992a77736ba5`.
+Patched library SHA-256
+`419aad83ba68ec8ef9a718b7133f354be7cd94959ce368b6b613af965148fab0`.
 
-After a successful one-bit refill from an initialized reader, the pending
-bits are 1–8. The low bit from the older cache is zero after its shift, so the
-candidate reads the bit from the current byte. The QEMU test matched 926,647
-reads, including truncated inputs and emulation-prevention bytes, and compared
-the reader states and decoded values. The first and subsequent extraction blocks take an estimated 2.67 → 2.01 and 2.51 → 2.01 cycles, respectively. The candidate's branch-equivalence
-obligations remain open in the relational checker.
+Both changed regions are in `nal_reader_get_ue`. The first extracts the
+initial bit at `0x811c0:0x811f0`. The second extracts a bit after each loop
+refill at `0x81200:0x8122c`. A successful one-bit refill from an initialized
+reader establishes 1–8 pending bits. The initial block sets `w22 = 9` for
+the loop, and the refill call preserves it. The shifted older cache
+contributes zero to the tested bit under those conditions.
+The [Lean proof](lean/NalExtract.lean) checks both branch polarities and
+the two-region in-place proof returned `proved`, exit 0.
+
+The Cortex-A78AE llvm-mca 23 estimates are 2.71 → 2.04 cycles for the
+first extraction and 2.54 → 2.04 for the subsequent extraction on the
+modeled fall-through traces. QEMU profiling attributed 2,751,091 → 2,395,363
+guest instructions to the whole function (12.93% fewer) across 39,454 reads.
+The full differential harness matched 926,647 reads, including truncated
+and emulation-prevention inputs, comparing decoded values and reader state.
+The H.264 and H.265 parser suites passed all 16 and 23 checks, respectively.
 
 ```sh
-python3 scripts/patch.py libgstcodecparsers-1.0.so.0.2810.0 codecparsers.candidate.so \
+python3 scripts/patch.py ORIGINAL.so PATCHED.so \
   0x811c0 0x30 candidates/nal_get_ue_first.s 0x81200 0x2c candidates/nal_get_ue_next.s
+nocompiler equiv prove ORIGINAL.so PATCHED.so --in-place --strategy path --infer rust --goal-rounds 0 \
+  --function 0x811c0:0x811f0,0x81200:0x8122c \
+  --cert 0x811c0:0x811f0=certs/nal_get_ue_first.rel,0x81200:0x8122c=certs/nal_get_ue_next.rel \
+  --lemmas 0x811c0:0x811f0=lean/nal_get_ue_first.lem,0x81200:0x8122c=lean/nal_get_ue_next.lem
 ```
 
 The combined video build with both BGR scalar tails and the GRAY16_LE

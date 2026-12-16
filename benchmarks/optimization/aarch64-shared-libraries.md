@@ -45,6 +45,8 @@ All four regions are in `libfastcdr.so.2.2.8`.
 | --- | --- | --- | --- |
 | `libgstaudio-1.0.so.0` | `0x3f050:0x3f194` | `gst_audio_channel_mixer_mix_int16_interleaved_interleaved` | Whole |
 | `libgstbase-1.0.so.0` | `0x7a488:0x7a4d4` | `gst_byte_reader_masked_scan_uint32` | Part, specialized `00 00 01` start-code scan loop |
+| `libgstcodecparsers-1.0.so.0` | `0x811c0:0x811f0` | `nal_reader_get_ue` | Part, first one-bit extraction and branch after a successful refill |
+| same | `0x81200:0x8122c` | `nal_reader_get_ue` | Part, one-bit extraction and branch inside the leading-zero loop |
 | `libgstvideo-1.0.so.0` | `0x94f80:0x94ff0` | `video_converter_matrix8_table` | Whole |
 | same | `0x8d1dc:0x8d278` | `video_chroma_up_h2_u8` | Whole |
 | same | `0xe3260:0xe32b8` | `_backup_video_orc_resample_h_2tap_1u8_lq` | Whole, C fallback |

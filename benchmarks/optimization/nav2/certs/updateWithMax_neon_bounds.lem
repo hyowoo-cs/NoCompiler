@@ -1,0 +1,19 @@
+(goal masked_bound
+  (lits [((.bnot (.br NoCompiler.BrOp.bltu (.lit 0xffffffff#64) (.rop NoCompiler.ROp.and (.lit 0xffffffff#64) (.rop NoCompiler.ROp.add (.rop NoCompiler.ROp.mul (.lit 0xffffffffffffffff#64) (.var 22)) (.var 24))))), false)])
+  (proof lean ../lean/UpdateWithMaxBounds.lean nav2_masked_bound))
+
+(goal masked_row
+  (lits [((.bnot (.br NoCompiler.BrOp.bltu (.lit 0xffffffff#64) (.rop NoCompiler.ROp.and (.lit 0xffffffff#64) (.rop NoCompiler.ROp.add (.var 22) (.rop NoCompiler.ROp.mul (.var 0) (.var 21)))))), false)])
+  (proof lean ../lean/UpdateWithMaxBounds.lean nav2_masked_row))
+
+(goal masked_step
+  (lits [((.bnot (.br NoCompiler.BrOp.bltu (.lit 0xffffffff#64) (.rop NoCompiler.ROp.and (.lit 0xffffffff#64) (.rop NoCompiler.ROp.add (.var 0) (.var 201))))), false)])
+  (proof lean ../lean/UpdateWithMaxBounds.lean nav2_masked_step))
+
+(goal masked_index
+  (lits [((.bnot (.br NoCompiler.BrOp.bltu (.var 201) (.rop NoCompiler.ROp.and (.lit 0xffffffff#64) (.rop NoCompiler.ROp.add (.var 200) (.var 201))))), false), ((.br NoCompiler.BrOp.bltu (.rop NoCompiler.ROp.and (.var 201) (.lit 0xffffffff#64)) (.rop NoCompiler.ROp.and (.lit 0xffffffff#64) (.rop NoCompiler.ROp.add (.var 200) (.var 201)))), false), ((.br NoCompiler.BrOp.bltu (.lit 0xffffffff#64) (.var 201)), false)])
+  (proof lean ../lean/UpdateWithMaxBounds.lean nav2_masked_index))
+
+(goal masked_width
+  (lits [((.br NoCompiler.BrOp.bltu (.lit 0x10#64) (.rop NoCompiler.ROp.add (.var 201) (.rop NoCompiler.ROp.mul (.lit 0xffffffffffffffff#64) (.rop NoCompiler.ROp.and (.lit 0xffffffff#64) (.rop NoCompiler.ROp.add (.var 200) (.var 201)))))), false), ((.br NoCompiler.BrOp.bltu (.rop NoCompiler.ROp.and (.var 201) (.lit 0xffffffff#64)) (.rop NoCompiler.ROp.and (.lit 0xffffffff#64) (.rop NoCompiler.ROp.add (.var 200) (.var 201)))), false), ((.br NoCompiler.BrOp.bltu (.lit 0x10#64) (.rop NoCompiler.ROp.and (.lit 0xffffffff#64) (.rop NoCompiler.ROp.mul (.lit 0xffffffffffffffff#64) (.var 200)))), true), ((.br NoCompiler.BrOp.bltu (.lit 0xffffffff#64) (.var 201)), false)])
+  (proof lean ../lean/UpdateWithMaxBounds.lean nav2_masked_width))

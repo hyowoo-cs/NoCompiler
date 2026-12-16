@@ -375,3 +375,20 @@ paired with the same stems under `certs/` and extension `.rel`. For the
 final layers library append `0x155f64 0x28 candidates/mark_voxel_threshold_ccmp.s`
 to the 2D Bresenham and inflation command and pair the proof region
 `0x155f64:0x155f8c` with `certs/mark_voxel_threshold_ccmp.rel`.
+
+The one-sided and 65-cell diagnostic proofs also hit their limits, after
+30 and 20 minutes respectively. In the one-sided case, disabling search
+exposes the arithmetic obligations before the reorder block. Five checked
+helper theorems in `lean/UpdateWithMaxBounds.lean` discharge the initial
+32-bit mask bounds and the equality between the machine row width and the
+non-wrapping index difference. The check then stops at the strict lower
+bound for the rounded vector trip count. To reproduce this result from
+the Nav2 benchmark directory:
+
+```sh
+sed '3i nosearch' certs/updateWithMax_neon_below.rel > /tmp/updateWithMax-neon-nosearch.rel
+nocompiler equiv prove ORIGINAL.so:0xedb10:0xedb74 candidates/updateWithMax_neon_below.s \
+  --new-segment --patched /tmp/updateWithMax-neon-below.so \
+  --cert /tmp/updateWithMax-neon-nosearch.rel --lemmas certs/updateWithMax_neon_bounds.lem \
+  --strategy path --infer rust
+```

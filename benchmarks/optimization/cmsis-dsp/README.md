@@ -58,7 +58,25 @@ python3 ../cmsis-nn/cortex-m/scripts/patch_inplace.py OUT/cmsis-dsp-m7.elf OUT/c
 ```
 
 Candidate image SHA-256 `b1c661050b8db8f0d0b574b93d16173f10b2ad5eeb0cb1edb6ad76031aa89f05`.
-Equivalence proofs for the filter schedules are pending.
+The FIR and biquad loop regions were proved together in an image with only
+these three loop patches. Its SHA-256 is
+`bc3a83f60743c53616a1e70df38fe8bade5d8fdce6ba2914e774661c63ff39cc`.
+Run the preceding patch command without the dot patch, then prove the
+result using these regions.
+
+```sh
+a=0x80002b0:0x80002e0
+b=0x80003d0:0x80003fe
+c=0x8000718:0x8000776
+nocompiler equiv prove OUT/cmsis-dsp-m7.elf OUT/candidates.elf --function "$a,$b,$c" \
+  --in-place --cert "$a=certs/fir_q15_loop_2b0.rel,$b=certs/fir_q15_loop_3d0.rel,$c=certs/biquad_df1_q15_loop.rel"
+```
+
+The final L2 result was `proved`, exit 0, in 139.53 seconds.
+`RelCheck.deployed_equiv` proves each region at its fall-through and
+`RelCheck.in_place` verifies the file images outside their union.
+The certificates use zero hand-written Lean. The original whole-function
+FIR and biquad attempts timed out.
 
 ## Q15 matrix multiply and convolution
 
@@ -84,7 +102,19 @@ python3 ../cmsis-nn/cortex-m/scripts/diff_inplace.py OUT/dsp.elf OUT/dsp-candida
   test/diff_mat_conv_q15.c arm_mat_mult_q15=mat arm_conv_q15=conv
 ```
 
-The equivalence proofs are pending.
+The two hot regions were proved together in the image above, SHA-256
+`2c4cf990ba839f8aa5ad5b444791f7d4b531c61b6f2bc9b235ae4d5e88b70ee3`.
+
+```sh
+a=0x80000a0:0x80000c2
+b=0x80006f8:0x800071a
+nocompiler equiv prove OUT/dsp.elf OUT/dsp-candidate.elf --function "$a,$b" \
+  --in-place --cert "$a=certs/mat_mult_q15_loop.rel,$b=certs/conv_q15_loop.rel"
+```
+
+The final L2 result was `proved`, exit 0, in 10.65 seconds for the stated
+regions, with `RelCheck.deployed_equiv` and `RelCheck.in_place` and zero
+hand-written Lean lines.
 
 ## Q15 vector multiplication and power on Cortex-M7
 

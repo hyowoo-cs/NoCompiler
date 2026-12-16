@@ -1,11 +1,15 @@
 outs
 zone 8
 frame 8
+pre r2 <=u 0xfffffff8
+sep r2, 8, sp - 8, 8
+sep r2 + 4, 4, sp - 4, 4
 
 cut L 0x80000c8 R 0x80000c8
-  vars src n result count lo hi
+  vars src n count lo hi
   fact sp <=u 0xffffffff
   fact 8 <=u sp
+  fact r2 <=u 0xfffffff8
   L sp = sp - 8
   R sp = sp - 8
   slot L 0xffffffff & (sp - 4) 4 = r14
@@ -16,8 +20,8 @@ cut L 0x80000c8 R 0x80000c8
   R r0 = src
   L r1 = n
   R r1 = n
-  L r2 = result
-  R r2 = result
+  L r2 = r2
+  R r2 = r2
   L r3 = hi
   R r3 = hi
   L r12 = lo

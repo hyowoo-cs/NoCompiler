@@ -107,7 +107,27 @@ python3 "$diff" OUT/basic.elf OUT/basic-candidate.elf test/diff_basic.c \
 All 4,000 QEMU cases matched per function, including zero lengths,
 halfword-aligned buffers, and operands equal to `INT16_MIN`. The patched
 SHA-256 is `7305ea6b3e16b5f7f4e15a645799f61dec47dde2f7e82212d824f84008578536`.
-Proofs pending.
+The multiplication proof is pending.
+
+### arm_power_q15 (proved)
+
+Patch only the power function when reproducing the single-function deployment
+proof.
+
+```sh
+python3 "$patch" OUT/basic.elf OUT/power.elf arm_power_q15+0x10:26=candidates/power_q15_schedule.s
+nocompiler equiv prove OUT/basic.elf:arm_power_q15 OUT/power.elf:arm_power_q15 \
+  --in-place --cert certs/power_q15.rel
+```
+
+The final L2 result was `proved`, exit 0, in 52.80 seconds, with
+`RelCheck.deployed_equiv` and `RelCheck.in_place`. The two images have
+identical bytes and permissions outside `[0x80000b8, 0x8000120)` and
+identical ELF and program headers. The result pointer addresses eight
+non-wrapping bytes disjoint from the private eight-byte frame. The proof
+uses zero hand-written Lean lines. The instruction edit distance is 7.
+Patched SHA-256
+`e2ecfe6c18c4304998f30f806117f38d176542be28b9c6b42906afd0565f2be5`.
 
 ## Additional fixed-point filters
 

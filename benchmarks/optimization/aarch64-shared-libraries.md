@@ -12,7 +12,7 @@ owning function. See the library READMEs for preconditions and test results.
 
 | Patched library | Region | Owning function | Proof coverage |
 | --- | --- | --- | --- |
-| `libnav2_costmap_2d_core.so` | `0xedb10:0xedb74` | `CostmapLayer::updateWithMax` | Part, scalar row/column merge loop nest after the PLT calls through the epilogue entry |
+| `libnav2_costmap_2d_core.so` | `0xedb10:0xedb74` | `CostmapLayer::updateWithMax` | Part, scalar row/column merge loop nest using a shared cell index, after the PLT calls through the epilogue entry |
 | same | `0xedbf0:0xedc58` | `CostmapLayer::updateWithMaxWithoutUnknownOverwrite` | Part, row/column maximum loop nest through the epilogue entry |
 | same | `0xedccc:0xedd18` | `CostmapLayer::updateWithTrueOverwrite` | Part, row/column copy loop nest through the epilogue entry |
 | same | `0xedde0:0xede30` | `CostmapLayer::updateWithOverwrite` | Part, row/column conditional copy loop nest through the epilogue entry |

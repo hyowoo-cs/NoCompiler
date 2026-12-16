@@ -43,13 +43,13 @@ The extracted `.s` and the C reference give identical hashes on 300 cases per me
 
 | Function | Region | Candidate | Proof | llvm-mca a78ae, cycles/cell (resource bound) |
 | --- | --- | --- | --- | --- |
-| `updateWithMax` | [0xedb10, 0xedb74) | [updateWithMax_hoist.s](candidates/updateWithMax_hoist.s) | L2, in place, precondition `sep` | 255 cell 2.01→1.67 (1.8→1.6); no store 3.01→2.67 (2.8→2.6); store 3.51→3.34 (3.4→3.2) |
+| `updateWithMax` | [0xedb10, 0xedb74) | [updateWithMax_scalar_index.s](candidates/updateWithMax_scalar_index.s) | L2, in place, precondition `sep` | 255 cell 2.05→1.54 (1.8→1.4); no store 3.05→2.54 (2.8→2.4); store 3.55→3.04 (3.4→3.0) |
 | `updateWithMaxWithoutUnknownOverwrite` | [0xedbf0, 0xedc58) | [..._hoist.s](candidates/updateWithMaxWithoutUnknownOverwrite_hoist.s) | L2, in place, precondition `sep` | 255 cell 2.01→1.67 (1.8→1.6); no store 2.68→2.51 (2.6→2.4); store 3.34→3.01 (3.2→3.0) |
 | `updateWithOverwrite` | [0xedde0, 0xede30) | [..._hoist.s](candidates/updateWithOverwrite_hoist.s) | L2, in place, precondition `sep` | 255 cell 1.68→1.51 (1.6→1.4); store 2.34→2.01 (2.2→2.0) |
 | `updateWithAddition` | [0xedeb0, 0xedf30) | [..._hoist.s](candidates/updateWithAddition_hoist.s) | L2, in place, precondition `sep` | old 255 3.51→3.34 (3.4→3.2); add 4.01→4.01 (3.8→3.6) |
 | `updateWithTrueOverwrite` | [0xedccc, 0xedd18) | [..._hoist.s](candidates/updateWithTrueOverwrite_hoist.s) | L2, in place, precondition `sep` | copy 2.01→2.01 (1.8→1.6) |
 
-One patched `libnav2_costmap_2d_core.so` per function (each proof is in place: the files are equal outside
+Earlier individual hoist patches for `libnav2_costmap_2d_core.so` (each proof is in place: the files are equal outside
 that region), sha256:
 - `updateWithMax` (100 bytes at 0xedb10): `5bb36d79996b2aeb5909d6b2ba6c402dddb93c82f306cab1286b295d8a7b2459`
 - `updateWithMaxWithoutUnknownOverwrite` (104 bytes at 0xedbf0): `d2672684c99f1c046a4c2a06e3797c35f8f1829497394596e51bde9c382ad0e7`
@@ -59,11 +59,24 @@ that region), sha256:
 
 ### One library with all five merges
 
-`libnav2_costmap_2d_core.so` with the five regions above replaced (the four of the per-function files and
-`updateWithTrueOverwrite`'s 76 bytes at 0xedccc), sha256
-`8fd95cd317f419006a05a0074a7462e48fc36bfece474c8d990711b8d1837891`:
+The delivered `libnav2_costmap_2d_core.so` contains the five regions above and has SHA-256
+`20f2a03769ca31d2dec7aa09acef649d91009148ac7cf945f20484c17f179d66`.
+In `updateWithMax`, the layer and master accesses use the same zero-extended
+index. The loop increments it after the merge decision and saves one
+instruction per cell. QEMU agreed on 16,000 merges including overlapping
+buffers, using bytes extracted from the patched ELF. Over 512 calls,
+the whole function executed 623,588 → 518,832 guest instructions (−16.80%)
+against the package binary and 570,969 → 518,832 (−9.13%) against the
+earlier scalar hoist. The table uses 200-iteration Cortex-A78AE
+llvm-mca 23 traces.
 
-```
+```sh
+python3 ../gstreamer/scripts/patch.py ORIG.so COMBINED.so \
+  0xedb10 0x64 candidates/updateWithMax_scalar_index.s \
+  0xedbf0 0x68 candidates/updateWithMaxWithoutUnknownOverwrite_hoist.s \
+  0xedccc 0x4c candidates/updateWithTrueOverwrite_hoist.s \
+  0xedde0 0x50 candidates/updateWithOverwrite_hoist.s \
+  0xedeb0 0x80 candidates/updateWithAddition_hoist.s
 nocompiler equiv prove ORIG.so COMBINED.so --in-place --strategy path --infer rust \
   --function 0xedb10:0xedb74,0xedbf0:0xedc58,0xedccc:0xedd18,0xedde0:0xede30,0xedeb0:0xedf30 \
   --cert 0xedb10:0xedb74=certs/updateWithMax_hoist.rel,0xedbf0:0xedc58=certs/updateWithMaxWithoutUnknownOverwrite_hoist.rel,0xedccc:0xedd18=certs/updateWithTrueOverwrite_hoist.rel,0xedde0:0xede30=certs/updateWithOverwrite_hoist.rel,0xedeb0:0xedf30=certs/updateWithAddition_hoist.rel

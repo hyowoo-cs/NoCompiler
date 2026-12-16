@@ -55,6 +55,15 @@ Not proved yet (candidates and the reason, in each README): OctoMap `isNodeColla
 CMSIS-NN `arm_depthwise_conv_3x3_s8` and `arm_nn_mat_mult_nt_t_s8` on AArch64; TFLM `kf_work`, `MaxAbs16`;
 person detection `ConvPerChannel`; OpenCV `vlineSmooth3N121_u8`, `PyrDownVecV_u8`, `cornerScore16`.
 
+## Hot-path candidates
+
+The library notes give the original and patched ELF recipes, QEMU comparisons and
+loop estimates for the [CMSIS-NN Cortex-M7](cmsis-nn/cortex-m/README.md),
+[CMSIS-DSP Q15](cmsis-dsp/README.md), [TFLM Cortex-M7 signal](tflm/cortex-m/README.md),
+[Nav2 voxel](nav2/README.md#voxel-column-and-cell-candidates) and
+[GStreamer packing](gstreamer/README.md#rgb-and-bgr-packing-candidates) work.
+Proof status is recorded with each candidate.
+
 ## Animations
 
 [scripts/explain_gif.py](scripts/explain_gif.py) draws a rewrite as an animated GIF, the original and the

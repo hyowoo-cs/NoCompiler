@@ -72,3 +72,22 @@ checker has no way to state it short of per-cut bounds invariants on the output 
 The fix proposed is a precondition that the callee's frame `[sp₀ − F, sp₀)` is its own. The Rust exploration
 port can assume it (`REL_FRAME_PRIVATE=F`) to check the rest of a certificate, but there is no Lean
 counterpart yet.
+
+## Four-channel path in arm_depthwise_conv_s8
+
+The most-executed block starts at 0x1b5fc (54,340 executions in the TFLM person
+test and 248,160 in the speech test). The
+[candidate](candidates/depthwise_conv_s8_smlal.s) uses a signed halfword
+multiply-accumulate by element and a decrementing loop counter. The input-offset
+contract in CMSIS-NN is −127 to 128, so the adjusted signed input byte fits in
+a signed halfword.
+
+```sh
+python3 scripts/patch.py libcmsis-nn.so libcmsis-nn.smlal.so \
+  0x1b5f8 56 candidates/depthwise_conv_s8_smlal.s
+```
+
+The inner loop goes from 12 to 10 instructions. Cortex-A78AE llvm-mca estimates
+3.01 cycles per iteration for both. The differential harness ran 5,234 cases
+with depth multipliers 1, 4 and 8 under QEMU. The person and speech tests
+also matched. The in-place proof is pending.

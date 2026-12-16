@@ -25,12 +25,19 @@ library rows).
 | Info-ZIP unzip 6.0 | compression | `crc32` | AArch64 + CRC32 | 98.2 % ⁿ | 50 | the table is the CRC-32 table; the saved return address is outside both regions | 2,172 (the whole proof) | [function, in place](unzip/README.md) |
 | NoCompiler's own checker | compiler / tooling | `instDecidableEqTm.decEq` ʳ | AArch64 | 19.2 % ᵠ | 96 | none | 0 | [function, in place](nocompiler-self/README.md) |
 | NoCompiler's own checker | compiler / tooling | six `ctorIdx` (`ROp`, `RWOp`, `UOp`, boxed and unboxed) | AArch64 | slower (no jump table) ᵠ | 29–67 | none | 0 | [functions, in place, one library](nocompiler-self/README.md) |
+| Nav2 costmap_2d (Jazzy) | robotics | `bresenham2D` ˡ | AArch64 | +1.00 cycles/iteration ᵃ | 5 / 6 | none | 0 | [two regions, in place](nav2/README.md#bresenham-steps) |
+| Nav2 voxel_grid (Jazzy) | robotics | `bresenham3D` ˡ | AArch64 | +0.50 cycles/correction ᵃ | 5 | 32-bit column index | 0 | [region, in place](nav2/README.md#bresenham-steps) |
+| Fast-CDR 2.2.8 | serialization | `serialize_array(const int16_t*)` ˡ | AArch64 | 11.1 % ᵃ | 8 | source, destination and cursor are disjoint | 0 | [region, in place](fastcdr/README.md) |
+| Fast-CDR 2.2.8 | serialization | `serialize_array(const int32_t*)` ˡ | AArch64 | 37.5 % ᵃ | 15 | source, destination and cursor are disjoint | 0 | [region, in place](fastcdr/README.md) |
+| Fast-CDR 2.2.8 | serialization | `deserialize_array(int32_t*)` ˡ | AArch64 | 37.3 % ᵃ | 18 | source, destination and cursor are disjoint | 0 | [region, in place](fastcdr/README.md) |
+| GStreamer video 1.28.10 | multimedia | `unpack_I422_10LE` | AArch64 | 10.3 % ᵃ | 25 | none | 0 | [function, in place](gstreamer/README.md#additional-aarch64-kernels) |
+| GStreamer base 1.28.10 | multimedia | `gst_byte_reader_masked_scan_uint32` ˡ | AArch64 | 0 % (bound 2.7 → 2.3) ᵃ | 9 | window base equals the original load pointer | 0 | [region, in place](gstreamer/README.md#additional-aarch64-kernels) |
 
 How to read it:
 
 - **Gain**: the reduction in llvm-mca's cycle estimate for Cortex-A78AE on the hot loop or call (each
   README says which, with the numbers), unless marked: ᵠ instructions executed under qemu, ⁿ llvm-mca for
-  Neoverse V2, ᵐ llvm-mca for Cortex-M7 (per 4 bytes). "bound" is llvm-mca's resource bound, when the estimate itself does not move.
+  Neoverse V2, ᵐ llvm-mca for Cortex-M7 (per 4 bytes), ᵃ llvm-mca 15 for Cortex-A78. "bound" is llvm-mca's resource bound, when the estimate itself does not move.
 - **Edit distance**: how many instructions were inserted, deleted or replaced (Levenshtein distance over the
   instruction sequences, original disassembled from the released binary, branch targets ignored). ˡ only
   the function's inner loop was replaced; ʳ only decEq's constructor test was replaced (the proof still

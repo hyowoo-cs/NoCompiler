@@ -216,3 +216,52 @@ The combined candidate SHA-256 is
 The QEMU harness `harness/voxel_diff.c` compared 100,000 generated two-layer columns
 and all 16 cells in each column using the regions extracted from both libraries.
 Both match. Equivalence and timing on recorded voxel data are pending.
+
+Agent C's PCL table-scene replay used 460,400 recorded points, voxelized into
+1,696 columns at 4 cm XY resolution and 16 height bands. The QEMU replay
+matched both implementations. With unknown threshold 15, column instruction
+counts were 59,167 → 12,961 at marked threshold 0, 80,264 → 20,641 at threshold 1
+and 160,270 → 26,197 at threshold 4. Cell-state counts were 271,360 → 217,088.
+The replay source is `harness/voxel_replay.c` and the input generator is
+`scripts/voxelize_scan.py`. These are dynamic instruction counts. The
+`getVoxel` proof reaches an unsupported instruction in the original vector
+population-count path.
+
+## Bresenham steps
+
+The pinned Jazzy package inlines both 2D loops into
+`ObstacleLayer::raytraceFreespace` in `liblayers.so`. Each replacement uses
+`csel` for the minor-axis correction. The in-place proof returned `proved`
+and exit 0 for both regions together. QEMU matched 10,000 rays across both
+major axes, all direction signs and varied clipping lengths.
+
+The voxel package inlines its 3D loops into `clearVoxelLineInMap`. The
+z-major candidate applies the same transformation to one minor-axis step.
+It assumes the incoming column index in `x17` is zero-extended from 32 bits,
+as it is in this loop. Its region proof returned `proved`, exit 0. QEMU
+matched 130,560 isolated steps.
+
+Cortex-A78 llvm-mca 15 estimates for the correction path are 4.01 → 5.01
+cycles per 2D iteration and 2.00 → 2.50 cycles per isolated 3D correction.
+These traces exclude branch misprediction costs. Native costmap timings
+are pending.
+
+```sh
+python3 ../gstreamer/scripts/patch.py liblayers.so liblayers.patched.so \
+  0x122320 0x30 candidates/bresenham2D_x_csel.s 0x122468 0x34 candidates/bresenham2D_y_csel.s
+nocompiler equiv prove liblayers.so liblayers.patched.so --in-place --strategy path --infer rust \
+  --function 0x122320:0x122350,0x122468:0x12249c \
+  --cert 0x122320:0x122350=certs/bresenham2D_x_csel.rel,0x122468:0x12249c=certs/bresenham2D_y_csel.rel
+sh harness/run_bresenham2d_diff.sh liblayers.so liblayers.patched.so
+
+python3 ../gstreamer/scripts/patch.py libvoxel_grid.so libvoxel_grid.patched.so \
+  0x2934 0x14 candidates/bresenham3D_zmajor_csel.s
+nocompiler equiv prove libvoxel_grid.so:0x2934:0x2948 libvoxel_grid.patched.so:0x2934:0x2948 \
+  --in-place --strategy path --infer rust --cert certs/bresenham3D_zmajor_csel.rel
+sh harness/run_bresenham3d_diff.sh libvoxel_grid.so libvoxel_grid.patched.so
+```
+
+SHA-256 of patched `liblayers.so` is
+`8fd7529c52eee1df94b23f46f4e2c4c1296aac006468962d8665facb934b4748`.
+SHA-256 of patched `libvoxel_grid.so` is
+`f554847baa6768b44afee6abfb5f3dcf6d087bf62f2ad0b498d53e5a78bafbbc`.

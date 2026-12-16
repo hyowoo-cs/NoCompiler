@@ -70,6 +70,11 @@ inductive NLemma
   | maskRem
   /-- `n < u` ⊢ `n & ~(u - 1) = 0` (`u` = 2, 4). Terms `n m`, `m = 2^64 - u`. -/
   | maskLow
+  /-- A vector loop's elements as clang computes them from a 32-bit count `n` (`n - 1` in a W
+      register, plus 1, masked to 33 bits): `0 < n < 2^32` ⊢
+      `M & ((0xffffffff & (n + (2^64 - 1))) + 1) = n & ~(u - 1)` (`u` = 2, 4, `M = 2^33 - u`).
+      Terms `n M`. -/
+  | maskVec
   deriving DecidableEq, Repr
 
 /-- A hint: a lemma and its terms. -/
@@ -175,6 +180,13 @@ def inst : NLemma → List Tm → Option (List Tm × List Tm)
   | .maskLow, [n, .lit m] =>
     if m.toNat = 2 ^ 64 - 2 ∨ m.toNat = 2 ^ 64 - 4 then
       some ([ltT n (.lit (BitVec.ofNat 64 (2 ^ 64 - m.toNat)))], [eqT (.rop .and n (.lit m)) (.lit 0)])
+    else none
+  | .maskVec, [n, .lit M] =>
+    if M.toNat = 2 ^ 33 - 2 ∨ M.toNat = 2 ^ 33 - 4 then
+      some ([ltT (.lit 0) n, ltT n (.lit (BitVec.ofNat 64 (2 ^ 32)))],
+        [eqT (.rop .and (.lit M) (.rop .add (.rop .and (.lit 0xffffffff#64)
+            (.rop .add n (.lit 0xffffffffffffffff#64))) (.lit 1#64)))
+          (.rop .and n (.lit (BitVec.ofNat 64 (2 ^ 64 - (2 ^ 33 - M.toNat)))))])
     else none
   | .ltRightEq, [a, b, c] => some ([ltT a b, eqT b c], [ltT a c])
   | .doubleLt, [i, n, .lit cap] =>

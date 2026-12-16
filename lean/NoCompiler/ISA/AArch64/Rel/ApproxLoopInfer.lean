@@ -271,33 +271,40 @@ def approxLoop (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (S : ASp
   -- counter, a pointer copy) bound instead to the first left term at the cut equal to it at every
   -- arrival (from the entry and from the cut, under its facts); facts over the variables left
   -- unbound dropped
-  let C' : Cut := if !unrel then C' else
-    let usedL : List Nat := C'.regsL.filterMap fun (q : Reg × Tm) => match q.2 with
+  let remLems : List Hint := if rem then
+      [{ lem := .maskRem, args := [sp.n, .lit (BitVec.ofNat 64 (2 ^ 64 - u))] },
+       { lem := .maskLow, args := [sp.n, .lit (BitVec.ofNat 64 (2 ^ 64 - u))] },
+       { lem := .maskVec, args := [sp.n, .lit (BitVec.ofNat 64 (2 ^ 33 - u))] }] else []
+  -- with a remainder the vector loop's element counter is `c - r`
+  let rT : Tm := .rop .sub sp.n (.rop .and sp.n (.lit (BitVec.ofNat 64 (2 ^ 64 - u))))
+  -- each right register of `Cx` bound to a variable of its own (an element counter, a pointer
+  -- copy) bound instead to the first candidate equal to it at every arrival at `Cx` (from the
+  -- entry and from each cut, `Cx` included, under their facts: an inductive check); facts over
+  -- the variables left unbound dropped
+  let rebind := fun (others : List Cut) (Cx : Cut) (extra : List Tm) =>
+    let usedL : List Nat := Cx.regsL.filterMap fun (q : Reg × Tm) => match q.2 with
       | .var v => some v | _ => none
-    -- with a remainder the vector loop's element counter is `c - r`
-    let rT : Tm := .rop .sub sp.n (.rop .and sp.n (.lit (BitVec.ofNat 64 (2 ^ 64 - u))))
-    let cands : List Tm := (C'.regsL.map (fun (q : Reg × Tm) => q.2)).eraseDups ++
-      (if rem then [.rop .sub (.var c) rT] else [])
+    let cands : List Tm := (Cx.regsL.map (fun (q : Reg × Tm) => q.2)).eraseDups ++ extra
     let keepV0 := fun (regsR : List (Reg × Tm)) (v : Nat) =>
       usedL.contains v || v < 32 || (as ++ bs).contains v ||
         regsR.any (fun (q : Reg × Tm) => q.2 == .var v)
     let mk := fun (regsR : List (Reg × Tm)) =>
-      { C' with regsR := regsR, vars := C'.vars.filter (keepV0 regsR),
-                facts := C'.facts.filter fun t => (tmVars t).all (keepV0 regsR) }
-    -- a binding holds when the cut with it is reached from the entry and from itself with the
-    -- register equal to it (an inductive check, under the cut's facts)
-    let holds := fun (Cx : Cut) (r : Nat) (t : Tm) =>
-      let X2 : Cert := { X with cuts := [Cx] ++ Bo.toList }
+      { Cx with regsR := regsR, vars := Cx.vars.filter (keepV0 regsR),
+                facts := Cx.facts.filter fun t => (tmVars t).all (keepV0 regsR) }
+    let holds := fun (Cy : Cut) (r : Nat) (t : Tm) =>
+      let X2 : Cert := { X with cuts := Cy :: others }
       let ends : List (NoCompiler.Rel.Side × NoCompiler.Rel.Side × Path) :=
         (segEnds X2 cL DL cR DR (entrySide eL) (X2.rightEntry eR) (factsPath X2.pre) (entry := true)).getD [] ++
-        (segEnds X2 cL DL cR DR (cutSide false Cx.pcLo Cx.regsL Cx.slotsL Cx.mem Cx.xregsL)
-          (cutSide true (some Cx.pcR) Cx.regsR Cx.slotsR Cx.rightMemory Cx.xregsR)
-          (factsPath Cx.facts) Cx.stepL Cx.stepR).getD []
+        X2.cuts.flatMap fun (D : Cut) =>
+          (segEnds X2 cL DL cR DR (cutSide false D.pcLo D.regsL D.slotsL D.mem D.xregsL)
+            (cutSide true (some D.pcR) D.regsR D.slotsR D.rightMemory D.xregsR)
+            (factsPath D.facts) D.stepL D.stepR).getD []
       let atC := ends.filter fun (e : NoCompiler.Rel.Side × NoCompiler.Rel.Side × Path) =>
-        e.1.pc == some Cx.pcL && e.2.1.pc == some Cx.pcR
+        e.1.pc == some Cy.pcL && e.2.1.pc == some Cy.pcR
       !atC.isEmpty && atC.all fun (e : NoCompiler.Rel.Side × NoCompiler.Rel.Side × Path) =>
-        eqUnder decInfer 4 e.2.2 (substUsing (pin Cx Cx.carry e.1 e.2.1) (fun _ => none) t) (get e.2.1 r)
-    let regsR := C'.regsR.foldl (fun (acc : List (Reg × Tm)) (q : Reg × Tm) =>
+        eqUnder (decLem remLems decInfer) 4 e.2.2
+          (substUsing (pin Cy Cy.carry e.1 e.2.1) (fun _ => none) t) (get e.2.1 r)
+    let regsR := Cx.regsR.foldl (fun (acc : List (Reg × Tm)) (q : Reg × Tm) =>
       match q.2 with
       | .var v =>
         if usedL.contains v || v < 32 then acc else
@@ -305,48 +312,24 @@ def approxLoop (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (S : ASp
         match cands.find? (fun t => holds (mk (try1 t)) q.1.val t) with
         | some t => try1 t
         | none => acc
-      | _ => acc) C'.regsR
+      | _ => acc) Cx.regsR
     mk regsR
-  let remT : Tm := .rop .sub sp.n (.rop .and sp.n (.lit (BitVec.ofNat 64 (2 ^ 64 - u))))
+  let remT : Tm := rT
   let B' := Bo.map (mapCut · ([if R.twoEntry then orT (.br .beq (.var c) remT) (.br .beq (.var c) sp.n)
       else .br .beq (.var c) remT] ++ pfs))
-  -- with a second entry: the remainder cut's right registers the inference left free, each bound
-  -- to the first left term at the cut (the counter, the pointers) equal to it at every arrival,
-  -- from the entry and from the vector cut (under its facts, `pfs`)
+  let C' : Cut := if !unrel then C' else
+    rebind B'.toList C' (if rem then [.rop .sub (.var c) rT] else [])
+  -- the remainder cut's right registers the inference left free (a second entry, or a 32-bit
+  -- left counter), bound the same way, the counter also as `c` and `n - c`
   let B' := match B' with
-    | some B1 =>
-      if !R.twoEntry then some B1 else
-      let X2 : Cert := { X with cuts := [C', B1] }
-      let ends : List (NoCompiler.Rel.Side × NoCompiler.Rel.Side × Path) := (segEnds X2 cL DL cR DR (entrySide eL) (X2.rightEntry eR) (factsPath X2.pre)
-          (entry := true)).getD [] ++
-        (segEnds X2 cL DL cR DR (cutSide false C'.pcLo C'.regsL C'.slotsL C'.mem C'.xregsL)
-          (cutSide true (some C'.pcR) C'.regsR C'.slotsR C'.rightMemory C'.xregsR)
-          (factsPath C'.facts) C'.stepL C'.stepR).getD []
-      let atB := ends.filter fun (e : NoCompiler.Rel.Side × NoCompiler.Rel.Side × Path) =>
-        e.1.pc == some B1.pcL && e.2.1.pc == some B1.pcR
-      let fits := fun (r : Nat) (t : Tm) => !atB.isEmpty && atB.all fun (e : NoCompiler.Rel.Side × NoCompiler.Rel.Side × Path) =>
-        eqUnder decInfer 4 e.2.2 (substUsing (pin B1 B1.carry e.1 e.2.1) (fun _ => none) t)
-          (get e.2.1 r)
-      let cands : List Tm := (B1.regsL.map (fun (q : Reg × Tm) => q.2)).eraseDups
-      let used : List Nat := B1.regsL.filterMap fun (q : Reg × Tm) => match q.2 with
-        | .var v => some v | _ => none
-      let regsR := B1.regsR.map fun (q : Reg × Tm) =>
-        match q.2 with
-        | .var v =>
-          if used.contains v || v < 32 then q else
-          match cands.find? (fits q.1.val) with
-          | some t => (q.1, t)
-          | none => q
-        | _ => q
-      some { B1 with regsR := regsR }
+    | some B1 => if R.twoEntry || unrel then
+        some (rebind [C'] B1 [.var c, .rop .sub sp.n (.var c)]) else some B1
     | none => none
   let X' : Cert := { X with
     -- at the remainder's cut: the vector loop's remainder, or (a second entry: too few elements,
     -- or the arrays overlapping, `x1 - x0 < 16`) all of them, the scalar loop run alone
     cuts := [C'] ++ B'.toList,
-    lemmas := X.lemmas ++ (if rem then
-      [{ lem := .maskRem, args := [sp.n, .lit (BitVec.ofNat 64 (2 ^ 64 - u))] },
-       { lem := .maskLow, args := [sp.n, .lit (BitVec.ofNat 64 (2 ^ 64 - u))] }] else []) }
+    lemmas := X.lemmas ++ remLems }
   let H0 : AHint := { ptrs := ptrs, c := c, as := items as R.lanesL, bs := items bs R.lanesR, u := u,
                       m := 0, d := 0, po := po, rem := rem }
   let L0 := sp.withHint H0

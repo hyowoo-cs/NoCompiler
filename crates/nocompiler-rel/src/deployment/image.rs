@@ -356,6 +356,22 @@ fn num(s: &str) -> Result<u64, String> {
     .map_err(|_| format!("{s}: expected an address"))
 }
 
+/// A Thumb ELF spec containing only explicit numeric ranges.
+pub(crate) fn are_thumb_ranges(spec: &str) -> bool {
+    let Some(path) = elf_path(spec) else {
+        return false;
+    };
+    let Some(items) = spec[path.len()..].strip_prefix(':') else {
+        return false;
+    };
+    crate::equivalence::elf_machine(path) == Some(EM_ARM)
+        && items.split(',').all(|range| {
+            range.split_once(':').is_some_and(|(start, end)| {
+                matches!((num(start), num(end)), (Ok(start), Ok(end)) if start < end)
+            })
+        })
+}
+
 /// A side read from a linked ELF file: its `.text` as the code image, the function or region as
 /// the domain. Returns `None` when `spec` does not name an ELF file.
 pub fn elf_side(spec: &str) -> Option<Result<Side, String>> {
@@ -943,6 +959,7 @@ pub(crate) fn verify_thumb_l4(
 /// at the files' addresses, `--lemmas`, `--strategy`).
 #[derive(Default)]
 pub struct Level1 {
+    pub outs: Option<String>,
     pub infer: String,
     pub cert: Option<String>,
     pub lemmas: Option<String>,
@@ -1032,14 +1049,16 @@ pub fn verify(
         right: right.into(),
         mode: equivalence::VerificationMode::Prove,
         keep: Some(dir.to_string_lossy().into_owned()),
-        outs: Some(
-            match l.machine {
-                EM_AARCH64 => "x0",
-                EM_ARM => "r0",
-                _ => "a0",
-            }
-            .into(),
-        ),
+        outs: l1.outs.clone().or_else(|| {
+            Some(
+                match l.machine {
+                    EM_AARCH64 => "x0",
+                    EM_ARM => "r0",
+                    _ => "a0",
+                }
+                .into(),
+            )
+        }),
         kernel: nocompiler_proof::axioms::kernel_only(),
         infer: l1.infer.clone(),
         cert: l1.cert.clone(),

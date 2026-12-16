@@ -148,6 +148,13 @@ hot patch's fallback.
 - Ends at different exits do not pair.
 - An exit inside either region is rejected.
 
+For an in-place Thumb proof of one explicit address range on each side, `--outs` can specify
+the live registers at the region's exits instead of the default ABI register `r0`.
+The certificate can require additional outputs. The resulting theorem compares the selected
+registers and memory outside the zone. For a patch within a function, inspect the
+unchanged continuation at each exit to confirm that it overwrites omitted registers
+before reading them.
+
 References: `Cert.exits`, `checkWith_sound_with`.
 
 ### 3.5a Jump tables (`br xN`)

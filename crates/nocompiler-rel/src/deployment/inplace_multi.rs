@@ -26,6 +26,7 @@ use serde_json::{Map, Value, json};
 pub struct Item {
     pub name: String,
     pub right: String,
+    pub outs: Option<String>,
     pub cert: Option<String>,
     pub lemmas: Option<String>,
     pub strategy: Strategy,
@@ -366,6 +367,7 @@ pub fn verify(
             Some(&sub.to_string_lossy()),
             false,
             &Level1 {
+                outs: it.outs.clone(),
                 infer: infer.into(),
                 cert: it.cert.clone(),
                 lemmas: it.lemmas.clone(),

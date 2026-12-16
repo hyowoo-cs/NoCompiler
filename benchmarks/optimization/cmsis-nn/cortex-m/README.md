@@ -259,7 +259,21 @@ All 4,000 QEMU comparisons matched per operator across randomized
 quantization parameters, activation bounds, lengths and buffer alignments.
 The patched SHA-256 is
 `4019a889458866780ee7e03e741cc03506d0fcd91bca73c97af9bb2605c1f393`.
-Proofs pending.
+The full add candidate remains pending. The [multiply variant](candidates/elementwise_mul_s8_lanes.s)
+retains the original scratch values on exit and has an L2 proof of
+`[0x800a50a, 0x800a536)` with exit 0 in 20.67 seconds. It estimates
+8.00 → 7.00 cycles per four elements counting the new branch to the common
+product code. All 4,000 QEMU comparisons matched.
+The patched SHA-256 is
+`255516ed91f4d2542c5e91aed1ddc375d9ee96e3456b0c10f8fd43e7e835810d`.
+
+```sh
+python3 scripts/patch_inplace.py OUT/cmsis-nn-m7.elf OUT/mul.elf \
+  arm_elementwise_mul_s8+0x72:44=candidates/elementwise_mul_s8_lanes.s
+r=0x800a50a:0x800a536
+nocompiler equiv prove "OUT/cmsis-nn-m7.elf:$r" "OUT/mul.elf:$r" --in-place \
+  --cert certs/elementwise_mul_s8_lanes.rel --lemmas certs/elementwise_mul_s8_lanes.lem
+```
 
 ## S4 and row-offset matrix kernels
 

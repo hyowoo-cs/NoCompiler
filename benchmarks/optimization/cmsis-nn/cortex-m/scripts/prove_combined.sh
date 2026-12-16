@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: prove_combined.sh ORIGINAL.elf PATCHED.elf [--row-offset] [--pool-depthwise] [additional equiv prove options]
+# Usage: prove_combined.sh ORIGINAL.elf PATCHED.elf [--row-offset] [--pool-depthwise] [--elementwise-mul] [additional equiv prove options]
 set -euo pipefail
 orig=$1
 candidate=$2
@@ -43,6 +43,15 @@ if [[ ${1:-} == --pool-depthwise ]]; then
     extra_bindings+=",$avg_head=$cert/avgpool_schedule_head.rel,$avg_tail=$cert/avgpool_schedule_tail.rel"
     extra_bindings+=",$depthwise=$cert/depthwise_opt_schedule.rel"
 fi
+lemmas=()
+if [[ ${1:-} == --elementwise-mul ]]; then
+    shift
+    mul=0x800a50a:0x800a536
+    patches+=("arm_elementwise_mul_s8+0x72:44=$here/candidates/elementwise_mul_s8_lanes.s")
+    ranges="$mul,$ranges"
+    extra_bindings+=",$mul=$cert/elementwise_mul_s8_lanes.rel"
+    lemmas=(--lemmas "$mul=$cert/elementwise_mul_s8_lanes.lem")
+fi
 python3 "$here/scripts/patch_inplace.py" "$orig" "$candidate" "${patches[@]}"
 
 bindings="$s8=$cert/s8_to_s16_unordered_with_offset.rel,$mat=$cert/mat_mult_kernel_s8_s16_2x2.rel"
@@ -50,4 +59,4 @@ bindings+=",$vec1=$cert/vec_mat_mult_t_s8_9470.rel,$vec2=$cert/vec_mat_mult_t_s8
 bindings+=",$vecs4_1=$cert/vec_mat_mult_t_s4_8e48.rel,$vecs4_2=$cert/vec_mat_mult_t_s4_9010.rel"
 sha256sum "$candidate"
 "${NOCOMPILER:-nocompiler}" equiv prove "$orig" "$candidate" --in-place \
-    --function "$ranges" --cert "$bindings$extra_bindings" "$@"
+    --function "$ranges" --cert "$bindings$extra_bindings" "${lemmas[@]}" "$@"

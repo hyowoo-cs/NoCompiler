@@ -215,7 +215,7 @@ The combined candidate SHA-256 is
 `2fd4a6100850f2ed09c17b405b2a9c5a081a3429729d4a3e2c5626689d5357cc`.
 The QEMU harness `harness/voxel_diff.c` compared 100,000 generated two-layer columns
 and all 16 cells in each column using the regions extracted from both libraries.
-Both match. Equivalence and timing on recorded voxel data are pending.
+Both matched. The SIMD threshold loops in this combined candidate remain unproved.
 
 Agent C's PCL table-scene replay used 460,400 recorded points, voxelized into
 1,696 columns at 4 cm XY resolution and 16 height bands. The QEMU replay
@@ -223,9 +223,8 @@ matched both implementations. With unknown threshold 15, column instruction
 counts were 59,167 → 12,961 at marked threshold 0, 80,264 → 20,641 at threshold 1
 and 160,270 → 26,197 at threshold 4. Cell-state counts were 271,360 → 217,088.
 The replay source is `harness/voxel_replay.c` and the input generator is
-`scripts/voxelize_scan.py`. These are dynamic instruction counts. The
-`getVoxel` proof reaches an unsupported instruction in the original vector
-population-count path.
+`scripts/voxelize_scan.py`. These are QEMU guest instruction counts for the
+experimental SIMD build.
 
 ## Bresenham steps
 
@@ -353,14 +352,37 @@ The `markVoxelInMap` region also requires the original incoming count of 1.
 | Inlined operation | Library and region | Result |
 | --- | --- | --- |
 | `getVoxelColumn` marked check | `libvoxel_grid.so:0x31dc:0x3204` | proved in place, exit 0 |
+| `getVoxelColumn` unknown check | `libvoxel_grid.so:0x3204:0x322c` | proved in place, exit 0 |
 | `markVoxelInMap` column update and marked check | `liblayers.so:0x155f48:0x155f8c` | proved in place, exit 0 |
 | `ClearVoxelInMap::operator()` in `clearVoxelLineInMap` | `libvoxel_grid.so:0x28ac:0x28d8` | proved in place, exit 0 |
 | `getVoxel` nonzero classification replacing the inlined `numBits` | `libvoxel_grid.so:0x2fe4:0x3000` | proved in place, exit 0 |
 
 The earlier classifier-only patch at `0x2ff4:0x3000` retained the population
-count. The threshold regression compares 1,179,648 cases each for
-`getVoxelColumn` and `clearVoxelLineInMap` using
-`harness/run_voxel_threshold_diff.py`.
+count. The `clearVoxelLineInMap` threshold regression compares 1,179,648
+cases using `harness/run_voxel_threshold_diff.py`.
+
+The deployed `getVoxelColumn` loops count down from the threshold and exit
+as soon as the remaining mask is zero. The unknown loop uses five
+instructions instead of six on each continuing iteration. The marked
+loop exits earlier when it consumes the last set bit. The proofs require
+each incoming population mask to fit in 16 bits and cover every 32-bit
+threshold, regardless of the register's high bits. Their loop cuts bound
+the sum of the remaining mask and the original iteration count, which
+excludes counter wraparound. QEMU matched 1,703,936 cases per loop, with
+wide thresholds through `0xffffffff` and nonzero upper register bits.
+
+On the same 1,696 recorded columns with unknown threshold 15, QEMU guest
+instructions in the combined marked and unknown regions were:
+
+| Marked threshold | Original library | Earlier deployed library | Both countdown loops | Reduction vs earlier deploy |
+| --- | ---: | ---: | ---: | ---: |
+| 0 | 58,028 | 58,028 | 50,230 | 13.44% |
+| 1 | 79,266 | 78,691 | 68,355 | 13.13% |
+| 4 | 160,198 | 161,813 | 136,107 | 15.89% |
+| 16 | 165,094 | 166,859 | 140,211 | 15.97% |
+
+Cortex-A78AE llvm-mca 23 estimates about two cycles per continuing iteration
+for both loops. The unknown loop's resource bound is 1.2 → 1.0 cycles.
 
 The three `updateWithMax` NEON variants matched 16,000 QEMU differential
 cases each. The test covers partially overlapping buffers, both disjoint
@@ -371,12 +393,12 @@ Use `sh harness/run_merge_neon_diff.sh candidates/updateWithMax_neon.s`.
 
 The full NEON candidate's Lean replay reached the 30-minute limit
 (exit 124) during memory-alias and arithmetic side-condition checking.
-The distributed libraries have four proved regions each:
+The distributed layers library has four proved regions and the voxel library has five:
 
 | Library | SHA-256 |
 | --- | --- |
 | `liblayers.so` | `f8f07bd09940c778cdfbe3e631f89aa446e86f541bbb258d6742a98bc3e48923` |
-| `libvoxel_grid.so` | `37d72916997403e541e77b4ef722ea2889708776f4b0ba080a5d2b6fa3e35501` |
+| `libvoxel_grid.so` | `7b49be2fac19a14c1fce4bb04d325980a62cb7dce721802658e6d42f06fd69ce` |
 
 To reproduce the final voxel library, append the following patch triples to
 the 3D Bresenham patch command:
@@ -384,10 +406,11 @@ the 3D Bresenham patch command:
 ```text
 0x28ac 0x2c candidates/clear_voxel_marked_ccmp.s
 0x2fe4 0x1c candidates/voxel_state_onehot.s
-0x31dc 0x28 candidates/voxel_column_marked_ccmp.s
+0x31dc 0x28 candidates/voxel_column_marked_countdown.s
+0x3204 0x28 candidates/voxel_column_unknown_countdown.s
 ```
 
-Use the three corresponding `start:end` intervals in the combined proof,
+Use the four corresponding `start:end` intervals in the combined proof,
 paired with the same stems under `certs/` and extension `.rel`. Pass
 `--lemmas 0x2fe4:0x3000=lean/voxel_state_onehot.lem` with the combined proof.
 Run `python3 harness/run_voxel_threshold_diff.py ORIGINAL.so PATCHED.so --region state-onehot`

@@ -29,7 +29,7 @@ use nocompiler_core::reader::{cstr_lossy as cstr, u16_le, u32_le};
 
 pub(crate) const EM_RISCV: u16 = 243;
 pub(crate) const EM_AARCH64: u16 = 183;
-const EM_ARM: u16 = 40;
+pub(crate) const EM_ARM: u16 = 40;
 
 /// Detect whether any Thumb-2 wide instruction in `halfwords[lo..hi]` uses an ARMv7E-M DSP
 /// encoding: `qadd`/`qsub`/`qdadd`/`qdsub`, `smla*`/`smul*`/`smlad*`/`smlsd*`/`smlal*`, the

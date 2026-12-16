@@ -15,7 +15,7 @@
 //! original's item as written) or one value for every function.
 
 use crate::deployment::image::{
-    self, EM_AARCH64, EM_RISCV, Level1, axioms, image_file, kernel_axioms, read_spec,
+    self, EM_AARCH64, EM_ARM, EM_RISCV, Level1, axioms, image_file, kernel_axioms, read_spec,
 };
 use crate::equivalence::{self, Strategy};
 use nocompiler_proof::lean_runtime::{self, Limits, Mode};
@@ -163,7 +163,7 @@ fn zone_module(l: &image::Image, r: &image::Image, z: &[(u64, u64)]) -> String {
             img.path, img.sha256, img.path
         );
     }
-    if l.exec {
+    if l.exec && l.machine != EM_ARM {
         let (parse, note) = if l.machine == EM_AARCH64 {
             (
                 format!("{d}.ELF.parseElfWith {d}.Linux.AArch64.pageRules 183"),
@@ -196,7 +196,7 @@ fn zone_module(l: &image::Image, r: &image::Image, z: &[(u64, u64)]) -> String {
             );
         }
         s += &format!(
-            "\n/-- In place (`ET_DYN`, the file images): outside the replaced regions the two images give\n    \
+            "\n/-- In place (file images): outside the replaced regions the two images give\n    \
              the same byte and permissions at every link-time address, and they have the same ELF\n    \
              header and program headers. -/\n\
              theorem in_place : imgL.entry = imgR.entry ∧ imgL.phdrs = imgR.phdrs ∧\n    \
@@ -231,11 +231,11 @@ pub fn verify(
         (Ok(l), Ok(r)) => (l, r),
         (Err(e), _) | (_, Err(e)) => return fail(res, "invalid-input", e, 3),
     };
-    if l.machine != r.machine || !matches!(l.machine, EM_AARCH64 | EM_RISCV) {
+    if l.machine != r.machine || !matches!(l.machine, EM_AARCH64 | EM_ARM | EM_RISCV) {
         return fail(
             res,
             "invalid-input",
-            "--in-place with several functions: two AArch64 or RV64 ELF64 files of the same machine"
+            "--in-place with several functions requires a pair of AArch64, RV64, or Thumb-2 ELF files"
                 .into(),
             3,
         );
@@ -318,7 +318,9 @@ pub fn verify(
         "theorem": "RelCheck.in_place",
         "module": out,
         "zone": zone_json,
-        "what": if l.exec {
+        "what": if l.machine == EM_ARM {
+            "outside the zone the two firmware images have the same bytes and permissions at their link-time addresses, and the same entry and program headers"
+        } else if l.exec {
             "outside the zone the two files deliver the same bytes and page permissions, entry and program headers (Linux loader model)"
         } else {
             "outside the zone the two files' images (ET_DYN: link-time addresses) have the same bytes and permissions, ELF header and program headers"
@@ -420,10 +422,10 @@ pub fn verify(
     res.insert("theorem".into(), json!("RelCheck.deployed_equiv"));
     res.insert(
         "target".into(),
-        json!(if l.machine == EM_AARCH64 {
-            "aarch64"
-        } else {
-            "riscv64"
+        json!(match l.machine {
+            EM_AARCH64 => "aarch64",
+            EM_ARM => "thumb",
+            _ => "riscv64",
         }),
     );
     res.insert(
@@ -450,6 +452,20 @@ pub fn verify(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn thumb_exec_uses_file_images_for_the_union() {
+        let firmware = image::Image {
+            path: "firmware.elf".into(),
+            sha256: String::new(),
+            machine: EM_ARM,
+            exec: true,
+            base: 0x0800_0000,
+        };
+        let module = zone_module(&firmware, &firmware, &[(0x0800_0000, 0x0800_0004)]);
+        assert!(module.contains("ELF.Image.Image.sameOutsideZ_inPlace"));
+        assert!(!module.contains("linuxParsed"));
+    }
 
     #[test]
     fn options_per_function() {

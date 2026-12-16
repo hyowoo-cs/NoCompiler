@@ -45,6 +45,19 @@
       with five undecided goals in the next requantisation. A certificate that splits
       the stores from the requantisation comparisons passes the Rust checker.
 
+## Combined Cortex-M7 firmware (proved)
+
+The two conversion patches can ship together. The proved ELF has SHA-256
+`0bfc1fc30478246877b90422afdf6d373d8f1a26c3c22e7dd944285ae6ddc304`.
+The final L2 result was `proved`, exit 0, after 1,305.94 seconds.
+`RelCheck.deployed_equiv` binds each equivalent function to its image's
+executable bytes at the link-time addresses. `RelCheck.in_place` establishes
+equality of bytes and permissions outside the union of
+`[0x801a410, 0x801a4ae)` and `[0x801a800, 0x801a878)`, with identical entry
+points and program headers. The hypotheses include the binding of executable
+bytes and a private stack frame of 20 and 16 bytes, respectively. The
+certificates require zero hand-written Lean lines.
+
 ## arm_q7_to_q15_with_offset (proved)
 
 `candidates/q7_to_q15.s`: clang's software-pipelined loop with the byte rotation folded into

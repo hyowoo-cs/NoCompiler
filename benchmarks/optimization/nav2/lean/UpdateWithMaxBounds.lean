@@ -94,3 +94,12 @@ theorem merge_visit_addresses_ne (base rankA rankB laneA laneB : BitVec 64)
     (rankNe : rankA ≠ rankB) :
     base + 16#64 * rankA + laneA ≠ base + 16#64 * rankB + laneB := by
   bv_decide
+
+/-- The one-sided guard separates the two row bases. The pointer and width
+bounds keep the guard's addition from wrapping. -/
+theorem merge_guard_bases_ne (layer master width : Word)
+    (layerBound : layer.ult 0x1000000000000#64 = true)
+    (widthBound : width.ult 0x100000000#64 = true)
+    (guard : master.ult (layer + width + 8) = false) :
+    layer ≠ master := by
+  bv_decide

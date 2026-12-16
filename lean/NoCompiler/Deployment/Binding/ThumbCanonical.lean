@@ -35,6 +35,8 @@ inductive Safe : Instr → Type
       Safe (.extend16 signed rd rn rm rot)
   | accumulateLanes : rd ≠ Reg4.pc → rd ≠ Reg4.sp → rn ≠ Reg4.pc → rm ≠ Reg4.pc → ra ≠ Reg4.pc →
       Safe (.smlad rd rn rm ra swap)
+  | logicImmediate : rd ≠ Reg4.pc → rd ≠ Reg4.sp → rn ≠ Reg4.pc →
+      Safe (.logImm op rd rn imm flags carry)
   | logicRegister : rd ≠ Reg4.pc → rd ≠ Reg4.sp → rn ≠ Reg4.pc → rm ≠ Reg4.pc →
       Safe (.logReg op rd rn rm shift amt flags it width)
   | multiply : rd ≠ Reg4.pc → rd ≠ Reg4.sp → rn ≠ Reg4.pc → rm ≠ Reg4.pc →
@@ -120,6 +122,8 @@ def safe : (i : Instr) → Option (Safe i)
       some (.extendLanes h.1 h.2.1 h.2.2) else none
   | .smlad rd rn rm ra _ => if h : rd ≠ Reg4.pc ∧ rd ≠ Reg4.sp ∧ rn ≠ Reg4.pc ∧ rm ≠ Reg4.pc ∧ ra ≠ Reg4.pc then
       some (.accumulateLanes h.1 h.2.1 h.2.2.1 h.2.2.2.1 h.2.2.2.2) else none
+  | .logImm _ rd rn .. => if h : rd ≠ Reg4.pc ∧ rd ≠ Reg4.sp ∧ rn ≠ Reg4.pc then
+      some (.logicImmediate h.1 h.2.1 h.2.2) else none
   | .logReg _ rd rn rm .. => if h : rd ≠ Reg4.pc ∧ rd ≠ Reg4.sp ∧ rn ≠ Reg4.pc ∧ rm ≠ Reg4.pc then
       some (.logicRegister h.1 h.2.1 h.2.2.1 h.2.2.2) else none
   | .mul rd rn rm .. => if h : rd ≠ Reg4.pc ∧ rd ≠ Reg4.sp ∧ rn ≠ Reg4.pc ∧ rm ≠ Reg4.pc then
@@ -307,7 +311,7 @@ private def keepsLink : Instr → Bool
   | .pkh _ rd .. | .smuad rd .. | .smlaxy rd .. => decide (rd ≠ Reg4.lr)
   | .smlald rdLo rdHi .. | .smlal rdLo rdHi .. | .smull rdLo rdHi .. | .umull rdLo rdHi .. | .umlal rdLo rdHi .. => decide (rdLo ≠ Reg4.lr ∧ rdHi ≠ Reg4.lr)
   | .ldr _ _ rt rn (.pre _) _ | .ldr _ _ rt rn (.post _) _ => decide (rt ≠ Reg4.lr ∧ rn ≠ Reg4.lr)
-  | .movImm rd .. | .movReg rd .. | .extend _ _ rd .. | .addImm rd .. | .subImm rd .. | .addReg rd .. | .shiftReg _ rd .. | .shiftImm _ rd .. | .sat _ rd .. | .mul rd .. | .mls rd .. | .bfc rd .. | .logReg _ rd .. | .extend16 _ rd .. | .smlad rd .. | .ldr _ _ rd .. => decide (rd ≠ Reg4.lr)
+  | .movImm rd .. | .movReg rd .. | .extend _ _ rd .. | .addImm rd .. | .subImm rd .. | .addReg rd .. | .shiftReg _ rd .. | .shiftImm _ rd .. | .sat _ rd .. | .mul rd .. | .mls rd .. | .bfc rd .. | .logImm _ rd .. | .logReg _ rd .. | .extend16 _ rd .. | .smlad rd .. | .ldr _ _ rd .. => decide (rd ≠ Reg4.lr)
   | _ => true
 
 private def stays (length : Nat) (offset : Addr32) (i : Instr) : Bool :=
@@ -434,7 +438,7 @@ private theorem nextPc_mem {i : Instr} (valid : Safe i) (s : State) (base : Addr
     split <;> simp [next, far, Instr.width]
   | branch => simp [nextPc, nextTargets, far]
   | nop | immediate | movRegister | extendRegister | addConst | subConst | dualAccumulate | addShifted | shiftByReg |
-    shiftByImm | saturate | multiply | multiplySubtract | clearBits | storeRegister | logicRegister | extendLanes | accumulateLanes | compareImmediate | compareRegister | longAccumulate | loadRegister | loadPre | loadPost | loadOffset | packHalfwords | multiplyLanes | storePost | multiplyLong | storePre | accumulateHalfwords | storeDouble | unsignedLong | unsignedAccumulate | subtractShifted | addCarryShifted | reverseSubtract | multiplyAdd | extractBits | multiplyHalfwords | loadDouble | addLanes | storeOffset =>
+    shiftByImm | saturate | multiply | multiplySubtract | clearBits | storeRegister | logicImmediate | logicRegister | extendLanes | accumulateLanes | compareImmediate | compareRegister | longAccumulate | loadRegister | loadPre | loadPost | loadOffset | packHalfwords | multiplyLanes | storePost | multiplyLong | storePre | accumulateHalfwords | storeDouble | unsignedLong | unsignedAccumulate | subtractShifted | addCarryShifted | reverseSubtract | multiplyAdd | extractBits | multiplyHalfwords | loadDouble | addLanes | storeOffset =>
       simp [nextPc, nextTargets, next]
 
 /-- Exclude one offset from all possible prefix successors, keeping IT clear. -/
@@ -587,7 +591,7 @@ private theorem execLocalInside {prof : Profile} {base : Addr32} {hs : Array Hal
       · simpa [nextPc, h, next, -BitVec.toNat_sub] using localEdge.2
     | branch =>
       simpa [stays, nextPc, far, -BitVec.toNat_sub] using localEdge
-    | nop | immediate | movRegister | extendRegister | addConst | subConst | dualAccumulate | addShifted | shiftByReg | shiftByImm | saturate | multiply | multiplySubtract | clearBits | storeRegister | logicRegister | extendLanes | accumulateLanes | compareImmediate | compareRegister | longAccumulate | loadRegister | loadPre | loadPost | loadOffset | packHalfwords | multiplyLanes | storePost | multiplyLong | storePre | accumulateHalfwords | storeDouble | unsignedLong | unsignedAccumulate | subtractShifted | addCarryShifted | reverseSubtract | multiplyAdd | extractBits | multiplyHalfwords | loadDouble | addLanes | storeOffset =>
+    | nop | immediate | movRegister | extendRegister | addConst | subConst | dualAccumulate | addShifted | shiftByReg | shiftByImm | saturate | multiply | multiplySubtract | clearBits | storeRegister | logicImmediate | logicRegister | extendLanes | accumulateLanes | compareImmediate | compareRegister | longAccumulate | loadRegister | loadPre | loadPost | loadOffset | packHalfwords | multiplyLanes | storePost | multiplyLong | storePre | accumulateHalfwords | storeDouble | unsignedLong | unsignedAccumulate | subtractShifted | addCarryShifted | reverseSubtract | multiplyAdd | extractBits | multiplyHalfwords | loadDouble | addLanes | storeOffset =>
       simpa [stays, nextPc, next, -BitVec.toNat_sub] using localEdge
   refine ⟨?_, link noLink, clean, live⟩
   simpa only [dom, NoCompiler.Machine.Dom.mem, List.any_cons, List.any_nil,

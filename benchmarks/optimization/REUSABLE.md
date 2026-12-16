@@ -31,7 +31,7 @@ that region. Each direct proof corresponds to a single in-place archive update.
 
 | Function | Member | Object file offset | Bytes | Scope |
 | --- | --- | ---: | ---: | --- |
-| `arm_elementwise_add_s8` | `arm_elementwise_add_s8.o` | `0xf2` | 70 | packed add lanes |
+| `arm_elementwise_add_s8` | `arm_elementwise_add_s8.o` | `0xf2` | 70 | packed add lanes, direct ET_REL proof |
 | `arm_elementwise_mul_s8` | `arm_elementwise_mul_s8.o` | `0xaa` | 44 | packed multiply lanes, direct ET_REL proof |
 | `arm_s8_to_s16_unordered_with_offset` | `arm_s8_to_s16_unordered_with_offset.o` | `0x38` | 120 | whole function |
 | `arm_nn_mat_mult_kernel_s8_s16` | `arm_nn_mat_mult_kernel_s8_s16.o` | `0x270` | 94 | 2×2 accumulation loop, direct ET_REL proof |
@@ -58,9 +58,10 @@ The row maximum scan uses the [softmax slice certificate](cmsis-nn/cortex-m/cert
 The [max-pool certificate](cmsis-nn/cortex-m/certs/max_pool_s8_etrel.rel) keeps all paths
 whose conditions remain unresolved without arithmetic search.
 
-The packed multiply slice uses the [object-region certificate](cmsis-nn/cortex-m/certs/elementwise_mul_s8_etrel.rel)
-and the [existing lane arithmetic lemmas](cmsis-nn/cortex-m/certs/elementwise_mul_s8_lanes.lem).
-It uses the Thumb model's packed arithmetic semantics, which omit APSR.GE updates.
+The packed add and multiply slices use object-region certificates for
+[add](cmsis-nn/cortex-m/certs/elementwise_add_s8_etrel.rel) and
+[multiply](cmsis-nn/cortex-m/certs/elementwise_mul_s8_etrel.rel) with the existing
+lane arithmetic lemmas. The Thumb model's packed arithmetic semantics omit APSR.GE updates.
 
 ### cmsis-dsp
 
@@ -75,7 +76,7 @@ It uses the Thumb model's packed arithmetic semantics, which omit APSR.GE update
 | `arm_conv_q15` | `arm_conv_q15.o` | `0x1b8` | 34 | convolution inner loop, direct ET_REL proof |
 | `arm_correlate_q15` | `arm_correlate_q15.o` | `0x248` | 104 | correlation accumulation loop, direct ET_REL proof |
 | `arm_fir_decimate_q15` | `arm_fir_decimate_q15.o` | `0x180` | 58 | decimation accumulation loop, direct ET_REL proof |
-| `arm_biquad_cascade_df1_q31` | `arm_biquad_cascade_df1_q31.o` | `0xd0` | 196 | Q31 DF1 accumulation loop |
+| `arm_biquad_cascade_df1_q31` | `arm_biquad_cascade_df1_q31.o` | `0xd0` | 196 | Q31 DF1 accumulation loop, direct ET_REL proof |
 | `arm_rms_q15` | `arm_rms_q15.o` | `0x50` | 24 | sum-of-squares loop, direct ET_REL proof |
 | `arm_mult_q15` | `arm_mult_q15.o` | `0x6a` | 22 | shift and saturation region, direct ET_REL proof |
 | `arm_rfft_q15` | `arm_rfft_q15.o` | `0xd4` | 118 | real FFT split |
@@ -105,6 +106,9 @@ The interpolation reload proof uses
 [its object-region certificate](cmsis-dsp/certs/fir_interpolate_q15_etrel.rel).
 The precondition `sp <=u 0xffffff8c` keeps the four-byte stack access
 at `sp + 112` within the 32-bit address space.
+
+The [Q31 biquad certificate](cmsis-dsp/certs/biquad_df1_q31_etrel.rel) pairs
+intermediate register states at the schedule boundaries.
 
 ### tflm-signal
 

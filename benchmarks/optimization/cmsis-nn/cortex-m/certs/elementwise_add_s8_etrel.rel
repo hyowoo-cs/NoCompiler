@@ -1,0 +1,21 @@
+nosearch
+outs r0 r1 r2 r3 r4 r5 r6 r7 r8 r9 r10 r11 r12 r14
+exit 0x46
+pre sp <=u 0xffffff00
+
+cut L 0x1e R 0x12
+  vars offset input unpack1 shifted unpack2 mult
+  L free r0
+  R free r0
+  L r2 = offset
+  R r2 = offset
+  L r3 = unpack1
+  R r3 = unpack1
+  L r5 = shifted
+  R r5 = shifted
+  L r6 = input
+  R r6 = input
+  L r8 = unpack2
+  R r8 = unpack2
+  L r12 = mult
+  R r12 = mult

@@ -625,3 +625,10 @@ printf '%s\n' $'mov r3, r4\nsadd16 r0, r1, r2' > "$out/thumb-lanes-right.s"
 assemble thumbv7em-none-eabi "$out/thumb-lanes" -mcpu=cortex-m7
 "$tool" equiv prove "$out/thumb-lanes.o:sample" "$out/thumb-lanes-right.s" \
     --in-place --patched "$out/thumb-lanes-patched.o"
+
+# A Thumb immediate logical instruction can move across an independent register update.
+asm_source thumbv7em-none-eabi $'bic r0, r1, #1\nmov r3, r4' > "$out/thumb-logic-imm.s"
+printf '%s\n' $'mov r3, r4\nbic r0, r1, #1' > "$out/thumb-logic-imm-right.s"
+assemble thumbv7em-none-eabi "$out/thumb-logic-imm" -mcpu=cortex-m7
+"$tool" equiv prove "$out/thumb-logic-imm.o:sample" "$out/thumb-logic-imm-right.s" \
+    --in-place --patched "$out/thumb-logic-imm-patched.o"

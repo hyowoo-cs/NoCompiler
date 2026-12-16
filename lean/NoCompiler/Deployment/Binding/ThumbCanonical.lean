@@ -27,8 +27,14 @@ inductive Safe : Instr → Type
       Safe (.shiftReg op rd rn rm flags it width)
   | shiftByImm : rd ≠ Reg4.pc → rd ≠ Reg4.sp → rm ≠ Reg4.pc →
       Safe (.shiftImm op rd rm amt flags it width)
+  | compareImmediate : rn ≠ Reg4.pc → Safe (.cmpImm rn imm width)
+  | compareRegister : rn ≠ Reg4.pc → rm ≠ Reg4.pc → Safe (.cmpReg rn rm sh amt width)
+  | longAccumulate : rdLo ≠ Reg4.pc → rdHi ≠ Reg4.pc → rn ≠ Reg4.pc → rm ≠ Reg4.pc →
+      Safe (.smlal rdLo rdHi rn rm)
   | saturate : rd ≠ Reg4.pc → rd ≠ Reg4.sp → rn ≠ Reg4.pc →
       Safe (.sat signed rd rn satBits sh amt)
+  | loadRegister : rt ≠ Reg4.pc → rt ≠ Reg4.sp → rn ≠ Reg4.pc → rm ≠ Reg4.pc →
+      Safe (.ldr w signed rt rn (.reg rm sh) width)
   | loadOffset : rt ≠ Reg4.pc → rt ≠ Reg4.sp → rn ≠ Reg4.pc →
       Safe (.ldr w signed rt rn (.off imm) width)
   | storeOffset : rt ≠ Reg4.pc → rn ≠ Reg4.pc → Safe (.str w rt rn (.off imm) width)
@@ -54,8 +60,15 @@ def safe : (i : Instr) → Option (Safe i)
       some (.shiftByReg h.1 h.2.1 h.2.2.1 h.2.2.2) else none
   | .shiftImm _ rd rm .. => if h : rd ≠ Reg4.pc ∧ rd ≠ Reg4.sp ∧ rm ≠ Reg4.pc then
       some (.shiftByImm h.1 h.2.1 h.2.2) else none
+  | .cmpImm rn .. => if h : rn ≠ Reg4.pc then some (.compareImmediate h) else none
+  | .cmpReg rn rm .. => if h : rn ≠ Reg4.pc ∧ rm ≠ Reg4.pc then
+      some (.compareRegister h.1 h.2) else none
+  | .smlal rdLo rdHi rn rm => if h : rdLo ≠ Reg4.pc ∧ rdHi ≠ Reg4.pc ∧ rn ≠ Reg4.pc ∧ rm ≠ Reg4.pc then
+      some (.longAccumulate h.1 h.2.1 h.2.2.1 h.2.2.2) else none
   | .sat _ rd rn .. => if h : rd ≠ Reg4.pc ∧ rd ≠ Reg4.sp ∧ rn ≠ Reg4.pc then
       some (.saturate h.1 h.2.1 h.2.2) else none
+  | .ldr _ _ rt rn (.reg rm _) _ => if h : rt ≠ Reg4.pc ∧ rt ≠ Reg4.sp ∧ rn ≠ Reg4.pc ∧ rm ≠ Reg4.pc then
+      some (.loadRegister h.1 h.2.1 h.2.2.1 h.2.2.2) else none
   | .ldr _ _ rt rn (.off _) _ => if h : rt ≠ Reg4.pc ∧ rt ≠ Reg4.sp ∧ rn ≠ Reg4.pc then
       some (.loadOffset h.1 h.2.1 h.2.2) else none
   | .str _ rt rn (.off _) _ => if h : rt ≠ Reg4.pc ∧ rn ≠ Reg4.pc then
@@ -157,7 +170,7 @@ private def returnWitness : (i : Instr) → Option (PLift (i = returnInstr))
   | _ => none
 
 private def keepsLink : Instr → Bool
-  | .smlald rdLo rdHi .. => decide (rdLo ≠ Reg4.lr ∧ rdHi ≠ Reg4.lr)
+  | .smlald rdLo rdHi .. | .smlal rdLo rdHi .. => decide (rdLo ≠ Reg4.lr ∧ rdHi ≠ Reg4.lr)
   | .movImm rd .. | .movReg rd .. | .extend _ _ rd .. | .addImm rd .. | .subImm rd .. | .addReg rd .. | .shiftReg _ rd .. | .shiftImm _ rd .. | .sat _ rd .. | .ldr _ _ rd .. => decide (rd ≠ Reg4.lr)
   | _ => true
 
@@ -187,9 +200,10 @@ private def nextPc (i : Instr) (s : State) : Addr32 :=
 
 set_option maxHeartbeats 2800000 in
 private theorem execLocalFacts {prof : Profile} {s t : State} {i : Instr}
-    (valid : Safe i) (noLink : keepsLink i = true) (it : s.itState = 0)
+    (valid : Safe i) (it : s.itState = 0)
     (acted : exec prof i s = some t) :
-    t.pc = nextPc i s ∧ t.reg Reg4.lr = s.reg Reg4.lr ∧ t.itState = 0 ∧ t.halted = s.halted := by
+    t.pc = nextPc i s ∧ (keepsLink i = true → t.reg Reg4.lr = s.reg Reg4.lr) ∧
+      t.itState = 0 ∧ t.halted = s.halted := by
   have clear : s.inITBlock = false := by simp [State.inITBlock, it]
   have finish (u : State) (pc : Addr32) (h : u.itState = 0) :
       (u.setPc pc).advanceIT = u.setPc pc := by simp [State.advanceIT, State.setPc, State.inITBlock, h]
@@ -199,14 +213,14 @@ private theorem execLocalFacts {prof : Profile} {s t : State} {i : Instr}
       have result : s.setPc (s.pc + BitVec.ofNat 32 width) = t := by
         simpa [exec, enabled, clear, itIllegal, spWriteGuard, Instr.width, finish _ _ it] using acted
       subst t
-      exact ⟨rfl,rfl,it,rfl⟩
+      exact ⟨rfl, fun _ => rfl, it, rfl⟩
     case branch off width =>
       by_cases odd : (s.pc + 4#32 + BitVec.ofInt 32 off)[0] = true
       · simp [exec, enabled, clear, itIllegal, spWriteGuard, odd] at acted
       · have result : s.setPc (s.pc + 4#32 + BitVec.ofInt 32 off) = t := by
           simpa [exec, enabled, clear, itIllegal, spWriteGuard, odd, finish _ _ it] using acted
         subst t
-        exact ⟨rfl,rfl,it,rfl⟩
+        exact ⟨rfl, fun _ => rfl, it, rfl⟩
     case cond cc off width =>
       by_cases taken : condHolds cc s.flagN s.flagZ s.flagC s.flagV = true
       · by_cases odd : (s.pc + 4#32 + BitVec.ofInt 32 off)[0] = true
@@ -220,7 +234,6 @@ private theorem execLocalFacts {prof : Profile} {s t : State} {i : Instr}
         subst t
         simp [nextPc, State.setPc, State.reg, Instr.width, taken, it]
     case immediate rd imm flags sup carry width =>
-      have rdNe : rd ≠ Reg4.lr := by simpa [keepsLink] using noLink
       by_cases pc : rd = Reg4.pc
       · simp [exec, enabled, clear, itIllegal, spWriteGuard, pc] at acted
       · have writtenIt : (s.setReg rd imm).itState = 0 := by simp [State.setReg, pc, it]
@@ -232,13 +245,17 @@ private theorem execLocalFacts {prof : Profile} {s t : State} {i : Instr}
               finish u _ writtenIt] using acted
           subst t
           simp [nextPc, State.setPc, State.setNZC, State.setReg, State.reg, Instr.width, it, u,
-            pc, Ne.symm rdNe]
+            pc, keepsLink, Ne.symm]
+          intro ne eq
+          exact (ne eq.symm).elim
         | false =>
           have result : (s.setReg rd imm).setPc (s.pc + BitVec.ofNat 32 width) = t := by
             simpa [exec, enabled, clear, itIllegal, spWriteGuard, Instr.width, pc,
               finish _ _ writtenIt] using acted
           subst t
-          simp [nextPc, State.setPc, State.setReg, State.reg, Instr.width, it, pc, Ne.symm rdNe]
+          simp [nextPc, State.setPc, State.setReg, State.reg, Instr.width, it, pc, keepsLink, Ne.symm]
+          intro ne eq
+          exact (ne eq.symm).elim
     all_goals
       simp_all [exec, enabled, clear, itIllegal, spWriteGuard, spWriteOk, Instr.width, evalAddrMode,
         State.reg, State.setReg, State.setMem, State.setNZC, State.setNZCV, State.setPc, State.advanceIT,
@@ -247,12 +264,11 @@ private theorem execLocalFacts {prof : Profile} {s t : State} {i : Instr}
       repeat' (split at acted <;> simp_all [Instr.width, nextPc, State.setPc, State.setReg,
         State.reg, State.setMem, State.setNZC, State.setNZCV, State.setQ, State.advanceIT, State.inITBlock, Ne.symm])
     all_goals try
-      first | subst t; exact ⟨rfl, rfl, rfl, rfl⟩
-            | subst t; simp [Ne.symm noLink]
-            | subst t; simp [Ne.symm noLink.1, Ne.symm noLink.2]
-            | obtain ⟨_, eq⟩ := acted; subst t; simp [Ne.symm noLink]
+      first | subst t; exact ⟨rfl, fun _ => rfl, rfl, rfl⟩
+            | subst t; simp_all [keepsLink, Ne.symm]
+            | obtain ⟨_, eq⟩ := acted; subst t; simp_all [keepsLink, Ne.symm]
             | obtain ⟨_, eq⟩ := acted; subst t; simp
-    all_goals first | rfl | exact it | simp [Ne.symm noLink.1, Ne.symm noLink.2] | simp_all | skip
+    all_goals first | rfl | exact it | simp_all [keepsLink, Ne.symm] | skip
   · simp [exec, enabled] at acted
 
 /-- Candidate starts obtained by walking decoded instruction widths. The check
@@ -282,7 +298,8 @@ private theorem nextPc_mem {i : Instr} (valid : Safe i) (s : State) (base : Addr
     split <;> simp [next, far, Instr.width]
   | branch => simp [nextPc, nextTargets, far]
   | nop | immediate | movRegister | extendRegister | addConst | subConst | dualAccumulate | addShifted | shiftByReg |
-    shiftByImm | saturate | loadOffset | storeOffset => simp [nextPc, nextTargets, next]
+    shiftByImm | saturate | compareImmediate | compareRegister | longAccumulate | loadRegister | loadOffset | storeOffset =>
+      simp [nextPc, nextTargets, next]
 
 /-- Exclude one offset from all possible prefix successors, keeping IT clear. -/
 def checkedAvoid (hs : Array Halfword) (forbidden : Addr32) : Bool :=
@@ -307,9 +324,9 @@ theorem stepAvoid {prof : Profile} {base forbidden : Addr32} {hs : Array Halfwor
     change ((⟨0, hs⟩ : Code).instr (BitVec.ofNat 32 (s.pc - base).toNat)).all _ = true at verdict
     rw [BitVec.ofNat_toNat, BitVec.setWidth_eq, normalized] at verdict
     obtain ⟨witness, avoids⟩ := Bool.and_eq_true_iff.mp verdict
-    obtain ⟨safeInstr, keeps⟩ := Bool.and_eq_true_iff.mp witness
+    obtain ⟨safeInstr, _keeps⟩ := Bool.and_eq_true_iff.mp witness
     obtain ⟨valid, _⟩ := Option.isSome_iff_exists.mp safeInstr
-    have facts := execLocalFacts valid keeps clear acted
+    have facts := execLocalFacts valid clear acted
     have edge : t.pc - base ∈ nextTargets (s.pc - base) i := facts.1 ▸ nextPc_mem valid s base
     refine ⟨facts.2.2.1, fun hit => ?_⟩
     have bad : t.pc - base = forbidden := by rw [hit]; bv_omega
@@ -317,12 +334,13 @@ theorem stepAvoid {prof : Profile} {base forbidden : Addr32} {hs : Array Halfwor
     simp at avoids
     exact avoids edge
 
+/-- Check a slice whose successors may leave the region directly. -/
 def checkedStarts (hs : Array Halfword) : Bool :=
   let starts := instructionStarts hs
   decide (0 ∈ starts) && starts.all fun offset =>
     match (⟨0, hs⟩ : Code).instr offset with
     | none => false
-    | some i => (safe i).isSome && keepsLink i &&
+    | some i => (safe i).isSome &&
       (nextTargets offset i).all fun to => decide (to ∈ starts ∨ ¬ (dom 0 hs).mem to)
 
 /-- Check all halfword offsets, or check instruction starts and prove that
@@ -348,13 +366,13 @@ private theorem runFromStarts {prof : Profile} {base : Addr32} {hs : Array Halfw
       have toOffset : s.pc + -base = s.pc - base := by bv_omega
       have verdict := List.all_eq_true.mp (Bool.and_eq_true_iff.mp checked).2 _ start
       rw [← toOffset, normalized] at verdict
-      obtain ⟨good, noLink⟩ := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp verdict).1
+      have good := (Bool.and_eq_true_iff.mp verdict).1
       obtain ⟨valid, _⟩ := Option.isSome_iff_exists.mp good
       have stepZero : Step prof ⟨0, hs⟩ .top (shiftPc (-base) s) (shiftPc (-base) u) := by
         refine .exec live normalized (allowed prof (-base) s valid permitted) ?_
         rw [execShift prof _ s even valid, acted]
         rfl
-      have facts := execLocalFacts valid noLink it acted
+      have facts := execLocalFacts valid it acted
       have edge : u.pc - base ∈ nextTargets (s.pc - base) i := facts.1 ▸ nextPc_mem valid s base
       rw [← toOffset] at edge
       have dest := decide_eq_true_eq.mp (List.all_eq_true.mp (Bool.and_eq_true_iff.mp verdict).2 _ edge)
@@ -419,7 +437,7 @@ private theorem execLocalInside {prof : Profile} {base : Addr32} {hs : Array Hal
     {s t : State} {i : Instr} (valid : Safe i) (noLink : keepsLink i = true) (it : s.itState = 0)
     (localEdge : stays (hs.size * 2) (s.pc-base) i = true) (acted : exec prof i s = some t) :
     (dom base hs).mem t.pc ∧ t.reg Reg4.lr = s.reg Reg4.lr ∧ t.itState = 0 ∧ t.halted = s.halted := by
-  obtain ⟨pc, link, clean, live⟩ := execLocalFacts valid noLink it acted
+  obtain ⟨pc, link, clean, live⟩ := execLocalFacts valid it acted
   have computed : (t.pc-base).toNat < hs.size * 2 := by
     have next (x : Addr32) : s.pc+x-base = s.pc-base+x := by bv_omega
     have far (x : Addr32) : s.pc+4#32+x-base = s.pc-base+4#32+x := by bv_omega
@@ -433,9 +451,9 @@ private theorem execLocalInside {prof : Profile} {base : Addr32} {hs : Array Hal
       · simpa [nextPc, h, next, -BitVec.toNat_sub] using localEdge.2
     | branch =>
       simpa [stays, nextPc, far, -BitVec.toNat_sub] using localEdge
-    | nop | immediate | movRegister | extendRegister | addConst | subConst | dualAccumulate | addShifted | shiftByReg | shiftByImm | saturate | loadOffset | storeOffset =>
+    | nop | immediate | movRegister | extendRegister | addConst | subConst | dualAccumulate | addShifted | shiftByReg | shiftByImm | saturate | compareImmediate | compareRegister | longAccumulate | loadRegister | loadOffset | storeOffset =>
       simpa [stays, nextPc, next, -BitVec.toNat_sub] using localEdge
-  refine ⟨?_, link, clean, live⟩
+  refine ⟨?_, link noLink, clean, live⟩
   simpa only [dom, NoCompiler.Machine.Dom.mem, List.any_cons, List.any_nil,
     Bool.or_false, decide_eq_true_eq] using computed
 

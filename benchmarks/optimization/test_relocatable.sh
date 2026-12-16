@@ -515,3 +515,12 @@ printf '%s\n' $'ssat r1, #16, r5, asr #15\nnop' > "$out/thumb-saturate-right.s"
 assemble thumbv7em-none-eabi "$out/thumb-saturate" -mcpu=cortex-m7
 "$tool" equiv prove "$out/thumb-saturate.o:sample" "$out/thumb-saturate-right.s" \
     --in-place --patched "$out/thumb-saturate-patched.o"
+
+# A register-indexed load and independent LR write in a non-returning slice.
+asm_source thumbv7em-none-eabi $'mov lr, r1\nldr.w r0, [r2, r3, lsl #2]\ncmp r0, r4' \
+    > "$out/thumb-indexed-load.s"
+printf '%s\n' $'ldr.w r0, [r2, r3, lsl #2]\ncmp r0, r4\nmov lr, r1' \
+    > "$out/thumb-indexed-load-right.s"
+assemble thumbv7em-none-eabi "$out/thumb-indexed-load" -mcpu=cortex-m7
+"$tool" equiv prove "$out/thumb-indexed-load.o:sample" "$out/thumb-indexed-load-right.s" \
+    --in-place --patched "$out/thumb-indexed-load-patched.o"

@@ -779,6 +779,7 @@ pub fn lift(i: &Insn) -> Lifted {
             }
         }
         "ld1" | "st1" => structures(b, i, ops),
+        "ld2" | "ld3" | "ld4" | "st2" | "st3" | "st4" => interleaved_structures(b, i, ops),
 
         // A prefetch has no architectural effect beyond timing.
         "prfm" | "prfum" => b.finish(true),
@@ -1312,6 +1313,29 @@ fn structures(mut b: Builder, i: &Insn, ops: &[Operand]) -> Lifted {
         let num = ((*first as u64 + k) % 32) as u8;
         crate::lift::neon::wide_transfer(&mut b, here, num, per, store);
     }
+    writeback(&mut b, m);
+    b.finish(true)
+}
+
+/// Interleaved structures transfer one lane from each register per memory element group.
+fn interleaved_structures(mut b: Builder, i: &Insn, ops: &[Operand]) -> Lifted {
+    let (Some(Operand::VectorList(first, count, lanes)), Some(Operand::Mem(m))) =
+        (ops.first(), ops.get(1))
+    else {
+        return b.unimplemented();
+    };
+    if m.index.is_some() || matches!(lanes, Lanes::D1 | Lanes::Q1) {
+        return b.unimplemented();
+    }
+    let (addr, _) = address(&mut b, m, i.addr);
+    crate::lift::neon::interleaved_transfer(
+        &mut b,
+        addr,
+        *first,
+        *count,
+        *lanes,
+        i.mnemonic.starts_with("st"),
+    );
     writeback(&mut b, m);
     b.finish(true)
 }

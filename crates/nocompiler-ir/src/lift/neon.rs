@@ -1291,6 +1291,38 @@ pub fn aligned_chunk(at: u64, limit: u64) -> u8 {
     chunk as u8
 }
 
+pub(super) fn interleaved_transfer(
+    b: &mut Builder,
+    addr: Varnode,
+    first: u8,
+    count: u8,
+    lanes: Lanes,
+    store: bool,
+) {
+    let (elements, size) = shape(lanes);
+    for element in 0..elements {
+        for register in 0..count {
+            let offset = (element * u64::from(count) + u64::from(register)) * u64::from(size);
+            let here = if offset == 0 {
+                addr
+            } else {
+                b.eval(Op::IntAdd, 8, &[addr, Varnode::constant(offset, 8)])
+            };
+            let value = lane((first + register) % 32, element, size);
+            if store {
+                b.emit(Op::Store, None, &[here, value]);
+            } else {
+                b.emit(Op::Load, Some(value), &[here]);
+            }
+        }
+    }
+    if !store {
+        for register in 0..count {
+            clear_above(b, (first + register) % 32, elements * u64::from(size));
+        }
+    }
+}
+
 /// A sixteen-byte load or store, which the ordinary path cannot express
 /// because the IR carries no value that wide.
 pub fn wide_transfer(b: &mut Builder, addr: Varnode, num: u8, bytes: u64, store: bool) {

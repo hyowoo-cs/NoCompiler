@@ -28,3 +28,27 @@ cut L 0x80001a0 R 0x80001a0
   R r14 = tail
   L free r2 r4 r6 r7 r10
   R free r2 r4 r6 r7 r10
+
+# The scalar tail is shared by short inputs and by the packed loop's exit.
+cut L 0x800020e R 0x800020e
+  vars input window shift index output tail
+  fact sp <=u 0xffffffff
+  fact 32 <=u sp
+  L sp = sp - 32
+  R sp = sp - 32
+  slot L 0xffffffff & (sp - 4) 4 = r14
+  slot R 0xffffffff & (sp - 4) 4 = r14
+  L r0 = input
+  R r0 = input
+  L r1 = window
+  R r1 = window
+  L r3 = shift
+  R r3 = shift
+  L r9 = index
+  R r9 = index
+  L r12 = output
+  R r12 = output
+  L r14 = tail
+  R r14 = tail
+  L free r2 r4 r5 r6 r7 r8 r10
+  R free r2 r4 r5 r6 r7 r8 r10

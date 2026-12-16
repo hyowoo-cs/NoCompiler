@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: build.sh TFLM_DIR OUT_DIR [signal|sqrt]
+# Usage: build.sh TFLM_DIR OUT_DIR [signal|sqrt|maxabs]
 set -euo pipefail
 
 src=$1
@@ -8,6 +8,7 @@ target=${3:-signal}
 case "$target" in
     signal) sources=(energy window) ;;
     sqrt) sources=(square_root_32 msb_32) ;;
+    maxabs) sources=(max_abs fft_auto_scale msb_32) ;;
     *) echo "unknown target: $target" >&2; exit 2 ;;
 esac
 here=$(cd "$(dirname "$0")" && pwd)

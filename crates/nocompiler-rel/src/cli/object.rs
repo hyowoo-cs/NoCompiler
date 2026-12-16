@@ -328,9 +328,9 @@ fn bind_object(
     member: &std::ops::Range<usize>,
     window: &std::ops::Range<usize>,
     isa: Isa,
-    index: usize,
-    offset: u64,
+    section: (usize, u64, bool),
 ) -> String {
+    let (index, offset, local) = section;
     let (machine, semantics) = match isa {
         Isa::Thumb => ("thumb", "ThumbLoadPair"),
         Isa::Rv64 => ("rv64", "RV64Discard"),
@@ -343,9 +343,26 @@ fn bind_object(
     let window_start = window.start;
     let window_size = window.len();
     let file_section_start = window_start - start - offset as usize;
+    let (imports, rules, constraints) = if local {
+        (
+            "import NoCompiler.Deployment.Binding.LocalBranch",
+            format!(
+                "def localL := (LocalBranch.resolve originalMember .{machine} {index} sectionOffset {window_size}).getD []\n\
+                 def localR := (LocalBranch.resolve patchedMember .{machine} {index} sectionOffset {window_size}).getD []"
+            ),
+            format!(
+                " ∧\n    LocalBranch.resolve originalMember .{machine} {index} sectionOffset {window_size} = some localL ∧\n    \
+                 LocalBranch.resolve patchedMember .{machine} {index} sectionOffset {window_size} = some localR ∧\n    \
+                 LocalBranch.preserves localL localR = true"
+            ),
+        )
+    } else {
+        ("", String::new(), String::new())
+    };
     format!(
         r#"import NoCompiler.Deployment.Binding.ObjectCode
 import NoCompiler.Deployment.Binding.{semantics}
+{imports}
 
 open NoCompiler
 open NoCompiler.Deployment.Binding
@@ -361,14 +378,16 @@ def patchedMember : ByteArray := patchedFile.extract {start} {stop}
 def originalSection : Section := (parse originalMember .{machine} {index}).getD ⟨#[], []⟩
 def patchedSection : Section := (parse patchedMember .{machine} {index}).getD ⟨#[], []⟩
 
+def sectionOffset : Nat := {offset}
+{rules}
+
 def FileMatches : Prop :=
     sameOutside originalFile patchedFile {window_start} {window_size} = true ∧
     parseAt originalMember .{machine} {index} = some ({file_section_start}, originalSection) ∧
-    parseAt patchedMember .{machine} {index} = some ({file_section_start}, patchedSection)
+    parseAt patchedMember .{machine} {index} = some ({file_section_start}, patchedSection){constraints}
 
 theorem in_place : FileMatches := by unfold FileMatches; native_decide
 
-def sectionOffset : Nat := {offset}
 "#
     )
 }
@@ -839,7 +858,10 @@ impl ObjectProof {
         let size = self
             .size
             .unwrap_or_else(|| left.function.bytes.len().saturating_sub(self.offset));
-        left.object.check_patch(&left.function, self.offset, size)?;
+        let branches = left
+            .object
+            .local_branches(&left.function, self.offset, size)?;
+        let local = !branches.is_empty();
         let isa = left.object.isa;
         let begin = left.member_offset + left.function.file.start + self.offset;
         let window = begin..begin + size;
@@ -862,7 +884,7 @@ impl ObjectProof {
             let right = locate(&patched, &candidate)?;
             right
                 .object
-                .check_patch(&right.function, self.offset, size)?;
+                .local_branches(&right.function, self.offset, size)?;
             if right.object.isa != isa
                 || right.member_offset != left.member_offset
                 || right.function.section != left.function.section
@@ -878,8 +900,13 @@ impl ObjectProof {
         {
             return Err("files differ outside the selected region".into());
         }
-        let old_code = &original[window.clone()];
-        let new_code = &patched[window.clone()];
+        let mut old_code = original[window.clone()].to_vec();
+        let mut new_code = patched[window.clone()].to_vec();
+        for branch in &branches {
+            branch.normalize(&mut old_code)?;
+            branch.normalize(&mut new_code)?;
+        }
+        let (old_code, new_code) = (old_code.as_slice(), new_code.as_slice());
         let canonical_supported = isa == Isa::Thumb
             || ((isa == Isa::AArch64 || (isa == Isa::Rv64 && left.object.flags & 1 == 0))
                 && (left.function.offset + self.offset as u64) % 4 == 0
@@ -894,6 +921,15 @@ impl ObjectProof {
                 );
             }
             canonical_certificate_proof(isa, old_code, new_code, Some(cert))?
+        } else if local && canonical_supported {
+            canonical = true;
+            canonical_certificate_proof(isa, old_code, new_code, None)?
+        } else if local {
+            if isa != Isa::Rv64 || left.object.flags & 1 == 0 {
+                return Err("unsupported instruction alignment for a local relocation".into());
+            }
+            mixed_block = true;
+            rvc_block_proof(old_code, new_code)
         } else if isa == Isa::Thumb
             && old_code == [0x57, 0xf8, 0x08, 0x0f, 0x79, 0x68]
             && new_code == [0xf7, 0xe9, 0x02, 0x01, 0x00, 0xbf]
@@ -938,8 +974,11 @@ impl ObjectProof {
             &member_range,
             &window,
             isa,
-            left.function.section,
-            left.function.offset + self.offset as u64,
+            (
+                left.function.section,
+                left.function.offset + self.offset as u64,
+                local,
+            ),
         );
         if canonical {
             module.insert_str(
@@ -954,7 +993,19 @@ impl ObjectProof {
         if mixed_block {
             module.insert_str(0, RVC_BLOCK_IMPORTS);
         }
-        module.push_str(&semantic.replace("WINDOW_SIZE", &size.to_string()));
+        let mut semantic = semantic.replace("WINDOW_SIZE", &size.to_string());
+        if local {
+            for (section, rules) in [("originalSection", "localL"), ("patchedSection", "localR")] {
+                for binding in ["check", "Holds"] {
+                    semantic = semantic.replace(
+                        &format!("Relocatable.{binding} {section}"),
+                        &format!("LocalBranch.{binding} {section} {rules}"),
+                    );
+                }
+            }
+            semantic = semantic.replace("Relocatable.inMem", "LocalBranch.inMem");
+        }
+        module.push_str(&semantic);
         if let Some(dir) = &self.keep {
             fs::create_dir_all(dir).map_err(|e| e.to_string())?;
             write_new(&dir.join("ObjectProof.lean"), module.as_bytes())?;
@@ -972,6 +1023,7 @@ impl ObjectProof {
             json!({
                 "status": "proved", "scope": "relocatable-region", "isa": format!("{isa:?}"),
                 "member": left.member, "function": selected.function, "offset": self.offset, "size": size,
+                "resolved_local_relocations": branches.len(),
                 "covers_whole_function": self.offset == 0 && size == left.function.bytes.len(),
                 "theorem": "ObjectProof.deployed_equiv", "axioms": axioms,
                 "sha256": format!("{:x}", Sha256::digest(&patched)),

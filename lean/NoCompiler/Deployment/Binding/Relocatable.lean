@@ -50,8 +50,17 @@ def relocationWidth (isa : Isa) (kind : Nat) : Option Nat :=
 
 private def entrySize (isa : Isa) : Nat := if wide isa then 64 else 40
 
-private def sectionFields (file : ByteArray) (isa : Isa) (shoff count index size : Nat) :
-    Option (List Field) := do
+/-- The relocation-table and symbol-table information attached to a field. -/
+structure Entry where
+  field : Field
+  kind : Nat
+  symbolTable : Nat
+  symbol : Nat
+  addend : Option Nat
+  deriving DecidableEq, Repr
+
+private def sectionEntries (file : ByteArray) (isa : Isa) (shoff count index size : Nat) :
+    Option (List Entry) := do
   let mut fields := []
   let fieldBytes := if wide isa then 8 else 4
   for n in List.range count do
@@ -68,14 +77,20 @@ private def sectionFields (file : ByteArray) (isa : Isa) (shoff count index size
         let location := offset + stride * j
         let start := le file location fieldBytes
         let info := le file (location + fieldBytes) fieldBytes
-        let width ← relocationWidth isa (info % if wide isa then 2^32 else 256)
+        let radix := if wide isa then 2^32 else 256
+        let rkind := info % radix
+        let width ← relocationWidth isa rkind
         if width != 0 then
           if size < start + width then none
-          fields := ⟨start, width⟩ :: fields
+          let symtab := le file (h + if wide isa then 40 else 24) 4
+          let addend := if kind = 4 then some (le file (location + 2 * fieldBytes) fieldBytes)
+            else none
+          fields := ⟨⟨start, width⟩, rkind, symtab, info / radix, addend⟩ :: fields
   return fields.reverse
 
-/-- Read an executable PROGBITS section, its file offset, and its patch fields. -/
-def parseAt (file : ByteArray) (isa : Isa) (index : Nat) : Option (Nat × Section) := do
+/-- Read an executable PROGBITS section and its relocation-table entries. -/
+def parseEntriesAt (file : ByteArray) (isa : Isa) (index : Nat) :
+    Option (Nat × Section × List Entry) := do
   let isWide := wide isa
   let fieldBytes := if isWide then 8 else 4
   let classByte := if isWide then 2 else 1
@@ -91,8 +106,12 @@ def parseAt (file : ByteArray) (isa : Isa) (index : Nat) : Option (Nat × Sectio
   let offset := le file (h + if isWide then 24 else 16) fieldBytes
   let size := le file (h + if isWide then 32 else 20) fieldBytes
   if file.size < offset + size then none
-  let fields ← sectionFields file isa shoff count index size
-  return (offset, ⟨(file.extract offset (offset + size)).data, fields⟩)
+  let entries ← sectionEntries file isa shoff count index size
+  return (offset, ⟨(file.extract offset (offset + size)).data, entries.map Entry.field⟩, entries)
+
+/-- Read an executable PROGBITS section, its file offset, and its patch fields. -/
+def parseAt (file : ByteArray) (isa : Isa) (index : Nat) : Option (Nat × Section) :=
+  (parseEntriesAt file isa index).map fun (offset, sec, _) => (offset, sec)
 
 /-- Read the executable section and patch fields of an ET_REL file. -/
 def parse (file : ByteArray) (isa : Isa) (index : Nat) : Option Section :=

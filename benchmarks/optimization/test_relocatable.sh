@@ -71,6 +71,8 @@ for name in rv64 a64 thumb; do
     esac
     asm_source "$arch" "$command" > "$out/$name-call.s"
     assemble "$arch" "$out/$name-call" "${flags[@]}"
+    reject 'overlaps relocation' "$tool" equiv prove "$out/$name-call.o:sample" \
+        "$out/$name-call.o:sample" --in-place
     reject 'overlaps relocation' "$tool" equiv object patch "$out/$name-call.o:sample" \
         "$out/$name-right.o:sample" --patched "$out/$name-call-patched.o"
     asm_source "$arch" '.word external' > "$out/$name-data.s"
@@ -267,3 +269,64 @@ asm_source riscv64-unknown-elf $'c.nop\nc.nop\nc.addi a1, 1\nc.jr ra' > "$out/rv
 assemble riscv64-unknown-elf "$out/rvc-jump-left" -march=rv64gc -mno-relax
 "$tool" equiv prove "$out/rvc-jump-left.o:sample" "$out/rvc-jump-right.s:sample" \
     --in-place --patched "$out/rvc-jump-patched.o"
+
+# Both taken and fallthrough paths keep their meaning after static relocation.
+asm_source riscv64-unknown-elf $'addi a0, a0, 1\naddi a1, a1, 2\n.reloc ., R_RISCV_BRANCH, target\n.word 0x00060063\naddi a3, a3, 1\ntarget: ret' > "$out/rv64-local-left.s"
+printf '%s\n' $'addi a1, a1, 2\naddi a0, a0, 1\n.word 0x00060063\naddi a3, a3, 1\nret' > "$out/rv64-local-right.s"
+assemble riscv64-unknown-elf "$out/rv64-local-left" -march=rv64g -mno-relax
+"$tool" equiv prove "$out/rv64-local-left.o:sample" "$out/rv64-local-right.s" \
+    --in-place --patched "$out/rv64-local-patched.o" | tee "$out/rv64-local.json"
+rg -q '"resolved_local_relocations":1' "$out/rv64-local.json"
+"$tool" equiv prove "$out/rv64-local-left.o:sample" "$out/rv64-local-patched.o:sample" --in-place
+llvm-ar rcsD "$out/rv64-local.a" "$out/rv64-local-left.o"
+"$tool" equiv prove "$out/rv64-local.a:sample" "$out/rv64-local-right.s" \
+    --in-place --patched "$out/rv64-local-patched.a"
+llvm-ar p "$out/rv64-local-patched.a" rv64-local-left.o > "$out/rv64-local-member.o"
+cmp "$out/rv64-local-member.o" "$out/rv64-local-patched.o"
+sed 's/00060063/00060463/' "$out/rv64-local-right.s" > "$out/rv64-local-bad.s"
+reject 'changes a local branch relocation field' "$tool" equiv prove "$out/rv64-local-left.o:sample" \
+    "$out/rv64-local-bad.s" --in-place --patched "$out/rv64-local-bad.o"
+test ! -e "$out/rv64-local-bad.o"
+reject 'overlaps relocation' "$tool" equiv prove "$out/rv64-local-left.o:sample" \
+    "$out/rv64-local-left.o:sample" --in-place --object-offset 6 --object-size 4
+
+asm_source riscv64-unknown-elf $'addi a0, a0, 1\naddi a1, a1, 2\njump_site:\n.reloc ., R_RISCV_JAL, jump_site + 4\n.word 0x0000006f\nret' > "$out/rv64-local-jal.s"
+printf '%s\n' $'addi a1, a1, 2\naddi a0, a0, 1\n.word 0x0000006f\nret' > "$out/rv64-local-jal-right.s"
+assemble riscv64-unknown-elf "$out/rv64-local-jal" -march=rv64g -mno-relax
+"$tool" equiv prove "$out/rv64-local-jal.o:sample" "$out/rv64-local-jal-right.s" \
+    --in-place --patched "$out/rv64-local-jal-patched.o" | tee "$out/rv64-local-jal.json"
+rg -q '"resolved_local_relocations":1' "$out/rv64-local-jal.json"
+
+asm_source aarch64-none-elf $'add x0, x0, #1\nadd x1, x1, #2\n.reloc ., R_AARCH64_CONDBR19, cond_end\n.inst 0xb4000002\nadd x3, x3, #3\ncond_end: ret' > "$out/a64-local-cond.s"
+printf '%s\n' $'add x1, x1, #2\nadd x0, x0, #1\n.inst 0xb4000002\nadd x3, x3, #3\nret' > "$out/a64-local-cond-right.s"
+assemble aarch64-none-elf "$out/a64-local-cond"
+"$tool" equiv prove "$out/a64-local-cond.o:sample" "$out/a64-local-cond-right.s" \
+    --in-place --patched "$out/a64-local-cond-patched.o" | tee "$out/a64-local-cond.json"
+rg -q '"resolved_local_relocations":1' "$out/a64-local-cond.json"
+
+asm_source aarch64-none-elf $'add x0, x0, #1\nadd x1, x1, #2\n.reloc ., R_AARCH64_JUMP26, target\n.inst 0x14000000\ntarget: ret' > "$out/a64-local-jump.s"
+printf '%s\n' $'add x1, x1, #2\nadd x0, x0, #1\n.inst 0x14000000\nret' > "$out/a64-local-jump-right.s"
+assemble aarch64-none-elf "$out/a64-local-jump"
+llvm-ar rcsD "$out/a64-local.a" "$out/a64-local-jump.o"
+"$tool" equiv prove "$out/a64-local.a:sample" "$out/a64-local-jump-right.s" \
+    --in-place --patched "$out/a64-local-patched.a" | tee "$out/a64-local-jump.json"
+rg -q '"resolved_local_relocations":1' "$out/a64-local-jump.json"
+"$tool" equiv prove "$out/a64-local.a:sample" "$out/a64-local-patched.a:sample" --in-place
+
+# ELF32 REL stores its signed addend in the two halfwords of B.W.
+asm_source thumbv7em-none-eabi $'movs r1, #2\n.reloc ., R_ARM_THM_JUMP24, target\n.inst.w 0xf7ffbffe\nmovs r0, #3\ntarget: bx lr' > "$out/thumb-local-jump.s"
+printf '%s\n' $'movs r1, #2\n.inst.w 0xf7ffbffe\nnop\nbx lr' > "$out/thumb-local-jump-right.s"
+assemble thumbv7em-none-eabi "$out/thumb-local-jump" -mcpu=cortex-m7
+llvm-ar rcsD "$out/thumb-local.a" "$out/thumb-local-jump.o"
+"$tool" equiv prove "$out/thumb-local.a:sample" "$out/thumb-local-jump-right.s" \
+    --in-place --patched "$out/thumb-local-patched.a" | tee "$out/thumb-local-jump.json"
+rg -q '"resolved_local_relocations":1' "$out/thumb-local-jump.json"
+"$tool" equiv prove "$out/thumb-local.a:sample" "$out/thumb-local-patched.a:sample" --in-place
+
+# An ordinary JAL can start at a halfword boundary in a mixed-width function.
+asm_source riscv64-unknown-elf $'c.addi a1, 1\n.reloc ., R_RISCV_JAL, target\n.word 0x0000006f\nc.addi a0, 5\ntarget: c.jr ra' > "$out/rvc-local-jump.s"
+printf '%s\n' $'c.addi a1, 1\n.word 0x0000006f\nc.nop\nc.jr ra' > "$out/rvc-local-jump-right.s"
+assemble riscv64-unknown-elf "$out/rvc-local-jump" -march=rv64gc -mno-relax
+"$tool" equiv prove "$out/rvc-local-jump.o:sample" "$out/rvc-local-jump-right.s" \
+    --in-place --patched "$out/rvc-local-jump-patched.o" | tee "$out/rvc-local-jump.json"
+rg -q '"resolved_local_relocations":1' "$out/rvc-local-jump.json"

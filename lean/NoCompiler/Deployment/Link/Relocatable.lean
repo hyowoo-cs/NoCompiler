@@ -19,6 +19,7 @@ inductive Kind where
   | riscvPcRelLo12S
   | a64Call26
   | a64Jump26
+  | a64CondBranch19
   | a64Adrp
   | a64AddLo12
   | a64LoadStoreLo12 (scale : Nat)
@@ -43,7 +44,7 @@ def operand (kind : Kind) (place target : Address) : Address :=
   match kind with
   | .riscvCall | .riscvBranch | .riscvJal | .riscvPcRelHi20
   | .riscvPcRelLo12I | .riscvPcRelLo12S
-  | .a64Call26 | .a64Jump26 | .thumbCall | .thumbJump24 => target - place
+  | .a64Call26 | .a64Jump26 | .a64CondBranch19 | .thumbCall | .thumbJump24 => target - place
   | .a64Adrp => (target >>> 12) - (place >>> 12)
   | .a64AddLo12 | .a64LoadStoreLo12 _ => target &&& 0xfff#64
   | .thumbMovw | .thumbMovt | .armAbs32 => target
@@ -52,7 +53,7 @@ def operand (kind : Kind) (place target : Address) : Address :=
 def Kind.pcRelative : Kind → Bool
   | .riscvCall | .riscvBranch | .riscvJal | .riscvPcRelHi20
   | .riscvPcRelLo12I | .riscvPcRelLo12S
-  | .a64Call26 | .a64Jump26 | .thumbCall | .thumbJump24 => true
+  | .a64Call26 | .a64Jump26 | .a64CondBranch19 | .thumbCall | .thumbJump24 => true
   | _ => false
 
 /-- When both addresses are in the same section, byte-displacement relocations
@@ -84,6 +85,16 @@ private def thumbBranch (word : BitVec 32) (delta : Address) : BitVec 32 :=
   replaceBits word 0x2fff07ff
     ((s <<< 10) ||| imm10 ||| (j1 <<< 29) ||| (j2 <<< 27) ||| (imm11 <<< 16))
 
+/-- Decode the signed implicit addend of an ELF32 Thumb B.W REL field. -/
+def thumbBranchAddend (word : BitVec 32) : Int :=
+  let a := word.toNat % 2^16
+  let b := word.toNat / 2^16
+  let s := a / 2^10 % 2
+  let i1 := 1 - ((b / 2^13 % 2 + s) % 2)
+  let i2 := 1 - ((b / 2^11 % 2 + s) % 2)
+  (BitVec.ofNat 25 (s * 2^24 + i1 * 2^23 + i2 * 2^22 +
+    (a % 2^10) * 2^12 + (b % 2^11) * 2)).toInt
+
 private def thumbMove (word : BitVec 32) (imm : BitVec 32) : BitVec 32 :=
   replaceBits word 0x70ff040f
     (((imm >>> 12) &&& 0xf) ||| (((imm >>> 11) &&& 1) <<< 10) |||
@@ -107,6 +118,7 @@ def patchWord (kind : Kind) (word : BitVec 32) (value : Address) : BitVec 32 :=
       (((low &&& 0x100000) <<< 11) ||| ((low &&& 0x7fe) <<< 20) |||
         ((low &&& 0x800) <<< 9) ||| (low &&& 0xff000))
   | .a64Call26 | .a64Jump26 => replaceBits word 0x03ffffff (low >>> 2)
+  | .a64CondBranch19 => replaceBits word 0x00ffffe0 ((low >>> 2) <<< 5)
   | .a64Adrp =>
     replaceBits word 0x60ffffe0 (((low &&& 3) <<< 29) ||| (((low >>> 2) &&& 0x7ffff) <<< 5))
   | .a64AddLo12 => replaceBits word 0x003ffc00 (low <<< 10)

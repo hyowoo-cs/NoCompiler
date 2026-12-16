@@ -54,6 +54,8 @@ pub struct Relocation {
     pub kind: u32,
     /// Referenced symbol-table index.
     pub symbol: u64,
+    /// ELF section index of the relocation's symbol table.
+    pub symbol_table: usize,
     /// The explicit addend of a RELA entry.
     pub addend: Option<i64>,
 }
@@ -258,6 +260,7 @@ impl<'a> Object<'a> {
                     offset,
                     kind,
                     symbol,
+                    symbol_table: section.link,
                     addend,
                 });
             }
@@ -361,13 +364,12 @@ impl<'a> Object<'a> {
         Ok(found)
     }
 
-    /// Reject writes to relocation fields and sections eligible for linker relaxation.
-    pub fn check_patch(
+    fn checked_window(
         &self,
         f: &Function<'_>,
         offset: usize,
         length: usize,
-    ) -> Result<(), String> {
+    ) -> Result<Range<usize>, String> {
         let end = offset
             .checked_add(length)
             .filter(|end| *end <= f.file.len())
@@ -375,11 +377,19 @@ impl<'a> Object<'a> {
         if length == 0 || offset % self.isa.alignment() != 0 || end % self.isa.alignment() != 0 {
             return Err("patch must be nonempty and instruction-aligned".into());
         }
+        let function = size(f.offset)?;
+        Ok(function + offset..function + end)
+    }
+
+    fn window_relocations<'f>(
+        &self,
+        f: &'f Function<'_>,
+        region: &Range<usize>,
+    ) -> Result<Vec<(&'f Relocation, Range<usize>)>, String> {
         if self.isa == Isa::Rv64 && f.relocations.iter().any(|r| matches!(r.kind, 43 | 51)) {
             return Err("RISC-V ALIGN/RELAX in the patched section".into());
         }
-        let function = size(f.offset)?;
-        let region = function + offset..function + end;
+        let mut result = Vec::new();
         for relocation in &f.relocations {
             let width = match (self.isa, relocation.kind) {
                 (_, 0) => continue,
@@ -403,13 +413,193 @@ impl<'a> Object<'a> {
             if finish > self.sections[f.section].file.len() {
                 return Err("relocation field exceeds its section".into());
             }
-            if intersects(&region, &(start..finish)) {
-                return Err(format!(
-                    "patch overlaps relocation {} at section offset {start:#x}",
-                    relocation.kind
-                ));
+            let field = start..finish;
+            if intersects(region, &field) {
+                result.push((relocation, field));
             }
         }
+        Ok(result)
+    }
+
+    /// Reject writes to relocation fields and sections eligible for linker relaxation.
+    pub fn check_patch(
+        &self,
+        f: &Function<'_>,
+        offset: usize,
+        length: usize,
+    ) -> Result<(), String> {
+        let region = self.checked_window(f, offset, length)?;
+        if let Some((relocation, field)) = self.window_relocations(f, &region)?.first() {
+            return Err(format!(
+                "patch overlaps relocation {} at section offset {:#x}",
+                relocation.kind, field.start
+            ));
+        }
+        Ok(())
+    }
+
+    fn local_symbol(&self, relocation: &Relocation, section: usize) -> Result<Option<u64>, String> {
+        let (stride, info, shndx) = if self.wide { (24, 4, 6) } else { (16, 12, 14) };
+        let Some(table) = self.sections.get(relocation.symbol_table).filter(|table| {
+            table.kind == 2 && table.stride == stride && table.file.len() % stride == 0
+        }) else {
+            return Ok(None);
+        };
+        let symbol = size(relocation.symbol)?;
+        if symbol >= table.file.len() / stride {
+            return Ok(None);
+        }
+        let entry = table.file.start + symbol * stride;
+        if !matches!(self.data[entry + info], 0 | 2 | 3)
+            || usize::from(u16_at(self.data, entry + shndx)?) != section
+        {
+            return Ok(None);
+        }
+        let value = if self.wide {
+            u64_at(self.data, entry + 8)?
+        } else {
+            u64::from(u32_at(self.data, entry + 4)?)
+        };
+        Ok(Some(value))
+    }
+
+    /// Resolve supported, complete intra-section PC-relative branch fields in a
+    /// proof window. Each field must stay byte-for-byte unchanged in a patch.
+    pub fn local_branches(
+        &self,
+        f: &Function<'_>,
+        offset: usize,
+        length: usize,
+    ) -> Result<Vec<LocalBranch>, String> {
+        let region = self.checked_window(f, offset, length)?;
+        let mut result: Vec<LocalBranch> = Vec::new();
+        for (relocation, field) in self.window_relocations(f, &region)? {
+            let problem = || {
+                format!(
+                    "patch overlaps relocation {} at section offset {:#x} without a supported local branch",
+                    relocation.kind, field.start
+                )
+            };
+            let (mask, opcode, bound, align) = match (self.isa, relocation.kind) {
+                (Isa::Rv64, 16) => (0x7f, 0x63, 4096, 2),
+                (Isa::Rv64, 17) => (0x7f, 0x6f, 1048576, 2),
+                (Isa::AArch64, 280) => (0xff000010, 0x54000000, 1048576, 4),
+                (Isa::AArch64, 282) => (0xfc000000, 0x14000000, 134217728, 4),
+                (Isa::Thumb, 30) => (0xd000f800, 0x9000f000, 16777216, 2),
+                _ => return Err(problem()),
+            };
+            if field.start < region.start || field.end > region.end {
+                return Err(problem());
+            }
+            let at = field.start - region.start;
+            if result
+                .iter()
+                .any(|b| intersects(&(at..at + 4), &(b.at..b.at + 4)))
+            {
+                return Err("overlapping local branch relocation fields".into());
+            }
+
+            let section = &self.sections[f.section];
+            if section.flags & 0x10 != 0 {
+                return Err("local branch relocation in a mergeable section".into());
+            }
+            let symbol = self
+                .local_symbol(relocation, f.section)?
+                .ok_or_else(problem)?;
+            let raw = u32_at(self.data, section.file.start + field.start)?;
+            let (addend, pc_bias) = match (self.isa, relocation.addend) {
+                (Isa::Thumb, None) if symbol & 1 == 0 => (i64::from(thumb_branch_addend(raw)), 4),
+                (Isa::Thumb, _) | (_, None) => return Err(problem()),
+                (_, Some(addend)) => (addend, 0),
+            };
+            let target = i128::from(symbol) + i128::from(addend) + pc_bias;
+            let delta = target - pc_bias - field.start as i128;
+            let opcode_matches = raw & mask == opcode
+                || (self.isa == Isa::AArch64
+                    && relocation.kind == 280
+                    && raw & 0x7e000000 == 0x34000000);
+            if !(0..section.file.len() as i128).contains(&target)
+                || !(-bound..bound).contains(&delta)
+                || delta % align != 0
+                || !opcode_matches
+            {
+                return Err(problem());
+            }
+            let bits = delta as u32;
+            let linked = match relocation.kind {
+                30 => thumb_branch_word(raw, bits),
+                16 => {
+                    (raw & !0xfe000f80)
+                        | ((bits & 0x1000) << 19)
+                        | ((bits & 0x7e0) << 20)
+                        | ((bits & 0x1e) << 7)
+                        | ((bits & 0x800) >> 4)
+                }
+                17 => {
+                    (raw & !0xfffff000)
+                        | ((bits & 0x100000) << 11)
+                        | ((bits & 0x7fe) << 20)
+                        | ((bits & 0x800) << 9)
+                        | (bits & 0xff000)
+                }
+                280 => (raw & !0x00ffffe0) | (((bits >> 2) << 5) & 0x00ffffe0),
+                282 => (raw & !0x03ffffff) | ((bits >> 2) & 0x03ffffff),
+                _ => unreachable!("checked local branch kind"),
+            };
+            result.push(LocalBranch {
+                at,
+                raw: raw.to_le_bytes(),
+                linked: linked.to_le_bytes(),
+            });
+        }
+        Ok(result)
+    }
+}
+
+fn thumb_branch_addend(word: u32) -> i32 {
+    let sign = (word >> 10) & 1;
+    let i1 = !((word >> 29) ^ sign) & 1;
+    let i2 = !((word >> 27) ^ sign) & 1;
+    let bits = (sign << 24)
+        | (i1 << 23)
+        | (i2 << 22)
+        | ((word & 0x3ff) << 12)
+        | (((word >> 16) & 0x7ff) << 1);
+    ((bits << 7) as i32) >> 7
+}
+
+fn thumb_branch_word(word: u32, delta: u32) -> u32 {
+    let sign = (delta >> 24) & 1;
+    let j1 = !((delta >> 23) ^ sign) & 1;
+    let j2 = !((delta >> 22) ^ sign) & 1;
+    (word & !0x2fff07ff)
+        | (sign << 10)
+        | ((delta >> 12) & 0x3ff)
+        | (j1 << 29)
+        | (j2 << 27)
+        | (((delta >> 1) & 0x7ff) << 16)
+}
+
+/// A verified relocation footprint and its section-relative linked encoding.
+pub struct LocalBranch {
+    at: usize,
+    raw: [u8; 4],
+    linked: [u8; 4],
+}
+
+impl LocalBranch {
+    /// Substitute linked bytes in a proof-only copy and enforce the raw field.
+    pub fn normalize(&self, code: &mut [u8]) -> Result<(), String> {
+        let field = code
+            .get_mut(self.at..self.at + 4)
+            .ok_or("local branch is outside the region")?;
+        if field != self.raw {
+            return Err(format!(
+                "patch changes a local branch relocation field at region offset {:#x}",
+                self.at
+            ));
+        }
+        field.copy_from_slice(&self.linked);
         Ok(())
     }
 }

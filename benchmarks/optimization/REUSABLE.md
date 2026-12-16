@@ -115,7 +115,15 @@ AArch64 or `bx lr` on Thumb-2. The checker requires direct edges to stay within
 the function, verifies that the body preserves the link register, and assumes the
 caller return address is outside the placed and canonical regions. PC-dependent
 values, other absolute transfers, and system calls remain outside this route.
-The checker rejects relocation writes inside the region and RISC-V relaxation.
+A region may contain a same-section local branch relocation on RV64
+(`R_RISCV_BRANCH`, `R_RISCV_JAL`), AArch64 (`R_AARCH64_CONDBR19`,
+`R_AARCH64_JUMP26`), or Thumb-2 (`R_ARM_THM_JUMP24` with a same-section
+even-valued local symbol and implicit REL addend). The proof reads the ELF
+symbol and addend, and checks the resulting instruction at every allowed section
+placement. The patch
+preserves the raw relocation instruction and table. A source candidate should
+emit the original field bytes as a literal instruction. Overlapping relocations
+outside this set and RISC-V relaxation are rejected.
 
 RV64C straight-line integer blocks and blocks with direct jumps along a single
 static path use the existing mixed-width symbolic lowering. The checker compares register and memory effects and permits different

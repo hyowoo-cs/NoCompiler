@@ -31,43 +31,43 @@ that region. Each direct proof corresponds to a single in-place archive update.
 
 | Function | Member | Object file offset | Bytes | Scope |
 | --- | --- | ---: | ---: | --- |
-| `arm_elementwise_add_s8` | `arm_elementwise_add_s8.o` | `0xf2` | packed add lanes |
-| `arm_elementwise_mul_s8` | `arm_elementwise_mul_s8.o` | `0xaa` | packed multiply lanes |
-| `arm_s8_to_s16_unordered_with_offset` | `arm_s8_to_s16_unordered_with_offset.o` | `0x38` | whole function |
-| `arm_nn_mat_mult_kernel_s8_s16` | `arm_nn_mat_mult_kernel_s8_s16.o` | `0x270` | 2×2 accumulation loop |
-| `arm_nn_vec_mat_mult_t_s8` | `arm_nn_vec_mat_mult_t_s8.o` | `0x1c0` | first paired accumulation loop |
-| `arm_nn_vec_mat_mult_t_s8` | `arm_nn_vec_mat_mult_t_s8.o` | `0x4c0` | second paired accumulation loop |
-| `arm_nn_vec_mat_mult_t_s4` | `arm_nn_vec_mat_mult_t_s4.o` | `0x1b0` | first S4 unpack and accumulation loop |
-| `arm_nn_vec_mat_mult_t_s4` | `arm_nn_vec_mat_mult_t_s4.o` | `0x378` | second S4 unpack and accumulation loop |
-| `arm_nn_mat_mult_kernel_row_offset_s8_s16` | `arm_nn_mat_mult_kernel_row_offset_s8_s16.o` | `0x258` | row-offset accumulation loop |
-| `arm_avgpool_s8` | `arm_avgpool_s8.o` | `0x256` | pooling loop head, direct ET_REL proof |
-| `arm_avgpool_s8` | `arm_avgpool_s8.o` | `0x294` | pooling loop tail, direct ET_REL proof |
-| `arm_depthwise_conv_s8_opt` | `arm_depthwise_conv_s8_opt.o` | `0x4d0` | depthwise accumulation schedule |
-| `arm_nn_softmax_common_s8` | `arm_nn_softmax_common_s8.o` | `0xc8` | row maximum scan |
-| `arm_nn_mat_mult_kernel_s4_s16` | `arm_nn_mat_mult_kernel_s4_s16.o` | `0x36a` | S4 weight unpack and accumulation |
-| `arm_max_pool_s8` | `arm_max_pool_s8.o` | `0xb06` | max-pool update |
+| `arm_elementwise_add_s8` | `arm_elementwise_add_s8.o` | `0xf2` | 70 | packed add lanes |
+| `arm_elementwise_mul_s8` | `arm_elementwise_mul_s8.o` | `0xaa` | 44 | packed multiply lanes |
+| `arm_s8_to_s16_unordered_with_offset` | `arm_s8_to_s16_unordered_with_offset.o` | `0x38` | 120 | whole function |
+| `arm_nn_mat_mult_kernel_s8_s16` | `arm_nn_mat_mult_kernel_s8_s16.o` | `0x270` | 94 | 2×2 accumulation loop |
+| `arm_nn_vec_mat_mult_t_s8` | `arm_nn_vec_mat_mult_t_s8.o` | `0x1c0` | 56 | first paired accumulation loop |
+| `arm_nn_vec_mat_mult_t_s8` | `arm_nn_vec_mat_mult_t_s8.o` | `0x4c0` | 56 | second paired accumulation loop |
+| `arm_nn_vec_mat_mult_t_s4` | `arm_nn_vec_mat_mult_t_s4.o` | `0x1b0` | 112 | first S4 unpack and accumulation loop |
+| `arm_nn_vec_mat_mult_t_s4` | `arm_nn_vec_mat_mult_t_s4.o` | `0x378` | 112 | second S4 unpack and accumulation loop |
+| `arm_nn_mat_mult_kernel_row_offset_s8_s16` | `arm_nn_mat_mult_kernel_row_offset_s8_s16.o` | `0x258` | 88 | row-offset accumulation loop |
+| `arm_avgpool_s8` | `arm_avgpool_s8.o` | `0x256` | 10 | pooling loop head, direct ET_REL proof |
+| `arm_avgpool_s8` | `arm_avgpool_s8.o` | `0x294` | 6 | pooling loop tail, direct ET_REL proof |
+| `arm_depthwise_conv_s8_opt` | `arm_depthwise_conv_s8_opt.o` | `0x4d0` | 128 | depthwise accumulation schedule |
+| `arm_nn_softmax_common_s8` | `arm_nn_softmax_common_s8.o` | `0xc8` | 50 | row maximum scan |
+| `arm_nn_mat_mult_kernel_s4_s16` | `arm_nn_mat_mult_kernel_s4_s16.o` | `0x36a` | 52 | S4 weight unpack and accumulation |
+| `arm_max_pool_s8` | `arm_max_pool_s8.o` | `0xb06` | 10 | max-pool update |
 
 ### cmsis-dsp
 
 | Function | Member | Object file offset | Bytes | Scope |
 | --- | --- | ---: | ---: | --- |
-| `arm_dot_prod_q15` | `arm_dot_prod_q15.o` | `0x38` | whole function |
-| `arm_power_q15` | `arm_power_q15.o` | `0x38` | whole function |
-| `arm_fir_q15` | `arm_fir_q15.o` | `0x2e0` | first FIR accumulation loop, direct ET_REL proof |
-| `arm_fir_q15` | `arm_fir_q15.o` | `0x400` | second FIR accumulation loop, direct ET_REL proof |
-| `arm_biquad_cascade_df1_q15` | `arm_biquad_cascade_df1_q15.o` | `0xa0` | DF1 accumulation loop |
-| `arm_mat_mult_q15` | `arm_mat_mult_q15.o` | `0xd0` | 34-byte matrix inner loop, direct ET_REL proof |
-| `arm_conv_q15` | `arm_conv_q15.o` | `0x1b8` | 34-byte convolution inner loop, direct ET_REL proof |
-| `arm_correlate_q15` | `arm_correlate_q15.o` | `0x248` | correlation accumulation loop |
-| `arm_fir_decimate_q15` | `arm_fir_decimate_q15.o` | `0x180` | 58-byte decimation accumulation loop, direct ET_REL proof |
-| `arm_biquad_cascade_df1_q31` | `arm_biquad_cascade_df1_q31.o` | `0xd0` | Q31 DF1 accumulation loop |
-| `arm_rms_q15` | `arm_rms_q15.o` | `0x50` | sum-of-squares loop |
-| `arm_mult_q15` | `arm_mult_q15.o` | `0x6a` | 22-byte shift and saturation region, direct ET_REL proof |
-| `arm_rfft_q15` | `arm_rfft_q15.o` | `0xd4` | real FFT split |
-| `arm_fir_interpolate_q15` | `arm_fir_interpolate_q15.o` | `0x1a8` | interpolation reload, direct ET_REL proof |
-| `arm_cfft_radix4by2_q15` | `arm_cfft_q15.o` | `0x348` | forward radix-4-by-2 scaling |
-| `arm_cfft_radix4by2_inverse_q15` | `arm_cfft_q15.o` | `0x180` | inverse radix-4-by-2 scaling |
-| `arm_fir_q31` | `arm_fir_q31.o` | `0x386` | 60-byte Q31 FIR tail, direct ET_REL proof |
+| `arm_dot_prod_q15` | `arm_dot_prod_q15.o` | `0x38` | 108 | whole function |
+| `arm_power_q15` | `arm_power_q15.o` | `0x38` | 104 | whole function |
+| `arm_fir_q15` | `arm_fir_q15.o` | `0x2e0` | 48 | first FIR accumulation loop, direct ET_REL proof |
+| `arm_fir_q15` | `arm_fir_q15.o` | `0x400` | 46 | second FIR accumulation loop, direct ET_REL proof |
+| `arm_biquad_cascade_df1_q15` | `arm_biquad_cascade_df1_q15.o` | `0xa0` | 94 | DF1 accumulation loop |
+| `arm_mat_mult_q15` | `arm_mat_mult_q15.o` | `0xd0` | 34 | matrix inner loop, direct ET_REL proof |
+| `arm_conv_q15` | `arm_conv_q15.o` | `0x1b8` | 34 | convolution inner loop, direct ET_REL proof |
+| `arm_correlate_q15` | `arm_correlate_q15.o` | `0x248` | 104 | correlation accumulation loop |
+| `arm_fir_decimate_q15` | `arm_fir_decimate_q15.o` | `0x180` | 58 | decimation accumulation loop, direct ET_REL proof |
+| `arm_biquad_cascade_df1_q31` | `arm_biquad_cascade_df1_q31.o` | `0xd0` | 196 | Q31 DF1 accumulation loop |
+| `arm_rms_q15` | `arm_rms_q15.o` | `0x50` | 24 | sum-of-squares loop, direct ET_REL proof |
+| `arm_mult_q15` | `arm_mult_q15.o` | `0x6a` | 22 | shift and saturation region, direct ET_REL proof |
+| `arm_rfft_q15` | `arm_rfft_q15.o` | `0xd4` | 118 | real FFT split |
+| `arm_fir_interpolate_q15` | `arm_fir_interpolate_q15.o` | `0x1a8` | 16 | interpolation reload, direct ET_REL proof |
+| `arm_cfft_radix4by2_q15` | `arm_cfft_q15.o` | `0x348` | 168 | forward radix-4-by-2 scaling |
+| `arm_cfft_radix4by2_inverse_q15` | `arm_cfft_q15.o` | `0x180` | 168 | inverse radix-4-by-2 scaling |
+| `arm_fir_q31` | `arm_fir_q31.o` | `0x386` | 60 | Q31 FIR tail, direct ET_REL proof |
 
 The [matrix inner loop certificate](cmsis-dsp/certs/mat_mult_q15_etrel.rel)
 observes the live registers at the slice exit. Both paths from the following
@@ -78,6 +78,11 @@ The [convolution loop certificate](cmsis-dsp/certs/conv_q15_etrel.rel)
 relates the accumulators, pointers, and loop index at the header.
 Each version overwrites `r0` and `r1` before reading them in the next iteration.
 
+The [RMS loop certificate](cmsis-dsp/certs/rms_q15_etrel.rel) relates the
+accumulator, loop count, and input pointer at the header. Each iteration
+overwrites `r2` before reading it, and the continuation overwrites it at
+the loop exit.
+
 The interpolation reload proof uses
 [its object-region certificate](cmsis-dsp/certs/fir_interpolate_q15_etrel.rel).
 The precondition `sp <=u 0xffffff8c` keeps the four-byte stack access
@@ -87,19 +92,19 @@ at `sp + 112` within the 32-bit address space.
 
 | Function | Member | Object file offset | Bytes | Scope |
 | --- | --- | ---: | ---: | --- |
-| `tflm_signal::ApplyWindow` | `window.o` | `0x70` | first window sample |
-| `kf_work` | `kiss_fft.o` | `0x854` | first radix-4 butterfly fragment |
-| `kf_work` | `kiss_fft.o` | `0x8be` | second radix-4 butterfly fragment |
-| `kf_work` | `kiss_fft.o` | `0x1332` | packed radix-2 butterfly fragment |
-| `tflite::tflm_signal::SpectrumToEnergy` | `energy.o` | `0x152` | last-bin energy pair |
-| `tflite::tflm_signal::Sqrt32` | `square_root_32.o` | `0x88` | integer square-root loop |
-| `tflite::tflm_signal::FilterbankSqrt` | `filter_bank_square_root.o` | `0x50` | paired input loads, direct ET_REL proof |
-| `tflite::tflm_signal::FftAutoScale` | `fft_auto_scale.o` | `0x84` | auto-scale schedule, direct ET_REL proof |
-| `tflite::tflm_signal::FilterbankSpectralSubtraction` | `filter_bank_spectral_subtraction.o` | `0x80` | spectral subtraction schedule |
-| `tflite::tflm_signal::MaxAbs16` | `max_abs.o` | `0xa8` | last absolute-value sample |
-| `tflite::tflm_signal::ApplyPcanAutoGainControlFixed` | `pcan_argc_fixed.o` | `0x14a` | PCAN interpolation |
-| `tflite::tflm_signal::FilterbankAccumulateChannels` | `filter_bank.o` | `0x134` | channel accumulation |
-| `tflite::tflm_signal::Log32` | `log.o` | `0x70` | log interpolation after address materialization |
+| `tflm_signal::ApplyWindow` | `window.o` | `0x70` | 28 | first window sample |
+| `kf_work` | `kiss_fft.o` | `0x854` | 40 | first radix-4 butterfly fragment |
+| `kf_work` | `kiss_fft.o` | `0x8be` | 78 | second radix-4 butterfly fragment |
+| `kf_work` | `kiss_fft.o` | `0x1332` | 94 | packed radix-2 butterfly fragment |
+| `tflite::tflm_signal::SpectrumToEnergy` | `energy.o` | `0x152` | 32 | last-bin energy pair |
+| `tflite::tflm_signal::Sqrt32` | `square_root_32.o` | `0x88` | 84 | integer square-root loop |
+| `tflite::tflm_signal::FilterbankSqrt` | `filter_bank_square_root.o` | `0x50` | 6 | paired input loads, direct ET_REL proof |
+| `tflite::tflm_signal::FftAutoScale` | `fft_auto_scale.o` | `0x84` | 16 | auto-scale schedule, direct ET_REL proof |
+| `tflite::tflm_signal::FilterbankSpectralSubtraction` | `filter_bank_spectral_subtraction.o` | `0x80` | 50 | spectral subtraction schedule |
+| `tflite::tflm_signal::MaxAbs16` | `max_abs.o` | `0xa8` | 14 | last absolute-value sample |
+| `tflite::tflm_signal::ApplyPcanAutoGainControlFixed` | `pcan_argc_fixed.o` | `0x14a` | 36 | PCAN interpolation |
+| `tflite::tflm_signal::FilterbankAccumulateChannels` | `filter_bank.o` | `0x134` | 90 | channel accumulation |
+| `tflite::tflm_signal::Log32` | `log.o` | `0x70` | 58 | log interpolation after address materialization |
 
 ## Relocatable object commands
 

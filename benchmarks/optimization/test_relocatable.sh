@@ -524,3 +524,10 @@ printf '%s\n' $'ldr.w r0, [r2, r3, lsl #2]\ncmp r0, r4\nmov lr, r1' \
 assemble thumbv7em-none-eabi "$out/thumb-indexed-load" -mcpu=cortex-m7
 "$tool" equiv prove "$out/thumb-indexed-load.o:sample" "$out/thumb-indexed-load-right.s" \
     --in-place --patched "$out/thumb-indexed-load-patched.o"
+
+# Post-indexed load folds a non-flag-setting pointer advance.
+asm_source thumbv7em-none-eabi $'ldr r2, [r5]\nadd.w r5, r5, #8' > "$out/thumb-post-load.s"
+printf '%s\n' $'ldr.w r2, [r5], #8\nnop' > "$out/thumb-post-load-right.s"
+assemble thumbv7em-none-eabi "$out/thumb-post-load" -mcpu=cortex-m7
+"$tool" equiv prove "$out/thumb-post-load.o:sample" "$out/thumb-post-load-right.s" \
+    --in-place --patched "$out/thumb-post-load-patched.o"

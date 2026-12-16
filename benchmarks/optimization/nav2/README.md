@@ -478,6 +478,13 @@ These counts cover the merge functions. Its vector loop takes an estimated
 accepts the certificate. The guarded variant vectorizes only
 when the layer is below the master buffer.
 
+An eight-byte experiment matched 16,000 QEMU cases and executed 389,585
+guest instructions over the same 512 calls. Its 260-byte body fits
+existing executable padding at `0xfd7f0:0xfd8f4`. Native proof replay
+reached a 180-second cap with the eight-byte visit shortcuts enabled.
+A stack sample reached address canonicalization during per-cell value
+agreement. The eight-byte variant remains unproved.
+
 ```sh
 MERGE_PROFILE=1 sh harness/run_merge_neon_diff.sh candidates/updateWithMax_neon_guarded_count.s
 ```

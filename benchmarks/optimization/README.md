@@ -47,8 +47,8 @@ library rows).
 | GStreamer video 1.28.10 | multimedia | `pack_v210` ˡ | AArch64 | +1.00 cycles/store pair ᵃ | 2 | none | 0 | [region, in place](gstreamer/README.md#packed-10-bit-formats) |
 | GStreamer video 1.28.10 | multimedia | `unpack_v210` ˡ | AArch64 | 0 % (bound 2.0 → 1.2) ᵃ | 4 | zero-extended alpha | 0 | [region, in place](gstreamer/README.md#packed-10-bit-formats) |
 | Nav2 voxel_grid (Jazzy) | robotics | `getVoxelColumn` ˡ | AArch64 | 13.1–16.0 % vs the earlier deployed library ᵠ | 8 / 4 | 16-bit masks | 0 | [marked and unknown loops, in place](nav2/README.md#additional-voxel-candidates) |
-| Nav2 costmap_2d (Jazzy) | robotics | `markVoxelInMap` ˡ | AArch64 | 1 fewer instruction per column update vs the threshold-only patch | 12 | threshold at most 16; initial count 1 | 0 | [region, in place](nav2/README.md#additional-voxel-candidates) |
-| Nav2 voxel_grid (Jazzy) | robotics | `ClearVoxelInMap::operator() / clearVoxelLineInMap` ˡ | AArch64 | 0 % (bound 1.2 → 1.0) ᵃ | 8 | threshold at most 16; 16-bit mask | 0 | [region, in place](nav2/README.md#additional-voxel-candidates) |
+| Nav2 costmap_2d (Jazzy) | robotics | `markVoxelInMap` ˡ | AArch64 | 0–13.5 % vs the earlier deployed library ᵠ | 10 | threshold at most 16; initial count 1 | 0 | [region, in place](nav2/README.md#additional-voxel-candidates) |
+| Nav2 voxel_grid (Jazzy) | robotics | `ClearVoxelInMap::operator() / clearVoxelLineInMap` ˡ | AArch64 | 12.9–15.8 % vs the earlier deployed library ᵠ | 8 / 8 | 16-bit marked mask | 0 | [marked and unknown loops, in place](nav2/README.md#additional-voxel-candidates) |
 | Nav2 voxel_grid (Jazzy) | robotics | `getVoxel (nonzero-cell classification)` ˡ | AArch64 | 71.4 % ᵃ | 6 | nonzero 32-bit masked cell | 135 | [region, in place](nav2/README.md#additional-voxel-candidates) |
 
 How to read it:

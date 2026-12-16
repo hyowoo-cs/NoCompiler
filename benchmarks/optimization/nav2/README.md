@@ -307,19 +307,20 @@ of a marked voxel. The candidate at `0x155f48:0x155f54` shifts the combined
 two-plane mask once. The extracted region matched 131,072 inputs under QEMU.
 The relational proof still needs the word-shift identity at that region.
 
-The indexed-memory variant at `0x155f48:0x155f8c` combines the column update
-and marked-threshold loop. The load and store use `[x4, w2, sxtw #2]`,
-removing one executed instruction per update relative to the earlier
-threshold-only patch. The proof assumes the incoming count is 1 and the
-unsigned marked threshold is at most 16. The preceding block sets the
-count to 1. The successors at `0x155c08` and `0x15619c` overwrite
+The deployed `VoxelLayer::updateBounds` region `0x155f48:0x155f8c`
+combines the inlined `markVoxelInMap` column update and marked-threshold
+loop. The load and store use `[x4, w2, sxtw #2]`. The countdown exits when
+the remaining mask becomes zero. The proof assumes the incoming count is
+1 and the unsigned marked threshold is at most 16. The preceding block sets
+the count to 1. The successors at `0x155c08` and `0x15619c` overwrite
 `x1` and `x2` before use.
 
-QEMU matched 243,712 extracted column updates and threshold decisions
-against both the original and the earlier patched library, including
-negative indices and both signed 32-bit extremes. On the nonzero-mask,
-zero-threshold trace, llvm-mca 23 for Cortex-A78AE estimates about 4.0
-cycles in both versions, with the resource bound at 2.4 → 2.2 cycles.
+QEMU matched 358,400 extracted column updates and threshold decisions,
+including negative indices and both signed 32-bit extremes. On the
+1,696-column point-cloud replay, executed instructions in this region at
+marked thresholds 0, 1, 4, and 16 were 23,744 → 23,744, 36,181 → 33,921,
+49,188 → 42,820, and 50,382 → 43,598 compared with the prior deployed
+indexed CCMP patch.
 
 In `clearVoxelLineInMap`, `ClearVoxelInMap::operator()` tests the marked
 population after writing the cleared column. The candidate at
@@ -327,6 +328,25 @@ population after writing the cleared column. The candidate at
 first threshold check in the z-major path. All 1,179,648 combinations of
 column and threshold 0–17 matched under QEMU. The candidate awaits the
 population-count proof.
+
+The deployed scalar countdown replaces both checks on that z-major path.
+The marked region is `0x28ac:0x28d8`; the unknown region is
+`0x28d8:0x2908`. Both preserve the empty-mask exit before decrementing the
+remaining threshold. Both proofs cover every 32-bit threshold. The marked
+mask fits in 16 bits by the preceding shift, and the unknown region
+computes its own 16-bit mask.
+
+QEMU matched 1,703,936 cases per region, including `0xffffffff` and
+nonzero upper threshold-register bits. The 1,696-column point-cloud replay
+cleared one height band per column with unknown threshold 15. It obtained
+the following guest instruction counts across the two clear regions:
+
+| Marked threshold | Earlier deployed library | Countdown loops | Reduction |
+| --- | ---: | ---: | ---: |
+| 0 | 65,548 | 57,073 | 12.93% |
+| 1 | 93,164 | 80,891 | 13.17% |
+| 4 | 168,135 | 141,661 | 15.75% |
+| 16 | 172,641 | 145,291 | 15.84% |
 
 The single-orientation NEON merge candidate and its certificate restrict
 vector execution to layer rows below the master. It retains the scalar
@@ -343,23 +363,19 @@ Cortex-A78AE llvm-mca 23 trace estimates about 14.0 → 4.0 cycles, with the
 resource bound at 3.0 → 1.0. QEMU matched 4,194,432 classifications,
 including the unchanged zero path and the unrestricted nonzero word case.
 
-The three subsequent scalar rewrites use `ccmp` to combine the nonempty-mask
-and remaining-threshold tests. The steady-state estimates are 2.00 → 2.00
-Cortex-A78AE cycles per set bit, with resource bounds 1.2 → 1.0. Each proof
-requires a marked threshold at most 16 and a zero-extended 16-bit mask.
-The `markVoxelInMap` region also requires the original incoming count of 1.
-
 | Inlined operation | Library and region | Result |
 | --- | --- | --- |
 | `getVoxelColumn` marked check | `libvoxel_grid.so:0x31dc:0x3204` | proved in place, exit 0 |
 | `getVoxelColumn` unknown check | `libvoxel_grid.so:0x3204:0x322c` | proved in place, exit 0 |
 | `markVoxelInMap` column update and marked check | `liblayers.so:0x155f48:0x155f8c` | proved in place, exit 0 |
-| `ClearVoxelInMap::operator()` in `clearVoxelLineInMap` | `libvoxel_grid.so:0x28ac:0x28d8` | proved in place, exit 0 |
+| `ClearVoxelInMap::operator()` marked check | `libvoxel_grid.so:0x28ac:0x28d8` | proved in place, exit 0 |
+| `ClearVoxelInMap::operator()` unknown check | `libvoxel_grid.so:0x28d8:0x2908` | proved in place, exit 0 |
 | `getVoxel` nonzero classification replacing the inlined `numBits` | `libvoxel_grid.so:0x2fe4:0x3000` | proved in place, exit 0 |
 
 The earlier classifier-only patch at `0x2ff4:0x3000` retained the population
-count. The `clearVoxelLineInMap` threshold regression compares 1,179,648
-cases using `harness/run_voxel_threshold_diff.py`.
+count. The two clear checks can be tested with
+`python3 harness/run_voxel_threshold_diff.py ORIGINAL.so PATCHED.so --region clear-marked`
+and the same command with `--region clear-unknown`.
 
 The deployed `getVoxelColumn` loops count down from the threshold and exit
 as soon as the remaining mask is zero. The unknown loop uses five
@@ -393,32 +409,33 @@ Use `sh harness/run_merge_neon_diff.sh candidates/updateWithMax_neon.s`.
 
 The full NEON candidate's Lean replay reached the 30-minute limit
 (exit 124) during memory-alias and arithmetic side-condition checking.
-The distributed layers library has four proved regions and the voxel library has five:
+The distributed layers library has four proved regions and the voxel library has six:
 
 | Library | SHA-256 |
 | --- | --- |
-| `liblayers.so` | `f8f07bd09940c778cdfbe3e631f89aa446e86f541bbb258d6742a98bc3e48923` |
-| `libvoxel_grid.so` | `7b49be2fac19a14c1fce4bb04d325980a62cb7dce721802658e6d42f06fd69ce` |
+| `liblayers.so` | `6b0cda5f520dd5a1415ac8a514e161a5064cf30c208d87383c9ee7b884737bc7` |
+| `libvoxel_grid.so` | `375d9ce29376862938dad5a3de2d740dd4dc14d42c41ecf8f3dfa66d4acb04fb` |
 
 To reproduce the final voxel library, append the following patch triples to
 the 3D Bresenham patch command:
 
 ```text
-0x28ac 0x2c candidates/clear_voxel_marked_ccmp.s
+0x28ac 0x2c candidates/clear_voxel_marked_countdown.s
+0x28d8 0x30 candidates/clear_voxel_unknown_countdown.s
 0x2fe4 0x1c candidates/voxel_state_onehot.s
 0x31dc 0x28 candidates/voxel_column_marked_countdown.s
 0x3204 0x28 candidates/voxel_column_unknown_countdown.s
 ```
 
-Use the four corresponding `start:end` intervals in the combined proof,
+Use the five corresponding `start:end` intervals in the combined proof,
 paired with the same stems under `certs/` and extension `.rel`. Pass
 `--lemmas 0x2fe4:0x3000=lean/voxel_state_onehot.lem` with the combined proof.
 Run `python3 harness/run_voxel_threshold_diff.py ORIGINAL.so PATCHED.so --region state-onehot`
-for the classifier comparison. For the final layers library append `0x155f48 0x44 candidates/mark_voxel_indexed_ccmp.s`
+for the classifier comparison. For the final layers library append `0x155f48 0x44 candidates/mark_voxel_indexed_countdown.s`
 to the 2D Bresenham and inflation command and pair the proof region
-`0x155f48:0x155f8c` with `certs/mark_voxel_indexed_ccmp.rel`. To compare
+`0x155f48:0x155f8c` with `certs/mark_voxel_indexed_countdown.rel`. To compare
 the voxel stores and exit decisions, run
-`python3 harness/run_voxel_threshold_diff.py ORIGINAL.so PATCHED.so --region mark-indexed`.
+`python3 harness/run_voxel_threshold_diff.py ORIGINAL.so PATCHED.so --region mark-countdown`.
 
 The one-sided and 65-cell diagnostic proofs also hit their limits, after
 30 and 20 minutes respectively. In the one-sided case, disabling search

@@ -9,6 +9,14 @@ from pathlib import Path
 
 REGIONS = {
     "clear": ("0x28ac", "0x28d8", "0x290c", ["mov w8, w0", "mov w3, w1"]),
+    "clear-marked": (
+        "0x28ac", "0x28d8", "0x290c",
+        ["mov w8, w0", "mov w3, w1", "movk x3, #0xa5a5, lsl #48"],
+    ),
+    "clear-unknown": (
+        "0x28d8", "0x2908", "0x2bbc",
+        ["mov w18, w0", "mov w8, #0", "mov w2, w1", "movk x2, #0xa5a5, lsl #48"],
+    ),
     "column": ("0x31dc", "0x3204", "0x32bc", ["mov w4, w1", "mov w1, w0"]),
     "column-marked": (
         "0x31dc", "0x3204", "0x32bc",
@@ -25,12 +33,16 @@ REGIONS = {
         "0x155f48", "0x155c08", "0x15619c",
         ["sub x4, x3, w2, sxtw #2", "mov w3, w1", "mov w1, #1"],
     ),
+    "mark-countdown": (
+        "0x155f48", "0x155c08", "0x15619c",
+        ["sub x4, x3, w2, sxtw #2", "mov w3, w1", "movk x3, #0xa5a5, lsl #48", "mov w1, #1"],
+    ),
 }
 
 
 def wrapper(path, name, region):
     start, below, above, inputs = REGIONS[region]
-    end = "0x155f8c" if region in ("mark", "mark-indexed") else below
+    end = "0x155f8c" if region.startswith("mark") else below
     disassembly = subprocess.check_output([
         "llvm-objdump", "-d", "--no-show-raw-insn", f"--start-address={start}",
         f"--stop-address={end}", path,
@@ -60,15 +72,19 @@ def main():
         binary = root / "diff"
         source = {
             "mark-indexed": "mark_voxel_indexed_diff.c",
+            "mark-countdown": "mark_voxel_indexed_diff.c",
             "state-onehot": "voxel_state_onehot_diff.c",
         }.get(args.region, "voxel_threshold_diff.c")
-        flags = ["-DTEST_WIDE_THRESHOLDS"] if args.region in ("column-marked", "column-unknown") else []
+        wide = ("clear-marked", "clear-unknown", "column-marked", "column-unknown", "mark-countdown")
         subprocess.run([
-            "zig", "cc", "-target", "aarch64-linux-musl", "-static", "-O2", *flags,
+            "zig", "cc", "-target", "aarch64-linux-musl", "-static", "-O2",
             str(Path(__file__).with_name(source)), str(assembly),
             "-o", str(binary),
         ], check=True)
-        subprocess.run(["qemu-aarch64-static", str(binary)], check=True)
+        command = ["qemu-aarch64-static", str(binary)]
+        if args.region in wide:
+            command.append("wide")
+        subprocess.run(command, check=True)
 
 
 if __name__ == "__main__":

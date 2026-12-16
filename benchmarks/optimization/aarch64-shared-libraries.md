@@ -22,6 +22,7 @@ owning function. See the library READMEs for preconditions and test results.
 | same | `0x122468:0x12249c` | `ObstacleLayer::raytraceFreespace` | Part, inlined y-major 2D Bresenham iteration |
 | same | `0x155f48:0x155f8c` | `VoxelLayer::updateBounds` | Part, voxel column update and marked-population threshold loop in inlined `markVoxelInMap` |
 | `libvoxel_grid.so` | `0x28ac:0x28d8` | `VoxelGrid::clearVoxelLineInMap` | Part, first marked-population threshold loop in inlined `ClearVoxelInMap::operator()` on the z-major path |
+| same | `0x28d8:0x2908` | `VoxelGrid::clearVoxelLineInMap` | Part, unknown-population threshold loop after the column clear on the z-major path |
 | same | `0x2934:0x2948` | `VoxelGrid::clearVoxelLineInMap` | Part, minor-axis correction in the z-major 3D Bresenham loop |
 | same | `0x2fe4:0x3000` | `VoxelGrid::getVoxel` | Part, nonzero-cell classification replacing the inlined `numBits` count |
 | same | `0x31dc:0x3204` | `VoxelGrid::getVoxelColumn` | Part, marked-population threshold loop |

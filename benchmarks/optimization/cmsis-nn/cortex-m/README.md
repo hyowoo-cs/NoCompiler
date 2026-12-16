@@ -281,3 +281,23 @@ for softmax and
 `8e802b9dd456372f6e54eadf2bc161a2212f278447144e9e5e69917daea4815a`
 for pooling and depthwise. Proofs for these images and the matrix kernels
 are pending.
+
+### arm_nn_vec_mat_mult_t_s8 paired loops (proved)
+
+The [first](certs/vec_mat_mult_t_s8_9470.rel) and
+[second](certs/vec_mat_mult_t_s8_9770.rel) loop bodies share one proved
+firmware. The final L2 result was `proved`, exit 0, in 12.67 seconds.
+The certificates compare registers and memory at the respective
+fall-throughs. Both versions retain the same comparison immediately
+responsible for the unchanged back edge. No hand-written Lean is used.
+
+```sh
+a=0x8019470:0x80194a8
+b=0x8019770:0x80197a8
+nocompiler equiv prove OUT/cmsis-nn-m7.elf OUT/vec.elf --function "$a,$b" \
+  --in-place --cert "$a=certs/vec_mat_mult_t_s8_9470.rel,$b=certs/vec_mat_mult_t_s8_9770.rel"
+```
+
+`RelCheck.in_place` certifies the image outside the two regions. The
+proved image SHA-256 is
+`b4ea70318d3f0ee0627e807883b4ac32ea96f8939aa13a1ccefc91402c401975`.

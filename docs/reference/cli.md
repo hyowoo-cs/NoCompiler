@@ -224,4 +224,3 @@ The JSON report has:
 - `status`: `proved`, `generated` (`proof export --modules`), or a failure status (`invalid-input`, `not-established`, `unsupported`, …).
 
 On the `typed-replacement` route (two typed RV64 functions with total signatures) the theorem `RelCheck.verified_replacement` assumes only the original's entry condition and gives: the candidate's precondition holds; both runs finish and all finished runs agree; the candidate runs under the original's permissions and meets the original's postcondition. The proof is about the decoded words of the selected symbols; the CLI hashes those bytes and re-checks them before reporting success. Relinking, deployment and the loader are out of scope.
-

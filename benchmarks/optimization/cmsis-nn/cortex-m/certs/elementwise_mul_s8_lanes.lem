@@ -127,4 +127,3 @@
     NoCompiler.ShOp.srli (.rop NoCompiler.ROp.and (.var 7) (.lit 0xffffffff#64)) 8))) 16)) 56)))))))
     (.lit 0x0#64)), false), ((.br NoCompiler.BrOp.bltu (.lit 0xffffff00#64) (.var 13)), false)])
   (proof lean ElementwiseLanes.lean goal_4))
-

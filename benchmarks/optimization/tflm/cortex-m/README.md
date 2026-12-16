@@ -107,3 +107,54 @@ python3 "$diff" OUT/maxabs.elf OUT/maxabs-candidate.elf test_scale.c "$max=maxab
 All 4,000 QEMU comparisons matched per function. The patched SHA-256 is
 `9f4c9f2dc04147035e9464ed9b9db91d37128f6116434935c0170bf9caaa9790`.
 Proofs pending.
+
+## Filterbank and PCAN
+
+Build `filterbank.elf` with `build.sh TFLM_DIR OUT filterbank`.
+The channel accumulator uses signed multiply-accumulate long for int16
+weights and adds a high-word correction when bit 31 of an energy bin is set.
+For lower energy input the Cortex-M7 estimate is 10.00 cycles per bin,
+compared with 48.00 cycles per four bins in the original. The subtraction
+patch specializes the loop for shifts below 32, then uses a separate loop
+for shifts 32–63. For shifts below 32 the estimate is 27.00 cycles per
+channel versus 51.00 per two channels. These llvm-mca estimates omit branches
+and treat predicated instructions in each measured block as executing.
+`FilterbankSqrt` uses one doubleword load and a padding NOP. `Log32`
+inlines the leading-zero count for the documented nonzero input domain.
+The accumulator expects disjoint configuration, input and output storage.
+
+```sh
+acc=_ZN6tflite11tflm_signal28FilterbankAccumulateChannelsEPKNS0_16FilterbankConfigEPKjPy
+sub=_ZN6tflite11tflm_signal29FilterbankSpectralSubtractionEPKNS0_25SpectralSubtractionConfigEPKjPjS6_
+sqrt=_ZN6tflite11tflm_signal14FilterbankSqrtEPKyiiPj
+log=_ZN6tflite11tflm_signal5Log32Ejj
+patch=../../cmsis-nn/cortex-m/scripts/patch_inplace.py
+diff=../../cmsis-nn/cortex-m/scripts/diff_inplace.py
+python3 "$patch" OUT/filterbank.elf OUT/filterbank-candidate.elf \
+  "$acc=candidates/filterbank_accumulate.s" \
+  "$sub=candidates/filterbank_spectral_subtraction.s" \
+  "$sqrt+0x18:6=candidates/filterbank_sqrt_ldrd.s" \
+  "$log+6:20=candidates/log32_clz.s"
+python3 "$diff" OUT/filterbank.elf OUT/filterbank-candidate.elf test_filterbank.c \
+  "$acc=acc" "$sub=spectral" "$sqrt=sqrt" "$log=log" --shared-rodata
+```
+
+All 4,000 QEMU comparisons matched per function, including signed weights,
+full-range energy, both noise clamping modes and all spectral shifts 0–63.
+The patched SHA-256 is
+`0c68fab0ec76048fdcb3d099e9a998c3503a263f18e8b8d23eb3ba90bf570d8f`.
+
+For `ApplyPcanAutoGainControlFixed`, build with `build.sh TFLM_DIR OUT pcan`.
+The inlined CLZ removes the call and the corresponding register saves in the
+path for noise estimates greater than two.
+
+```sh
+pcan=_ZN6tflite11tflm_signal29ApplyPcanAutoGainControlFixedEPKsiPKjPji
+python3 "$patch" OUT/pcan.elf OUT/pcan-candidate.elf "$pcan+0x6a:18=candidates/pcan_gain_clz.s"
+python3 "$diff" OUT/pcan.elf OUT/pcan-candidate.elf test_pcan.c "$pcan=pcan"
+```
+
+All 4,000 QEMU comparisons matched across both lookup paths and every
+shift from 0 to 63. The patched SHA-256 is
+`ef44e7d09c0a08947c7b77637bfb05c4a689f97bfbeb9574d8d59698a42752f6`.
+These proof results are pending.

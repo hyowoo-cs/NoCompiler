@@ -438,14 +438,19 @@ impl<'a> Object<'a> {
         Ok(())
     }
 
-    /// Check for one AArch64 CALL26 at the end of an otherwise relocation-free region.
-    pub fn terminal_aarch64_call(
+    /// Check for a terminal AArch64 BL or ordinary RISC-V AUIPC/JALR relocation.
+    pub fn terminal_call(
         &self,
         f: &Function<'_>,
         offset: usize,
         length: usize,
-    ) -> Result<Option<[u8; 4]>, String> {
-        if self.isa != Isa::AArch64 || length <= 4 {
+    ) -> Result<Option<&'a [u8]>, String> {
+        let width = match self.isa {
+            Isa::AArch64 => 4,
+            Isa::Rv64 if self.flags & 1 == 0 => 8,
+            _ => return Ok(None),
+        };
+        if length <= width {
             return Ok(None);
         }
         let region = self.checked_window(f, offset, length)?;
@@ -453,19 +458,30 @@ impl<'a> Object<'a> {
         let [(relocation, field)] = fields.as_slice() else {
             return Ok(None);
         };
-        if relocation.kind != 283
-            || relocation.addend.is_none()
+        if !matches!(
+            (self.isa, relocation.kind),
+            (Isa::AArch64, 283) | (Isa::Rv64, 18 | 19)
+        ) || relocation.addend.is_none()
             || field.end != region.end
-            || field.len() != 4
+            || field.len() != width
+            || region.start % 4 != 0
+            || length % 4 != 0
         {
             return Ok(None);
         }
         let site = self.sections[f.section].file.start + field.start;
-        let raw = u32_at(self.data, site)?;
-        if raw & 0xfc000000 != 0x94000000 {
-            return Err("CALL26 relocation does not designate a BL instruction".into());
+        let valid = match self.isa {
+            Isa::AArch64 => u32_at(self.data, site)? & 0xfc000000 == 0x94000000,
+            Isa::Rv64 => {
+                u32_at(self.data, site)? & 0xfff == 0x97
+                    && u32_at(self.data, site + 4)? & 0xfffff == 0x000080e7
+            }
+            Isa::Thumb => false,
+        };
+        if !valid {
+            return Err("terminal call relocation has an unsupported instruction encoding".into());
         }
-        Ok(Some(raw.to_le_bytes()))
+        Ok(Some(&self.data[site..site + width]))
     }
 
     fn local_symbol(&self, relocation: &Relocation, section: usize) -> Result<Option<u64>, String> {

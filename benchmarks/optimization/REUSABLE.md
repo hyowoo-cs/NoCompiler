@@ -130,11 +130,12 @@ placement. The patch
 preserves the raw relocation instruction and table. A source candidate should
 emit the original field bytes as a literal instruction.
 
-AArch64 can also prove a relocation-free prefix followed by a single terminal
-`R_AARCH64_CALL26` field. Use `--object-size` to end the region at the call
-when the function has a continuation. The proof follows the call to an arbitrary
-encodable linker-selected address outside the region, including the X30 return
-address. Callee execution and resumption after return are outside the scope of
+AArch64 can also prove a relocation-free prefix followed by a terminal
+`R_AARCH64_CALL26`. Ordinary RV64 supports a straight-line prefix followed by
+a terminal `R_RISCV_CALL` or `R_RISCV_CALL_PLT` AUIPC/JALR pair through `ra`.
+Use `--object-size` to end the region at the call when the function has a
+continuation. The proof follows the call to an arbitrary encodable
+linker-selected address outside the region and checks the ABI return address. Callee execution and resumption after return are outside the scope of
 this proof. The CLI reports `terminal_call_relocation: true`. Unsupported
 overlapping relocations and RISC-V relaxation are rejected.
 

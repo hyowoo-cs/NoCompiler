@@ -362,18 +362,29 @@ fn bind_object(
                  LocalBranch.preserves localL localR = true"
             ),
         ),
-        RelocationBinding::TerminalCall => (
-            "import NoCompiler.Deployment.Binding.AArch64Call",
-            format!(
-                "def callL := (AArch64Call.resolve originalMember {index} sectionOffset {window_size}).getD ⟨0, 0, 0, 0, 0⟩\n\
-                 def callR := (AArch64Call.resolve patchedMember {index} sectionOffset {window_size}).getD ⟨0, 0, 0, 0, 0⟩"
-            ),
-            format!(
-                " ∧\n    AArch64Call.resolve originalMember {index} sectionOffset {window_size} = some callL ∧\n    \
-                 AArch64Call.resolve patchedMember {index} sectionOffset {window_size} = some callR ∧\n    \
-                 AArch64Call.preserves callL callR = true"
-            ),
-        ),
+        RelocationBinding::TerminalCall => {
+            let (module, fields) = match isa {
+                Isa::AArch64 => ("AArch64Call", "0, 0, 0, 0, 0"),
+                Isa::Rv64 => ("RV64CallPair", "0, 0, 0, 0, 0, 0, 0"),
+                Isa::Thumb => unreachable!("no terminal call binding for Thumb"),
+            };
+            (
+                if isa == Isa::AArch64 {
+                    "import NoCompiler.Deployment.Binding.AArch64Call"
+                } else {
+                    "import NoCompiler.Deployment.Binding.RV64CallPair"
+                },
+                format!(
+                    "def callL := ({module}.resolve originalMember {index} sectionOffset {window_size}).getD ⟨{fields}⟩\n\
+                     def callR := ({module}.resolve patchedMember {index} sectionOffset {window_size}).getD ⟨{fields}⟩"
+                ),
+                format!(
+                    " ∧\n    {module}.resolve originalMember {index} sectionOffset {window_size} = some callL ∧\n    \
+                     {module}.resolve patchedMember {index} sectionOffset {window_size} = some callR ∧\n    \
+                     {module}.preserves callL callR = true"
+                ),
+            )
+        }
         RelocationBinding::Plain => ("", String::new(), String::new()),
     };
     format!(
@@ -726,53 +737,88 @@ end ObjectProof
     ))
 }
 
-fn aarch64_terminal_call_proof(
+fn terminal_call_proof(
+    isa: Isa,
     code_l: &[u8],
     code_r: &[u8],
     cert: Option<&Path>,
 ) -> Result<String, String> {
-    let generated = canonical_certificate_proof(Isa::AArch64, code_l, code_r, cert)?;
+    let generated = canonical_certificate_proof(isa, code_l, code_r, cert)?;
     let (prefix, _) = generated
         .split_once("\ntheorem deployed_equiv")
-        .ok_or("missing AArch64 prefix proof")?;
+        .ok_or("missing terminal call prefix proof")?;
+    let (binding, displacement, state, pre, obs, shift, premise, opcode, field, args) = match isa {
+        Isa::AArch64 => (
+            "AArch64Call",
+            28,
+            "Arm64.State",
+            "Pre certificate",
+            "(obsOf certificate)",
+            "shiftPc",
+            "    (alignedCall : delta &&& 3 = 0)\n",
+            "theorem callOpcode : callL.instruction &&& 0xfc000000 = 0x94000000 := by native_decide",
+            "#[NoCompiler.Deployment.Link.Relocatable.patchWord .a64Call26 0x94000000 (delta.signExtend 64)]",
+            (
+                "callOpcode",
+                "outside alignedCall reaches",
+                "wordsL wordsR canonical",
+            ),
+        ),
+        Isa::Rv64 => (
+            "RV64CallPair",
+            32,
+            "State",
+            "certificate.Pre",
+            "certificate.obs",
+            "Mixed.shiftPc",
+            "    (range : delta.slt 0x7ffff800#32)\n    (alignedCall : aligned (callL.target symbols) 4)\n    (align : aligned (-(placeBase p)) 4)\n",
+            "theorem auipcOpcode : callL.auipc &&& 0xfff = 0x97 := by native_decide\n\
+             theorem jalrOpcode : callL.jalr &&& 0xfffff = 0x000080e7 := by native_decide",
+            "RV64CallPair.callWords delta",
+            (
+                "auipcOpcode jalrOpcode",
+                "outside range alignedCall reaches atEntry (by native_decide) (by native_decide)",
+                "align wordsL wordsR canonical",
+            ),
+        ),
+        Isa::Thumb => return Err("no terminal call proof for Thumb".into()),
+    };
+    let (word_proof, terminal_args, prefix_args) = args;
     Ok(format!(
         r#"{prefix}
 theorem callSites : callL = callR := by native_decide
 theorem callOffset : callL.offset = sectionOffset + canonicalL.words.size * 4 := by native_decide
-theorem callOpcode : callL.instruction &&& 0xfc000000 = 0x94000000 := by native_decide
+{opcode}
 
 theorem deployed_equiv (p : Nat) (mL mR : Word → NoCompiler.Machine.Byte)
-    (symbols : Nat → Nat → Word) (delta : BitVec 28)
-    (loadedL : AArch64Call.Holds originalSection callL p symbols mL)
-    (loadedR : AArch64Call.Holds patchedSection callR p symbols mR)
-    (alignedCall : delta &&& 3 = 0)
-    (reaches : AArch64Call.callAddress (placeBase p) canonicalL.words.size + delta.signExtend 64 =
+    (symbols : Nat → Nat → Word) (delta : BitVec {displacement})
+    (loadedL : {binding}.Holds originalSection callL p symbols mL)
+    (loadedR : {binding}.Holds patchedSection callR p symbols mR)
+{premise}    (reaches : {binding}.callAddress (placeBase p) canonicalL.words.size + delta.signExtend 64 =
       callL.target symbols)
-    (outside : ¬ (AArch64Call.callDomain (placeBase p) canonicalL.words.size).mem (callL.target symbols)) :
+    (outside : ¬ ({binding}.callDomain (placeBase p) canonicalL.words.size).mem (callL.target symbols)) :
     FileMatches ∧ InMem bytesL p mL ∧ InMem bytesR p mR ∧
-    InMem (rvBytes callL.offset ⟨0, #[NoCompiler.Deployment.Link.Relocatable.patchWord
-      .a64Call26 0x94000000 (delta.signExtend 64)]⟩) p mL ∧
-    InMem (rvBytes callL.offset ⟨0, #[NoCompiler.Deployment.Link.Relocatable.patchWord
-      .a64Call26 0x94000000 (delta.signExtend 64)]⟩) p mR ∧
-    (∀ (s l r : Arm64.State), s.pc = placeBase p →
-      RelEntry domainL domainR (shiftPc (-(placeBase p)) s) →
-      Pre certificate (shiftPc (-(placeBase p)) s) →
-      Run (AArch64Call.callImage (placeBase p) canonicalL.words delta)
-        (AArch64Call.callDomain (placeBase p) canonicalL.words.size) s l →
-      Run (AArch64Call.callImage (placeBase p) canonicalR.words delta)
-        (AArch64Call.callDomain (placeBase p) canonicalL.words.size) s r →
-      (obsOf certificate).Eq s l r) := by
+    InMem (rvBytes callL.offset ⟨0, {field}⟩) p mL ∧
+    InMem (rvBytes callL.offset ⟨0, {field}⟩) p mR ∧
+    (∀ (s l r : {state}), s.pc = placeBase p →
+      RelEntry domainL domainR ({shift} (-(placeBase p)) s) →
+      {pre} ({shift} (-(placeBase p)) s) →
+      Run ({binding}.callImage (placeBase p) canonicalL.words delta)
+        ({binding}.callDomain (placeBase p) canonicalL.words.size) s l →
+      Run ({binding}.callImage (placeBase p) canonicalR.words delta)
+        ({binding}.callDomain (placeBase p) canonicalL.words.size) s r →
+      {obs}.Eq s l r) := by
   have pc : BitVec.ofNat 64 (p + callL.offset) =
-      AArch64Call.callAddress (placeBase p) canonicalL.words.size := by
+      {binding}.callAddress (placeBase p) canonicalL.words.size := by
     rw [callOffset, ← Nat.add_assoc, BitVec.ofNat_add]
     rfl
   rw [← callSites] at loadedR
-  obtain ⟨inL, callInL⟩ := AArch64Call.inMemThroughCall boundL loadedL callOpcode (pc ▸ reaches)
-  obtain ⟨inR, callInR⟩ := AArch64Call.inMemThroughCall boundR loadedR callOpcode (pc ▸ reaches)
+  obtain ⟨inL, callInL⟩ := {binding}.inMemThroughCall boundL loadedL {word_proof} (pc ▸ reaches)
+  obtain ⟨inR, callInR⟩ := {binding}.inMemThroughCall boundR loadedR {word_proof} (pc ▸ reaches)
   refine ⟨in_place, inL, inR, callInL, callInR, ?_⟩
   intro s l r atEntry entry pre runL runR
-  exact AArch64Call.placedTerminal (by native_decide) (by native_decide) outside alignedCall reaches
-    (fun u v => placed (placeBase p) wordsL wordsR canonical s u v atEntry entry pre) runL runR
+  exact {binding}.placedTerminal (by native_decide) (by native_decide) {terminal_args}
+    (fun u v => placed (placeBase p) {prefix_args} s u v atEntry entry pre) runL runR
 
 end ObjectProof
 "#
@@ -930,7 +976,7 @@ impl ObjectProof {
             .unwrap_or_else(|| left.function.bytes.len().saturating_sub(self.offset));
         let terminal = left
             .object
-            .terminal_aarch64_call(&left.function, self.offset, size)?;
+            .terminal_call(&left.function, self.offset, size)?;
         let branches = if terminal.is_some() {
             Vec::new()
         } else {
@@ -992,12 +1038,13 @@ impl ObjectProof {
         let mut canonical = self.cert.is_some();
         let mut mixed_block = false;
         let semantic = if let Some(raw) = terminal {
-            if !new_code.ends_with(&raw) {
-                return Err("patch changes the terminal CALL26 relocation field".into());
+            if !new_code.ends_with(raw) {
+                return Err("patch changes the terminal call relocation field".into());
             }
             canonical = true;
             let prefix = size - raw.len();
-            aarch64_terminal_call_proof(
+            terminal_call_proof(
+                isa,
                 &old_code[..prefix],
                 &new_code[..prefix],
                 self.cert.as_deref(),

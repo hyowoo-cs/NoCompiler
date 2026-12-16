@@ -350,7 +350,7 @@ llvm-ar rcsD "$out/a64-terminal-call.a" "$out/a64-terminal-call.o"
 rg -q '"terminal_call_relocation":true' "$out/a64-terminal-call.json"
 "$tool" equiv prove "$out/a64-terminal-call.a:sample" "$out/a64-terminal-call-patched.a:sample" --in-place
 sed 's/94000000/94000001/' "$out/a64-terminal-call-right.s" > "$out/a64-terminal-call-bad.s"
-reject 'changes the terminal CALL26 relocation field' "$tool" equiv prove "$out/a64-terminal-call.o:sample" \
+reject 'changes the terminal call relocation field' "$tool" equiv prove "$out/a64-terminal-call.o:sample" \
     "$out/a64-terminal-call-bad.s" --in-place --patched "$out/a64-terminal-call-bad.o"
 test ! -e "$out/a64-terminal-call-bad.o"
 
@@ -387,3 +387,30 @@ assemble thumbv7em-none-eabi "$out/thumb-interior-target" -mcpu=cortex-m7
 reject 'native_decide' "$tool" equiv prove "$out/thumb-interior-target.o:sample" \
     "$out/thumb-interior-target-right.s" --in-place --patched "$out/thumb-interior-target-patched.o"
 test ! -e "$out/thumb-interior-target-patched.o"
+
+# The terminal AUIPC/JALR pair uses whatever reachable target the linker chooses.
+asm_source riscv64-unknown-elf $'addi a0, a0, 1\naddi a1, a1, 2\ncall rv64_external' \
+    > "$out/rv64-terminal-call.s"
+printf '%s\n' $'addi a1, a1, 2\naddi a0, a0, 1\n.word 0x00000097\n.word 0x000080e7' \
+    > "$out/rv64-terminal-call-right.s"
+assemble riscv64-unknown-elf "$out/rv64-terminal-call" -march=rv64g -mno-relax
+llvm-ar rcsD "$out/rv64-terminal-call.a" "$out/rv64-terminal-call.o"
+"$tool" equiv prove "$out/rv64-terminal-call.a:sample" "$out/rv64-terminal-call-right.s" \
+    --in-place --patched "$out/rv64-terminal-call-patched.a" | tee "$out/rv64-terminal-call.json"
+rg -q '"terminal_call_relocation":true' "$out/rv64-terminal-call.json"
+"$tool" equiv prove "$out/rv64-terminal-call.a:sample" "$out/rv64-terminal-call-patched.a:sample" --in-place
+sed 's/000080e7/004080e7/' "$out/rv64-terminal-call-right.s" > "$out/rv64-terminal-call-bad.s"
+reject 'changes the terminal call relocation field' "$tool" equiv prove "$out/rv64-terminal-call.o:sample" \
+    "$out/rv64-terminal-call-bad.s" --in-place --patched "$out/rv64-terminal-call-bad.o"
+test ! -e "$out/rv64-terminal-call-bad.o"
+
+asm_source riscv64-unknown-elf $'.word 0x0080006f\ncall rv64_external' > "$out/rv64-call-middle.s"
+assemble riscv64-unknown-elf "$out/rv64-call-middle" -march=rv64g -mno-relax
+reject 'native_decide' "$tool" equiv prove "$out/rv64-call-middle.o:sample" "$out/rv64-call-middle.o:sample" --in-place
+
+# Also check the direct CALL relocation encoding, independent of the assembler's CALL_PLT choice.
+asm_source riscv64-unknown-elf $'addi a0, a0, 1\naddi a1, a1, 2\n.reloc ., R_RISCV_CALL, rv64_external\n.word 0x00000097\n.word 0x000080e7' \
+    > "$out/rv64-terminal-call-direct.s"
+assemble riscv64-unknown-elf "$out/rv64-terminal-call-direct" -march=rv64g -mno-relax
+"$tool" equiv prove "$out/rv64-terminal-call-direct.o:sample" "$out/rv64-terminal-call-right.s" \
+    --in-place --patched "$out/rv64-terminal-call-direct-patched.o"

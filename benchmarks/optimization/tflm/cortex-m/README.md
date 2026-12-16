@@ -34,3 +34,23 @@ The fixed16 `kf_work` radix-2 loop was also checked for a packed complex multipl
 Replacing the separate products with `smusd` and `smuadx` cut the estimated
 resource bound from 42.5 to 39.5 cycles per two butterflies. The estimated
 cycle count stayed at 57.0, so the signal image uses the original butterfly.
+
+## Sqrt32
+
+`build.sh TFLM_DIR OUT_DIR sqrt` builds the upstream `Sqrt32` together with
+`MostSignificantBit32`. The eight-byte [replacement](candidates/sqrt32_clz.s)
+computes the same leading-zero count directly after the zero-input return.
+It removes a call from each nonzero input and keeps the compiler's radix-4
+iteration layout and rounding.
+
+```sh
+f=_ZN6tflite11tflm_signal6Sqrt32Ej
+python3 ../../cmsis-nn/cortex-m/scripts/patch_inplace.py OUT/sqrt.elf OUT/sqrt-candidate.elf \
+  "$f+6:8=candidates/sqrt32_clz.s"
+python3 ../../cmsis-nn/cortex-m/scripts/diff_inplace.py OUT/sqrt.elf OUT/sqrt-candidate.elf \
+  test_sqrt32.c "$f=sqrt"
+```
+
+All 393,212 QEMU cases matched, including both sides of the rounding boundary
+for every positive Q15-width root and the maximum 32-bit input. The
+[certificate](certs/sqrt32.rel) is for the original and patched ELF. Proof pending.

@@ -42,15 +42,17 @@ that region. Each direct proof corresponds to a single in-place archive update.
 | `arm_nn_mat_mult_kernel_row_offset_s8_s16` | `arm_nn_mat_mult_kernel_row_offset_s8_s16.o` | `0x258` | 88 | row-offset accumulation loop, direct ET_REL proof |
 | `arm_avgpool_s8` | `arm_avgpool_s8.o` | `0x256` | 10 | pooling loop head, direct ET_REL proof |
 | `arm_avgpool_s8` | `arm_avgpool_s8.o` | `0x294` | 6 | pooling loop tail, direct ET_REL proof |
-| `arm_depthwise_conv_s8_opt` | `arm_depthwise_conv_s8_opt.o` | `0x4d0` | 128 | depthwise accumulation schedule |
+| `arm_depthwise_conv_s8_opt` | `arm_depthwise_conv_s8_opt.o` | `0x4d0` | 128 | depthwise accumulation schedule, direct ET_REL proof |
 | `arm_nn_softmax_common_s8` | `arm_nn_softmax_common_s8.o` | `0xc8` | 50 | row maximum scan |
-| `arm_nn_mat_mult_kernel_s4_s16` | `arm_nn_mat_mult_kernel_s4_s16.o` | `0x36a` | 52 | S4 weight unpack and accumulation |
+| `arm_nn_mat_mult_kernel_s4_s16` | `arm_nn_mat_mult_kernel_s4_s16.o` | `0x36a` | 52 | S4 weight unpack and accumulation, direct ET_REL proof |
 | `arm_max_pool_s8` | `arm_max_pool_s8.o` | `0xb06` | 10 | max-pool update |
 
 The [2×2 loop certificate](cmsis-nn/cortex-m/certs/mat_mult_kernel_s8_s16_2x2_etrel.rel)
 and the [row-offset loop certificate](cmsis-nn/cortex-m/certs/mat_mult_row_offset_etrel.rel)
 relate live values at the loop headers and compare the live outputs at
-the slice exits.
+the slice exits. The [depthwise certificate](cmsis-nn/cortex-m/certs/depthwise_opt_etrel.rel)
+relates intermediate register states at the corresponding instruction offsets
+in the two schedules.
 
 ### cmsis-dsp
 
@@ -60,7 +62,7 @@ the slice exits.
 | `arm_power_q15` | `arm_power_q15.o` | `0x38` | 104 | whole function |
 | `arm_fir_q15` | `arm_fir_q15.o` | `0x2e0` | 48 | first FIR accumulation loop, direct ET_REL proof |
 | `arm_fir_q15` | `arm_fir_q15.o` | `0x400` | 46 | second FIR accumulation loop, direct ET_REL proof |
-| `arm_biquad_cascade_df1_q15` | `arm_biquad_cascade_df1_q15.o` | `0xa0` | 94 | DF1 accumulation loop |
+| `arm_biquad_cascade_df1_q15` | `arm_biquad_cascade_df1_q15.o` | `0xa0` | 94 | DF1 accumulation loop, direct ET_REL proof |
 | `arm_mat_mult_q15` | `arm_mat_mult_q15.o` | `0xd0` | 34 | matrix inner loop, direct ET_REL proof |
 | `arm_conv_q15` | `arm_conv_q15.o` | `0x1b8` | 34 | convolution inner loop, direct ET_REL proof |
 | `arm_correlate_q15` | `arm_correlate_q15.o` | `0x248` | 104 | correlation accumulation loop |
@@ -70,9 +72,12 @@ the slice exits.
 | `arm_mult_q15` | `arm_mult_q15.o` | `0x6a` | 22 | shift and saturation region, direct ET_REL proof |
 | `arm_rfft_q15` | `arm_rfft_q15.o` | `0xd4` | 118 | real FFT split |
 | `arm_fir_interpolate_q15` | `arm_fir_interpolate_q15.o` | `0x1a8` | 16 | interpolation reload, direct ET_REL proof |
-| `arm_cfft_radix4by2_q15` | `arm_cfft_q15.o` | `0x348` | 168 | forward radix-4-by-2 scaling |
-| `arm_cfft_radix4by2_inverse_q15` | `arm_cfft_q15.o` | `0x180` | 168 | inverse radix-4-by-2 scaling |
+| `arm_cfft_radix4by2_q15` | `arm_cfft_q15.o` | `0x348` | 168 | forward radix-4-by-2 scaling, direct ET_REL proof |
+| `arm_cfft_radix4by2_inverse_q15` | `arm_cfft_q15.o` | `0x180` | 168 | inverse radix-4-by-2 scaling, direct ET_REL proof |
 | `arm_fir_q31` | `arm_fir_q31.o` | `0x386` | 60 | Q31 FIR tail, direct ET_REL proof |
+
+The [Q15 biquad certificate](cmsis-dsp/certs/biquad_df1_q15_etrel.rel)
+disables arithmetic search.
 
 The [matrix inner loop certificate](cmsis-dsp/certs/mat_mult_q15_etrel.rel)
 observes the live registers at the slice exit. Both paths from the following

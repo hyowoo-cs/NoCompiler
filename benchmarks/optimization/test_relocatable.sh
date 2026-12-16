@@ -563,3 +563,12 @@ printf '%s\n' $'bfc r7, #8, #12\nmls r6, r0, r1, r3\nmul r4, r1, r2\nstrh.w r4, 
 assemble thumbv7em-none-eabi "$out/thumb-product-store" -mcpu=cortex-m7
 "$tool" equiv prove "$out/thumb-product-store.o:sample" "$out/thumb-product-store-right.s" \
     --in-place --patched "$out/thumb-product-store-patched.o"
+
+# Reorder packed halfword arithmetic before a post-indexed halfword store.
+asm_source thumbv7em-none-eabi $'pkhbt r2, r3, r4, lsl #16\nsmuad r6, r0, r1\nstrh r2, [r5], #4' \
+    > "$out/thumb-pack-post-store.s"
+printf '%s\n' $'smuad r6, r0, r1\npkhbt r2, r3, r4, lsl #16\nstrh r2, [r5], #4' \
+    > "$out/thumb-pack-post-store-right.s"
+assemble thumbv7em-none-eabi "$out/thumb-pack-post-store" -mcpu=cortex-m7
+"$tool" equiv prove "$out/thumb-pack-post-store.o:sample" "$out/thumb-pack-post-store-right.s" \
+    --in-place --patched "$out/thumb-pack-post-store-patched.o"

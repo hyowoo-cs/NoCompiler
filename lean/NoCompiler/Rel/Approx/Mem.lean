@@ -270,8 +270,8 @@ theorem rangesOk_cut {ρ ρ' : Env} {dbl : Bool} {rng : List (Tm × Range)} {vs 
 /-! ## Floats in memory -/
 
 /-- A finite float of magnitude at most `X` at address `x`. -/
-def finAt (dbl : Bool) (w : Nat) (M : Mem) (x : Word) (X : Rat) : Prop :=
-  ∃ v, valW dbl (BitVec.ofNat 64 (readLE M x w)) = some v ∧ v.abs ≤ X
+def finAt (dbl : Bool) (w : Nat) (M : Mem) (x : Word) (X : Range) : Prop :=
+  ∃ v, valW dbl (BitVec.ofNat 64 (readLE M x w)) = some v ∧ X.Mem v
 
 /-- An output element: finite on both sides and within `ε`. -/
 def ElemOk (dbl : Bool) (w : Nat) (eps : Rat) (mL mR : Mem) (x : Word) : Prop :=
@@ -305,7 +305,7 @@ theorem valW_store {dbl : Bool} {w : Nat} (hw : (w = 8 ∧ dbl = true) ∨ (w = 
     simp [hb, show b < 64 by omega]
 
 /-- An array element past the one a store wrote keeps its bytes. -/
-theorem finAt_store {dbl : Bool} {w K j n : Nat} {A B : Word} {m : Mem} {v : Nat} {X : Rat}
+theorem finAt_store {dbl : Bool} {w K j n : Nat} {A B : Word} {m : Mem} {v : Nat} {X : Range}
     (hw0 : 0 < w) (hn : w * n ≤ 2 ^ 64) (hj : j < n) (hKj : K + 1 ≤ j) (hd : disjOk w n B A)
     (h : finAt dbl w m (A + BitVec.ofNat 64 (w * j)) X) :
     finAt dbl w (writeLE m (B + BitVec.ofNat 64 (w * K)) v w) (A + BitVec.ofNat 64 (w * j)) X := by

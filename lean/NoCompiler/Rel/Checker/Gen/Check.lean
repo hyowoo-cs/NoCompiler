@@ -159,16 +159,18 @@ section
 variable {Img DomT : Type} (I : Isa Img DomT)
 
 /-- The visit of a cut point that ends a segment: `k`, or `k0` in a segment from the entry. -/
-def visitK (entry : Bool) (k0 k : Nat) : Nat := if entry && k0 != 0 then k0 else k
+def visitK (entry : Bool) (k0 k : Nat) (ks : Nat := 0) : Nat :=
+  if entry && k0 != 0 then k0 else if ks != 0 then ks else k
 
-def cfgL (dec : Path → Tm → Option Bool) (X : Cert) (c : Img) (D : DomT) (entry : Bool := false) :
-    Cfg Img DomT :=
-  ⟨c, D, I.inDom, (X.cuts.filter (!·.retL)).map (fun C => (C.pcL, visitK entry C.k0L C.kL)), dec,
+def cfgL (dec : Path → Tm → Option Bool) (X : Cert) (c : Img) (D : DomT) (entry : Bool := false)
+    (st : Option Cut := none) : Cfg Img DomT :=
+  ⟨c, D, I.inDom, (X.cuts.filter (!·.retL)).map (fun C =>
+    (C.pcL, visitK entry C.k0L C.kL (st.elim 0 Cut.kSL))), dec,
     resolveP dec, X.calls, X.exits, []⟩
 
-def cfgR (dec : Path → Tm → Option Bool) (X : Cert) (c : Img) (D : DomT) (entry : Bool := false) :
-    Cfg Img DomT :=
-  ⟨c, D, I.inDom, X.cuts.map (fun C => (C.pcR, visitK entry C.k0R C.kR)), dec, resolveP dec,
+def cfgR (dec : Path → Tm → Option Bool) (X : Cert) (c : Img) (D : DomT) (entry : Bool := false)
+    (st : Option Cut := none) : Cfg Img DomT :=
+  ⟨c, D, I.inDom, X.cuts.map (fun C => (C.pcR, visitK entry C.k0R C.kR (st.elim 0 Cut.kSR))), dec, resolveP dec,
     X.calls, X.exits, []⟩
 
 /-- The two ends of a fork on `c` as one side: a register or the memory the ends disagree on is
@@ -427,11 +429,12 @@ def sideRun (K : Cfg Img DomT) (fuel : Nat) (step : Bool) (σ : Side) (P : Path)
 
 /-- One segment: every left path, then every right path under its conditions. -/
 def checkSegWith (checks : SegmentChecks) (extend : Side → Side → Path → Path) (X : Cert) (cL : Img) (DL : DomT) (cR : Img) (DR : DomT)
-    (stL stR : Bool) (cr : List (Nat × Tm)) (σL σR : Side) (P : Path) (entry : Bool := false) : Bool :=
-  match sideRun I (cfgL I dec X cL DL entry) X.fuel stL σL P with
+    (stL stR : Bool) (cr : List (Nat × Tm)) (σL σR : Side) (P : Path) (entry : Bool := false)
+    (st : Option Cut := none) : Bool :=
+  match sideRun I (cfgL I dec X cL DL entry st) X.fuel stL σL P with
   | none => false
   | some outsL => outsL.all fun oL =>
-    match sideRun I (cfgR I dec X cR DR entry) X.fuel stR σR oL.2 with
+    match sideRun I (cfgR I dec X cR DR entry st) X.fuel stR σR oL.2 with
     | none => false
     | some outsR => outsR.all fun oR =>
       checkPairUsing I dec checks X cr (I.atCut oL.1) (I.atCut oR.1) (extend (I.atCut oL.1) (I.atCut oR.1) oR.2)
@@ -445,7 +448,8 @@ def checkWithChecks (checks : SegmentChecks) (extend : Side → Side → Path �
     (X.cuts.all fun C =>
       checkSegWith I dec checks extend X cL DL cR DR C.stepL C.stepR C.carry
         (cutSide false C.pcLo C.regsL C.slotsL C.mem C.xregsL)
-        (cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory C.xregsR) (factsPath (C.facts ++ cutFacts C))) &&
+        (cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory C.xregsR) (factsPath (C.facts ++ cutFacts C))
+        false (some C)) &&
     X.exits.all (fun p => !I.inDom DL p && !I.inDom DR p)
 
 /-- Check from the certificate's right entry, with its permitted stack zone. The legacy

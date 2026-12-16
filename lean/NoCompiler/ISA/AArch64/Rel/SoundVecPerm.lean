@@ -228,6 +228,45 @@ theorem laneN_ext128 (vn vm : BitVec 128) (idx i : Nat) (_hidx : idx < 16) (hi :
   · simp only [h8, decide_false, Bool.false_and]
     split <;> simp [laneN_getLsbD' _ _ _ _ ht, h8]
 
+/-- `ext` by `k` whole lanes of size `e`: lane `i` of the result. -/
+theorem laneN_ext128e (vn vm : BitVec 128) (e k i : Nat) (he : okE e = true) (hk : k * e < 128)
+    (hi : i < 128 / e) :
+    laneN (((vm ++ vn) >>> (k * e)).truncate 128) e i =
+      if i + k < 128 / e then laneN vn e (i + k) else laneN vm e (i + k - 128 / e) := by
+  apply BitVec.eq_of_getLsbD_eq; intro t ht
+  rw [laneN_getLsbD' _ _ _ _ ht]
+  have h1 := laneN_getLsbD' vn e (i + k) t ht
+  have h2 := laneN_getLsbD' vm e (i + k - 128 / e) t ht
+  have hdiv := okE_cases he
+  have hA : e * i + e ≤ 128 := by
+    rcases hdiv with rfl | rfl | rfl | rfl <;> simp only [Nat.reduceDiv] at hi <;> omega
+  have hB : i + k < 128 / e → e * i + k * e + e ≤ 128 := by
+    rcases hdiv with rfl | rfl | rfl | rfl <;> simp only [Nat.reduceDiv] <;> omega
+  have hB2 : ¬ i + k < 128 / e → 128 ≤ e * i + k * e := by
+    rcases hdiv with rfl | rfl | rfl | rfl <;> simp only [Nat.reduceDiv] <;> omega
+  have hM : e * (i + k) = e * i + k * e := by rw [Nat.mul_add, Nat.mul_comm k e]
+  have hN : i + k < 128 / e ∨ e * (i + k - 128 / e) = e * i + k * e - 128 := by
+    rcases hdiv with rfl | rfl | rfl | rfl <;> simp only [Nat.reduceDiv] <;> omega
+  by_cases hte : t < e
+  · simp only [BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_append, hte,
+      decide_true, Bool.true_and]
+    by_cases hc : i + k < 128 / e
+    · have hc2 := hB hc
+      rw [hM] at h1
+      have x1 : t + e * i < 128 := by omega
+      have x2 : k * e + (t + e * i) < 128 := by omega
+      simp only [hc, ↓reduceIte, h1, hte, decide_true, Bool.true_and, x1, x2]
+      exact congrArg _ (by omega)
+    · have hc2 := hB2 hc
+      have hN' : e * (i + k - 128 / e) = e * i + k * e - 128 := hN.resolve_left hc
+      rw [hN'] at h2
+      have x1 : t + e * i < 128 := by omega
+      have x2 : ¬ k * e + (t + e * i) < 128 := by omega
+      simp only [hc, ↓reduceIte, h2, hte, decide_true, Bool.true_and, x1, x2]
+      exact congrArg _ (by omega)
+  · simp only [hte, decide_false, Bool.false_and]
+    split <;> simp [laneN_getLsbD' _ _ _ _ ht, hte]
+
 theorem laneN_ext64 (vn vm : BitVec 128) (idx i : Nat) (hidx : idx < 8) (hi : i < 16) :
     laneN ((((vm.truncate 64 ++ vn.truncate 64) >>> (idx * 8)).truncate 64).zeroExtend 128) 8 i =
       if i < 8 then (if i + idx < 8 then laneN vn 8 (i + idx) else laneN vm 8 (i + idx - 8)) else 0 := by
@@ -267,6 +306,34 @@ theorem cov_simdExt (C : Ctx ld ρ σ s p) (q : Bool) (rm : BitVec 5) (imm4 : Bi
     split at hv
     · cases hv
     rename_i hg
+    dsimp only at hv
+    split at hv
+    · -- whole lanes of the registers' size
+      rename_i hw
+      obtain ⟨hq, -, -, hmod⟩ := hw
+      subst hq
+      simp only [Option.some.injEq] at hv
+      subst hv
+      have he := esOf_ok (σ.regs (vL rn.toNat))
+      generalize esOf (σ.regs (vL rn.toNat)) = e0 at he hmod ⊢
+      have hidx := imm4.isLt
+      have hk8 : imm4.toNat * 8 = imm4.toNat * 8 / e0 * e0 :=
+        (Nat.div_mul_cancel (Nat.dvd_of_mod_eq_zero hmod)).symm
+      rw [NoCompiler.ISA.AArch64.exec, execInstWithSvc]
+      simp only [Bool.not_true, Bool.false_and, Bool.false_eq_true, if_false, if_true]
+      apply cov_wrV C rd (e := e0) he
+      intro i hi
+      have hx := laneN_ext128e (s.readVReg128 rn) (s.readVReg128 rm) e0 (imm4.toNat * 8 / e0) i he
+        (by rw [← hk8]; omega) hi
+      rw [← hk8] at hx
+      rw [hx, if_pos hi]
+      have hn : 128 / e0 * e0 = 128 := by rcases okE_cases he with rfl | rfl | rfl | rfl <;> rfl
+      by_cases hc : i + imm4.toNat * 8 / e0 < 128 / e0
+      · simp only [hc, ↓reduceIte]; exact rdL_V C _ he (by omega)
+      · simp only [hc, ↓reduceIte]
+        have : imm4.toNat * 8 / e0 < 128 / e0 := by
+          rcases okE_cases he with rfl | rfl | rfl | rfl <;> omega
+        exact rdL_V C _ he (by omega)
     simp only [Option.some.injEq] at hv
     subst hv
     have hidx := imm4.isLt

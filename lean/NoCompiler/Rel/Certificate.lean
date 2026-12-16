@@ -31,6 +31,11 @@ structure Cut where
       segment on one side, whose cut is reached after its first iteration from the entry. -/
   k0L : Nat := 0
   k0R : Nat := 0
+  /-- The visit of every cut point that ends a segment from this cut (`0`: each cut's `kL` /
+      `kR`): a loop whose iterations per segment differ by where the segment starts (a vector
+      loop's cut and a scalar remainder's at the same left loop head). -/
+  kSL : Nat := 0
+  kSR : Nat := 0
   /-- Word variables bound at the cut (≥ 32). -/
   vars : List Nat := []
   /-- The memory both sides have at the cut. -/

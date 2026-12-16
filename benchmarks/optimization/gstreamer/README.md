@@ -320,3 +320,28 @@ mixer and unpack candidates are tested by their own harnesses (above).
 - **Out of scope:** floating-point kernels (`matrix_float`, audioresample float), left for the error-bounded
   work.
 
+
+## RGB and BGR packing candidates
+
+Both formats use their C packers in the NV12 conversion survey. The 16-pixel paths replace
+six `tbl` and three lane moves with `ld4`, then write the same packed pixels with `st3`.
+BGR moves three vectors into reverse order for the store. The 8-pixel and scalar paths
+follow the original code.
+
+| 16-pixel loop | Cortex-A78AE cycles, llvm-mca |
+| --- | --- |
+| `pack_RGB` | 6.02 → 4.01 |
+| `pack_BGR` | 6.02 → 5.02 |
+
+The estimates exclude the loop branch. The direct test in `harness/packtest.c` gave equal
+hashes across 2,096 widths and alignments per format, including output guards. The QEMU
+survey gave equal hashes for both NV12 conversions at 1920×1080. The complete video test
+timed out on the baseline in this run.
+
+```sh
+python3 scripts/patch.py libgstvideo-1.0.so.0.2810.0 libgstvideo-1.0.so.0 \
+  0xa4bb4 128 candidates/pack_RGB_ld4.s 0xa4e58 128 candidates/pack_BGR_ld4.s
+```
+
+Candidate SHA-256 `8612b36fa9bbb9f5c8d2c7db6f8e9b209b08d9d51e777157441b6f7da4ecd9c0`.
+The `tbl` and structure-load/store paths still need a relational proof.

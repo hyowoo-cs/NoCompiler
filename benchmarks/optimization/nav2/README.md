@@ -413,4 +413,7 @@ two-orientation candidate's 156,901 instructions.
 The one-byte theorem `merge_byte_eq_neon` checks the scalar merge against
 the wrapped add/max/sub operation for all byte pairs, including sentinel
 255. The sampled full replay spends time on the reorder check's memory
-range queries.
+range queries and on proving that different vector visits write to distinct
+bytes. The standalone theorem `merge_visit_addresses_ne` proves the
+distinct-address identity for a common base, including when address
+addition wraps.

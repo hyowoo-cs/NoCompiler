@@ -83,3 +83,14 @@ theorem merge_byte_eq_neon (master layer : BitVec 8) :
       else if master == 255#8 || master.ult layer then layer else master) =
       ((if (master + 1#8).ult (layer + 1#8) then layer + 1#8 else master + 1#8) - 1#8) := by
   bv_decide
+
+/-- The 16 lanes at two distinct vector ranks never address the same byte.
+The base is shared and may wrap. The rank and lane fit in disjoint bits. -/
+theorem merge_visit_addresses_ne (base rankA rankB laneA laneB : BitVec 64)
+    (rankABound : rankA.ult 1152921504606846976#64 = true)
+    (rankBBound : rankB.ult 1152921504606846976#64 = true)
+    (laneABound : laneA.ult 16#64 = true)
+    (laneBBound : laneB.ult 16#64 = true)
+    (rankNe : rankA ≠ rankB) :
+    base + 16#64 * rankA + laneA ≠ base + 16#64 * rankB + laneB := by
+  bv_decide

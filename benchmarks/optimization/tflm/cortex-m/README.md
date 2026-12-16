@@ -1,0 +1,27 @@
+# TFLM signal kernels on Cortex-M7
+
+`build.sh TFLM_DIR OUT_DIR` builds the two upstream kernels at
+`dfa2fe57c3cb6bb3460dac5e3d001176349ae8f1` into a freestanding test ELF with clang
+23.1.6 and `-O3`. Baseline SHA-256
+`1e635a4fa7163c09dba13214826dfe5b890c428438496d652ccce08a2a5a4164`.
+
+| Operator | Candidate | Cortex-M7 cycles per four samples |
+| --- | --- | --- |
+| `SpectrumToEnergy` | [Packed square sums](candidates/spectrum_to_energy_loop.s). Load three complex inputs as words and use `smuad`. Keep the fourth input split around the original pair-store. | 17.00 → 13.00 |
+| `ApplyWindow` | [Halfword multiplies](candidates/apply_window_loop.s). Load unsigned halfwords and let `smulbb` sign-extend both operands. | 30.00 → 29.00 |
+
+The estimates use llvm-mca over 1,000 iterations and exclude branches. The packed loads
+require 4-byte alignment or normal memory with word unaligned access enabled.
+`test_signal.c` passed 4,000 QEMU cases per operator, including negative spectrum
+indices, clipping bounds, full-scale Q15 inputs and all shifts from 0 to 31.
+
+```sh
+python3 ../../cmsis-nn/cortex-m/scripts/patch_inplace.py OUT/signal.elf OUT/signal-candidate.elf \
+  _ZN6tflite11tflm_signal16SpectrumToEnergyEPK7ComplexIsEiiiPj+0xb4:138=candidates/spectrum_to_energy_loop.s \
+  _ZN11tflm_signal11ApplyWindowEPKsS1_iiPs+0x38:104=candidates/apply_window_loop.s
+```
+
+Proof status: the [window certificate](certs/apply_window.rel) binds the loop's live
+registers and the saved return address. The Rust checker reports a decode failure
+on the original `ssat` at 0x80001b4. The spectrum function still needs a proof that
+covers its clearing calls and the packed-versus-halfword loads.

@@ -7,7 +7,7 @@ The baseline uses CMSIS-DSP `9f64ba31591e527c505951943b4b95b0eb2f834b`, CMSIS_5
 `-O3`, DSP and `ARM_MATH_LOOPUNROLL`. Baseline SHA-256 is
 `9eeb18fa3692ea1aa611d04ea6e90dba538c2fb3c5196f60b085530d3305b8d2`.
 
-## arm_dot_prod_q15
+## arm_dot_prod_q15 (proved)
 
 The [candidate](candidates/dot_prod_q15.s) reuses the two load registers after the first
 `smlald` to free the input pointers for direct increments. It keeps the loads and
@@ -28,7 +28,13 @@ remainders, both halfword alignments and full-scale negative inputs.
 python3 ../cmsis-nn/cortex-m/scripts/diff_inplace.py OUT/cmsis-dsp-m7.elf OUT/dot.elf   test/diff_dot_q15.c arm_dot_prod_q15=dot
 ```
 
-The Rust checker reports a decode failure at `smlald` (0x800088c). Lean verification is pending.
+Lean returned `proved` (L2, exit 0, 119 s). `RelCheck.deployed_equiv` and
+`RelCheck.in_place` bind the original and the patched images over
+[0x8000878, 0x80008e4). The proof assumes a private 16-byte stack frame and link-time
+loading. It uses 0 lines of hand-written Lean and the standard and native-decide axioms.
+The Rust checker reports a decode failure at `smlald` (0x800088c).
+
+Patched SHA-256 `1eeb2efd15a2d3c26a58481fdb8c67eadf43813bd25b0a7b8047558e434cc244`.
 
 ## FIR and biquad loop schedules
 

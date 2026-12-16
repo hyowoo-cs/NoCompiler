@@ -257,3 +257,14 @@ and signal power. All aggregate results matched. On this x86-64 host,
 QEMU user-mode timing was 20.85 → 25.22 ns per input sample (12 paired
 runs, alternating order, 256,000 samples per run). This measures
 emulator wall time. The Cortex-M7 loop estimates above come from LLVM-MCA.
+
+### Combined firmware with the five loop regions
+
+Build with `build.sh CMSIS_DSP_DIR CMSIS_CORE_INCLUDE OUT all-proved` and run
+`./prove_all.sh OUT`. This patches and checks the two functions above
+together with the two FIR loops and the biquad, matrix and convolution
+regions. The final L2 result was `proved`, exit 0, in 243.51 seconds.
+The patched SHA-256 is
+`c719fb496069407de62039bda54d3fcd5094ae17b0444aef4465e809503dd6fe`.
+All integrated QEMU comparisons matched. The sensor replay measured
+20.84 → 22.08 ns per input sample under the same emulation setup.

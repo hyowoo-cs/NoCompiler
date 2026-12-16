@@ -329,7 +329,7 @@ mixer and unpack candidates are tested by their own harnesses (above).
 | `gst_byte_reader_masked_scan_uint32` | 1.68 → 1.41 (1.6 → 1.4) | L2 in place, fast-path region |
 | `pack_RGB` | 6.02 → 4.01 (6.0 → 3.6) | candidate |
 | `pack_BGR` | 6.02 → 5.01 (6.0 → 4.5) | candidate |
-| `unpack_BGR` | 16 pixels 6.02 → 5.51 (6.0 → 5.5), 8 pixels 5.01 → 4.21 (4.5 → 4.0) | candidate |
+| `unpack_BGR` | 16 pixels 6.02 → 5.51 (6.0 → 5.5), 8-pixel exit 5.07 → 4.27 (4.5 → 4.0) | candidate |
 
 These are llvm-mca 23 estimates for Cortex-A78AE. The scan trace is the three-byte
 advance where the high byte fails the start-code test. The format traces are
@@ -364,9 +364,20 @@ The combined RGB/BGR candidate matched all 67 video checks, the conversion surve
 and four 1920×1080 AYUV/RGB and AYUV/BGR conversions under QEMU.
 The Cortex-A78AE estimates are 6.02 → 4.01 cycles per 16 pixels for RGB
 pack and 6.02 → 5.01 for BGR pack. BGR unpack estimates are 6.02 → 5.51
-per 16 pixels and 5.01 → 4.21 per 8 pixels. Relational proofs for these SIMD
+per 16 pixels and 5.07 → 4.27 for the 8-pixel exit trace. Relational proofs for these SIMD
 structure-load/store paths are pending.
 Jetson hardware decoder and converter throughput was outside these CPU tests.
+
+At `0xa4d00:0xa4d1c`, the eight-pixel `unpack_BGR` candidate puts the blue
+channel in its final register and branches directly to the exit when the
+counter reaches zero. The AArch64 ELF candidate matched the unpack hash
+`41f17d09` and executed 205,696 → 204,672 guest instructions over 2,176
+direct calls. The 200-iteration Cortex-A78AE estimate uses the exit trace.
+[UnpackBgrEight.lean](lean/UnpackBgrEight.lean) checks the actual instruction
+words, including both branch outcomes, for any bounded number of
+permitted iterations. The theorem assumes the same alpha register and
+24 readable input bytes and 32 writable output bytes for each iteration.
+The deployed ELF equivalence proof for this SIMD loop is pending.
 
 ```sh
 python3 scripts/patch.py libgstvideo-1.0.so.0.2810.0 gstvideo-rgb-candidate.so \

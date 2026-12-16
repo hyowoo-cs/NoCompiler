@@ -5,5 +5,6 @@
     fmov d1, d5
     fmov d2, d4
     st4 {v0.8b, v1.8b, v2.8b, v3.8b}, [x13], #32
-    b.ne .Lloop
-    nop
+    b.eq .Lexit
+    b .Lloop
+.Lexit:

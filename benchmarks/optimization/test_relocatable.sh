@@ -540,3 +540,10 @@ printf '%s\n' $'smlad r6, r3, r4, r5\nsxtab16 r2, r1, r0' \
 assemble thumbv7em-none-eabi "$out/thumb-packed-dsp" -mcpu=cortex-m7
 "$tool" equiv prove "$out/thumb-packed-dsp.o:sample" "$out/thumb-packed-dsp-right.s" \
     --in-place --patched "$out/thumb-packed-dsp-patched.o"
+
+# Pre-indexed load folds a non-flag-setting advance before the access.
+asm_source thumbv7em-none-eabi $'add.w r5, r5, #4\nldr r2, [r5]' > "$out/thumb-pre-load.s"
+printf '%s\n' $'ldr.w r2, [r5, #4]!\nnop' > "$out/thumb-pre-load-right.s"
+assemble thumbv7em-none-eabi "$out/thumb-pre-load" -mcpu=cortex-m7
+"$tool" equiv prove "$out/thumb-pre-load.o:sample" "$out/thumb-pre-load-right.s" \
+    --in-place --patched "$out/thumb-pre-load-patched.o"

@@ -397,6 +397,24 @@ after SIMD processing (hash `4fb1ceb9`). QEMU profiling attributed
 233,760 → 226,400 guest instructions to the whole function (3.15% fewer).
 The proof has no input precondition.
 
+## BGR scalar tails
+
+The scalar remainder and overlap-fallback loops use a post-indexed byte
+load for the last channel. The loads and stores keep their original order,
+including when buffers overlap. Both proofs target the original and patched
+`libgstvideo-1.0.so.0` and have no input precondition. The SIMD loops keep
+their original instructions.
+
+| Function | Proved region | Loop instructions per pixel | QEMU guest instructions in the whole function |
+| --- | --- | --- | --- |
+| `pack_BGR` | `0xa4e28:0xa4e54` | 9 → 8 | 115,712 → 112,128 (−3.10%) over 1,024 width/alignment cases |
+| `unpack_BGR` | `0xa4d48:0xa4d78` | 10 → 9 | 205,696 → 198,336 (−3.58%) over 2,176 flag/origin/width cases |
+
+Cortex-A78AE llvm-mca 23 estimates are unchanged at 3.03 and 3.04 cycles
+per pixel, respectively. QEMU matched the direct pack hash `937ad001` and
+unpack hash `41f17d09`. A separate comparison matched 8,450 calls across
+widths 1–65 and overlapping buffers displaced by −32 through +32 bytes.
+
 ## Packed 10-bit formats
 
 The scalar luma tails in I420_10LE and P010_10LE write a halfword with one
@@ -451,12 +469,12 @@ python3 scripts/patch.py libgstcodecparsers-1.0.so.0.2810.0 codecparsers.candida
   0x811c0 0x30 candidates/nal_get_ue_first.s 0x81200 0x2c candidates/nal_get_ue_next.s
 ```
 
-The combined video build with the GRAY16_LE scalar tail returned `proved`,
-exit 0, for all 15 regions. Its SHA-256 is
-`0d5f6e071554d6258b601865dd4f4f036b5d430c46a302967f303286e0a56c07`.
+The combined video build with both BGR scalar tails and the GRAY16_LE
+scalar tail returned `proved`, exit 0, for all 17 regions. Its SHA-256 is
+`1f0974fbcb58e62084752ac394a31eb9b4d7d277327d589b4eea5d8f90ea3d32`.
 It passed 67/67 video checks and matched all 22 conversion survey hashes
-and six direct unpack hashes under QEMU. Its predecessor with 14 regions
-had SHA-256 `c530ad84929d8e0696a2a2e2314c339569dbc382f042d3060bcb3a95e3401005`.
+under QEMU. The preceding 15-region build had SHA-256
+`0d5f6e071554d6258b601865dd4f4f036b5d430c46a302967f303286e0a56c07`.
 
 The separate `unpack_RGB_unroll.s` candidate halves steady-state loop
 branches while keeping each original LD3/ST4 pair in order. The extracted

@@ -8,6 +8,7 @@
 
 pub mod cert;
 pub mod equiv;
+pub mod object;
 
 use crate::isa::rv64::emu::Code;
 use crate::{

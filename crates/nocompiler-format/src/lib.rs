@@ -24,6 +24,7 @@ pub mod pdata;
 pub mod pdb;
 pub mod pe;
 pub mod raw;
+pub mod relocatable;
 pub mod swift;
 pub mod windirs;
 

@@ -40,6 +40,11 @@ pub enum EquivCommand {
     /// was proved.
     #[command(after_help = nocompiler_proof::axioms::KERNEL_ONLY_HELP)]
     Prove(Box<EquivArgs>),
+    /// Inspect or patch relocatable ELF objects and archives.
+    Object {
+        #[command(subcommand)]
+        command: super::object::ObjectCommand,
+    },
     /// Certificates: infer, explore, replay, explain, convert, refute.
     Cert {
         #[command(subcommand)]
@@ -103,6 +108,12 @@ pub struct EquivArgs {
     /// `FILE.elf` (a program; with `--function`).
     #[arg(value_name = "ORIG")]
     orig: String,
+    /// Byte offset of a relocatable object region within the named function.
+    #[arg(long)]
+    object_offset: Option<usize>,
+    /// Size of a relocatable object region. Defaults to the rest of the function.
+    #[arg(long)]
+    object_size: Option<usize>,
     /// The candidate: `FILE.s[:FUNCTION]` (one per function, comma-separated), or a linked
     /// ELF file.
     #[arg(value_name = "CAND")]
@@ -402,6 +413,30 @@ impl EquivArgs {
     }
 
     pub fn run(self, mode: VerificationMode) -> ExitCode {
+        if super::object::selector(&self.orig).is_some() {
+            if mode != VerificationMode::Prove || !self.replacement.in_place {
+                return usage(
+                    "use equiv prove --in-place for an object proof, or equiv object inspect/patch",
+                );
+            }
+            self.settings();
+            return super::object::ObjectProof {
+                original: self.orig,
+                candidate: self.cand,
+                offset: self.object_offset.unwrap_or(0),
+                size: self.object_size,
+                patched: self.replacement.patched.map(Into::into),
+                keep: self.keep.map(Into::into),
+                lean_dir: self.replacement.lean_dir.map(Into::into),
+            }
+            .run();
+        }
+        if self.object_offset.is_some() || self.object_size.is_some() {
+            return usage(
+                "--object-offset and --object-size require a relocatable object or archive",
+            );
+        }
+
         let route = match self.route() {
             Ok(r) => r,
             Err(e) => return usage(e),
@@ -695,6 +730,7 @@ impl EquivCommand {
             Self::Check(args) => args.run(VerificationMode::Check),
             Self::Prove(args) => args.run(VerificationMode::Prove),
             Self::Cert { command } => command.run(),
+            Self::Object { command } => command.run(),
             Self::Dev { command } => command.run(),
         }
     }

@@ -257,12 +257,32 @@ does not request FFT output bit reversal. Patched SHA-256 values are
 for transforms and `5c46448914ba4608e10024d276d951a3e4badad2bea36bc9840835c7eed8827a`
 for RMS. The RMS loop region was proved at L2 in 10.08 seconds with
 exit 0. The certificate compares matching entry states and uses zero
-hand-written Lean lines. The complex transform scale proof is pending.
+hand-written Lean lines. The packed complex transform scale proof is pending.
 
 ```sh
 r=0x8000020:0x8000038
 nocompiler equiv prove "OUT/rms.elf:$r" "OUT/rms-candidate.elf:$r" \
   --in-place --cert certs/rms_q15_loop.rel
+```
+
+### Complex FFT halfword scaling schedule (proved)
+
+The forward and inverse helpers schedule independent halfword operations
+between dependent loads, shifts and stores. The Cortex-M7 estimate is
+42.00 → 39.00 cycles per loop body. L2 proved the two regions in 25.13
+seconds, exit 0, with zero hand-written Lean lines. The forward and inverse
+QEMU comparisons matched. The standalone image SHA-256 is
+`a675dd25d6c8a884ca7a147c41face9b6acbf427fad3a0ed072803beee2d1bcd`.
+
+```sh
+python3 ../cmsis-nn/cortex-m/scripts/patch_inplace.py OUT/transforms.elf OUT/cfft-schedule.elf \
+  arm_cfft_radix4by2_inverse_q15+0x80:168=candidates/cfft_q15_scale_schedule.s \
+  arm_cfft_radix4by2_q15+0x80:168=candidates/cfft_q15_scale_schedule.s
+a=0x8000148:0x80001f0
+b=0x8000308:0x80003b0
+sed 's/0x80001f0/0x80003b0/' certs/cfft_q15_scale_schedule.rel > OUT/cfft_forward.rel
+nocompiler equiv prove OUT/transforms.elf OUT/cfft-schedule.elf --in-place \
+  --function "$a,$b" --cert "$a=certs/cfft_q15_scale_schedule.rel,$b=OUT/cfft_forward.rel"
 ```
 
 ### Q15 interpolation reload (proved)
@@ -385,4 +405,26 @@ sample in QEMU. The original and patched SHA-256 values are
 ```sh
 ./build.sh CMSIS_DSP_DIR CMSIS_CORE_INCLUDE OUT all-schedules-rfft
 REL_STAGE1_NOCHECK=1 ./prove_all.sh OUT --expanded --mult --rfft
+```
+
+The fourteen-region fixture includes the interpolation reload removal.
+L2 reported `proved`, exit 0, in 499.28 seconds. The QEMU harnesses matched,
+including a sensor replay that measured 20.87 → 22.32 ns per sample.
+The patched SHA-256 is
+`a04f4cd202b65ec9e5677ba4abfe3c6c45b04cb15979fe78aff66c076306294f`.
+
+```sh
+./build.sh CMSIS_DSP_DIR CMSIS_CORE_INCLUDE OUT all-schedules-interp
+REL_STAGE1_NOCHECK=1 ./prove_all.sh OUT --expanded --mult --rfft --interp
+```
+
+The sixteen-region fixture adds both complex FFT scaling blocks.
+L2 reported `proved`, exit 0, in 481.06 seconds. All integrated QEMU
+comparisons matched. The sensor replay measured 21.20 → 22.07 ns per
+sample under QEMU. The patched SHA-256 is
+`4a909e421686268e73d85351e3a18ba4a54ee9b81f4741fd2e1ae19f448e40f5`.
+
+```sh
+./build.sh CMSIS_DSP_DIR CMSIS_CORE_INCLUDE OUT all-schedules-interp
+REL_STAGE1_NOCHECK=1 ./prove_all.sh OUT --expanded --mult --rfft --interp --cfft
 ```

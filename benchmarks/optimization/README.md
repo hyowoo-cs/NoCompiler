@@ -43,6 +43,10 @@ library rows).
 | TFLM | ML inference | `AddElementwise` requantization block | Cortex-A78 | 21.4 % | 7 | entry states agree | 0 | [region, in place](tflm/aarch64-reference/README.md#addelementwise-requantization-schedule-proved) |
 | CMSIS-NN v8.0.0 | ML inference | `arm_nn_mat_mult_kernel_s4_s16` weight unpack | Cortex-M7 (Thumb-2 DSP) | 10.0 % ᵐ | 5 | entry states agree | 0 | [region, in place](cmsis-nn/cortex-m/README.md#s4-matrix-unpack-schedule-proved) |
 | CMSIS-NN v8.0.0 | ML inference | `arm_nn_softmax_common_s8` scalar maximum | Cortex-M7 (Thumb-2 DSP) | 18.2 % ᵐ | 4 | entry states agree | 0 | [region, in place](cmsis-nn/cortex-m/README.md#softmax-scalar-maximum-schedule-proved) |
+| CMSIS-DSP | signal processing | `arm_cfft_q15` forward and inverse scale blocks | Cortex-M7 (Thumb-2) | 7.1 % ᵐ | 30, 30 | entry states agree | 0 | [two regions, in place](cmsis-dsp/README.md#complex-fft-halfword-scaling-schedule-proved) |
+| TFLM | ML inference | `FilterbankSpectralSubtraction` smoothing multiply | Cortex-M7 (Thumb-2) | ~11 % ᵐ | 10 | entry states agree | 0 | [region, in place](tflm/cortex-m/README.md#filterbank-spectral-multiply-schedule-proved) |
+| TFLM | ML inference | `MaxAbs16` last sample load | Cortex-M7 (Thumb-2) | 25.0 % ᵐ | 2 | entry states agree | 0 | [region, in place](tflm/cortex-m/README.md#maxabs16-last-sample-load-schedule-proved) |
+| TFLM | ML inference | `ApplyPcanAutoGainControlFixed` interpolation | Cortex-M7 (Thumb-2) | ~9 % ᵐ | 4 | entry states agree | 0 | [region, in place](tflm/cortex-m/README.md#pcan-interpolation-schedule-proved) |
 | AprilTag 3.4.5 | computer vision | `do_minmax_task` | AArch64 NEON | 53.8 % | 86 | none | 0 | [function, in place](apriltag/README.md) |
 | OctoMap 2.0.1 | robotics | `ColorOcTreeNode::getAverageChildColor` | AArch64 | 52.5 % | 59 | none | 48 (1 lemma) | [function, in place](octomap/README.md) |
 | Nav2 costmap_2d (Jazzy) | robotics | `CostmapLayer::updateWithMax` ˡ | AArch64 | 16.9 % | 8 | the rows do not overlap | 0 | [function, in place](nav2/README.md) |

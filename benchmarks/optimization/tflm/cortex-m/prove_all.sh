@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: prove_all.sh OUT_DIR [--radix2] [--spectrum] [--sqrt] [--filterbank-sqrt] [--scale] [--log] [additional equiv prove options]
+# Usage: prove_all.sh OUT_DIR [--radix2] [--spectrum] [--sqrt] [--filterbank-sqrt] [--scale] [--log] [--spectral] [--maxabs] [--pcan] [additional equiv prove options]
 set -euo pipefail
 out=$1
 shift
@@ -110,6 +110,51 @@ if [[ ${1:-} == --log ]]; then
     ranges+=",$i"
     extra_bindings+=",$i=$out/log32_interp_schedule.rel"
     sed "s/0x800054a/$log_exit/" "$here/certs/log32_interp_schedule.rel" > "$out/log32_interp_schedule.rel"
+fi
+
+if [[ ${1:-} == --spectral ]]; then
+    shift
+    cand="$out/tflm-all-proved-with-spectral.elf"
+    spectral=_ZN6tflite11tflm_signal29FilterbankSpectralSubtractionEPKNS0_25SpectralSubtractionConfigEPKjPjS6_
+    spectral_symbol=$(llvm-nm --defined-only "$orig" | awk -v name="$spectral" '$3 == name { print $1 }')
+    spectral_base=$((16#$spectral_symbol))
+    printf -v spectral_start '0x%x' "$((spectral_base + 0x48))"
+    printf -v spectral_exit '0x%x' "$((spectral_base + 0x7a))"
+    j="$spectral_start:$spectral_exit"
+    patches+=("$spectral+0x48:50=$here/candidates/filterbank_spectral_schedule.s")
+    ranges+=",$j"
+    extra_bindings+=",$j=$out/filterbank_spectral_schedule.rel"
+    sed "s/0x800032a/$spectral_exit/" "$here/certs/filterbank_spectral_schedule.rel" > "$out/filterbank_spectral_schedule.rel"
+fi
+
+if [[ ${1:-} == --maxabs ]]; then
+    shift
+    cand="$out/tflm-all-proved-with-maxabs.elf"
+    maxabs=_ZN6tflite11tflm_signal8MaxAbs16EPKsi
+    maxabs_symbol=$(llvm-nm --defined-only "$orig" | awk -v name="$maxabs" '$3 == name { print $1 }')
+    maxabs_base=$((16#$maxabs_symbol))
+    printf -v maxabs_start '0x%x' "$((maxabs_base + 0x70))"
+    printf -v maxabs_exit '0x%x' "$((maxabs_base + 0x7e))"
+    k="$maxabs_start:$maxabs_exit"
+    patches+=("$maxabs+0x70:14=$here/candidates/max_abs16_last_sample.s")
+    ranges+=",$k"
+    extra_bindings+=",$k=$out/max_abs16_last_sample.rel"
+    sed "s/0x8000086/$maxabs_exit/" "$here/certs/max_abs16_last_sample.rel" > "$out/max_abs16_last_sample.rel"
+fi
+
+if [[ ${1:-} == --pcan ]]; then
+    shift
+    cand="$out/tflm-all-proved-with-pcan.elf"
+    pcan=_ZN6tflite11tflm_signal29ApplyPcanAutoGainControlFixedEPKsiPKjPji
+    pcan_symbol=$(llvm-nm --defined-only "$orig" | awk -v name="$pcan" '$3 == name { print $1 }')
+    pcan_base=$((16#$pcan_symbol))
+    printf -v pcan_start '0x%x' "$((pcan_base + 0x92))"
+    printf -v pcan_exit '0x%x' "$((pcan_base + 0xb6))"
+    l="$pcan_start:$pcan_exit"
+    patches+=("$pcan+0x92:36=$here/candidates/pcan_interp_schedule.s")
+    ranges+=",$l"
+    extra_bindings+=",$l=$out/pcan_interp_schedule.rel"
+    sed "s/0x800012e/$pcan_exit/" "$here/certs/pcan_interp_schedule.rel" > "$out/pcan_interp_schedule.rel"
 fi
 
 python3 "$patch" "$orig" "$cand" "${patches[@]}"

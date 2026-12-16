@@ -111,6 +111,22 @@ REL_STAGE1_NOCHECK=1 ./scripts/prove_combined.sh OUT_RT/cmsis-nn-m7.elf \
 The patched SHA-256 is
 `f0b74988f54b7c920f0825594799cf8dedbb256928462db925f55d4aecdaaebd`.
 
+The thirteen-region image adds the softmax maximum schedule via
+`--softmax`. L2 reported `proved`, exit 0, in 506.97 seconds.
+The patched SHA-256 is
+`d8118fdc409d32af4857125d5c6cef8cf7d474a83ea8d8fa3dd6d60bc7032081`.
+
+Adding `--matrix-s4` includes the S4 weight unpack schedule. The
+fourteen-region L2 result was `proved`, exit 0, in 511.58 seconds.
+The eleven kernel comparisons matched in QEMU. The patched SHA-256 is
+`df0da887ab75416ecf803906cc0e045f7404ed7e4a49da54eac8be96f42582a3`.
+
+```sh
+REL_STAGE1_NOCHECK=1 ./scripts/prove_combined.sh OUT_RT/cmsis-nn-m7.elf \
+  OUT_RT/cmsis-nn-matrix-s4.elf --row-offset --pool-depthwise --elementwise-mul \
+  --elementwise-add --softmax --matrix-s4
+```
+
 ## arm_q7_to_q15_with_offset (proved)
 
 `candidates/q7_to_q15.s`: clang's software-pipelined loop with the byte rotation folded into

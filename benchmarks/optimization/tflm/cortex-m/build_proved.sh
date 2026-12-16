@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: build_proved.sh TFLM_DIR KISS_FFT_DIR OUT_DIR [--sqrt [--filterbank-sqrt [--scale [--log]]]]
+# Usage: build_proved.sh TFLM_DIR KISS_FFT_DIR OUT_DIR [--sqrt [--filterbank-sqrt [--scale [--log [--spectral [--pcan]]]]]]
 set -euo pipefail
 src=$1
 fft=$2
@@ -34,6 +34,16 @@ fi
 if [[ ${7:-} == --log ]]; then
     link_objects+=("$out/filterbank/log.o")
     roots+=(-u _ZN6tflite11tflm_signal5Log32Ejj)
+fi
+if [[ ${8:-} == --spectral ]]; then
+    link_objects+=("$out/filterbank/filter_bank.o" "$out/filterbank/filter_bank_spectral_subtraction.o")
+    roots+=(-u _ZN6tflite11tflm_signal28FilterbankAccumulateChannelsEPKNS0_16FilterbankConfigEPKjPy
+           -u _ZN6tflite11tflm_signal29FilterbankSpectralSubtractionEPKNS0_25SpectralSubtractionConfigEPKjPjS6_)
+fi
+if [[ ${9:-} == --pcan ]]; then
+    "$here/build.sh" "$src" "$out/pcan" pcan
+    link_objects+=("$out/pcan/pcan_argc_fixed.o")
+    roots+=(-u _ZN6tflite11tflm_signal29ApplyPcanAutoGainControlFixedEPKsiPKjPji)
 fi
 ld.lld --gc-sections --build-id=none -T "$runtime/m7.ld" \
     "${roots[@]}" "${link_objects[@]}" -o "$out/tflm-proved.elf"

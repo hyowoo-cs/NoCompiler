@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: prove_all.sh OUT_DIR [--expanded [--mult [--rfft [--interp]]]] [additional equiv prove options]
+# Usage: prove_all.sh OUT_DIR [--expanded [--mult [--rfft [--interp [--cfft]]]]] [additional equiv prove options]
 set -euo pipefail
 out=$1
 shift
@@ -96,6 +96,22 @@ if [[ ${1:-} == --interp ]]; then
     sed "s/0x8000d40/$interp_exit/" "$cert/fir_interpolate_q15_reload.rel" > "$out/interp.rel"
     functions+=",$interp"
     extra_bindings+=",$interp=$out/interp.rel"
+fi
+
+if [[ ${1:-} == --cfft ]]; then
+    shift
+    candidate="$out/all-schedules-fft-candidate.elf"
+    for symbol in arm_cfft_radix4by2_q15 arm_cfft_radix4by2_inverse_q15; do
+        cfft_symbol=$(llvm-nm --defined-only "$orig" | awk -v name="$symbol" '$3 == name { print $1 }')
+        cfft_base=$((16#$cfft_symbol))
+        printf -v cfft_start '0x%x' "$((cfft_base + 0x80))"
+        printf -v cfft_exit '0x%x' "$((cfft_base + 0x128))"
+        cfft="$cfft_start:$cfft_exit"
+        patches+=("$symbol+0x80:168=$here/candidates/cfft_q15_scale_schedule.s")
+        sed "s/0x80001f0/$cfft_exit/" "$cert/cfft_q15_scale_schedule.rel" > "$out/$symbol.rel"
+        functions+=",$cfft"
+        extra_bindings+=",$cfft=$out/$symbol.rel"
+    done
 fi
 
 python3 "$patch" "$orig" "$candidate" "${patches[@]}"

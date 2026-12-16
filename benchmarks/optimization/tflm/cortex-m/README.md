@@ -216,6 +216,23 @@ nocompiler equiv prove "OUT/maxabs.elf:$r" "OUT/fft-scale-schedule.elf:$r" \
   --in-place --cert certs/fft_auto_scale_schedule.rel
 ```
 
+### MaxAbs16 last sample load schedule (proved)
+
+Issuing the fourth sample load before an independent compare reduces the
+Cortex-M7 estimate from 4.00 to 3.00 cycles for the fragment. L2 proved
+`[0x8000078, 0x8000086)` in 4.67 seconds, exit 0. All 4,000 QEMU
+comparisons matched. The isolated SHA-256 is
+`8f3a58f57aee53d067bbe5b1de2e9fade1e6834c28c97b7df7930bf3c53f426f`.
+
+```sh
+max=_ZN6tflite11tflm_signal8MaxAbs16EPKsi
+python3 ../../cmsis-nn/cortex-m/scripts/patch_inplace.py OUT/maxabs.elf OUT/maxabs-last.elf \
+  "$max+0x70:14=candidates/max_abs16_last_sample.s"
+r=0x8000078:0x8000086
+nocompiler equiv prove "OUT/maxabs.elf:$r" "OUT/maxabs-last.elf:$r" \
+  --in-place --cert certs/max_abs16_last_sample.rel
+```
+
 ## Filterbank and PCAN
 
 Build `filterbank.elf` with `build.sh TFLM_DIR OUT filterbank`.
@@ -285,6 +302,40 @@ All 4,000 QEMU comparisons matched across both lookup paths and every
 shift from 0 to 63. The patched SHA-256 is
 `ef44e7d09c0a08947c7b77637bfb05c4a689f97bfbeb9574d8d59698a42752f6`.
 These proof results are pending.
+
+### PCAN interpolation schedule (proved)
+
+The PCAN interpolation schedule moves independent loads into arithmetic
+gaps. Cortex-M7 llvm-mca estimates about 11 → 10 cycles. L2 proved
+`[0x800010a, 0x800012e)` in 4.66 seconds, exit 0. All 4,000 QEMU
+comparisons matched. The isolated patched SHA-256 is
+`a4063dd9f79b4b9cadd5f12100ad9b053930236eaf3b0cf4b4bd2a64fdb11118`.
+
+```sh
+pcan=_ZN6tflite11tflm_signal29ApplyPcanAutoGainControlFixedEPKsiPKjPji
+python3 ../../cmsis-nn/cortex-m/scripts/patch_inplace.py OUT/pcan.elf OUT/pcan-schedule.elf \
+  "$pcan+0x92:36=candidates/pcan_interp_schedule.s"
+r=0x800010a:0x800012e
+nocompiler equiv prove "OUT/pcan.elf:$r" "OUT/pcan-schedule.elf:$r" \
+  --in-place --cert certs/pcan_interp_schedule.rel
+```
+
+### Filterbank spectral multiply schedule (proved)
+
+The schedule interleaves independent loads and the smoothing multiply.
+The Cortex-M7 estimate for this block is about 9 → 8 cycles. The region
+`[0x80002f8, 0x800032a)` was proved at L2 in 4.90 seconds, exit 0.
+All 4,000 QEMU comparisons matched. The isolated patched SHA-256 is
+`1824bd2d6f7ee2e118e8da09b3ac0ff849e475ec0e0405442807bd66b6a0e511`.
+
+```sh
+spectral=_ZN6tflite11tflm_signal29FilterbankSpectralSubtractionEPKNS0_25SpectralSubtractionConfigEPKjPjS6_
+python3 ../../cmsis-nn/cortex-m/scripts/patch_inplace.py OUT/filterbank.elf OUT/spectral-schedule.elf \
+  "$spectral+0x48:50=candidates/filterbank_spectral_schedule.s"
+r=0x80002f8:0x800032a
+nocompiler equiv prove "OUT/filterbank.elf:$r" "OUT/spectral-schedule.elf:$r" \
+  --in-place --cert certs/filterbank_spectral_schedule.rel
+```
 
 ### Log32 interpolation schedule (proved)
 
@@ -382,4 +433,24 @@ SHA-256 is `6154524eaf200e3313cc1f14324ca32b3e263067236340148182e8438ead70d6`.
 ```sh
 ./build_proved.sh TFLM_DIR KISS_FFT_DIR OUT --sqrt --filterbank-sqrt --scale --log
 ./prove_all.sh OUT --radix2 --spectrum --sqrt --filterbank-sqrt --scale --log
+```
+
+The ten-region build adds the spectral multiply schedule. The L2 checker
+reported `proved`, exit 0, in 87.92 seconds. All six QEMU harnesses matched.
+The patched SHA-256 is
+`612cc14ffa66bd88d2a023506f62b9428b3c0e8277bf38f4adc798bce1236620`.
+
+```sh
+./build_proved.sh TFLM_DIR KISS_FFT_DIR OUT --sqrt --filterbank-sqrt --scale --log --spectral
+./prove_all.sh OUT --radix2 --spectrum --sqrt --filterbank-sqrt --scale --log --spectral
+```
+
+The twelve-region build adds the MaxAbs16 and PCAN schedules.
+L2 reported `proved`, exit 0, in 99.31 seconds. All seven QEMU harnesses
+matched this exact image. The patched SHA-256 is
+`b06839c7b76ec84edac7c9bb103617405443906725a32925ce07e55fb9908090`.
+
+```sh
+./build_proved.sh TFLM_DIR KISS_FFT_DIR OUT --sqrt --filterbank-sqrt --scale --log --spectral --pcan
+./prove_all.sh OUT --radix2 --spectrum --sqrt --filterbank-sqrt --scale --log --spectral --maxabs --pcan
 ```

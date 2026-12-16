@@ -105,3 +105,19 @@ branch excluded. `test/diff_q7.c` compared 4,000 lengths, offsets and input alig
 guard matched. The [certificate](certs/s8_to_s16_unordered_with_offset.rel) uses a private
 16-byte stack frame and cuts at the packed loop and scalar tail. Rust accepted the
 certificate. Lean verification is pending.
+
+## arm_nn_vec_mat_mult_t_s8
+
+The two paired-row loops in the fully connected kernel use the same DSP instructions with
+earlier independent loads and better spacing between dependent accumulations. Cortex-M7
+llvm-mca estimates 14 → 10 and 13 → 11 cycles per four columns (branch excluded).
+`test/diff_vec_mat_mult.c` passed 4,000 QEMU cases against the extracted firmware bytes,
+including odd row counts, column tails, output strides and both RHS offset paths.
+
+```sh
+python3 scripts/patch_inplace.py ORIG.elf VEC.elf \
+  arm_nn_vec_mat_mult_t_s8+0x188:56=candidates/vec_mat_mult_t_s8_8019470.s \
+  arm_nn_vec_mat_mult_t_s8+0x488:56=candidates/vec_mat_mult_t_s8_8019770.s
+```
+
+The full-function proof is pending.

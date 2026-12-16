@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: build.sh CMSIS_DSP_DIR CMSIS_CORE_INCLUDE OUT_DIR [filters|matrix-convolution|basic|more-filters|transforms|rms]
+# Usage: build.sh CMSIS_DSP_DIR CMSIS_CORE_INCLUDE OUT_DIR [filters|matrix-convolution|basic|more-filters|transforms|rms|filters-power]
 set -euo pipefail
 
 src=$1
@@ -10,6 +10,11 @@ case "$target" in
     filters)
         sources=(FilteringFunctions/arm_fir_q15 FilteringFunctions/arm_biquad_cascade_df1_q15 BasicMathFunctions/arm_dot_prod_q15)
         image=cmsis-dsp-m7.elf
+        ;;
+    filters-power)
+        sources=(FilteringFunctions/arm_fir_q15 FilteringFunctions/arm_biquad_cascade_df1_q15
+                 BasicMathFunctions/arm_dot_prod_q15 StatisticsFunctions/arm_power_q15)
+        image=filters-power.elf
         ;;
     matrix-convolution)
         sources=(MatrixFunctions/arm_mat_mult_q15 MatrixFunctions/arm_mat_trans_q15 FilteringFunctions/arm_conv_q15)

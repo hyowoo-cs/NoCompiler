@@ -197,3 +197,26 @@ does not request FFT output bit reversal. Patched SHA-256 values are
 `2e38dcc2761a3298e75cf4fd63be78e5875892933ac3afa6a023fc190587b532`
 for transforms and `5c46448914ba4608e10024d276d951a3e4badad2bea36bc9840835c7eed8827a`
 for RMS. Proofs pending.
+
+## Combined Q15 firmware (proved)
+
+Build with `build.sh CMSIS_DSP_DIR CMSIS_CORE_INCLUDE OUT filters-power`.
+
+```sh
+dot=arm_dot_prod_q15
+power=arm_power_q15
+python3 ../cmsis-nn/cortex-m/scripts/patch_inplace.py OUT/filters-power.elf OUT/filters-power-candidate.elf \
+  "$dot=candidates/dot_prod_q15.s" "$power+0x10:26=candidates/power_q15_schedule.s"
+nocompiler equiv prove OUT/filters-power.elf OUT/filters-power-candidate.elf --function "$dot,$power" \
+  --in-place --cert "$dot=certs/dot_prod_q15.rel,$power=certs/power_q15_filters_power.rel"
+```
+
+The combined final L2 result was `proved`, exit 0, in 120.24 seconds.
+`RelCheck.deployed_equiv` binds both function proofs to the image.
+`RelCheck.in_place` certifies unchanged bytes and permissions outside
+`[0x8000878, 0x80008e4)` and `[0x80008e8, 0x8000950)`, with the same
+entry and program headers. The dot product requires a private 16-byte
+frame. The power result occupies eight non-wrapping bytes disjoint from
+its private eight-byte frame. Both certificates use zero hand-written Lean.
+The patched SHA-256 is
+`d28a2e4e1bd891c346f05ecf93208c2d45f0ca568e9fbdfbef2f9e6388e23d6a`.

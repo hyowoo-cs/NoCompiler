@@ -345,3 +345,13 @@ matched this exact image. The patched SHA-256 is
 ./build_proved.sh TFLM_DIR KISS_FFT_DIR OUT --sqrt --filterbank-sqrt
 ./prove_all.sh OUT --radix2 --spectrum --sqrt --filterbank-sqrt
 ```
+
+The eight-region build adds the `FftAutoScale` load schedule at
+`[0x800186c, 0x800187c)`. L2 reported `proved`, exit 0, in 119.81
+seconds. The five QEMU harnesses matched this exact image. The patched
+SHA-256 is `ac36b979cad329cfecb222f3b176c9a5276c20a764949fe148df09e66065b961`.
+
+```sh
+./build_proved.sh TFLM_DIR KISS_FFT_DIR OUT --sqrt --filterbank-sqrt --scale
+./prove_all.sh OUT --radix2 --spectrum --sqrt --filterbank-sqrt --scale
+```

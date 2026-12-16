@@ -99,6 +99,18 @@ The eleven-region L2 result was `proved`, exit 0, in 369.33 seconds.
 The integrated QEMU comparisons matched. The patched SHA-256 is
 `9b72d4d08cd104895fdafe36c9dae30ce210f3a65db399d3c897d51ce5a558fc`.
 
+The twelve-region image adds the S8 elementwise add using the same
+freestanding baseline. Its L2 result was `proved`, exit 0, in 545.16 seconds,
+and all nine affected kernel comparisons matched in QEMU.
+
+```sh
+REL_STAGE1_NOCHECK=1 ./scripts/prove_combined.sh OUT_RT/cmsis-nn-m7.elf \
+  OUT_RT/cmsis-nn-lanes.elf --row-offset --pool-depthwise --elementwise-mul --elementwise-add
+```
+
+The patched SHA-256 is
+`f0b74988f54b7c920f0825594799cf8dedbb256928462db925f55d4aecdaaebd`.
+
 ## arm_q7_to_q15_with_offset (proved)
 
 `candidates/q7_to_q15.s`: clang's software-pipelined loop with the byte rotation folded into

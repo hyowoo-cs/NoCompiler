@@ -385,6 +385,8 @@ pub fn verify(
             "theorem": "RelCheck.deployed_equiv",
             "module": fr.get("module").cloned().unwrap_or(Value::Null),
             "certificate": it.cert,
+            "requested_outputs": it.outs,
+            "entry_and_live_out_verified": false,
             "precondition": it.cert.as_deref().map(precondition).unwrap_or_default(),
             "lemmas": it.lemmas,
             "axioms": fr.get("axioms").cloned().unwrap_or(Value::Null),
@@ -421,6 +423,7 @@ pub fn verify(
     }
     let kind = |i: &image::Image| if i.exec { "ET_EXEC" } else { "ET_DYN" };
     res.insert("status".into(), json!("verified-l2"));
+    res.insert("redistribution_verified".into(), json!(false));
     res.insert("theorem".into(), json!("RelCheck.deployed_equiv"));
     res.insert(
         "target".into(),

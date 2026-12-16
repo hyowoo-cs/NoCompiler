@@ -1,5 +1,10 @@
-//! Bind proved Thumb firmware ranges to relocation-free ranges of archive members.
-use std::{fs, ops::Range, path::PathBuf, process::ExitCode};
+//! Bind Thumb firmware ranges to relocation-free archive ranges, optionally replaying L2 proofs.
+use std::{
+    fs,
+    ops::Range,
+    path::PathBuf,
+    process::{Command, ExitCode},
+};
 
 use clap::Args;
 use nocompiler_format::archive;
@@ -19,6 +24,18 @@ pub struct ArchiveCheck {
     /// Omit an explicitly selected region when its bytes cannot be carried into an object.
     #[arg(long, value_parser = region_address)]
     exclude_start: Vec<u32>,
+    /// Re-run the L2 Lean proofs for the receipt's regions before binding the archive.
+    #[arg(long)]
+    replay_proof: bool,
+    /// Certificate mapping for the replay, in equiv prove's RANGE=FILE syntax.
+    #[arg(long, requires = "replay_proof")]
+    cert: Option<String>,
+    /// Proved goals for the replay, in equiv prove's RANGE=FILE syntax.
+    #[arg(long, requires = "replay_proof")]
+    lemmas: Option<String>,
+    /// Explicit Thumb observations for the replay, in equiv prove's RANGE=REGS syntax.
+    #[arg(long, requires = "replay_proof")]
+    outs: Option<String>,
     /// Emit Lean statements binding the object bytes at arbitrary placements.
     #[arg(long)]
     emit_binding: Option<PathBuf>,
@@ -56,11 +73,17 @@ struct Run {
     exit_code: u8,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, PartialEq, Eq)]
 struct ProvedRegion {
     status: String,
     theorem: String,
     region: [String; 2],
+    #[serde(default)]
+    function: Option<String>,
+    #[serde(default)]
+    precondition: Vec<String>,
+    #[serde(default)]
+    requested_outputs: Option<String>,
 }
 
 #[derive(Clone)]
@@ -389,6 +412,86 @@ fn emit_binding(
 }
 
 impl ArchiveCheck {
+    fn replay(&self, verdict: &Verdict) -> Result<serde_json::Value, String> {
+        let mut ranges = Vec::new();
+        for item in &verdict.functions {
+            let [start, end] = [
+                region_address(&item.region[0])?,
+                region_address(&item.region[1])?,
+            ];
+            if start >= end {
+                return Err("empty or inverted replay region".into());
+            }
+            ranges.push(
+                item.function
+                    .clone()
+                    .unwrap_or_else(|| format!("{start:#x}:{end:#x}")),
+            );
+        }
+        let mut command = Command::new(std::env::current_exe().map_err(|e| e.to_string())?);
+        command
+            .args(["equiv", "prove"])
+            .arg(&self.firmware)
+            .arg(&self.patched_firmware)
+            .args([
+                "--in-place",
+                "--scope",
+                "region",
+                "--function",
+                &ranges.join(","),
+            ]);
+        for (flag, value) in [
+            ("--cert", &self.cert),
+            ("--lemmas", &self.lemmas),
+            ("--outs", &self.outs),
+        ] {
+            if let Some(value) = value {
+                command.args([flag, value]);
+            }
+        }
+        let output = command
+            .output()
+            .map_err(|e| format!("Lean proof replay: {e}"))?;
+        if !output.status.success() {
+            return Err(format!(
+                "Lean proof replay failed: {}{}",
+                String::from_utf8_lossy(&output.stderr),
+                String::from_utf8_lossy(&output.stdout)
+            ));
+        }
+        let report: serde_json::Value = serde_json::from_slice(&output.stdout)
+            .map_err(|e| format!("Lean proof replay report: {e}"))?;
+        let fresh: Verdict = serde_json::from_value(report.clone())
+            .map_err(|e| format!("Lean proof replay report: {e}"))?;
+        if fresh.status != verdict.status
+            || fresh.level != verdict.level
+            || fresh.run.exit_code != 0
+            || fresh.in_place.theorem != verdict.in_place.theorem
+            || fresh.images.left.sha256 != verdict.images.left.sha256
+            || fresh.images.right.sha256 != verdict.images.right.sha256
+            || fresh.functions.len() != verdict.functions.len()
+            || fresh
+                .functions
+                .iter()
+                .zip(&verdict.functions)
+                .any(|(a, b)| {
+                    a.status != b.status
+                        || a.theorem != b.theorem
+                        || a.region != b.region
+                        || a.precondition != b.precondition
+                        || b.requested_outputs
+                            .as_ref()
+                            .is_some_and(|outs| Some(outs) != a.requested_outputs.as_ref())
+                })
+            || fresh.in_place.zone != verdict.in_place.zone
+        {
+            return Err(
+                "Lean proof replay does not match the receipt's images, theorems and ranges".into(),
+            );
+        }
+        Ok(report)
+    }
+
     fn check(self) -> Result<(), String> {
         let baseline = read(&self.baseline)?;
         let firmware = read(&self.firmware)?;
@@ -514,6 +617,10 @@ impl ArchiveCheck {
         {
             return Err("no bound regions or an unknown excluded address".into());
         }
+        let replay = self
+            .replay_proof
+            .then(|| self.replay(&verdict))
+            .transpose()?;
         if self.write {
             let mut output = fs::OpenOptions::new()
                 .write(true)
@@ -533,11 +640,14 @@ impl ArchiveCheck {
             "{}",
             serde_json::json!({
                 "status": "tool-checked",
+                "firmware_proof_replayed": replay.is_some(),
+                "firmware_proof": replay,
+                "redistribution_verified": false,
                 "baseline_sha256": sha(&baseline),
                 "candidate_sha256": sha(&candidate),
                 "firmware_sha256": verdict.images.right.sha256,
                 "regions": bindings,
-            "excluded_starts": excluded,
+                "excluded_starts": excluded,
             })
         );
         Ok(())

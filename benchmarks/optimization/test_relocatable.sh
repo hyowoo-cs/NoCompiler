@@ -618,3 +618,10 @@ printf '%s\n' $'cmp r0, r1\nit ge\nmovge r0, r1\nmov r3, r4' > "$out/thumb-it-sl
 assemble thumbv7em-none-eabi "$out/thumb-it-slice" -mcpu=cortex-m7
 "$tool" equiv prove "$out/thumb-it-slice.o:sample" "$out/thumb-it-slice-right.s" \
     --in-place --patched "$out/thumb-it-slice-patched.o"
+
+# The packed halfword sum uses the ordinary placement witness.
+asm_source thumbv7em-none-eabi $'sadd16 r0, r1, r2\nmov r3, r4' > "$out/thumb-lanes.s"
+printf '%s\n' $'mov r3, r4\nsadd16 r0, r1, r2' > "$out/thumb-lanes-right.s"
+assemble thumbv7em-none-eabi "$out/thumb-lanes" -mcpu=cortex-m7
+"$tool" equiv prove "$out/thumb-lanes.o:sample" "$out/thumb-lanes-right.s" \
+    --in-place --patched "$out/thumb-lanes-patched.o"

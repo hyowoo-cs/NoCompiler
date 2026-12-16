@@ -32,7 +32,7 @@ that region. Each direct proof corresponds to a single in-place archive update.
 | Function | Member | Object file offset | Bytes | Scope |
 | --- | --- | ---: | ---: | --- |
 | `arm_elementwise_add_s8` | `arm_elementwise_add_s8.o` | `0xf2` | 70 | packed add lanes |
-| `arm_elementwise_mul_s8` | `arm_elementwise_mul_s8.o` | `0xaa` | 44 | packed multiply lanes |
+| `arm_elementwise_mul_s8` | `arm_elementwise_mul_s8.o` | `0xaa` | 44 | packed multiply lanes, direct ET_REL proof |
 | `arm_s8_to_s16_unordered_with_offset` | `arm_s8_to_s16_unordered_with_offset.o` | `0x38` | 120 | whole function |
 | `arm_nn_mat_mult_kernel_s8_s16` | `arm_nn_mat_mult_kernel_s8_s16.o` | `0x270` | 94 | 2×2 accumulation loop, direct ET_REL proof |
 | `arm_nn_vec_mat_mult_t_s8` | `arm_nn_vec_mat_mult_t_s8.o` | `0x1c0` | 56 | first paired accumulation loop, direct ET_REL proof |
@@ -54,6 +54,14 @@ the slice exits. The [depthwise certificate](cmsis-nn/cortex-m/certs/depthwise_o
 relates intermediate register states at the corresponding instruction offsets
 in the two schedules.
 
+The row maximum scan uses the [softmax slice certificate](cmsis-nn/cortex-m/certs/softmax_s8_scalar_etrel.rel).
+The [max-pool certificate](cmsis-nn/cortex-m/certs/max_pool_s8_etrel.rel) keeps all paths
+whose conditions remain unresolved without arithmetic search.
+
+The packed multiply slice uses the [object-region certificate](cmsis-nn/cortex-m/certs/elementwise_mul_s8_etrel.rel)
+and the [existing lane arithmetic lemmas](cmsis-nn/cortex-m/certs/elementwise_mul_s8_lanes.lem).
+It uses the Thumb model's packed arithmetic semantics, which omit APSR.GE updates.
+
 ### cmsis-dsp
 
 | Function | Member | Object file offset | Bytes | Scope |
@@ -65,7 +73,7 @@ in the two schedules.
 | `arm_biquad_cascade_df1_q15` | `arm_biquad_cascade_df1_q15.o` | `0xa0` | 94 | DF1 accumulation loop, direct ET_REL proof |
 | `arm_mat_mult_q15` | `arm_mat_mult_q15.o` | `0xd0` | 34 | matrix inner loop, direct ET_REL proof |
 | `arm_conv_q15` | `arm_conv_q15.o` | `0x1b8` | 34 | convolution inner loop, direct ET_REL proof |
-| `arm_correlate_q15` | `arm_correlate_q15.o` | `0x248` | 104 | correlation accumulation loop |
+| `arm_correlate_q15` | `arm_correlate_q15.o` | `0x248` | 104 | correlation accumulation loop, direct ET_REL proof |
 | `arm_fir_decimate_q15` | `arm_fir_decimate_q15.o` | `0x180` | 58 | decimation accumulation loop, direct ET_REL proof |
 | `arm_biquad_cascade_df1_q31` | `arm_biquad_cascade_df1_q31.o` | `0xd0` | 196 | Q31 DF1 accumulation loop |
 | `arm_rms_q15` | `arm_rms_q15.o` | `0x50` | 24 | sum-of-squares loop, direct ET_REL proof |
@@ -124,6 +132,10 @@ The second radix-4 fragment and the spectral subtraction, channel
 accumulation, and log interpolation schedules use the
 [shared object certificate](tflm/cortex-m/certs/schedule_etrel.rel).
 
+The [square-root certificate](tflm/cortex-m/certs/sqrt32_loop_it_etrel.rel) pairs
+the loop and conditional-update states. The [last-sample certificate](tflm/cortex-m/certs/max_abs16_last_sample_etrel.rel)
+checks the result of the conditional absolute-value update.
+
 The [last-bin certificate](tflm/cortex-m/certs/spectrum_to_energy_last_pair_etrel.rel)
 bounds the input and output addresses and requires the packed input word to be
 disjoint from the preceding output stores. The [hand-proved goal](tflm/cortex-m/certs/spectrum_to_energy_last_pair.lem)
@@ -158,7 +170,8 @@ branches, AArch64 immediate arithmetic, logical-register and move-wide operation
 and local branches, and Thumb-2 immediate moves, adds and shifts,
 immediate-offset loads and stores, register moves and sign or zero extension,
 dual long accumulation, NOPs and local
-branches. Thumb-2 regions can use a verified set of instruction starts when the
+branches. The every-offset Thumb-2 placement check also supports IT blocks.
+Thumb-2 regions can use a verified set of instruction starts when the
 code contains wide instructions. Every in-region branch and fallthrough must
 land at a checked start.
 Supported leaf functions can end with the standard `ret` on ordinary RV64 and

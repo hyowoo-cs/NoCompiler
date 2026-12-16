@@ -15,6 +15,9 @@ inductive Safe : Instr → Type
   | cond : Safe (.bCond cc off width)
   | immediate : Safe (.movImm rd imm flags it carry width)
   | addConst : rd ≠ Reg4.pc → rd ≠ Reg4.sp → rn ≠ Reg4.pc → Safe (.addImm rd rn imm flags it width)
+  | subConst : rd ≠ Reg4.pc → rd ≠ Reg4.sp → rn ≠ Reg4.pc → Safe (.subImm rd rn imm flags it width)
+  | dualAccumulate : rdLo ≠ Reg4.pc → rdHi ≠ Reg4.pc → rn ≠ Reg4.pc → rm ≠ Reg4.pc →
+      Safe (.smlald rdLo rdHi rn rm swap)
   | addShifted : rd ≠ Reg4.pc → rd ≠ Reg4.sp → rn ≠ Reg4.pc → rm ≠ Reg4.pc →
       Safe (.addReg rd rn rm shift amt flags it width)
   | shiftByReg : rd ≠ Reg4.pc → rd ≠ Reg4.sp → rn ≠ Reg4.pc → rm ≠ Reg4.pc →
@@ -32,6 +35,10 @@ def safe : (i : Instr) → Option (Safe i)
   | .movImm .. => some .immediate
   | .addImm rd rn .. => if h : rd ≠ Reg4.pc ∧ rd ≠ Reg4.sp ∧ rn ≠ Reg4.pc then
       some (.addConst h.1 h.2.1 h.2.2) else none
+  | .subImm rd rn .. => if h : rd ≠ Reg4.pc ∧ rd ≠ Reg4.sp ∧ rn ≠ Reg4.pc then
+      some (.subConst h.1 h.2.1 h.2.2) else none
+  | .smlald rdLo rdHi rn rm _ => if h : rdLo ≠ Reg4.pc ∧ rdHi ≠ Reg4.pc ∧ rn ≠ Reg4.pc ∧ rm ≠ Reg4.pc then
+      some (.dualAccumulate h.1 h.2.1 h.2.2.1 h.2.2.2) else none
   | .addReg rd rn rm .. => if h : rd ≠ Reg4.pc ∧ rd ≠ Reg4.sp ∧ rn ≠ Reg4.pc ∧ rm ≠ Reg4.pc then
       some (.addShifted h.1 h.2.1 h.2.2.1 h.2.2.2) else none
   | .shiftReg _ rd rn rm .. => if h : rd ≠ Reg4.pc ∧ rd ≠ Reg4.sp ∧ rn ≠ Reg4.pc ∧ rm ≠ Reg4.pc then
@@ -72,7 +79,7 @@ open NoCompiler.ISA.Armv7EM.Rel
 
 def dom (base : Addr32) (hs : Array Halfword) : Dom32 := [(base, hs.size * 2)]
 
-def checkedWords (hs : Array Halfword) : Bool :=
+private def checkedEveryOffset (hs : Array Halfword) : Bool :=
   (List.range (hs.size * 2)).all fun off =>
     ((⟨0, hs⟩ : Code).instr (BitVec.ofNat 32 off)).all fun i => (safe i).isSome
 
@@ -99,8 +106,8 @@ private theorem domShift (base d : Addr32) (hs : Array Halfword) (s : State) :
   have diff : s.pc+d-(base+d) = s.pc-base := by bv_omega
   simp [InD, dom, NoCompiler.Machine.Dom.mem, shiftPc, State.setPc, diff, -BitVec.toNat_sub]
 
-private theorem runCanonical {base : Addr32} {hs : Array Halfword} {s t : State}
-    (prof : Profile) (even : (-base).getLsbD 0 = false) (ok : checkedWords hs = true)
+private theorem runEveryOffset {base : Addr32} {hs : Array Halfword} {s t : State}
+    (prof : Profile) (even : (-base).getLsbD 0 = false) (ok : checkedEveryOffset hs = true)
     (run : Run prof ⟨base, hs⟩ (dom base hs) s t) :
     Run prof ⟨0, hs⟩ (dom 0 hs) (shiftPc (-base) s) (shiftPc (-base) t) := by
   have zero : base + -base = 0 := by bv_omega
@@ -132,34 +139,6 @@ private theorem runCanonical {base : Addr32} {hs : Array Halfword} {s t : State}
         rw [execShift prof _ s even witness, acted]
         rfl
 
-/-- Transport the existing Thumb-2 relational checker result to an even placement. -/
-theorem placed {wl wr : Array Halfword} {pre : State → Prop} {obs : Obs}
-    (prof : Profile) (base : Addr32) (even : (-base).getLsbD 0 = false)
-    (okL : checkedWords wl = true) (okR : checkedWords wr = true)
-    (canonical : PartialEquiv prof ⟨0, wl⟩ (dom 0 wl) 0 ⟨0, wr⟩ (dom 0 wr) 0 pre obs)
-    (s l r : State) (entry : s.pc = base)
-    (relEntry : RelEntry (dom 0 wl) (dom 0 wr) obs.zone (shiftPc (-base) s))
-    (hp : pre (shiftPc (-base) s))
-    (left : Run prof ⟨base, wl⟩ (dom base wl) s l)
-    (right : Run prof ⟨base, wr⟩ (dom base wr) s r) :
-    obs.Eq s l r := by
-  have zero : base + -base = 0 := by bv_omega
-  have pc0 : (shiftPc (-base) s).pc = 0 := by simp [shiftPc, State.setPc, entry, zero]
-  have rightEntry : (shiftPc (-base) s).setPc 0 = shiftPc (-base) s := by
-    simp [shiftPc, State.setPc, entry, zero]
-  have l0 := runCanonical prof even okL left
-  have r0 := runCanonical prof even okR right
-  obtain ⟨pc, live, itL, itR, regs, mem⟩ :=
-    canonical _ _ _ ⟨pc0, relEntry, hp⟩ l0 (rightEntry.symm ▸ r0)
-  have samePc : l.pc = r.pc := by
-    change l.pc + -base = r.pc + -base at pc
-    bv_omega
-  refine ⟨samePc, live, itL, itR, ?_, mem⟩
-  intro reg included
-  by_cases isPc : reg = Reg4.pc
-  · simp [State.reg, isPc, samePc]
-  · simpa [State.reg, shiftPc, State.setPc, isPc] using regs reg included
-
 def returnInstr : Instr := .bx Reg4.lr
 
 private def returnWitness : (i : Instr) → Option (PLift (i = returnInstr))
@@ -167,7 +146,8 @@ private def returnWitness : (i : Instr) → Option (PLift (i = returnInstr))
   | _ => none
 
 private def keepsLink : Instr → Bool
-  | .movImm rd .. | .addImm rd .. | .addReg rd .. | .shiftReg _ rd .. | .shiftImm _ rd .. | .ldr _ _ rd .. => decide (rd ≠ Reg4.lr)
+  | .smlald rdLo rdHi .. => decide (rdLo ≠ Reg4.lr ∧ rdHi ≠ Reg4.lr)
+  | .movImm rd .. | .addImm rd .. | .subImm rd .. | .addReg rd .. | .shiftReg _ rd .. | .shiftImm _ rd .. | .ldr _ _ rd .. => decide (rd ≠ Reg4.lr)
   | _ => true
 
 private def stays (length : Nat) (offset : Addr32) (i : Instr) : Bool :=
@@ -257,9 +237,130 @@ private theorem execLocalFacts {prof : Profile} {s t : State} {i : Instr}
         State.reg, State.setMem, State.setNZC, State.setNZCV, State.advanceIT, State.inITBlock, Ne.symm])
     all_goals
       first | subst t; simp [Ne.symm noLink]
+            | subst t; simp [Ne.symm noLink.1, Ne.symm noLink.2]
             | obtain ⟨_, eq⟩ := acted; subst t; simp [Ne.symm noLink]
             | obtain ⟨_, eq⟩ := acted; subst t; simp
+    all_goals simp [Ne.symm noLink.1, Ne.symm noLink.2]
   · simp [exec, enabled] at acted
+
+/-- Candidate starts obtained by walking decoded instruction widths. The check
+    below independently verifies closure at every in-region branch destination. -/
+private def instructionStarts (hs : Array Halfword) : List Addr32 :=
+  ((List.range hs.size).foldl (fun (offset, starts) _ =>
+    if offset.toNat < hs.size * 2 then
+      match (⟨0, hs⟩ : Code).instr offset with
+      | some i => (offset + BitVec.ofNat 32 i.width, offset :: starts)
+      | none => (offset, starts)
+    else (offset, starts)) (0, [])).2
+
+private def nextTargets (offset : Addr32) (i : Instr) : List Addr32 :=
+  match i with
+  | .b off _ => [offset + 4#32 + BitVec.ofInt 32 off]
+  | .bCond _ off width =>
+    [offset + 4#32 + BitVec.ofInt 32 off, offset + BitVec.ofNat 32 width]
+  | _ => [offset + BitVec.ofNat 32 i.width]
+
+private theorem nextPc_mem {i : Instr} (valid : Safe i) (s : State) (base : Addr32) :
+    nextPc i s - base ∈ nextTargets (s.pc - base) i := by
+  have next (x : Addr32) : s.pc + x - base = s.pc - base + x := by bv_omega
+  have far (x : Addr32) : s.pc + 4#32 + x - base = s.pc - base + 4#32 + x := by bv_omega
+  cases valid with
+  | cond =>
+    simp only [nextPc, nextTargets]
+    split <;> simp [next, far, Instr.width]
+  | branch => simp [nextPc, nextTargets, far]
+  | nop | immediate | addConst | subConst | dualAccumulate | addShifted | shiftByReg |
+    shiftByImm | loadOffset | storeOffset => simp [nextPc, nextTargets, next]
+
+private def checkedStarts (hs : Array Halfword) : Bool :=
+  let starts := instructionStarts hs
+  decide (0 ∈ starts) && starts.all fun offset =>
+    match (⟨0, hs⟩ : Code).instr offset with
+    | none => false
+    | some i => (safe i).isSome && keepsLink i &&
+      (nextTargets offset i).all fun to => decide (to ∈ starts ∨ ¬ (dom 0 hs).mem to)
+
+/-- Check all halfword offsets, or check instruction starts and prove that
+    execution from entry reaches only checked starts while inside the region. -/
+def checkedWords (hs : Array Halfword) : Bool := checkedEveryOffset hs || checkedStarts hs
+
+private theorem runFromStarts {prof : Profile} {base : Addr32} {hs : Array Halfword} {s t : State}
+    (even : (-base).getLsbD 0 = false) (checked : checkedStarts hs = true)
+    (start : s.pc - base ∈ instructionStarts hs) (it : s.itState = 0)
+    (run : Run prof ⟨base, hs⟩ (dom base hs) s t) :
+    Run prof ⟨0, hs⟩ (dom 0 hs) (shiftPc (-base) s) (shiftPc (-base) t) := by
+  have zero : base + -base = 0 := by bv_omega
+  induction run with
+  | done done =>
+    exact .done fun inside => done ((domShift base (-base) hs _).mp (zero.symm ▸ inside))
+  | @step s u t inside one rest tail =>
+    have active : InD (dom 0 hs) (shiftPc (-base) s) :=
+      zero ▸ (domShift base (-base) hs _).mpr inside
+    cases one with
+    | @exec i live di permitted acted =>
+      have normalized := instrShift base (-base) hs s.pc even
+      rw [zero, di] at normalized
+      have toOffset : s.pc + -base = s.pc - base := by bv_omega
+      have verdict := List.all_eq_true.mp (Bool.and_eq_true_iff.mp checked).2 _ start
+      rw [← toOffset, normalized] at verdict
+      obtain ⟨good, noLink⟩ := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp verdict).1
+      obtain ⟨valid, _⟩ := Option.isSome_iff_exists.mp good
+      have stepZero : Step prof ⟨0, hs⟩ .top (shiftPc (-base) s) (shiftPc (-base) u) := by
+        refine .exec live normalized (allowed prof (-base) s valid permitted) ?_
+        rw [execShift prof _ s even valid, acted]
+        rfl
+      have facts := execLocalFacts valid noLink it acted
+      have edge : u.pc - base ∈ nextTargets (s.pc - base) i := facts.1 ▸ nextPc_mem valid s base
+      rw [← toOffset] at edge
+      have dest := decide_eq_true_eq.mp (List.all_eq_true.mp (Bool.and_eq_true_iff.mp verdict).2 _ edge)
+      refine .step active stepZero ?_
+      rcases dest with member | outside
+      · exact tail member facts.2.2.1
+      · have noActive : ¬ InD (dom 0 hs) (shiftPc (-base) u) := by
+          intro h
+          apply outside
+          simpa only [shiftPc, State.setPc, BitVec.sub_eq_add_neg] using h.1
+        cases rest with
+        | done => exact .done noActive
+        | step insideU => exact (noActive (zero ▸ (domShift base (-base) hs _).mpr insideU)).elim
+
+private theorem runCanonical {prof : Profile} {base : Addr32} {hs : Array Halfword} {s t : State}
+    (even : (-base).getLsbD 0 = false) (checked : checkedWords hs = true)
+    (entry : s.pc = base) (it : s.itState = 0)
+    (run : Run prof ⟨base, hs⟩ (dom base hs) s t) :
+    Run prof ⟨0, hs⟩ (dom 0 hs) (shiftPc (-base) s) (shiftPc (-base) t) := by
+  rcases Bool.or_eq_true_iff.mp checked with every | starts
+  · exact runEveryOffset prof even every run
+  · have start := decide_eq_true_eq.mp (Bool.and_eq_true_iff.mp starts).1
+    exact runFromStarts even starts (by simpa [entry] using start) it run
+
+/-- Transport the existing Thumb-2 relational checker result to an even placement. -/
+theorem placed {wl wr : Array Halfword} {pre : State → Prop} {obs : Obs}
+    (prof : Profile) (base : Addr32) (even : (-base).getLsbD 0 = false)
+    (okL : checkedWords wl = true) (okR : checkedWords wr = true)
+    (canonical : PartialEquiv prof ⟨0, wl⟩ (dom 0 wl) 0 ⟨0, wr⟩ (dom 0 wr) 0 pre obs)
+    (s l r : State) (entry : s.pc = base)
+    (relEntry : RelEntry (dom 0 wl) (dom 0 wr) obs.zone (shiftPc (-base) s))
+    (hp : pre (shiftPc (-base) s))
+    (left : Run prof ⟨base, wl⟩ (dom base wl) s l)
+    (right : Run prof ⟨base, wr⟩ (dom base wr) s r) :
+    obs.Eq s l r := by
+  have zero : base + -base = 0 := by bv_omega
+  have pc0 : (shiftPc (-base) s).pc = 0 := by simp [shiftPc, State.setPc, entry, zero]
+  have rightEntry : (shiftPc (-base) s).setPc 0 = shiftPc (-base) s := by
+    simp [shiftPc, State.setPc, entry, zero]
+  have l0 := runCanonical even okL entry relEntry.itClear left
+  have r0 := runCanonical even okR entry relEntry.itClear right
+  obtain ⟨pc, live, itL, itR, regs, mem⟩ :=
+    canonical _ _ _ ⟨pc0, relEntry, hp⟩ l0 (rightEntry.symm ▸ r0)
+  have samePc : l.pc = r.pc := by
+    change l.pc + -base = r.pc + -base at pc
+    bv_omega
+  refine ⟨samePc, live, itL, itR, ?_, mem⟩
+  intro reg included
+  by_cases isPc : reg = Reg4.pc
+  · simp [State.reg, isPc, samePc]
+  · simpa [State.reg, shiftPc, State.setPc, isPc] using regs reg included
 
 private theorem execLocalInside {prof : Profile} {base : Addr32} {hs : Array Halfword}
     {s t : State} {i : Instr} (valid : Safe i) (noLink : keepsLink i = true) (it : s.itState = 0)
@@ -279,7 +380,7 @@ private theorem execLocalInside {prof : Profile} {base : Addr32} {hs : Array Hal
       · simpa [nextPc, h, next, -BitVec.toNat_sub] using localEdge.2
     | branch =>
       simpa [stays, nextPc, far, -BitVec.toNat_sub] using localEdge
-    | nop | immediate | addConst | addShifted | shiftByReg | shiftByImm | loadOffset | storeOffset =>
+    | nop | immediate | addConst | subConst | dualAccumulate | addShifted | shiftByReg | shiftByImm | loadOffset | storeOffset =>
       simpa [stays, nextPc, next, -BitVec.toNat_sub] using localEdge
   refine ⟨?_, link, clean, live⟩
   simpa only [dom, NoCompiler.Machine.Dom.mem, List.any_cons, List.any_nil,

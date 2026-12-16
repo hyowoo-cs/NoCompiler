@@ -53,8 +53,8 @@ that region. Each direct proof corresponds to a single in-place archive update.
 | --- | --- | ---: | ---: | --- |
 | `arm_dot_prod_q15` | `arm_dot_prod_q15.o` | `0x38` | whole function |
 | `arm_power_q15` | `arm_power_q15.o` | `0x38` | whole function |
-| `arm_fir_q15` | `arm_fir_q15.o` | `0x2e0` | first FIR accumulation loop |
-| `arm_fir_q15` | `arm_fir_q15.o` | `0x400` | second FIR accumulation loop |
+| `arm_fir_q15` | `arm_fir_q15.o` | `0x2e0` | first FIR accumulation loop, direct ET_REL proof |
+| `arm_fir_q15` | `arm_fir_q15.o` | `0x400` | second FIR accumulation loop, direct ET_REL proof |
 | `arm_biquad_cascade_df1_q15` | `arm_biquad_cascade_df1_q15.o` | `0xa0` | DF1 accumulation loop |
 | `arm_mat_mult_q15` | `arm_mat_mult_q15.o` | `0xd0` | matrix inner loop |
 | `arm_conv_q15` | `arm_conv_q15.o` | `0x1b8` | convolution inner loop |
@@ -112,7 +112,10 @@ ISA checker’s regular exit and memory observations.
 The canonical route covers RV64 integer arithmetic, loads, stores and local
 branches, AArch64 immediate arithmetic, logical-register and move-wide operations
 and local branches, and Thumb-2 immediate moves, adds and shifts,
-immediate-offset loads and stores, NOPs and local branches.
+immediate-offset loads and stores, dual long accumulation, NOPs and local
+branches. Thumb-2 regions can use a verified set of instruction starts when the
+code contains wide instructions. Every in-region branch and fallthrough must
+land at a checked start.
 Supported leaf functions can end with the standard `ret` on ordinary RV64 and
 AArch64 or `bx lr` on Thumb-2. The checker requires direct edges to stay within
 the function, verifies that the body preserves the link register, and assumes the

@@ -370,3 +370,20 @@ printf '%s\n' $'add.w r7, r10, r9, lsl #1\nlsls r7, r1\nldrh r2, [r6, #2]' \
 assemble thumbv7em-none-eabi "$out/thumb-shift-schedule" -mcpu=cortex-m7
 "$tool" equiv prove "$out/thumb-shift-schedule.o:sample" "$out/thumb-shift-schedule-right.s" \
     --in-place --patched "$out/thumb-shift-schedule-patched.o"
+
+# The second halfword (0xa008) of this LDR would decode as ADR if entered directly.
+asm_source thumbv7em-none-eabi $'ldr.w r10, [r6, #8]\nadds r5, #4' > "$out/thumb-boundaries.s"
+printf '%s\n' $'adds r5, #4\nldr.w r10, [r6, #8]' > "$out/thumb-boundaries-right.s"
+assemble thumbv7em-none-eabi "$out/thumb-boundaries" -mcpu=cortex-m7
+"$tool" equiv prove "$out/thumb-boundaries.o:sample" "$out/thumb-boundaries-right.s" \
+    --in-place --patched "$out/thumb-boundaries-patched.o"
+
+# A branch to the same halfword makes its ADR a reachable instruction.
+asm_source thumbv7em-none-eabi $'movs r1, #1\nmovs r2, #2\n.hword 0xe000\nldr.w r10, [r6, #8]' \
+    > "$out/thumb-interior-target.s"
+printf '%s\n' $'movs r2, #2\nmovs r1, #1\n.hword 0xe000\nldr.w r10, [r6, #8]' \
+    > "$out/thumb-interior-target-right.s"
+assemble thumbv7em-none-eabi "$out/thumb-interior-target" -mcpu=cortex-m7
+reject 'native_decide' "$tool" equiv prove "$out/thumb-interior-target.o:sample" \
+    "$out/thumb-interior-target-right.s" --in-place --patched "$out/thumb-interior-target-patched.o"
+test ! -e "$out/thumb-interior-target-patched.o"

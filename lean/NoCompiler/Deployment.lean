@@ -78,6 +78,7 @@ import NoCompiler.Deployment.Link.RV64Object
 import NoCompiler.Deployment.Link.Region
 import NoCompiler.Deployment.Link.RegionSlice
 import NoCompiler.Deployment.Link.Relocatable
+import NoCompiler.Deployment.Link.AArch64Call
 import NoCompiler.Deployment.Link.Slice
 import NoCompiler.Deployment.Linux
 import NoCompiler.Deployment.Linux.AArch64.Basic

@@ -265,3 +265,38 @@ SHA-256 of patched `liblayers.so` is
 `8fd7529c52eee1df94b23f46f4e2c4c1296aac006468962d8665facb934b4748`.
 SHA-256 of patched `libvoxel_grid.so` is
 `f554847baa6768b44afee6abfb5f3dcf6d087bf62f2ad0b498d53e5a78bafbbc`.
+
+## Costmap downsampling and inflation
+
+The arm64 SMAC planner package is
+`ros-jazzy-nav2-smac-planner_1.3.14-1noble.20261109.082743_arm64.deb`
+(SHA-256 `a69d3afcc7d6b8d182f95f6a0d548cabd5dc66f8cb5fdecdfb23a65c90aaf8b6`).
+In `libnav2_smac_planner.so`, `setCostOfCell` calls `getCost` through the PLT.
+It updates an eight-bit min/max accumulator at `0xb3edc:0xb3ee8` and
+`0xb3f40:0xb3f4c`. The candidate masks the returned cost before the
+comparison, off the accumulator data dependency. The isolated Cortex-A78
+estimate remains 4.00 cycles per reduction. Both regions returned `proved`,
+exit 0, with `x20 ≤ 255`. QEMU matched all 131,072 min/max comparisons.
+
+`InflationLayer::updateCosts` also masks a selected cost before a byte store.
+Removing that redundant mask cuts the estimated correction trace from 3.00
+to 2.00 Cortex-A78 cycles. The region `0xe05a8:0xe05b8` returned `proved`,
+exit 0 in the combined `liblayers.so` with the 2D Bresenham regions. The test
+compared 65,280 known-cell inflation stores and the surrounding buffers.
+The unknown-cell branches enter at the original store address.
+
+```sh
+python3 ../gstreamer/scripts/patch.py libnav2_smac_planner.so smac.patched.so \
+  0xb3edc 12 candidates/downsample_max_early_uxtb.s 0xb3f40 12 candidates/downsample_min_early_uxtb.s
+nocompiler equiv prove libnav2_smac_planner.so smac.patched.so --in-place --strategy path --infer rust \
+  --function 0xb3edc:0xb3ee8,0xb3f40:0xb3f4c \
+  --cert 0xb3edc:0xb3ee8=certs/downsample_max_early_uxtb.rel,0xb3f40:0xb3f4c=certs/downsample_min_early_uxtb.rel
+sh harness/run_downsample_diff.sh libnav2_smac_planner.so smac.patched.so
+```
+
+For the combined `liblayers.so`, extend the 2D Bresenham command with the
+patch triple `0xe05a8 16 candidates/inflation_store_byte.s` and the proof region
+`0xe05a8:0xe05b8` paired with `certs/inflation_store_byte.rel`.
+Run `sh harness/run_inflation_store_diff.sh liblayers.so liblayers.patched.so`.
+Combined SHA-256 `aaa9bb54333205ea3355f2ccd6a2f1d447f4bdb7c7397bb3078fe5a7b6956c65`.
+Patched SMAC SHA-256 `e9ba38ee2221cdb649d29f11db9505091ae666d8adc5d286cc41c99bf35ce9e2`.

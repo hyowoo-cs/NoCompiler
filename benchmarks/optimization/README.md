@@ -33,6 +33,8 @@ library rows).
 | Fast-CDR 2.2.8 | serialization | `deserialize_array(int32_t*)` ˡ | AArch64 | 37.3 % ᵃ | 18 | source, destination and cursor are disjoint | 0 | [region, in place](fastcdr/README.md) |
 | GStreamer video 1.28.10 | multimedia | `unpack_I422_10LE` | AArch64 | 10.3 % ᵃ | 25 | none | 0 | [function, in place](gstreamer/README.md#additional-aarch64-kernels) |
 | GStreamer base 1.28.10 | multimedia | `gst_byte_reader_masked_scan_uint32` ˡ | AArch64 | 0 % (bound 2.7 → 2.3) ᵃ | 9 | window base equals the original load pointer | 0 | [region, in place](gstreamer/README.md#additional-aarch64-kernels) |
+| Nav2 costmap_2d (Jazzy) | robotics | `InflationLayer::updateCosts` ˡ | AArch64 | 33.3 % ᵃ | 1 | none | 0 | [region, in place](nav2/README.md#costmap-downsampling-and-inflation) |
+| Nav2 SMAC planner (Jazzy) | robotics | `CostmapDownsampler::setCostOfCell` ˡ | AArch64 | 0 % ᵃ | 3 per path | 8-bit accumulator | 0 | [two regions, in place](nav2/README.md#costmap-downsampling-and-inflation) |
 
 How to read it:
 

@@ -40,6 +40,10 @@
       the store through it (no slot variables, the address a register variable as in q7); the Rust
       port accepts it; the Lean run was stopped before a result.
     - the carry of `lsls` at a cut is havoc (cut 0x801058a moved to 0x80105aa).
+    - On `bench/hotpaths`, the same certificate elapsed 840 s in Stage 1 (final JSON
+      `not-established`, exit 1). It stopped at cut `0x80105f6`, the first output store,
+      with five undecided goals in the next requantisation. A certificate that splits
+      the stores from the requantisation comparisons passes the Rust checker.
 
 ## arm_q7_to_q15_with_offset (proved)
 
@@ -101,8 +105,8 @@ and branches on the decrement's zero flag. The in-place replacement is 108 of 12
 
 Cortex-M7 llvm-mca estimates 8 → 6 cycles per four samples over 1,000 iterations, with the
 branch excluded. `test/diff_q7.c` compared 4,000 lengths, offsets and input alignments under
-`qemu-arm`. The original reassembly matched the firmware's 120 bytes and every output and
-guard matched. The [certificate](certs/s8_to_s16_unordered_with_offset.rel) uses a private
+`qemu-arm`. The [driver](scripts/diff_inplace.py) uses the linked bytes from both images. Every
+output and guard matched. The [certificate](certs/s8_to_s16_unordered_with_offset.rel) uses a private
 16-byte stack frame and cuts at the packed loop and scalar tail. Rust accepted the
 certificate. Lean verification is pending.
 
@@ -120,4 +124,6 @@ python3 scripts/patch_inplace.py ORIG.elf VEC.elf \
   arm_nn_vec_mat_mult_t_s8+0x488:56=candidates/vec_mat_mult_t_s8_8019770.s
 ```
 
+Run the differential harness against the linked images with
+`python3 scripts/diff_inplace.py ORIG.elf VEC.elf test/diff_vec_mat_mult.c arm_nn_vec_mat_mult_t_s8=vec`.
 The full-function proof is pending.

@@ -200,7 +200,9 @@ Its `libvoxel_grid.so` inlines both helpers.
 
 - `getVoxel` only tests whether the masked cell contains zero, one or more than one set
   bit. [The candidate](candidates/voxel_state_num_bits.s) uses one bit-clearing step
-  for that classification in place of `cnt` and `addv`.
+  for that classification in place of `cnt` and `addv`. The straight-line nonzero
+  path is 17 → 7 estimated cycles (llvm-mca Cortex-A78AE, one iteration, branches
+  excluded).
 - `getVoxelColumn` applies `bitsBelowThreshold` to the marked and unknown masks.
   [The candidate](candidates/voxel_column_popcount.s) retains the zero shortcuts and
   uses `cnt` and `addv` for the general threshold comparison. Performance depends

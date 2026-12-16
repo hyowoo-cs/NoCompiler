@@ -22,10 +22,11 @@ nocompiler equiv prove OUT/cmsis-dsp-m7.elf:arm_dot_prod_q15 OUT/dot.elf:arm_dot
 ```
 
 `test/diff_dot_q15.c` passed 4,000 cases under `qemu-arm`, including zero length, scalar
-remainders, both halfword alignments and full-scale negative inputs. Build the candidate
-with `clang --target=thumbv7em-none-eabihf -mcpu=cortex-m7 -c` and link against the baseline
-`OUT/obj/arm_dot_prod_q15.o` with `clang --target=armv7a-linux-gnueabihf -mthumb
--ffreestanding -fomit-frame-pointer -nostdlib -static -fuse-ld=lld`.
+remainders, both halfword alignments and full-scale negative inputs.
+
+```sh
+python3 ../cmsis-nn/cortex-m/scripts/diff_inplace.py OUT/cmsis-dsp-m7.elf OUT/dot.elf   test/diff_dot_q15.c arm_dot_prod_q15=dot
+```
 
 The Rust checker reports a decode failure at `smlald` (0x800088c). Lean verification is pending.
 
@@ -39,7 +40,8 @@ brings forward the next pair's input rotation. Its estimate goes from 28.02 to 2
 cycles per two samples. Estimates use llvm-mca over 100 iterations and exclude branches.
 
 `test/diff_filters_q15.c` passed 4,000 QEMU cases per function, comparing firmware bytes
-with their patched copies and checking both output and filter state.
+with their patched copies and checking both output and filter state. Run them with the same driver, passing
+`test/diff_filters_q15.c arm_fir_q15=fir arm_biquad_cascade_df1_q15=biquad`.
 
 ```sh
 python3 ../cmsis-nn/cortex-m/scripts/patch_inplace.py OUT/cmsis-dsp-m7.elf OUT/candidates.elf \

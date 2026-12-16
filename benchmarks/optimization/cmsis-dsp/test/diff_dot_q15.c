@@ -1,7 +1,7 @@
 #include <stdint.h>
 
-void arm_dot_prod_q15(const int16_t *, const int16_t *, uint32_t, int64_t *);
-void dot_prod_q15_candidate(const int16_t *, const int16_t *, uint32_t, int64_t *);
+void dot_o(const int16_t *, const int16_t *, uint32_t, int64_t *);
+void dot_c(const int16_t *, const int16_t *, uint32_t, int64_t *);
 
 static int16_t a[1030];
 static int16_t b[1030];
@@ -28,8 +28,8 @@ void _start(void)
         }
         int64_t orig[3] = {1, 0, 2};
         int64_t candidate[3] = {1, -1, 2};
-        arm_dot_prod_q15(a + offset_a, b + offset_b, count, orig + 1);
-        dot_prod_q15_candidate(a + offset_a, b + offset_b, count, candidate + 1);
+        dot_o(a + offset_a, b + offset_b, count, orig + 1);
+        dot_c(a + offset_a, b + offset_b, count, candidate + 1);
         failed |= orig[1] != candidate[1] || orig[0] != 1 || candidate[0] != 1 ||
                   orig[2] != 2 || candidate[2] != 2;
     }

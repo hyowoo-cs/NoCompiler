@@ -15,6 +15,7 @@ def main():
     loop.add_argument("--pixels", type=int, choices=(8, 16), default=8)
     loop.add_argument("--pack-rgb", action="store_true", help="bind the sixteen-pixel RGB packing loop")
     loop.add_argument("--pack-bgr", action="store_true", help="bind the sixteen-pixel BGR packing loop")
+    loop.add_argument("--pack-bgr-eight", action="store_true", help="bind the eight-pixel BGR packing loop")
     args = parser.parse_args()
     tag, lo, hi = {
         8: ("UnpackBgrEight", "0xa4d00", "0xa4d1c"),
@@ -27,6 +28,9 @@ def main():
     if args.pack_bgr:
         tag, lo, hi = "PackBgrSixteen", "0xa4e98", "0xa4ed8"
         entry, pre, tables = "entry", "masks", PACK_TABLES.replace("@FORMAT@", "Bgr")
+    if args.pack_bgr_eight:
+        tag, lo, hi = "PackBgrEight", "0xa4f0c", "0xa4f2c"
+        entry = "entry"
     proof_path = Path(__file__).resolve().parents[1] / "lean" / f"{tag}.lean"
     proof = proof_path.read_text()
     proof, end = proof.rsplit(f"end GStreamer.{tag}", 1)

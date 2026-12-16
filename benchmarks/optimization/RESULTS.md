@@ -36,6 +36,7 @@ One library per upstream library with every proved function, proved in one run
 | libgstvideo-1.0.so.0 | 19 deployed regions including both BGR SIMD loops | `e67d25b3ef3cd10e2af8105f2dfec7e4065f9f292d174ea40f98ffe4dc9f65a1` |
 | libgstvideo-1.0.so.0 | 20 deployed regions including the sixteen-pixel RGB packing loop | `0ac5812e8376aea515cec401293138a1b3c1cfd5f1bbd06c90b152a727b95d79` |
 | libgstvideo-1.0.so.0 | 21 deployed regions including the sixteen-pixel BGR packing loop | `70ae2a2650019fcc1e9d30e18b00b163e8d1de850baba29002032cf60bced347` |
+| libgstvideo-1.0.so.0 | 22 deployed regions including the eight-pixel BGR packing remainder | `6e373bceb66350fbd50c24986a37093325f61ce61c893bcfb42f96de8ecd7f75` |
 | libgstaudio-1.0.so.0 | the mixer | `f0a2d46cecc546672249be2276cf64d8afd37a01fc331727a42814b758633a46` |
 | libnav2_costmap_2d_core.so | the five merges | `20f2a03769ca31d2dec7aa09acef649d91009148ac7cf945f20484c17f179d66` |
 

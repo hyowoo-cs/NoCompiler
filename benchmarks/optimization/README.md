@@ -38,6 +38,7 @@ library rows).
 | GStreamer video 1.28.10 | multimedia | `unpack_BGR` ˡ | AArch64 | 1.61 % vs the previous delivery ᵠ | 5 | none | 452 | [sixteen-pixel SIMD loop, in place](gstreamer/README.md#bgr-simd-loops) |
 | GStreamer video 1.28.10 | multimedia | `pack_RGB` ˡ | AArch64 | 13.32 % ᵠ | 13 | six TBL masks in v0–v5 | 893 | [sixteen-pixel SIMD loop, in place](gstreamer/README.md#rgb-16-pixel-packing-loop) |
 | GStreamer video 1.28.10 | multimedia | `pack_BGR` ˡ | AArch64 | 10.27 % vs the previous delivery ᵠ | 13 | six TBL masks in v0–v5 | 923 | [sixteen-pixel SIMD loop, in place](gstreamer/README.md#bgr-16-pixel-packing-loop) |
+| GStreamer video 1.28.10 | multimedia | `pack_BGR` ˡ | AArch64 | 0.51 % vs the previous delivery ᵠ | 5 | none | 507 | [eight-pixel SIMD remainder, in place](gstreamer/README.md#bgr-8-pixel-packing-remainder) |
 | GStreamer video 1.28.10 | multimedia | `unpack_GRAY16_LE` ˡ | AArch64 | 3.15 % ᵠ | 5 | none | 0 | [scalar tail, in place](gstreamer/README.md#additional-aarch64-kernels) |
 | GStreamer codecparsers 1.28.10 | multimedia | `nal_reader_get_ue` ˡ | AArch64 | 12.93 % ᵠ | 5 per region | 1–8 pending bits; low word of `x22` is 9 on the loop path | 155 | [two regions, in place](gstreamer/README.md#codecparser-exp-golomb-bit-extraction) |
 | GStreamer base 1.28.10 | multimedia | `gst_byte_reader_masked_scan_uint32` ˡ | AArch64 | 16.1 % ᵃ | 9 | window base equals the original load pointer | 0 | [region, in place](gstreamer/README.md#additional-aarch64-kernels) |

@@ -461,6 +461,33 @@ python3 scripts/bind_unpack_bgr_eight.py ORIGINAL.so libgstvideo-21.so \
 (cd ../../../lean && nc-lean -m 6G -t 215 lake env lean /tmp/PackBgrBound.lean)
 ```
 
+### BGR 8-pixel packing remainder
+
+The [eight-pixel LD4 patch](candidates/pack_BGR_ld4_eight.s) covers
+`0xa4f0c:0xa4f2c`, from LD4 through the branch to the scalar remainder.
+It loads blue into the first ST3 register and uses two FMOVs to move
+green and red. [PackBgrEight.lean](lean/PackBgrEight.lean) checks the
+completed machine runs without an additional input precondition.
+
+Relative to the 21-region deployment, `pack_BGR` executed
+100,608 → 100,096 guest instructions over 1,024 direct QEMU calls
+(−0.51%). The output hash was `ac85ab86` in both runs. The
+Cortex-A78AE steady-state llvm-mca 23 estimate was 5.014 → 5.013 cycles
+per eight pixels, with a resource bound of 4.5 → 4.0.
+
+The delivered 22-region `libgstvideo-1.0.so.0` returned `proved`, exit 0.
+Its SHA-256 is
+`6e373bceb66350fbd50c24986a37093325f61ce61c893bcfb42f96de8ecd7f75`.
+QEMU passed 67/67 video checks and matched all 22 conversion hashes.
+
+```sh
+python3 scripts/patch.py libgstvideo-21.so libgstvideo-22.so \
+  0xa4f0c 0x20 candidates/pack_BGR_ld4_eight.s
+python3 scripts/bind_unpack_bgr_eight.py ORIGINAL.so libgstvideo-22.so \
+  /tmp/PackBgrEightBound.lean --pack-bgr-eight --base libgstvideo-21.so
+(cd ../../../lean && nc-lean -m 6G -t 140 lake env lean /tmp/PackBgrEightBound.lean)
+```
+
 ### RGB 16-pixel packing loop
 
 The [shifted LD4 patch](candidates/pack_RGB_ld4.s) at

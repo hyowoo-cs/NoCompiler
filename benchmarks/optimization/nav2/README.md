@@ -447,3 +447,12 @@ imply this fact. The one-sided certificate includes
 The existing guarded binary with those facts reduced Rust refutation calls
 from 1,742 to 1,613. A variant with an explicit `cmp x6, x19` and
 `b.eq .Lscalar` also matched all 16,000 QEMU cases.
+
+On 24 arithmetic queries captured from this guarded replay, the updated
+Lean search returned the same answers as the previous search, including
+12 refutations. In the same host evaluator it took 40.806 s versus
+92.060 s. It reuses the negated coefficients when finding matching
+equalities and the best score when choosing an elimination variable.
+Separately, 16 cutting-plane certificates emitted by Rust for captured
+queries all passed Lean's certificate checker. The reorder proof also
+checks a single address for byte loads and retains the eight-byte rule.

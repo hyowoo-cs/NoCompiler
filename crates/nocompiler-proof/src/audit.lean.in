@@ -93,7 +93,7 @@ run_cmd do
   let t := closure env trustedRoots.toList {}
   let all := closure env untrustedRoots.toList {}
   let trusted (m : Name) : Bool :=
-    t.contains m || (!untrustedRoots.contains m && trustedPrefixes.any (·.isPrefixOf m))
+    !untrustedRoots.contains m && (t.contains m || trustedPrefixes.any (·.isPrefixOf m))
   let u := all.toList.filter (!trusted ·)
   let uset := u.foldl (·.insert ·) ({} : NameSet)
   let mut violations : Array Json := #[]

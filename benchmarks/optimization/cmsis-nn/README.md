@@ -54,24 +54,19 @@ Patched libraries (from `scripts/patch.py`, in place): `libcmsis-nn.dw3x3.so`
 `dc6f60bd739554006ffdbbd016c95fd93a03641647587e4f8fd0fba763ff60d4`, `libcmsis-nn.mm.so`
 `bcbcdc09514257a29667e5b09a5979358645ef5fad662a444da7d8ed22166eb0`.
 
-## Proof status: blocked on frame separation
+## AArch64 whole-function proof status
 
-Neither in-place proof is done yet. The certificates are identity certificates from `scripts/idcert.py`:
+The two full-function certificates bind live general registers, vector
+halves and the saved return address at loop heads. The matrix certificate
+also tracks the 32-bit lane sums of the four accumulator groups.
 
-- a cut at every loop head, binding the live general registers and the live vector halves;
-- the return address saved at `sp − 88` / `sp − 96` as a frame slot;
-- for mat_mult, the 16 accumulators bound separately on each side, with one fact per 2×2 group that their
-  32-bit lane sums are equal.
-
-Both functions save `x30` in the prologue. Between the loop cuts and the `ret`, they store output bytes
-through pointers derived from the arguments (`strb w14, [x3]`). The checker (Lean and its Rust port) treats a
-jump as a return only when its target is the entry `x30`. So the reload of `x30` must pass those stores, which
-needs the output pointer separated from the callee's fresh frame. That holds under the AArch64 ABI, but the
-checker has no way to state it short of per-cut bounds invariants on the output pointer.
-
-The fix proposed is a precondition that the callee's frame `[sp₀ − F, sp₀)` is its own. The Rust exploration
-port can assume it (`REL_FRAME_PRIVATE=F`) to check the rest of a certificate, but there is no Lean
-counterpart yet.
+Both functions write the output through pointers derived from the input
+state. The synthesized private-frame condition protects the saved return
+address during these writes. Initial runs without that condition stalled on
+stack separation. With the current frame model and revised certificates,
+both whole-function jobs reached the 1,500-second watchdog with exit 124
+before a final Lean result. The separate four-channel depthwise fragment
+also needs a certificate that exposes vector results at its exit.
 
 ## Four-channel path in arm_depthwise_conv_s8
 

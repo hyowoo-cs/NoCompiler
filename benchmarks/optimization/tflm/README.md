@@ -7,7 +7,10 @@ TFLM `dfa2fe57c3cb6bb3460dac5e3d001176349ae8f1`, built by `scripts/build.sh` wit
 `person_detection_test` and `micro_speech_test` link against `libtflm.so` and `libcmsis-nn.so`. Patching either
 library changes what the tests run. Both tests pass under `qemu-aarch64-static`.
 
-`measure.py` is the older RV64 showcase (`examples/rel/tflm`).
+The [Cortex-M7 signal kernels](cortex-m/README.md) include the proved fixed16
+radix-4 fragments. The [AArch64 integer reference fixtures](aarch64-reference/README.md)
+cover convolution, depthwise convolution and elementwise add.
+`measure.py` is the RV64 showcase (`examples/rel/tflm`).
 
 ## Where the time goes
 
@@ -17,8 +20,7 @@ Measured qemu instruction counts (`scripts/qprof.py`):
   `arm_depthwise_conv_3x3_s8` 33.7%, `arm_depthwise_conv_s8` 6.5%). The patches and proofs are in
   `../cmsis-nn`.
 - micro_speech (22.19M): the audio front end in `libtflm.so` and `arm_depthwise_conv_s8` (18.7%).
-  - `kf_work` (kiss_fft fixed16, 36.4%) recurses, and the checker does not handle calls yet.
+  - `kf_work` (KissFFT fixed16, 36.4%) contains the recursive transform and inlined butterfly kernels.
   - `Sqrt32` (4.9%) calls `MostSignificantBit32` through the PLT.
-  - `MaxAbs16` (3.4%) wraps at −32768 (`abs` of int16), so it cannot be vectorized without a precondition
-    on its input.
+  - `MaxAbs16` (3.4%) wraps at −32768. The Cortex-M7 candidate pairs common values and falls back to the original scalar recurrence when a pair contains −32768.
   - `FilterbankAccumulateChannels` (3.0%) and the window are already tight scalar code at `-O3`.

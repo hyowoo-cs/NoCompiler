@@ -1881,9 +1881,59 @@ theorem inferDiff_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Range)} {a b 
       rw [abs_neg']; exact Rat.le_trans (abs_abs_sub va vw) hle
   · exact diffBoth_sound hr hu hu1 h
 
-/-- Both sides finite and within `ε`. -/
+/-- `uf k` a binary32 operation whose result's binary32 value depends only on its operands'
+    (`UfOk`, `UfOk1`; not a conversion, which reads binary64). -/
+def sp32 (k : Nat) : Bool :=
+  (match opOf k with | some (d, _) => !d | none => false) || negOf false k || absOf false k ||
+    divOf false k || sqrtOf false k || (mmOf false k).isSome
+
+/-- A binary32 term with its operands' low-32-bit masks dropped (`x & 0xffffffff`, a vector lane
+    read as a scalar's register): the same binary32 value (`strip32_view`). -/
+def strip32 : Tm → Tm
+  | .rop .and x (.lit m) => if m = 0xffffffff#64 then strip32 x else .rop .and x (.lit m)
+  | .uf k a b c => if sp32 k then .uf k (strip32 a) (strip32 b) (strip32 c) else .uf k a b c
+  | t => t
+
+theorem view32_and (x : Word) : view false (x &&& 0xffffffff#64) = view false x := by
+  show (x &&& 0xffffffff#64).truncate 32 = x.truncate 32
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.truncate_eq_setWidth, BitVec.toNat_setWidth, BitVec.toNat_and]
+  rw [show (0xffffffff#64).toNat = 2 ^ 32 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod,
+    Nat.mod_mod_of_dvd _ (by decide)]
+
+theorem strip32_view {ρ : Env} (hu : UfOk ρ.u) (hu1 : UfOk1 ρ.u) (t : Tm) :
+    view false ((strip32 t).W ρ) = view false (t.W ρ) := by
+  fun_induction strip32 t with
+  | case1 x ih =>
+    rw [ih]
+    exact (view32_and _).symm
+  | case2 x m hm => rfl
+  | case3 k a b c hk ea eb ec =>
+    show view false (ρ.u k ((strip32 a).W ρ) ((strip32 b).W ρ) ((strip32 c).W ρ)) =
+      view false (ρ.u k (a.W ρ) (b.W ρ) (c.W ρ))
+    simp only [sp32, Bool.or_eq_true] at hk
+    rcases hk with ((((hop | hn) | ha) | hd) | hs) | hm
+    · split at hop
+      · rename_i d op hk'
+        have hd : d = false := by simpa using hop
+        subst hd
+        rw [hu hk', hu hk', ea, eb, ec]
+      · cases hop
+    · rw [(hu1 false _ _ _).1 hn, (hu1 false _ _ _).1 hn, ea]
+    · rw [(hu1 false _ _ _).2.1 ha, (hu1 false _ _ _).2.1 ha, ea]
+    · rw [(hu1 false _ _ _).2.2.1 hd, (hu1 false _ _ _).2.2.1 hd, ea, eb]
+    · rw [(hu1 false _ _ _).2.2.2.1 hs, (hu1 false _ _ _).2.2.2.1 hs, ea]
+    · obtain ⟨p, hp⟩ := Option.isSome_iff_exists.1 hm
+      rw [(hu1 false _ _ _).2.2.2.2.2 p hp, (hu1 false _ _ _).2.2.2.2.2 p hp, ea, eb]
+  | case4 k a b c hk => rfl
+  | case5 t h1 h2 => rfl
+
+/-- Both sides finite and within `ε` (binary32 terms compared with their operands' low-32-bit
+    masks dropped, `strip32`). -/
+def prep32 (dbl : Bool) (t : Tm) : Tm := if dbl then t else strip32 t
+
 def approxOk (rng : List (Tm × Range)) (dbl : Bool) (ε : Rat) (a b : Tm) : Bool :=
-  match inferDiff rng dbl a b with
+  match inferDiff rng dbl (prep32 dbl a) (prep32 dbl b) with
   | some d => decide (d ≤ ε)
   | none => false
 
@@ -1891,9 +1941,15 @@ theorem approxOk_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Range)} {ε : 
     (hr : RangesOk ρ dbl rng) (hu : UfOk ρ.u) (hu1 : UfOk1 ρ.u) (h : approxOk rng dbl ε a b = true) :
     ∃ va vb, valW dbl (a.W ρ) = some va ∧ valW dbl (b.W ρ) = some vb ∧ (va - vb).abs ≤ ε := by
   unfold approxOk at h
+  have hs : ∀ t, valW dbl ((prep32 dbl t).W ρ) = valW dbl (t.W ρ) := fun t => by
+    cases dbl
+    · show fpVal _ (view false ((strip32 t).W ρ)) = fpVal _ (view false _)
+      rw [strip32_view hu hu1 t]
+    · rfl
   split at h
   · rename_i d hd
     obtain ⟨va, vb, hva, hvb, hle⟩ := inferDiff_sound hr hu hu1 hd
+    rw [hs] at hva hvb
     exact ⟨va, vb, hva, hvb, Rat.le_trans hle (of_decide_eq_true h)⟩
   · cases h
 

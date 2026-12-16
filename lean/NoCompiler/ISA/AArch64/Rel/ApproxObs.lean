@@ -12,51 +12,86 @@ namespace NoCompiler.ISA.AArch64.Rel.Approx
 open NoCompiler.Rel NoCompiler.Rel.Gen NoCompiler.Rel.Approx NoCompiler.FP Arm64
 open NoCompiler.ISA.AArch64.Rel (isa)
 
+/-- Why `memStepOk` fails: the output pointers, the store chains, or the first element whose
+    stores do not match (its address, or its two values after `fixLd`). -/
+def memStepWhy (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : Cut)
+    (θ μ : Nat → Option Tm) (P : Path) : String :=
+  match S.aout, L.po, C.memRight with
+  | none, _, _ => "a reduction's memory changed"
+  | some _, some po, some mR =>
+    if !(eqUnder dec 4 P (substUsing θ μ po.1) (.rop .add po.1 (.lit (BitVec.ofNat 64 (S.w * L.u)))) &&
+        eqUnder dec 4 P (substUsing θ μ po.2) (.rop .add po.2 (.lit (BitVec.ofNat 64 (S.w * L.u))))) then
+      "output pointers not up by u elements"
+    else
+    match μ C.mem, μ mR with
+    | some ML, some MR =>
+      match chain S C.mem L.u ML, chain S mR L.u MR with
+      | some cl, some cr =>
+        match (List.range L.u).find? (fun j =>
+            match cl[j]?, cr[j]? with
+            | some (_, aL, vL), some (_, aR, vR) =>
+              !(eqUnder dec 4 P aL (addrAt S po.1 j) && eqUnder dec 4 P aR (addrAt S po.2 j) &&
+                approxOk (loopRng S L C) S.dbl S.eps (ldRw (fixLd dec S L C P (·.2.2.1) cl) vL)
+                  (ldRw (fixLd dec S L C P (·.2.2.2) cr) vR))
+            | _, _ => true) with
+        | some j =>
+          match cl[j]?, cr[j]? with
+          | some (_, aL, vL), some (_, aR, vR) =>
+            let vL' := ldRw (fixLd dec S L C P (·.2.2.1) cl) vL
+            let vR' := ldRw (fixLd dec S L C P (·.2.2.2) cr) vR
+            s!"element {j}: address L {eqUnder dec 4 P aL (addrAt S po.1 j)}, R {eqUnder dec 4 P aR (addrAt S po.2 j)}; values {tmLean (norm vL')} vs {tmLean (norm vR')}"
+          | _, _ => s!"element {j}: no store"
+        | none => "?"
+      | l, r => s!"store chains of {L.u} stores: left {l.isSome}, right {r.isSome} (left memory {tmLean ML}, right {tmLean MR})"
+    | _, _ => "memories unbound"
+  | _, _, _ => "output pointer or right memory missing"
+
 /-- The names of the parts of the loop's cut check that do not hold, for the first arrival
-    (`init:`) and for an iteration (`step:`). -/
+    (`init:`) and for an iteration (`step:`; with a remainder also one element, `step1:`). -/
 def approxCutWhy (dec : Path → Tm → Option Bool) (S : AFull) (C : Cut) (cr : List (Nat × Tm))
     (σL σR : Side) (P : Path) : List String :=
   match S.loop with
   | none => ["no loop in the specification"]
-  | some L =>
+  | some L0 =>
     let θ := pin C cr σL σR
     let μ := C.memories σL σR
     let base := C.base σL σR
-    let R := loopRng S L C
     let tag := fun (n : String) (b : Bool) => if b then [] else [n]
     let initW : List String :=
-      match θ L.c with
+      match θ L0.c with
       | none => ["init: counter unbound"]
       | some tc =>
-        tag "init: counter = n" (eqUnder dec 4 P tc L.n) ++ tag "init: base memory" (base == .mvar 0) ++
-        tag "init: accumulators 0" ((L.as ++ L.bs).all (fun a => θ a.1 == some (.lit 0))) ++
-        (L.arrs.filter fun q => !(eqUnder dec 4 P (substUsing θ μ q.2.2.1) q.1 &&
+        tag "init: counter = n" (eqUnder dec 4 P tc L0.n) ++ tag "init: base memory" (base == .mvar 0) ++
+        tag "init: accumulators 0" ((L0.as ++ L0.bs).all (fun a => θ a.1 == some (.lit 0))) ++
+        (L0.arrs.filter fun q => !(eqUnder dec 4 P (substUsing θ μ q.2.2.1) q.1 &&
             eqUnder dec 4 P (substUsing θ μ q.2.2.2) q.1)).map (fun q =>
           s!"init: pointer of array {tmLean q.1}") ++
-        tag "init: memory (memInitOk)" (memInitOk dec S L C θ μ P)
-    let stepW : List String :=
+        tag "init: memory (memInitOk)" (memInitOk dec S L0 C θ μ P)
+    let stepW := fun (L : ALoop) (pre : String) =>
+      let R := loopRng S L C
       match θ L.c with
-      | none => ["step: counter unbound"]
+      | none => [pre ++ ": counter unbound"]
       | some tc =>
-        tag "step: live" (proves dec P L.live) ++ tag "step: remLive (c != r)" (remLive dec L P) ++
-        tag "step: counter (tc + u = c)"
+        tag (pre ++ ": live") (proves dec P L.live) ++ tag (pre ++ ": remLive (u <= c)") (remLive dec L P) ++
+        tag (pre ++ ": counter (tc + u = c)")
           (eqUnder dec 4 P (.rop .add tc (.lit (BitVec.ofNat 64 L.u))) (.var L.c)) ++
-        tag "step: memory (memStepOk)" (memStepOk dec S L C θ μ base P) ++
+        (if memStepOk dec S L C θ μ base P then [] else
+          [pre ++ ": memory (memStepOk): " ++ memStepWhy dec S L C θ μ P]) ++
         (L.arrs.filter fun q => !(eqUnder dec 4 P (substUsing θ μ q.2.2.1)
               (.rop .add q.2.2.1 (.lit (BitVec.ofNat 64 (S.w * L.u)))) &&
             eqUnder dec 4 P (substUsing θ μ q.2.2.2)
               (.rop .add q.2.2.2 (.lit (BitVec.ofNat 64 (S.w * L.u)))))).map (fun q =>
-          s!"step: pointer of array {tmLean q.1}") ++
+          s!"{pre}: pointer of array {tmLean q.1}") ++
         (match lanesOf S.dbl θ L.as, lanesOf S.dbl θ L.bs with
          | some lA, some lB =>
            match lanesStep R S.dbl lA lB with
            | some (A, gA, gB, e) =>
-             tag "step: growth" (decide (A * L.M0 + gA ≤ L.M0 + (L.u : Rat) * L.m) &&
+             tag (pre ++ ": growth") (decide (A * L.M0 + gA ≤ L.M0 + (L.u : Rat) * L.m) &&
                decide (A * L.M0 + gB ≤ L.M0 + (L.u : Rat) * L.m) &&
                decide (A * L.D0 + e ≤ L.D0 + (L.u : Rat) * L.d))
-           | none => ["step: accumulator update not additive (lanesStep)"]
-         | _, _ => ["step: accumulator lanes unbound"])
-    initW ++ stepW
+           | none => [pre ++ ": accumulator update not additive (lanesStep)"]
+         | _, _ => [pre ++ ": accumulator lanes unbound"])
+    initW ++ stepW L0 "step" ++ (if L0.rem then stepW L0.one "step1" else [])
 
 /-- `checkPairUsing` with `approxFinal`'s checks, with a reason. -/
 def approxPairR (dec : Path → Tm → Option Bool) (X : Cert) (S : AFull) (cr : List (Nat × Tm))

@@ -130,6 +130,19 @@ for f in KIND:
             rec['observed_error'] = str(e)[:200]
         for lanes in (None, '1:2', '1:4', '1:8'):
             j, secs = prove(f, v, '1', lanes, True)
+            # a map loop's bound is a search of many checks (`minEps`), too slow for a long check
+            # (a vector loop with its remainder): without it, the least of a few tolerances
+            if 'timed out' in why(j) and KIND[f].startswith('map'):
+                for e in ('0', '1e-7', '1e-6', '1e-5', '1'):
+                    j, secs = prove(f, v, e, lanes, False)
+                    if j.get('verdict') == 'accept':
+                        rec.update(lanes=lanes, eps=e, verdict='accept', proof=j.get('proof'),
+                                   seconds=round(secs, 1), bound_note='least eps of 0, 1e-7, 1e-6, 1e-5, 1')
+                        break
+                    if 'timed out' in why(j):
+                        break
+                if rec.get('verdict') == 'accept':
+                    break
             if j.get('verdict') == 'accept':
                 rec['lanes'] = lanes
                 b = j.get('bound')
@@ -143,11 +156,8 @@ for f in KIND:
                 if j2.get('verdict') != 'accept':
                     rec['why'] = why(j2)
                 break
-            rec.setdefault('why', why(j))
+            rec['why'] = why(j)
             rec['verdict'] = j.get('verdict')
-            # a timeout: other lane hints would only time out again
-            if 'timed out' in (rec.get('why') or ''):
-                break
         print(json.dumps(rec), flush=True)
         out.write(json.dumps(rec) + '\n')
         out.flush()

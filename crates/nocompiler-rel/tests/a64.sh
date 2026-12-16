@@ -346,6 +346,11 @@ VM32=(--outs "" --fp32 --fp-aout x2 --fp-trip x3:1000 --fp-array x0:1 --fp-array
 run accept fp_vmap32_l.s:adds fp_vmap32_r.s:addd --approx 0 "${VM32[@]}" --fp-lanes 1:2 --fp-trip-multiple 2
 run accept fp_vmap32_l.s:adds fp_vmap32_r.s:addq --approx 0 "${VM32[@]}" --fp-lanes 1:4 --fp-trip-multiple 4
 run reject fp_vmap32_l.s:adds fp_vmap32_r.s:addbad --approx 1 "${VM32[@]}" --fp-lanes 1:4 --fp-trip-multiple 4
+# the same loop as clang -O2 vectorizes it with its scalar remainder (two cuts at the left loop
+# head; a segment from the remainder's cut is one element, kSL/kSR) and the remainder's second
+# entry (n = 1, or overlapping arrays): no trip multiple
+run accept fp_vmap32_l.s:adds fp_vrem_r.s:addrem --approx 0 "${VM32[@]}" --fp-lanes 1:2
+run reject fp_vmap32_l.s:adds fp_vrem_r.s:addrembad --approx 1 "${VM32[@]}" --fp-lanes 1:2
 # whole lanes) and a straight-line remainder (CMSIS-DSP's ARM_MATH_NEON arm_dot_prod_f32): bound 0.121
 VDOT4=(--outs "" --fp32 --fp-out x3 --fp-trip x2:1000 --fp-array x0:1 --fp-array x1:1 --fp-trip-multiple 4 --fp-lanes 1:4)
 run accept fp_vdot_l.s:dotf fp_vdot_r.s:dotf --approx 0.13 "${VDOT4[@]}"

@@ -432,6 +432,15 @@ Both outputs hashed to `bb844d06`. The Cortex-A78AE steady-state loop
 estimate from llvm-mca 23 is 6.019 → 4.014 cycles per 16 pixels over
 1,000 iterations, with a resource bound of 6.0 → 3.6.
 
+The QEMU AYUV → RGB conversion harness, with `ORC_CODE=backup`, matched
+output hashes at both frame sizes. Counts compare the current delivery
+with the candidate ELF. Totals include the harness and GStreamer setup.
+
+| Frame size | Frame hash | `pack_RGB` guest instructions | Process guest instructions |
+| --- | --- | --- | --- |
+| 1920×1080 | `77c5a2f2` | 1,937,520 → 653,400 | 199,020,189 → 197,739,473 |
+| 3840×2160 | `c774cfa3` | 7,503,840 → 2,343,600 | 737,183,008 → 732,022,009 |
+
 [PackRgbStages.lean](lean/PackRgbStages.lean) checks the decoded vector
 loads, table shuffles and interleaved stores. The finished-run theorem
 and its in-place ELF binding are pending.

@@ -1,4 +1,4 @@
-# Reusable patched libraries
+# Patched libraries and proof coverage
 
 The Thumb archives below are produced by `build_thumb_archives.sh WORK_DIR OUT_DIR`.
 The script records the SHA-256, archive member, function, linked region start, object
@@ -6,7 +6,12 @@ file offset and scope in one JSON manifest per archive. `nocompiler archive-chec
 checks the original and patched bytes against the L2-verified firmware regions,
 checks that no relocation writes within a replacement, and checks that all other
 archive bytes agree. The table records this tool-checked correspondence and the
-scope of the linked L2 proofs.
+scope of the linked L2 proofs. Use `archive-check --replay-proof` with the
+original proof options to rerun the linked firmware proofs in Lean and bind the
+fresh report to the same image hashes and region list. The archive command
+reports `redistribution_verified: false`. Redistribution requires a
+whole-function argument for entry conditions, live outputs and supported ISA
+state under the allowed relocations.
 
 | Archive | Regions | Patched SHA-256 |
 | --- | ---: | --- |
@@ -61,7 +66,7 @@ whose conditions remain unresolved without arithmetic search.
 The packed add and multiply slices use object-region certificates for
 [add](cmsis-nn/cortex-m/certs/elementwise_add_s8_etrel.rel) and
 [multiply](cmsis-nn/cortex-m/certs/elementwise_mul_s8_etrel.rel) with the existing
-lane arithmetic lemmas. The Thumb model's packed arithmetic semantics omit APSR.GE updates.
+lane arithmetic lemmas. The Thumb model omits APSR.GE updates. The current relocatable checker therefore rejects changed regions containing packed halfword arithmetic that updates APSR.GE. The earlier linked proofs remain limited to the modeled state.
 
 ### cmsis-dsp
 

@@ -1,13 +1,17 @@
-# Optimized and proved functions
+# Binary rewrite proofs and performance measurements
 
-Functions and selected code regions of released libraries and programs, replaced in the binary by a faster hand-written version
-and proved equivalent to the original in Lean. Each row links to its directory, with the command, the
-certificate, the tests and the patched file's sha256 ([RESULTS.md](RESULTS.md) has the hashes of the AArch64
-library rows).
+The table lists the Lean proof scope of each rewrite. A region proof covers the
+listed slice under its entry preconditions. Function and program rows link to
+the corresponding statements. [Archive and shared-library proof scopes](REUSABLE.md)
+records the level of evidence for each artifact.
 
-[Reusable libraries and relocatable object commands](REUSABLE.md) lists the patched archives and their proof scopes.
+The performance column identifies the available metric. Instruction counts
+include instruction-slot counts and QEMU guest counts. Cycle estimates use the
+specified processor model. Measured execution time is reported only when a
+timing result is available. The table also includes candidates with unchanged
+or increased estimated cycles. Edit distance counts instruction edits.
 
-| Library | Genre | Function | Arch | Gain | Edit distance | Precondition | Hand-written Lean (lines) | Theorem |
+| Library | Genre | Function | Arch | Performance evidence | Edit distance | Precondition | Hand-written Lean (lines) | Theorem |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | TFLM person detection | ML inference | `MultiplyByQuantizedMultiplier` | RV64GC | 2.3 % (whole program) ᵠ | 34 | x, m are int32 and s ∈ [−31, 31] | 226 (12 goals) + 598 (composition) | [whole program](person/README.md) |
 | CMSIS-NN v8.0.0 | ML inference | `arm_q7_to_q15_with_offset` | Cortex-M7 (Thumb-2 DSP) | 11.1 % ᵐ | 12 | none | 182 (7 goals) | [function, in place](cmsis-nn/cortex-m/README.md) |

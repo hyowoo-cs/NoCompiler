@@ -1,4 +1,5 @@
 #include <stdint.h>
+#undef NDEBUG
 #include <assert.h>
 #include <stdio.h>
 extern uint64_t original(unsigned,unsigned,unsigned,unsigned);

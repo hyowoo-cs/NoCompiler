@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Run a freestanding Thumb differential harness against two firmware text images.
+"""Run a freestanding Arm differential harness against two ELF text images.
 
 Each FUNCTION=ALIAS pair exposes the actual linked symbol as ALIAS_o / ALIAS_c
 to the harness. The original text layout and internal calls are retained.
 """
 import argparse
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 
@@ -19,7 +20,7 @@ def inspect_section(image, section):
     raise ValueError(f"{image} has no {section} section")
 
 
-def assemble_text(image, bindings, suffix, work):
+def assemble_text(image, bindings, suffix, work, arch):
     start, size = inspect_section(image, ".text")
     symbols = {}
     table = subprocess.check_output(["llvm-nm", "--defined-only", image], text=True)
@@ -34,21 +35,26 @@ def assemble_text(image, bindings, suffix, work):
         cwd=work,
         check=True,
     )
-    asm = [".syntax unified", ".thumb", ".text", ".balign 8"]
+    thumb = arch == "thumb"
+    asm = [".syntax unified", ".thumb"] if thumb else []
+    asm.extend([".text", ".balign 8"])
     cursor = 0
     for offset, name in labels:
         if not cursor <= offset < size:
             raise ValueError(f"{name} is outside .text in {image}")
         if offset != cursor:
             asm.append(f'.incbin "{binary}", {cursor}, {offset - cursor}')
-        asm.extend([f".global {name}", ".thumb_func", f"{name}:"])
+        asm.append(f".global {name}")
+        asm.append(".thumb_func" if thumb else f".type {name}, %function")
+        asm.append(f"{name}:")
         cursor = offset
     asm.append(f'.incbin "{binary}", {cursor}, {size - cursor}')
     source = f"text{suffix}.s"
     obj = f"text{suffix}.o"
     (Path(work) / source).write_text("\n".join(asm) + "\n")
+    target = ["--target=thumbv7em-none-eabihf", "-mcpu=cortex-m7"] if thumb else ["--target=aarch64-linux-gnu"]
     subprocess.run(
-        ["clang", "--target=thumbv7em-none-eabihf", "-mcpu=cortex-m7", "-c", source, "-o", obj],
+        ["clang", *target, "-c", source, "-o", obj],
         cwd=work,
         check=True,
     )
@@ -78,24 +84,29 @@ def main():
     parser.add_argument("candidate", type=Path)
     parser.add_argument("harness", type=Path)
     parser.add_argument("symbols", metavar="FUNCTION=ALIAS", nargs="+")
+    parser.add_argument("--arch", choices=["thumb", "aarch64"], default="thumb")
     parser.add_argument("--shared-rodata", action="store_true",
                         help="map the identical .rodata sections at their original address")
     args = parser.parse_args()
     bindings = [item.split("=", 1) for item in args.symbols]
     with tempfile.TemporaryDirectory() as work:
-        original = assemble_text(args.original.resolve(), bindings, "_o", work)
-        candidate = assemble_text(args.candidate.resolve(), bindings, "_c", work)
+        original = assemble_text(args.original.resolve(), bindings, "_o", work, args.arch)
+        candidate = assemble_text(args.candidate.resolve(), bindings, "_c", work, args.arch)
+        target = (["--target=armv7a-linux-gnueabihf", "-mthumb"] if args.arch == "thumb"
+                  else ["--target=aarch64-linux-gnu"])
+        qemu = (["qemu-arm", "-cpu", "cortex-a15"] if args.arch == "thumb" else
+                [shutil.which("qemu-aarch64") or "qemu-aarch64-static", "-cpu", "max"])
         data = shared_rodata(args.original.resolve(), args.candidate.resolve(), work) if args.shared_rodata else []
         subprocess.run(
             [
-                "clang", "--target=armv7a-linux-gnueabihf", "-mthumb", "-ffreestanding",
+                "clang", *target, "-ffreestanding",
                 "-nostdlib", "-static", "-fuse-ld=lld", "-fomit-frame-pointer",
                 args.harness.resolve(), original, candidate, *data, "-o", "diff",
             ],
             cwd=work,
             check=True,
         )
-        subprocess.run(["qemu-arm", "-cpu", "cortex-a15", "./diff"], cwd=work, check=True)
+        subprocess.run([*qemu, "./diff"], cwd=work, check=True)
 
 
 if __name__ == "__main__":

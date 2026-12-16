@@ -152,3 +152,29 @@ python3 scripts/patch_inplace.py ORIG.elf VEC.elf \
 Run the differential harness against the linked images with
 `python3 scripts/diff_inplace.py ORIG.elf VEC.elf test/diff_vec_mat_mult.c arm_nn_vec_mat_mult_t_s8=vec`.
 The full-function proof is pending.
+
+## arm_max_pool_s8
+
+The [activation clamp](candidates/max_pool_s8_clamp.s) handles eight signed
+bytes with four `ssub8`/`sel` pairs after the max pooling reduction. It uses
+signed 8-bit activation bounds and the same word accesses as the original.
+Cortex-M7 llvm-mca estimates 57.00 → 12.00 cycles per eight bytes in the
+clamp loop, excluding branches and treating the original IT-controlled
+instructions as executing. The estimate excludes the pooling reduction.
+
+Build with `RT_FREESTANDING=1 ./build.sh CMSIS_NN_DIR OUT` so the fixture's EABI
+copies use their byte loops. The baseline SHA-256 is
+`262ae400cfdeafa1eaba4eb500baf08507189f341b3d772ace4b32a872f6dfbc`.
+
+```sh
+python3 scripts/patch_inplace.py OUT/cmsis-nn-m7.elf OUT/pool-candidate.elf \
+  arm_max_pool_s8+0xa98:274=candidates/max_pool_s8_clamp.s
+python3 scripts/diff_inplace.py OUT/cmsis-nn-m7.elf OUT/pool-candidate.elf \
+  test/diff_max_pool.c arm_max_pool_s8=pool
+```
+
+All 4,000 QEMU comparisons matched across batched and single-image inputs,
+padding, strides, narrow and wide channels, and randomized activation bounds.
+The patched SHA-256 is
+`ea783d8220750cb519c627d62aecbe250835142cdf132f2bf16df414b432a53b`.
+Proof pending.

@@ -5,7 +5,7 @@ NoCompiler is a typed assembly framework that enables AI agents to directly edit
 **Motivation**
 
 - **Why limit AI agents to source code?**
-	- AI agents can directly rewrite machine code, regardless of the original programming language.
+	- AI agents can directly edit and modify machine code, regardless of the original programming language.
 - **Why stop at compiler optimizations?**
 	- AI agents can discover machine-code optimizations that conventional compilers miss.
 - **Why trust AI-generated machine code?**
@@ -15,7 +15,7 @@ NoCompiler is a typed assembly framework that enables AI agents to directly edit
 
 - **Binary analysis toolkit**: Disassemble, decompile, and analyze existing binaries.
 - **Typed assembly:** Assembly with function signatures, memory permissions, and loop invariants.
-- **Formally verified checker:** Verify the correctness of binaries edited and optimized by AI agents, with soundness proofs in Lean 4.
+- **Formally verification in Lean 4:** Prove the correctness of binaries edited and optimized by AI agents.
 	- **Mmemory safety:** Prove that the resulting machine code accesses memory safely.
 	- **Functional equivalence:** Prove that the optimized machine code preserves the behavior of the original.
 - **Verifiable compilation target:** Generate typed assembly from C, C++, and Rust.

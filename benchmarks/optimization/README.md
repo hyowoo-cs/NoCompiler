@@ -29,6 +29,10 @@ library rows).
 | TFLM | ML inference | `SpectrumToEnergy` last-bin fragment | Cortex-M7 (Thumb-2 DSP) | 11.8 % ᵐ | 7 | bounded addresses and disjoint input word / preceding stores | 82 | [region, in place](tflm/cortex-m/README.md#spectrumtoenergy-last-bin-region-proved) |
 | CMSIS-NN v8.0.0 | ML inference | `arm_nn_mat_mult_kernel_row_offset_s8_s16` loop | Cortex-M7 (Thumb-2 DSP) | 10.5 % ᵐ | 12 | entry states agree | 0 | [region, in place](cmsis-nn/cortex-m/README.md#row-offset-s8-matrix-loop-proved) |
 | TFLM | ML inference | `Sqrt32` radix-4 loop | Cortex-M7 (Thumb-2) | 33 → 30 instruction slots | 9 | entry states agree | 0 | [region, in place](tflm/cortex-m/README.md#sqrt32-radix-4-loop-proved) |
+| CMSIS-NN v8.0.0 | ML inference | `arm_avgpool_s8` buffer accumulation | Cortex-M7 (Thumb-2 DSP) | 9.5 % ᵐ | 2, 2 | entry states agree | 0 | [two regions, in place](cmsis-nn/cortex-m/README.md#softmax-average-pooling-and-optimized-depthwise-convolution) |
+| CMSIS-NN v8.0.0 | ML inference | `arm_depthwise_conv_s8_opt` MAC loop | Cortex-M7 (Thumb-2 DSP) | 6.9 % ᵐ | 18 | entry states agree | 0 | [region, in place](cmsis-nn/cortex-m/README.md#softmax-average-pooling-and-optimized-depthwise-convolution) |
+| CMSIS-DSP | signal processing | `arm_mult_q15` saturation block | Cortex-M7 (Thumb-2 DSP) | 60.0 % ᵐ | 6 | entry states agree | 0 | [region, in place](cmsis-dsp/README.md#q15-vector-multiplication-and-power-on-cortex-m7) |
+| TFLM | ML inference | `DepthwiseConvPerChannel` index block | Cortex-A78 | 9.9 % ᵐ | 4 | entry states agree | 0 | [region, in place](tflm/aarch64-reference/README.md#depthwiseconvperchannel-index-block-proved) |
 | AprilTag 3.4.5 | computer vision | `do_minmax_task` | AArch64 NEON | 53.8 % | 86 | none | 0 | [function, in place](apriltag/README.md) |
 | OctoMap 2.0.1 | robotics | `ColorOcTreeNode::getAverageChildColor` | AArch64 | 52.5 % | 59 | none | 48 (1 lemma) | [function, in place](octomap/README.md) |
 | Nav2 costmap_2d (Jazzy) | robotics | `CostmapLayer::updateWithMax` ˡ | AArch64 | 16.9 % | 8 | the rows do not overlap | 0 | [function, in place](nav2/README.md) |

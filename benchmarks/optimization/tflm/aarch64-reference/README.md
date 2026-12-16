@@ -33,3 +33,21 @@ include original vector and scalar paths, varying channel counts, dilation,
 padding, bias and batch size. The patched SHA-256 is
 `3fbb30f2fcebfec6d5c395afd5a61688216d20a6946291f9ccc457bacc80c74e`.
 Proofs pending.
+
+## DepthwiseConvPerChannel index block (proved)
+
+The [proved alternative](candidates/depthwise_keep_spill.s) keeps the stack
+store and uses the register value directly in the index calculation.
+LLVM-MCA estimates 10.01 → 9.02 Cortex-A78 cycles per block including the
+candidate's branch to the shared continuation. All 4,000 QEMU comparisons
+matched. The region `[0x10e30, 0x10e78)` was proved at L2 with exit 0
+in 14.29 seconds, with no hand-written Lean lines. The patched library
+SHA-256 is `45ebb5f64270e47ea8ffd61315761d51754e1b439d5cadd957a368560b78b206`.
+
+```sh
+python3 ../../cmsis-nn/scripts/patch.py OUT/reference.so OUT/depthwise-spill.so \
+  0x10e30 72 candidates/depthwise_keep_spill.s
+r=0x10e30:0x10e78
+nocompiler equiv prove "OUT/reference.so:$r" "OUT/depthwise-spill.so:$r" \
+  --in-place --cert certs/depthwise_keep_spill.rel
+```

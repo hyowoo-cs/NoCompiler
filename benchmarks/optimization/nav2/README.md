@@ -241,8 +241,8 @@ It assumes the incoming column index in `x17` is zero-extended from 32 bits,
 as it is in this loop. Its region proof returned `proved`, exit 0. QEMU
 matched 130,560 isolated steps.
 
-Cortex-A78 llvm-mca 15 estimates for the correction path are 4.01 → 5.01
-cycles per 2D iteration and 2.00 → 2.50 cycles per isolated 3D correction.
+Cortex-A78AE llvm-mca 23 estimates for the correction path are 2.50 → 4.00
+cycles per 2D iteration and 1.00 → 1.25 cycles per isolated 3D correction.
 These traces exclude branch misprediction costs. Native costmap timings
 are pending.
 
@@ -274,13 +274,13 @@ The arm64 SMAC planner package is
 In `libnav2_smac_planner.so`, `setCostOfCell` calls `getCost` through the PLT.
 It updates an eight-bit min/max accumulator at `0xb3edc:0xb3ee8` and
 `0xb3f40:0xb3f4c`. The candidate masks the returned cost before the
-comparison, off the accumulator data dependency. The isolated Cortex-A78
-estimate remains 4.00 cycles per reduction. Both regions returned `proved`,
+comparison, off the accumulator data dependency. The isolated Cortex-A78AE
+cycle estimate is 4.00 → 2.00 per reduction. Both regions returned `proved`,
 exit 0, with `x20 ≤ 255`. QEMU matched all 131,072 min/max comparisons.
 
 `InflationLayer::updateCosts` also masks a selected cost before a byte store.
 Removing that redundant mask cuts the estimated correction trace from 3.00
-to 2.00 Cortex-A78 cycles. The region `0xe05a8:0xe05b8` returned `proved`,
+to 2.00 Cortex-A78AE cycles. The region `0xe05a8:0xe05b8` returned `proved`,
 exit 0 in the combined `liblayers.so` with the 2D Bresenham regions. The test
 compared 65,280 known-cell inflation stores and the surrounding buffers.
 The unknown-cell branches enter at the original store address.

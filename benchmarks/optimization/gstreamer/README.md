@@ -323,15 +323,15 @@ mixer and unpack candidates are tested by their own harnesses (above).
 
 ## Additional AArch64 kernels
 
-| Function | Cortex-A78 cycles per iteration (resource bound) | Result |
+| Function | Cortex-A78AE cycles per iteration (resource bound) | Result |
 | --- | --- | --- |
-| `unpack_I422_10LE` | 13.01 → 11.68 (13.0 → 11.7) | L2 in place, entire function |
-| `gst_byte_reader_masked_scan_uint32` | 3.01 → 3.01 (2.7 → 2.3) | L2 in place, fast-path region |
-| `pack_RGB` | 23.02 → 11.00 (18.7 → 7.3) | candidate |
-| `pack_BGR` | 23.02 → 11.00 (18.7 → 8.0) | candidate |
-| `unpack_BGR` | 16 pixels 10.01 → 10.01 (8.7 → 8.3), 8 pixels 9.00 → 9.00 (5.7 → 5.3) | candidate |
+| `unpack_I422_10LE` | 9.01 → 8.01 (8.6 → 7.8) | L2 in place, entire function |
+| `gst_byte_reader_masked_scan_uint32` | 1.68 → 1.41 (1.6 → 1.4) | L2 in place, fast-path region |
+| `pack_RGB` | 6.02 → 4.01 (6.0 → 3.6) | candidate |
+| `pack_BGR` | 6.02 → 5.01 (6.0 → 4.5) | candidate |
+| `unpack_BGR` | 16 pixels 6.02 → 5.51 (6.0 → 5.5), 8 pixels 5.01 → 4.21 (4.5 → 4.0) | candidate |
 
-These are llvm-mca 15 estimates for Cortex-A78. The scan trace is the three-byte
+These are llvm-mca 23 estimates for Cortex-A78AE. The scan trace is the three-byte
 advance where the high byte fails the start-code test. The format traces are
 the indicated SIMD loop or one pixel for I422_10LE.
 
@@ -382,7 +382,7 @@ directly into their 16-bit lanes. This eliminates the byte deinterleave
 and widening instructions. The direct QEMU unpack test returned
 `4fb1ceb9` on both libraries. The assembly candidates are at
 `0xa7ae0:0xa7b00` and `0xa7b6c:0xa7bb0`. The structure stores still need
-proof support.
+proof support. The 8-pixel estimate is 6.09 → 4.01 cycles and the 16-pixel estimate is 12.01 → 8.01.
 
 ## Packed 10-bit formats
 
@@ -391,18 +391,18 @@ store. The NV12_10LE40 and v210 replacements coalesce paired byte or
 halfword stores in the indicated regions. The v210 unpack candidate keeps
 the original low-halfword truncation before packing the next halfword.
 
-| Function | Region | Cortex-A78 cycles (resource bound) | Input precondition |
+| Function | Region | Cortex-A78AE cycles (resource bound) | Input precondition |
 | --- | --- | --- | --- |
-| `pack_I420_10LE` | `0xa9f40:0xa9f60` | 4.01 → 2.51 (3.3 → 2.3) per luma sample | none |
-| `pack_P010_10LE` | `0xaf828:0xaf848` | 4.01 → 2.51 (3.3 → 2.3) per luma sample | none |
-| `unpack_P010_10LE` | `0xaf3ac:0xaf3bc` | 4.00 → 2.01 (4.0 → 2.0) per odd-tail pixel | both low halfwords are zero-extended |
-| `pack_NV12_10LE40` | `0xb7044:0xb704c`, `0xb70e4:0xb70ec` | 2.00 → 2.00 (2.0 → 1.0) per pair of stores | none |
-| `unpack_NV12_10LE40` | `0xb6f10:0xb6f18` | 2.00 → 1.00 (2.0 → 1.0) for the alpha/luma store pair | alpha is zero-extended from 16 bits |
-| `pack_v210` | `0xa6884:0xa6890` | 2.00 → 2.00 (2.0 → 1.0) per pair of stores | none |
-| `unpack_v210` | `0xa6560:0xa6570` | 4.00 → 2.01 (4.0 → 2.0) per pixel | alpha is zero-extended from 16 bits |
+| `pack_I420_10LE` | `0xa9f40:0xa9f60` | 2.51 → 2.01 (2.2 → 1.6) per luma sample | none |
+| `pack_P010_10LE` | `0xaf828:0xaf848` | 2.51 → 2.01 (2.2 → 1.6) per luma sample | none |
+| `unpack_P010_10LE` | `0xaf3ac:0xaf3bc` | 2.00 → 1.34 (2.0 → 1.2) per odd-tail pixel | both low halfwords are zero-extended |
+| `pack_NV12_10LE40` | `0xb7044:0xb704c`, `0xb70e4:0xb70ec` | 1.00 → 2.00 (1.0 → 0.6) per pair of stores | none |
+| `unpack_NV12_10LE40` | `0xb6f10:0xb6f18` | 1.00 → 0.67 (1.0 → 0.6) for the alpha/luma store pair | alpha is zero-extended from 16 bits |
+| `pack_v210` | `0xa6884:0xa6890` | 1.00 → 2.00 (1.0 → 0.8) per pair of stores | none |
+| `unpack_v210` | `0xa6560:0xa6570` | 2.00 → 2.00 (2.0 → 1.2) per pixel | alpha is zero-extended from 16 bits |
 
 All rows returned `proved`, exit 0, in individual or per-format in-place
-runs. The estimates use llvm-mca 15. The source code that reaches these
+runs. The estimates use llvm-mca 23. The source code that reaches these
 regions establishes their input preconditions, including loading alpha
 as 65535 in NV12_10LE40 and v210. These functions have C implementation
 paths. The changed regions apply to the indicated paths and tails.
@@ -430,7 +430,7 @@ After a successful one-bit refill from an initialized reader, the pending
 bits are 1–8. The low bit from the older cache is zero after its shift, so the
 candidate reads the bit from the current byte. The QEMU test matched 926,647
 reads, including truncated inputs and emulation-prevention bytes, and compared
-the reader states and decoded values. The candidate's branch-equivalence
+the reader states and decoded values. The first and subsequent extraction blocks take an estimated 2.67 → 2.01 and 2.51 → 2.01 cycles, respectively. The candidate's branch-equivalence
 obligations remain open in the relational checker.
 
 ```sh

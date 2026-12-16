@@ -11,14 +11,14 @@ The 32-bit overloads call shared internal helpers. Each proof covers one steady-
 iteration, starting after the cursor load and ending at the original back edge or
 epilogue. The source element, destination element and 8-byte cursor field must be pairwise disjoint for the cursor-once candidates. The 16-bit deserializer keeps both cursor writes and requires separation of the destination from the cursor field.
 
-| Overload | Region | Cortex-A78 cycles/element | Instruction edits |
+| Overload | Region | Cortex-A78AE cycles/element | Instruction edits |
 | --- | --- | --- | --- |
-| `serialize_array(const int16_t*)` | `0xbca4:0xbcd0` | 4.51 → 4.01 | 8 |
-| `serialize_array(const int32_t*)` | `0x108d0:0x10924` | 8.01 → 5.01 | 15 |
-| `deserialize_array(int16_t*)` | `0xe22c:0xe274` | 5.01 → 7.01 | 3 |
-| `deserialize_array(int32_t*)` | `0x10ce8:0x10d3c` | 8.01 → 5.03 | 18 |
+| `serialize_array(const int16_t*)` | `0xbca4:0xbcd0` | 4.01 → 3.01 | 8 |
+| `serialize_array(const int32_t*)` | `0x108d0:0x10924` | 7.01 → 4.01 | 15 |
+| `deserialize_array(int16_t*)` | `0xe22c:0xe274` | 4.01 → 4.01 | 3 |
+| `deserialize_array(int32_t*)` | `0x10ce8:0x10d3c` | 7.01 → 4.01 | 18 |
 
-Cycles are llvm-mca 15 estimates for the ordinary back-edge trace, including the
+Cycles are llvm-mca 23 estimates for the ordinary back-edge trace, including the
 cursor load before each iteration. Hardware and DDS message timings are pending.
 
 ```sh

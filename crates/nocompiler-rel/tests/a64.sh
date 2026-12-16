@@ -339,6 +339,13 @@ run accept fp_vneg_l.s:negf fp_vneg_r.s:negf --approx 0 "${VNEG[@]}"
 run accept fp_vneg_l.s:absf fp_vneg_r.s:absf --approx 0 "${VNEG[@]}"
 run reject fp_vneg_l.s:negf fp_vneg_r.s:negbad --approx 1 "${VNEG[@]}"
 # a .4s reduction counting n >> 2, the lanes added after it (ext #8, faddp, faddp; the ext keeps
+# vector map loops counting elements against a 32-bit left counter (subs w3: no affine term
+# the samples relate to the pointers; the pointer facts and each right register rebound to a left
+# term that holds inductively)
+VM32=(--outs "" --fp32 --fp-aout x2 --fp-trip x3:1000 --fp-array x0:1 --fp-array x1:1)
+run accept fp_vmap32_l.s:adds fp_vmap32_r.s:addd --approx 0 "${VM32[@]}" --fp-lanes 1:2 --fp-trip-multiple 2
+run accept fp_vmap32_l.s:adds fp_vmap32_r.s:addq --approx 0 "${VM32[@]}" --fp-lanes 1:4 --fp-trip-multiple 4
+run reject fp_vmap32_l.s:adds fp_vmap32_r.s:addbad --approx 1 "${VM32[@]}" --fp-lanes 1:4 --fp-trip-multiple 4
 # whole lanes) and a straight-line remainder (CMSIS-DSP's ARM_MATH_NEON arm_dot_prod_f32): bound 0.121
 VDOT4=(--outs "" --fp32 --fp-out x3 --fp-trip x2:1000 --fp-array x0:1 --fp-array x1:1 --fp-trip-multiple 4 --fp-lanes 1:4)
 run accept fp_vdot_l.s:dotf fp_vdot_r.s:dotf --approx 0.13 "${VDOT4[@]}"

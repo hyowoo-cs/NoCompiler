@@ -35,8 +35,8 @@ that region. Each direct proof corresponds to a single in-place archive update.
 | `arm_elementwise_mul_s8` | `arm_elementwise_mul_s8.o` | `0xaa` | 44 | packed multiply lanes |
 | `arm_s8_to_s16_unordered_with_offset` | `arm_s8_to_s16_unordered_with_offset.o` | `0x38` | 120 | whole function |
 | `arm_nn_mat_mult_kernel_s8_s16` | `arm_nn_mat_mult_kernel_s8_s16.o` | `0x270` | 94 | 2×2 accumulation loop |
-| `arm_nn_vec_mat_mult_t_s8` | `arm_nn_vec_mat_mult_t_s8.o` | `0x1c0` | 56 | first paired accumulation loop |
-| `arm_nn_vec_mat_mult_t_s8` | `arm_nn_vec_mat_mult_t_s8.o` | `0x4c0` | 56 | second paired accumulation loop |
+| `arm_nn_vec_mat_mult_t_s8` | `arm_nn_vec_mat_mult_t_s8.o` | `0x1c0` | 56 | first paired accumulation loop, direct ET_REL proof |
+| `arm_nn_vec_mat_mult_t_s8` | `arm_nn_vec_mat_mult_t_s8.o` | `0x4c0` | 56 | second paired accumulation loop, direct ET_REL proof |
 | `arm_nn_vec_mat_mult_t_s4` | `arm_nn_vec_mat_mult_t_s4.o` | `0x1b0` | 112 | first S4 unpack and accumulation loop |
 | `arm_nn_vec_mat_mult_t_s4` | `arm_nn_vec_mat_mult_t_s4.o` | `0x378` | 112 | second S4 unpack and accumulation loop |
 | `arm_nn_mat_mult_kernel_row_offset_s8_s16` | `arm_nn_mat_mult_kernel_row_offset_s8_s16.o` | `0x258` | 88 | row-offset accumulation loop |

@@ -531,3 +531,12 @@ printf '%s\n' $'ldr.w r2, [r5], #8\nnop' > "$out/thumb-post-load-right.s"
 assemble thumbv7em-none-eabi "$out/thumb-post-load" -mcpu=cortex-m7
 "$tool" equiv prove "$out/thumb-post-load.o:sample" "$out/thumb-post-load-right.s" \
     --in-place --patched "$out/thumb-post-load-patched.o"
+
+# Independent packed extension and dual-lane multiply-accumulate.
+asm_source thumbv7em-none-eabi $'sxtab16 r2, r1, r0\nsmlad r6, r3, r4, r5' \
+    > "$out/thumb-packed-dsp.s"
+printf '%s\n' $'smlad r6, r3, r4, r5\nsxtab16 r2, r1, r0' \
+    > "$out/thumb-packed-dsp-right.s"
+assemble thumbv7em-none-eabi "$out/thumb-packed-dsp" -mcpu=cortex-m7
+"$tool" equiv prove "$out/thumb-packed-dsp.o:sample" "$out/thumb-packed-dsp-right.s" \
+    --in-place --patched "$out/thumb-packed-dsp-patched.o"

@@ -234,7 +234,16 @@ theorem checkWithF_sound {dec : Path → Tm → Option Bool} (hdec : DecSound de
     have hcc := hcheck
     unfold checkCut at hcc
     simp only [Bool.and_eq_true] at hcc
-    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨_, hvarsC⟩, hMb⟩, hMR⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := hcc
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨_, hvarsC⟩, hMb⟩, hMR⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, hfacts⟩ := hcc
+    -- the cut's facts at the arrival (the generic cut check proves them)
+    have hF : ∀ f ∈ C.facts, f.B (ρ.cutUsing (pin C cr a b) (C.memories a b)) = true := by
+      intro f hf
+      have hfa := List.all_eq_true.1 hfacts f hf
+      simp only [beq_iff_eq] at hfa
+      have := hdec' ρ path _ true hfa hpath
+      rw [norm_B, Tm.B, simpP_eval hdec' hpath,
+        substUsing_eval' ρ (pin_isW hvarsC) (cutMemories_isM hMb hMR), ← Tm.B] at this
+      exact this
     have hcut3 : (((initOk (decLem X.lemmas dec) L (pin C cr a b) (C.memories a b) (C.base a b) path &&
           memInitOk (decLem X.lemmas dec) S.normed L C (pin C cr a b) (C.memories a b) path) ||
         stepOk (decLem X.lemmas dec) S.normed L C (pin C cr a b) (C.memories a b) (C.base a b)
@@ -250,14 +259,14 @@ theorem checkWithF_sound {dec : Path → Tm → Option Bool} (hdec : DecSound de
     · exact loop_preserve (S := S.normed) hdec' hsN (hI L C hl hx)
         (hJ L C hl hx) (ufSpec_of hu) hr0 hwE
         hm0 (hrng.2.1 L hl)
-        (fun p hp => hrng.2.2 p L hp hl) hpath (pin_isW hvarsC) (cutMemories_isM hMb hMR) hcut'
+        (fun p hp => hrng.2.2 p L hp hl) hpath (pin_isW hvarsC) (cutMemories_isM hMb hMR) hF hcut'
     · -- a segment of one element (a scalar remainder's)
       simp only [Bool.and_eq_true] at hone
       obtain ⟨hrem, hst⟩ := hone
       have h1 := loop_preserve (S := S.normed) (L := L.one) hdec' (loopStatic_one hsN)
         (LInv_one (hI L C hl hx)) (MInv_one.2 (hJ L C hl hx)) (ufSpec_of hu) hr0 hwE
         hm0 (PreE_one (hrng.2.1 L hl))
-        (fun p hp => hrng.2.2 p L hp hl) hpath (pin_isW hvarsC) (cutMemories_isM hMb hMR)
+        (fun p hp => hrng.2.2 p L hp hl) hpath (pin_isW hvarsC) (cutMemories_isM hMb hMR) hF
         (by rw [hst]; simp)
       exact ⟨LInv_of_one hrem h1.1, MInv_one.1 h1.2⟩
   exact checkWith_sound_with (M := mach) (Inv := AInv X S s)
@@ -467,6 +476,10 @@ structure AHint where
   po : Option (Tm × Tm) := none
   /-- The trip count need not be a multiple of `u` (`ALoop.rem`). -/
   rem : Bool := false
+  /-- A remainder after merged lanes (`ALoop.uX`, `mX`, `dX`). -/
+  uX : Nat := 0
+  mX : Rat := 0
+  dX : Rat := 0
 
 /-- An output's width in bytes. -/
 abbrev ASpec.w (S : ASpec) : Nat := S.toAOut.w
@@ -499,7 +512,7 @@ def ApproxEquiv (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : 
 def ALoopSpec.withHint (sp : ALoopSpec) (h : AHint) : ALoop :=
   { N := sp.N, n := sp.n, arrs := List.zipWith (fun a p => (a.1, a.2, p.1, p.2)) sp.arrs h.ptrs,
     c := h.c, as := h.as, bs := h.bs, u := h.u, m := h.m, d := h.d, m0 := h.m0,
-    d0 := h.d0, po := h.po, rem := h.rem }
+    d0 := h.d0, po := h.po, rem := h.rem, uX := h.uX, mX := h.mX, dX := h.dX }
 
 /-- The specification with the hints: the loop's elements per iteration must divide the
     specified multiple. -/

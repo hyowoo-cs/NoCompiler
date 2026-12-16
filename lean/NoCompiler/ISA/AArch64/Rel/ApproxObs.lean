@@ -62,7 +62,8 @@ def approxCutWhy (dec : Path → Tm → Option Bool) (S : AFull) (C : Cut) (cr :
       | none => ["init: counter unbound"]
       | some tc =>
         tag "init: counter = n" (eqUnder dec 4 P tc L0.n) ++ tag "init: base memory" (base == .mvar 0) ++
-        tag "init: accumulators 0" ((L0.as ++ L0.bs).all (fun a => θ a.1 == some (.lit 0))) ++
+        ((L0.as ++ L0.bs).filter (fun a => θ a.1 != some (.lit 0))).map (fun a =>
+          s!"init: accumulator {a} not 0: {(θ a.1).map tmLean}") ++
         (L0.arrs.filter fun q => !(eqUnder dec 4 P (substUsing θ μ q.2.2.1) q.1 &&
             eqUnder dec 4 P (substUsing θ μ q.2.2.2) q.1)).map (fun q =>
           s!"init: pointer of array {tmLean q.1}") ++
@@ -82,16 +83,43 @@ def approxCutWhy (dec : Path → Tm → Option Bool) (S : AFull) (C : Cut) (cr :
             eqUnder dec 4 P (substUsing θ μ q.2.2.2)
               (.rop .add q.2.2.2 (.lit (BitVec.ofNat 64 (S.w * L.u)))))).map (fun q =>
           s!"{pre}: pointer of array {tmLean q.1}") ++
-        (match lanesOf S.dbl θ L.as, lanesOf S.dbl θ L.bs with
+        tag (pre ++ ": lanes after the merge not +0 (zlNew)") (L.zlNew dec C S.dbl θ) ++
+        (if soleStep dec S L C θ P then [] else
+        match lanesOf S.dbl θ L.as, lanesOf S.dbl θ L.bs with
          | some lA, some lB =>
            match lanesStep R S.dbl lA lB with
            | some (A, gA, gB, e) =>
-             tag (pre ++ ": growth") (decide (A * L.M0 + gA ≤ L.M0 + (L.u : Rat) * L.m) &&
-               decide (A * L.M0 + gB ≤ L.M0 + (L.u : Rat) * L.m) &&
-               decide (A * L.D0 + e ≤ L.D0 + (L.u : Rat) * L.d))
-           | none => [pre ++ ": accumulator update not additive (lanesStep)"]
+             tag (pre ++ ": growth") (decide (A * (L.M0 + L.xOld dec P L.MX) + gA ≤ L.M0 + L.xNew dec C L.MX + (L.u : Rat) * L.m) &&
+               decide (A * (L.M0 + L.xOld dec P L.MX) + gB ≤ L.M0 + L.xNew dec C L.MX + (L.u : Rat) * L.m) &&
+               decide (A * (L.D0 + L.xOld dec P L.DX) + e ≤ L.D0 + L.xNew dec C L.DX + (L.u : Rat) * L.d))
+           | none => [pre ++ ": accumulator update neither additive (lanesStep) nor one lane (soleStep)"]
          | _, _ => [pre ++ ": accumulator lanes unbound"])
     initW ++ stepW L0 "step" ++ (if L0.rem then stepW L0.one "step1" else [])
+
+/-- Why an output after the loop is not within `ε` (`pairOut1`'s parts, for `L`). -/
+def pairWhy (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : Cut) (P : Path)
+    (tL tR : Tm) : String :=
+  let R := loopRng S L C
+  let zs := L.zOld dec P
+  s!"live {proves dec P L.live}, remLive {remLive dec L P}, zeros {zs}, rests " ++
+    s!"{(restOfL S.dbl ((L.as.filter (fun q => !zs.contains q)).map accT) (L.l0 S.dbl tL)).isSome}/" ++
+    s!"{(restOfL S.dbl ((L.bs.filter (fun q => !zs.contains q)).map accT) (L.l0 S.dbl tR)).isSome}, errors " ++
+    s!"{(infer R S.dbl (L.l0 S.dbl tL)).map (·.2)}/{(infer R S.dbl (L.l0 S.dbl tR)).map (·.2)}, need {pairNeed1 dec S L C P tL tR}"
+
+/-- Why `approxFinal` fails at two returns. -/
+def finalWhy (dec : Path → Tm → Option Bool) (X : Cert) (S : AFull) (σL σR : Side) (P : Path) :
+    String :=
+  let outs := S.outs.filterMap fun A =>
+    let tL := low32 S.dbl (nf (.ld (ldOfWidth S.w) σL.mem A))
+    let tR := low32 S.dbl (nf (.ld (ldOfWidth S.w) σR.mem A))
+    if outOk dec X S P (S.tolM A) tL tR then none else
+    some (s!"output {tmLean A}: {tmLean (norm tL)} vs {tmLean (norm tR)}" ++
+      match S.loop, X.cuts with
+      | some L, C :: _ => s!"; {pairWhy dec S L C P tL tR}" ++
+          (if L.rem then s!"; one element: {pairWhy dec S L.one C P tL tR}" else "")
+      | _, _ => "")
+  let mem := if memOk dec X S P σL.mem σR.mem then [] else ["memories (memOk)"]
+  "; ".intercalate (mem ++ outs)
 
 /-- `checkPairUsing` with `approxFinal`'s checks, with a reason. -/
 def approxPairR (dec : Path → Tm → Option Bool) (X : Cert) (S : AFull) (cr : List (Nat × Tm))
@@ -101,7 +129,8 @@ def approxPairR (dec : Path → Tm → Option Bool) (X : Cert) (S : AFull) (cr :
     checkCutR isa dec C cr σL σR P <|>
       need (ch.cut C cr σL σR P) (fun _ =>
         { what := "approximate cut check: " ++ "; ".intercalate (approxCutWhy dec S C cr σL σR P) })
-  let finR := need (ch.final σL σR P) (fun _ => { what := "approximate final check (approxFinal)" })
+  let finR := need (ch.final σL σR P) (fun _ =>
+    { what := "approximate final check (approxFinal): " ++ finalWhy dec X S σL σR P })
   let r : Option Fail :=
     match σL.pc, σR.pc with
     | none, none => finR

@@ -338,7 +338,6 @@ VNEG=(--outs "" --fp32 --fp-aout x1 --fp-trip x2:1000 --fp-array x0:1 --fp-trip-
 run accept fp_vneg_l.s:negf fp_vneg_r.s:negf --approx 0 "${VNEG[@]}"
 run accept fp_vneg_l.s:absf fp_vneg_r.s:absf --approx 0 "${VNEG[@]}"
 run reject fp_vneg_l.s:negf fp_vneg_r.s:negbad --approx 1 "${VNEG[@]}"
-# a .4s reduction counting n >> 2, the lanes added after it (ext #8, faddp, faddp; the ext keeps
 # vector map loops counting elements against a 32-bit left counter (subs w3: no affine term
 # the samples relate to the pointers; the pointer facts and each right register rebound to a left
 # term that holds inductively)
@@ -351,10 +350,18 @@ run reject fp_vmap32_l.s:adds fp_vmap32_r.s:addbad --approx 1 "${VM32[@]}" --fp-
 # entry (n = 1, or overlapping arrays): no trip multiple
 run accept fp_vmap32_l.s:adds fp_vrem_r.s:addrem --approx 0 "${VM32[@]}" --fp-lanes 1:2
 run reject fp_vmap32_l.s:adds fp_vrem_r.s:addrembad --approx 1 "${VM32[@]}" --fp-lanes 1:2
+run accept fp_vmap32_l.s:adds fp_vrem_r.s:addrem4 --approx 1e-6 "${VM32[@]}" --fp-lanes 1:4
+# a .4s reduction counting n >> 2, the lanes added after it (ext #8, faddp, faddp; the ext keeps
 # whole lanes) and a straight-line remainder (CMSIS-DSP's ARM_MATH_NEON arm_dot_prod_f32): bound 0.121
 VDOT4=(--outs "" --fp32 --fp-out x3 --fp-trip x2:1000 --fp-array x0:1 --fp-array x1:1 --fp-trip-multiple 4 --fp-lanes 1:4)
 run accept fp_vdot_l.s:dotf fp_vdot_r.s:dotf --approx 0.13 "${VDOT4[@]}"
 run reject fp_vdot_l.s:dotf fp_vdot_r.s:dotf --approx 0.1 "${VDOT4[@]}"
+# the same sum as clang -O2 -ffast-math vectorizes it: a .2s loop, its lanes merged (faddp: a
+# one-time bound, ALoop.uX/mX/dX), a scalar remainder with a second entry; no trip multiple
+VRDOT=(--outs "" --fp32 --fp-out x3 --fp-trip x2:1000 --fp-array x0:1 --fp-array x1:1 --fp-lanes 1:2)
+run accept fp_vdot_l.s:dotf fp_vrdot_r.s:dotrem --approx 0.25 "${VRDOT[@]}"
+run reject fp_vdot_l.s:dotf fp_vrdot_r.s:dotrem --approx 0.2 "${VRDOT[@]}"
+run reject fp_vdot_l.s:dotf fp_vrdot_r.s:dotrembad --approx 1 "${VRDOT[@]}"
 run accept fp_map_off.s:axpy fp_map_fast.s:axpy --outs "" --approx 1e-15 --fp-aout x0 --fp-in d0:1 "${INF[@]}"
 run reject fp_map_off.s:axpy fp_map_fast.s:axpy --outs "" --approx 1e-17 --fp-aout x0 --fp-in d0:1 "${INF[@]}"
 # an accumulator update with a factor (fp_damp.s, Horner's rule s = s * x + c[i] with |x| <= 1):

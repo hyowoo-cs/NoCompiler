@@ -91,3 +91,52 @@ addrembad:
 	b.ne	.LB8
 .LB9:
 	ret
+# addrem4: the same with a .4s loop over n & ~3 elements (clang -O2 -ffast-math, vector width 4;
+# its fadd swaps the operands, so not bit-exact against adds):
+# the scalar remainder entered also for n < 8 or overlapping arrays (x2 - x0 < 32)
+	.globl	addrem4
+	.p2align	2
+	.type	addrem4,@function
+addrem4:
+	cbz	w3, .LC9
+	sub	w8, w3, #1
+	cmp	w8, #7
+	b.lo	.LC7
+	sub	x9, x2, x0
+	cmp	x9, #32
+	b.lo	.LC7
+	sub	x9, x2, x1
+	cmp	x9, #32
+	b.lo	.LC7
+	add	x11, x8, #1
+	and	x12, x11, #0x1fffffffc
+	lsl	x10, x12, #2
+	sub	w3, w3, w12
+	add	x8, x0, x10
+	add	x9, x2, x10
+	add	x10, x1, x10
+	mov	x13, x12
+.LC5:
+	ldr	q0, [x0], #16
+	ldr	q1, [x1], #16
+	subs	x13, x13, #4
+	fadd	v0.4s, v1.4s, v0.4s
+	str	q0, [x2], #16
+	b.ne	.LC5
+	cmp	x11, x12
+	b.ne	.LC8
+	b	.LC9
+.LC7:
+	mov	x8, x0
+	mov	x9, x2
+	mov	x10, x1
+.LC8:
+	ldr	s0, [x8], #4
+	ldr	s1, [x10], #4
+	subs	w3, w3, #1
+	fadd	s0, s1, s0
+	str	s0, [x9], #4
+	b.ne	.LC8
+.LC9:
+	ret
+	.size	addrem4, .-addrem4

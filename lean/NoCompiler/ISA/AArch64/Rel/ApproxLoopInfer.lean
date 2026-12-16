@@ -38,6 +38,7 @@ def AHint.toLean (H : AHint) : String :=
   "{ ptrs := " ++ listLean (fun (q : Tm × Tm) => s!"({tmLean q.1}, {tmLean q.2})") H.ptrs ++
   s!", c := {H.c}, as := {H.as}, bs := {H.bs}, u := {H.u}, m := {ratLean H.m}, d := {ratLean H.d}" ++
   s!", m0 := {ratLean H.m0}, d0 := {ratLean H.d0}, rem := {H.rem}" ++
+  s!", uX := {H.uX}, mX := {ratLean H.mX}, dX := {ratLean H.dX}" ++
   (match H.po with
    | some (pl, pr) => s!", po := some ({tmLean pl}, {tmLean pr})"
    | none => "") ++ " }"
@@ -79,6 +80,54 @@ def growth (S : AFull) (L : ALoop) (C : Cut) (θ : Nat → Option Tm) : Option (
 def growths (S : AFull) (L : ALoop) (C : Cut) (ps : List (Nat → Option Tm)) : Option (Rat × Rat × Rat) := do
   let gs ← ps.mapM (growth S L C)
   pure (gs.foldl (fun acc g => (max acc.1 g.1, max acc.2.1 g.2.1, max acc.2.2 g.2.2)) (0, 0, 0))
+
+/-- Each arrival at a cut from a cut: the arrival's cut, pins and path. -/
+def arrivals (X : Cert) (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) :
+    List (Cut × (Nat → Option Tm) × Path) :=
+  X.cuts.flatMap fun D =>
+    match segEnds X cL DL cR DR (cutSide false D.pcLo D.regsL D.slotsL D.mem D.xregsL)
+        (cutSide true (some D.pcR) D.regsR D.slotsR D.rightMemory D.xregsR) (factsPath D.facts)
+        D.stepL D.stepR (st := some D) with
+    | some es => es.filterMap fun e =>
+        (X.cuts.find? fun C => !C.retL && e.1.pc == some C.pcL && e.2.1.pc == some C.pcR).map
+          fun C => (C, pin C C.carry e.1 e.2.1, e.2.2)
+    | none => []
+
+/-- What an arrival needs of the bounds (`stepOk`'s inequalities solved for them): with the
+    merge's extra bounds on both sides or on neither, the growths per element `m`, `d`
+    (`.inl`); from none to them (the merge), `mX`, `dX` (`.inr`). -/
+def arrivalNeed (dec : Path → Tm → Option Bool) (S : AFull) (L : ALoop) (C : Cut)
+    (θ : Nat → Option Tm) (P : Path) : Option ((Rat × Rat) ⊕ (Rat × Rat)) := do
+  let R := loopRng S L C
+  let tc ← θ L.c
+  let u' : Nat := if eqUnder dec 4 P (.rop .add tc (.lit (BitVec.ofNat 64 L.u))) (.var L.c) then L.u else 1
+  let uR : Rat := u'
+  let xo := L.xOld dec P 1 == 1
+  let xn := L.xNew dec C 1 == 1
+  if xo && !xn then none
+  let merge := !xo && xn
+  let lanes : Option (Rat × Rat × Rat × Rat) := do
+    let lA ← lanesOf S.dbl θ L.as
+    let lB ← lanesOf S.dbl θ L.bs
+    lanesStep R S.dbl lA lB
+  match lanes with
+  | some (A, gA, gB, e) =>
+    let g := max gA gB
+    if merge then pure (.inr (A * L.M0 + g - L.M0 - uR * L.m, A * L.D0 + e - L.D0 - uR * L.d))
+    else pure (.inl ((A * L.M0 + g - L.M0) / uR, (A * L.D0 + e - L.D0) / uR))
+  | none =>
+    let zs := L.zOld dec P
+    let (oA, tA) ← soleOf S.dbl θ zs L.as
+    let (oB, tB) ← soleOf S.dbl θ zs L.bs
+    let (rA, xA, eA) ← soleB R S.dbl oA (L.l0 S.dbl tA)
+    let (rB, xB, eB) ← soleB R S.dbl oB (L.l0 S.dbl tB)
+    if !rA.isPerm rB then none
+    let cm := fun (K : Nat) (x : Rat) =>
+      (K : Rat) * L.M0 + ((K - 1 : Nat) : Rat) * ((L.N : Rat) * L.m) + x - L.M0
+    let cM := max (cm oA.length (xA + eA)) (cm oB.length (xB + eB))
+    if merge then pure (.inr (cM - uR * L.m, eA + eB - uR * L.d))
+    else if oA.length ≤ 1 && oB.length ≤ 1 then pure (.inl (cM / uR, (eA + eB) / uR))
+    else none
 
 /-- Whether a register's term at a cut mentions variable `v`. -/
 def mentions (v : Nat) : Tm → Bool
@@ -213,8 +262,8 @@ def approxLoop (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (S : ASp
   let as := if isMap then [] else fresh C.vars (halves R.lanesL)
   let bs := if isMap then [] else fresh (C.vars ++ as) (halves R.lanesR)
   let u := max R.lanesL R.lanesR * R.unroll
-  if rem && !(isMap && u == 2) then
-    throw "a vector loop with a scalar remainder: only a map loop with 2 elements per iteration"
+  if rem && !(isMap && (u == 2 || u == 4) || !isMap && u == 2) then
+    throw "a vector loop with a scalar remainder: a map loop with 2 or 4 elements per iteration, or a reduction with 2"
   if !rem && sp.mul % u != 0 then throw s!"{u} elements per iteration: the trip count must be specified a multiple of {u} (--fp-trip-multiple {u})"
   let slot := 64 + 17 * R.acc + 1
   let xl : List (Nat × Tm) := as.zipIdx.map fun (a, i) => (slot + i, Tm.var a)
@@ -269,7 +318,7 @@ def approxLoop (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (S : ASp
      | some A, some (pl, _) => [.br .beq pl (.rop .add A done)]
      | _, _ => []) ++
     -- the count is not 0 (the loop is entered), a premise of `maskVec` at the remainder's cut
-    (if unrel && rem then [.bnot (.br .beq sp.n (.lit 0))] else [])
+    (if (unrel || !isMap) && rem then [.bnot (.br .beq sp.n (.lit 0))] else [])
   let C' : Cut := if isMap then mapCut C (par ++ cle ++ ufs ++ pfs)
     else { C with
       vars := C.vars ++ as ++ bs, xregsL := xl ++ keep, xregsR := xr ++ keep,
@@ -349,9 +398,17 @@ def approxLoop (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (S : ASp
   let remT : Tm := rT
   -- the remainder's cut: one element per segment from it (`kSL`/`kSR`, the checker's one-element
   -- step), at most the remainder left (with a second entry, at most `n`)
-  let B' := Bo.map (fun B => mapCut { B with kR := 1, kSL := 1, kSR := 1 }
-      ([if R.twoEntry then .br .bgeu sp.n (.var c) else .br .bgeu remT (.var c)] ++ pfs))
-  let C' : Cut := if !unrel then C' else
+  let B' := Bo.map (fun B =>
+    let B1 := { B with kR := 1, kSL := 1, kSR := 1 }
+    let fs : List Tm := [if R.twoEntry then .br .bgeu sp.n (.var c) else .br .bgeu remT (.var c)] ++ pfs
+    if isMap then mapCut B1 fs
+    -- a reduction: the accumulators as at the vector loop's cut, fewer than `u` elements left
+    -- (the lanes merged before, `ALoop.uX`)
+    else { B1 with
+      vars := B1.vars ++ as ++ bs, xregsL := xl ++ keep, xregsR := xr ++ keep,
+      facts := B1.facts ++ [live] ++ cle ++ [.br .bltu (.var c) (.lit (BitVec.ofNat 64 u))] ++ fs })
+  -- (a reduction with a remainder likewise: its vector counter)
+  let C' : Cut := if !(unrel || rem && !isMap) then C' else
     rebind B'.toList C' (if rem then [.rop .sub (.var c) rT] else [])
   -- the remainder cut's right registers the inference left free (a second entry, or a 32-bit
   -- left counter), bound the same way, the counter also as `c` and `n - c`
@@ -365,9 +422,28 @@ def approxLoop (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (X : Cert) (S : ASp
     cuts := [C'] ++ B'.toList,
     lemmas := X.lemmas ++ remLems }
   let H0 : AHint := { ptrs := ptrs, c := c, as := items as R.lanesL, bs := items bs R.lanesR, u := u,
-                      m := 0, d := 0, po := po, rem := rem }
+                      m := 0, d := 0, po := po, rem := rem, uX := if rem && !isMap then u else 0 }
   let L0 := sp.withHint H0
   let F := S.toF
+  if rem && !isMap then do
+    -- the bounds from every arrival at a cut from a cut, a fixpoint from below, then a margin
+    let dec := decLem remLems decInfer
+    let arr := arrivals X' cL DL cR DR
+    if arr.isEmpty then throw "no segment from a cut to a cut"
+    let msg := "an iteration's accumulators: neither additive (lanesStep) nor one lane next (soleStep)"
+    let mut b : Rat × Rat × Rat × Rat := (0, 0, 0, 0)
+    for _ in [0:16] do
+      let L := { L0 with m := b.1, d := b.2.1, mX := b.2.2.1, dX := b.2.2.2 }
+      let ns ← arr.mapM fun (C, θ, P) => some' (arrivalNeed dec F L C θ P) msg
+      let m := ns.foldl (fun a n => match n with | .inl q => max a q.1 | .inr _ => a) b.1
+      let d := ns.foldl (fun a n => match n with | .inl q => max a q.2 | .inr _ => a) b.2.1
+      let mX := ns.foldl (fun a n => match n with | .inr q => max a q.1 | .inl _ => a) b.2.2.1
+      let dX := ns.foldl (fun a n => match n with | .inr q => max a q.2 | .inl _ => a) b.2.2.2
+      let b' := (m, d, mX, dX)
+      if b' == b then break
+      b := b'
+    let k : Rat := 1 + 1 / 1024
+    return (X', { H0 with m := b.1 * k, d := b.2.1 * k, mX := b.2.2.1 * k, dX := b.2.2.2 * k })
   let ps := stepPins X' C' cL DL cR DR
   if ps.isEmpty then throw "no segment from the cut back to it"
   let msg := "an iteration's accumulator is not the previous one plus terms over the elements (or that times a factor of at most 1)"

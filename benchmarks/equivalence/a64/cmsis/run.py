@@ -128,7 +128,10 @@ for f in KIND:
             rec['observed_abs'], rec['observed_rel'] = difftest(f, v)
         except Exception as e:
             rec['observed_error'] = str(e)[:200]
-        for lanes in (None, '1:2', '1:4', '1:8'):
+        # the lane hint the candidate's shape suggests first (`vec2`: two lanes), then the others
+        first = '1:2' if v.startswith('vec2') else '1:4' if v != 'ref' and v != 'fma' else None
+        order = [first] + [x for x in (None, '1:2', '1:4', '1:8') if x != first]
+        for lanes in order:
             j, secs = prove(f, v, '1', lanes, True)
             # a map loop's bound is a search of many checks (`minEps`), too slow for a long check
             # (a vector loop with its remainder): without it, the least of a few tolerances
@@ -142,6 +145,7 @@ for f in KIND:
                     if 'timed out' in why(j):
                         break
                 if rec.get('verdict') == 'accept':
+                    rec.pop('why', None)
                     break
             if j.get('verdict') == 'accept':
                 rec['lanes'] = lanes
@@ -150,6 +154,7 @@ for f in KIND:
                 eps = up(b) if b is not None else '1'
                 j2, secs2 = prove(f, v, eps, lanes, False)
                 rec['eps'] = eps
+                rec.pop('why', None)
                 rec['verdict'] = j2.get('verdict')
                 rec['proof'] = j2.get('proof')
                 rec['seconds'] = round(secs2, 1)

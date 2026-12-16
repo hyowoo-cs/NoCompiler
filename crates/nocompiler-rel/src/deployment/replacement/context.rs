@@ -309,6 +309,7 @@ impl VerifyArgs {
         lefts: &[&str],
         patched: &str,
         rights: &[&str],
+        outs: Option<&str>,
     ) -> (serde_json::Map<String, Value>, u8) {
         use crate::deployment::inplace_multi as m;
         let invalid = |error: String| {
@@ -327,6 +328,19 @@ impl VerifyArgs {
             (Ok(a), Ok(b), Ok(c)) => (a, b, c),
             (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => return invalid(e),
         };
+        if outs.is_some_and(|value| {
+            value.split(',').any(|item| {
+                !item
+                    .split_once('=')
+                    .is_some_and(|(range, _)| lefts.contains(&range))
+            })
+        }) {
+            return invalid("--outs for several Thumb regions needs RANGE=REG[ REG…]".into());
+        }
+        let outs = match per("--outs", outs) {
+            Ok(outs) => outs,
+            Err(e) => return invalid(e),
+        };
         let mut items = Vec::new();
         for (k, name) in lefts.iter().enumerate() {
             let strategy = match strategies[k].as_deref().map(m::parse_strategy) {
@@ -337,6 +351,9 @@ impl VerifyArgs {
             items.push(m::Item {
                 name: name.to_string(),
                 right: rights[k].to_string(),
+                outs: outs[k]
+                    .as_ref()
+                    .map(|s| s.split_whitespace().collect::<Vec<_>>().join(",")),
                 cert: certs[k].clone(),
                 lemmas: lemmas[k].clone(),
                 strategy,
@@ -411,6 +428,7 @@ impl VerifyArgs {
             Some(&dir.to_string_lossy()),
             false,
             &crate::deployment::image::Level1 {
+                outs: None,
                 infer: self.infer.clone().unwrap_or_default(),
                 cert: self.cert.clone(),
                 lemmas: self.lemmas.clone(),
@@ -675,6 +693,10 @@ pub(crate) fn assumption(h: &Value) -> Value {
 
 impl VerifyArgs {
     pub fn run(&self) -> std::process::ExitCode {
+        self.run_with_outs(None)
+    }
+
+    pub(crate) fn run_with_outs(&self, outs: Option<String>) -> std::process::ExitCode {
         // the ISA from the original ELF and the certificate module
         let left_elf = crate::deployment::image::elf_path(&self.left)
             .or_else(|| elf_machine(&self.left).map(|_| self.left.as_str()));
@@ -744,6 +766,11 @@ impl VerifyArgs {
         } else {
             Route::TypedReplacement
         };
+        if outs.is_some() && !matches!(route, Route::InPlace | Route::InPlaceFunctions) {
+            return finish(invalid(
+                "--outs requires an in-place Thumb region proof".into(),
+            ));
+        }
         // What the inputs can give, against what was asked for, before any proof is run.
         let (scope, property) = route.gives();
         // `region` asks for the replacement route, which every route here is
@@ -790,6 +817,7 @@ impl VerifyArgs {
                 self.keep.as_deref(),
                 self.opts.in_place,
                 &crate::deployment::image::Level1 {
+                    outs,
                     infer: self.infer.clone().unwrap_or_default(),
                     cert: self.cert.clone(),
                     lemmas: self.lemmas.clone(),
@@ -805,7 +833,7 @@ impl VerifyArgs {
             Route::Placed => Some(self.run_placed()),
             Route::InPlaceFunctions => {
                 let (orig, l, patched, r) = in_place_functions.expect("route");
-                Some(self.run_in_place_functions(orig, &l, patched, &r))
+                Some(self.run_in_place_functions(orig, &l, patched, &r, outs.as_deref()))
             }
             Route::TypedReplacement => None,
         };

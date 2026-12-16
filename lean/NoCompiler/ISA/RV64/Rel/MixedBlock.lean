@@ -120,16 +120,76 @@ theorem checked_congr {f g : Word → Option (NoCompiler.ISA.RV64.Mixed.Width ×
     simp only [checked, agree row (List.mem_cons_self ..),
       ih (fun r hr => agree r (.tail _ hr))]
 
-def symbolic (rows : List Row) (fuel : Nat) (entry : Side) : NoCompiler.Rel.Symbolic.MicroOp.Result Tm NoCompiler.ISA.RV64.Rel.Lowered.FlowState :=
-  (NoCompiler.ISA.RV64.Rel.Lowered.flow (fun op m a => nf (.ld op m a))).run fuel false (operations rows) { side := entry }
+/-- The mixed-width lowering uses halfword alignment for direct jumps. The
+    ordinary RV64 interpreter handles word-alignment guards itself. -/
+private def guardHalfword (q : Lowered.FlowState) : CExp 64 Lowered.LReg → Bool
+  | .eq (.bin .and target (.lit mask)) (.lit zero) =>
+    mask == 1 && zero == 0 &&
+      ((Lowered.word q target).bind Lowered.litOfTm).any (fun pc => (pc &&& 1) == 0)
+  | _ => false
+
+private theorem guardHalfword_sound {ρ : Env} {q : Lowered.FlowState}
+    {m : MState 64 Lowered.LReg Lowering.Aux} {c : CExp 64 Lowered.LReg}
+    (rep : Lowered.Holds ρ q m) (ok : guardHalfword q c = true) : c.eval m = true := by
+  unfold guardHalfword at ok
+  split at ok
+  · rename_i target mask zero
+    simp only [Bool.and_eq_true, beq_iff_eq] at ok
+    obtain ⟨⟨rfl, rfl⟩, aligned⟩ := ok
+    cases outcome : (Lowered.word q target).bind Lowered.litOfTm with
+    | none => rw [outcome] at aligned; contradiction
+    | some pc =>
+      obtain ⟨term, word, literal⟩ := Option.bind_eq_some_iff.mp outcome
+      have targetPc := Lowered.word_sound rep word
+      rw [Lowered.litOfTm_eq literal, Tm.W_lit] at targetPc
+      rw [outcome] at aligned
+      simpa [CExp.eval, VExp.eval, BinOp.eval, ← targetPc] using aligned
+  · contradiction
+
+/-- Reuse the ordinary symbolic transfers, with an opt-in check of concrete
+    two-byte alignment guards emitted by the mixed-width lowering. -/
+private def mixedFlow (allowHalfword : Bool) (ld : LdOp → Tm → Tm → Tm) :
+    Symbolic.MicroOp.Symbolic 64 Lowered.LReg Lowering.Opaque Tm Lowered.FlowState where
+  step q op := match op with
+    | .guard c => if allowHalfword && guardHalfword q c then some q else (Lowered.flow ld).step q op
+    | _ => (Lowered.flow ld).step q op
+  cond := (Lowered.flow ld).cond
+
+private theorem mixedFlow_sound {ld : LdOp → Tm → Tm → Tm} {ρ : Env}
+    (allowHalfword : Bool) (hld : ∀ op m a, (ld op m a).eval ρ = (Tm.ld op m a).eval ρ) :
+    @Symbolic.MicroOp.Symbolic.Sound 64 Lowered.LReg Lowering.Opaque Lowering.Aux Tm Lowered.FlowState
+      Lowering.isa.decR (mixedFlow allowHalfword ld) sem (fun c => c.B ρ) (Lowered.Holds ρ) where
+  step := by
+    intro q q' op m t es rep symRun run
+    cases op with
+    | guard c =>
+      change (if allowHalfword && guardHalfword q c then some q else
+        (Lowered.flow ld).step q (.guard c)) = some q' at symRun
+      split at symRun
+      · rename_i accepted
+        cases Option.some.inj symRun
+        have holds := guardHalfword_sound rep (Bool.and_eq_true_iff.mp accepted).2
+        simp only [MOp.step, holds, ite_eq_left, Prod.mk.injEq, Out.ok.injEq] at run
+        exact run.1 ▸ rep
+      · exact (Lowered.flow_sound hld).step rep symRun run
+    | _ =>
+      refine (Lowered.flow_sound hld).step rep ?_ run
+      exact symRun
+  cond := (Lowered.flow_sound hld).cond
+
+def symbolic (rows : List Row) (fuel : Nat) (entry : Side) (allowHalfword : Bool := false) :
+    Symbolic.MicroOp.Result Tm Lowered.FlowState :=
+  (mixedFlow allowHalfword (fun op m a => nf (.ld op m a))).run fuel false
+    (operations rows) { side := entry }
 
 /-- Reuse the normal RV64 symbolic interpretation at either instruction width. -/
 theorem symbolic_sound {rows : List Row} {fuel : Nat} {σ : Side} {ρ : Env} {s t : State}
-    {events : List (Ev 64)} (hrep : Gen.Rep NoCompiler.ISA.RV64.Rel.Lowered.mach 1 ρ σ s)
-    (hret : aligned (ρ.w 1) 4) (lowered : MOp.run sem (operations rows) (view s) = (.ok (view t), events)) :
-    (symbolic rows fuel σ).covers (fun cond => cond.B ρ) (fun q => NoCompiler.ISA.RV64.Rel.Lowered.Holds ρ q (view t)) :=
-  NoCompiler.Rel.Symbolic.MicroOp.Symbolic.run_sound (NoCompiler.ISA.RV64.Rel.Lowered.flow_sound (fun op m a => nf_eval ρ (.ld op m a)))
-    fuel false (NoCompiler.ISA.RV64.Rel.Lowered.holds_init hrep hret) lowered
+    {events : List (Ev 64)} (hrep : Gen.Rep Lowered.mach 1 ρ σ s)
+    (hret : aligned (ρ.w 1) 4) (lowered : MOp.run sem (operations rows) (view s) = (.ok (view t), events))
+    (allowHalfword : Bool := false) :
+    (symbolic rows fuel σ allowHalfword).covers (fun cond => cond.B ρ) (fun q => Lowered.Holds ρ q (view t)) :=
+  Symbolic.MicroOp.Symbolic.run_sound (mixedFlow_sound allowHalfword (fun op m a => nf_eval ρ (.ld op m a)))
+    fuel false (Lowered.holds_init hrep hret) lowered
 
 /-- A straight block has a concrete successor PC. The symbolic runner's
 internal return-address placeholder can be zero even when the real link is
@@ -155,13 +215,35 @@ private theorem blockRep {s : State} {entry : Word}
   · intro k lt
     exact (Nat.not_lt_zero _ lt).elim
 
-def confirms (rows : List Row) (fuel : Nat) (entry : Word) (post : Side → Bool) : Bool :=
-  match symbolic rows fuel (blockSide entry) with
+def confirms (rows : List Row) (fuel : Nat) (entry : Word) (post : Side → Bool)
+    (allowHalfword : Bool := false) : Bool :=
+  match symbolic rows fuel (blockSide entry) allowHalfword with
   | .next q => post q.side
   | _ => false
 
 /-- Validate a symbolic observation and retrieve its representation at the
 endpoint of the same concrete mixed-width prefix. -/
+theorem replayWith (allowHalfword : Bool) {img : NoCompiler.ISA.RV64.Mixed.Image} {P : Perm} {inside : NoCompiler.ISA.RV64.Mixed.State → Prop}
+    {a z : NoCompiler.ISA.RV64.Mixed.State} {n fuel : Nat} {rows : List Row} {stop : Word} {post : Side → Bool}
+    (check : checked img.fetch stop rows = true) (entry : a.integer.pc = first rows stop)
+    (live : a.integer.exit = none)
+    (covered : ∀ s, s.integer.pc ∈ rows.map Row.pc → inside s)
+    (plan : confirms rows fuel (first rows stop) post allowHalfword = true)
+    (run : Core.Run.N (NoCompiler.ISA.RV64.Mixed.Step img P) inside n a z) :
+    ∃ b m side, b.integer.pc = stop ∧ post side = true ∧
+      Gen.Rep NoCompiler.ISA.RV64.Rel.Lowered.mach 1 (blockEnv a.integer) side b.integer ∧
+      Core.Run.N (NoCompiler.ISA.RV64.Mixed.Step img P) inside m b z := by
+  obtain ⟨b, m, events, atPc, _, _, lowered, suffix⟩ := lower_prefix check entry covered run
+  have runs := symbolic_sound (rows := rows) (fuel := fuel) (blockRep entry live)
+    (by change aligned 0 4; decide : aligned ((blockEnv a.integer).w 1) 4) lowered allowHalfword
+  unfold confirms at plan
+  split at plan
+  · rename_i state result
+    rw [result] at runs
+    exact ⟨b, m, state.side, atPc, plan, NoCompiler.ISA.RV64.Rel.Lowered.rep_of_holds runs, suffix⟩
+  · contradiction
+
+/-- Replay with the original word-alignment guard policy. -/
 theorem replay {img : NoCompiler.ISA.RV64.Mixed.Image} {P : Perm} {inside : NoCompiler.ISA.RV64.Mixed.State → Prop}
     {a z : NoCompiler.ISA.RV64.Mixed.State} {n fuel : Nat} {rows : List Row} {stop : Word} {post : Side → Bool}
     (check : checked img.fetch stop rows = true) (entry : a.integer.pc = first rows stop)
@@ -170,17 +252,9 @@ theorem replay {img : NoCompiler.ISA.RV64.Mixed.Image} {P : Perm} {inside : NoCo
     (plan : confirms rows fuel (first rows stop) post = true)
     (run : Core.Run.N (NoCompiler.ISA.RV64.Mixed.Step img P) inside n a z) :
     ∃ b m side, b.integer.pc = stop ∧ post side = true ∧
-      Gen.Rep NoCompiler.ISA.RV64.Rel.Lowered.mach 1 (blockEnv a.integer) side b.integer ∧
-      Core.Run.N (NoCompiler.ISA.RV64.Mixed.Step img P) inside m b z := by
-  obtain ⟨b, m, events, atPc, _, _, lowered, suffix⟩ := lower_prefix check entry covered run
-  have runs := symbolic_sound (rows := rows) (fuel := fuel) (blockRep entry live)
-    (by change aligned 0 4; decide : aligned ((blockEnv a.integer).w 1) 4) lowered
-  unfold confirms at plan
-  split at plan
-  · rename_i state result
-    rw [result] at runs
-    exact ⟨b, m, state.side, atPc, plan, NoCompiler.ISA.RV64.Rel.Lowered.rep_of_holds runs, suffix⟩
-  · contradiction
+      Gen.Rep Lowered.mach 1 (blockEnv a.integer) side b.integer ∧
+      Core.Run.N (NoCompiler.ISA.RV64.Mixed.Step img P) inside m b z :=
+  replayWith false check entry live covered plan run
 
 #print axioms replay
 

@@ -40,6 +40,11 @@ pub enum EquivCommand {
     /// was proved.
     #[command(after_help = nocompiler_proof::axioms::KERNEL_ONLY_HELP)]
     Prove(Box<EquivArgs>),
+    /// Inspect or patch relocatable ELF objects and archives.
+    Object {
+        #[command(subcommand)]
+        command: super::object::ObjectCommand,
+    },
     /// Certificates: infer, explore, replay, explain, convert, refute.
     Cert {
         #[command(subcommand)]
@@ -103,6 +108,12 @@ pub struct EquivArgs {
     /// `FILE.elf` (a program; with `--function`).
     #[arg(value_name = "ORIG")]
     orig: String,
+    /// Byte offset of a relocatable object region within the named function.
+    #[arg(long)]
+    object_offset: Option<usize>,
+    /// Size of a relocatable object region. Defaults to the rest of the function.
+    #[arg(long)]
+    object_size: Option<usize>,
     /// The candidate: `FILE.s[:FUNCTION]` (one per function, comma-separated), or a linked
     /// ELF file.
     #[arg(value_name = "CAND")]
@@ -153,7 +164,9 @@ pub struct EquivArgs {
 /// The options of two functions (the relational checker).
 #[derive(Args)]
 pub struct FunctionOptions {
-    /// Output registers (default: a0 on RV64, x0 on AArch64).
+    /// Output registers (a0 on RV64, x0 on AArch64, r0 on Thumb by default).
+    /// With --in-place, accepted for explicit Thumb ranges. For several ranges, supply
+    /// RANGE="REG REG", optionally repeated in the same argument with commas between ranges.
     #[arg(long)]
     outs: Option<String>,
     /// Unobserved stack bytes below the entry stack pointer.
@@ -321,8 +334,8 @@ fn whole_elf(arg: &str) -> bool {
 }
 
 impl FunctionOptions {
-    /// The first option given (whatever its value) that only two functions take.
-    fn first_given(&self) -> Option<&'static str> {
+    /// Options given for the relational checker.
+    fn given(&self) -> impl Iterator<Item = &'static str> {
         [
             ("--outs", self.outs.is_some()),
             ("--zone", self.zone.is_some()),
@@ -341,7 +354,7 @@ impl FunctionOptions {
             ("--approx", self.approx.is_some()),
         ]
         .into_iter()
-        .find_map(|(n, on)| on.then_some(n))
+        .filter_map(|(n, on)| on.then_some(n))
     }
 }
 
@@ -374,15 +387,21 @@ impl EquivArgs {
         // (also a candidate placed in a shared library, `--patched`)
         let elf_pair = crate::deployment::image::is_elf_pair(&self.orig, &self.cand)
             || self.replacement.patched.is_some();
+        let (left, right) = fold_functions(&self.orig, &self.cand, self.function.as_deref())?;
+        let range_outs = self.replacement.in_place
+            && self.functions.outs.is_some()
+            && crate::deployment::image::are_thumb_ranges(&left)
+            && crate::deployment::image::are_thumb_ranges(&right);
         let only = self
             .functions
-            .first_given()
-            .filter(|f| {
-                !(elf_pair
-                    && matches!(
-                        *f,
-                        "--lemmas" | "--strategy" | "--goal-secs" | "--goal-rounds"
-                    ))
+            .given()
+            .find(|f| {
+                !(range_outs && *f == "--outs"
+                    || elf_pair
+                        && matches!(
+                            *f,
+                            "--lemmas" | "--strategy" | "--goal-secs" | "--goal-rounds"
+                        ))
             })
             .or_else(|| self.dev.first_function_only());
         if let Some(flag) = only {
@@ -390,11 +409,36 @@ impl EquivArgs {
                 "{flag} applies to two functions, not to a program (ORIG.elf CAND --function F)"
             ));
         }
-        let (left, right) = fold_functions(&self.orig, &self.cand, self.function.as_deref())?;
         Ok(Route::Replacement { left, right })
     }
 
     pub fn run(self, mode: VerificationMode) -> ExitCode {
+        if super::object::selector(&self.orig).is_some() {
+            if mode != VerificationMode::Prove || !self.replacement.in_place {
+                return usage(
+                    "use equiv prove --in-place for an object proof, or equiv object inspect/patch",
+                );
+            }
+            self.settings();
+            return super::object::ObjectProof {
+                original: self.orig,
+                candidate: self.cand,
+                offset: self.object_offset.unwrap_or(0),
+                size: self.object_size,
+                patched: self.replacement.patched.map(Into::into),
+                keep: self.keep.map(Into::into),
+                lean_dir: self.replacement.lean_dir.map(Into::into),
+                cert: self.cert.map(Into::into),
+                lemmas: self.functions.lemmas.map(Into::into),
+            }
+            .run();
+        }
+        if self.object_offset.is_some() || self.object_size.is_some() {
+            return usage(
+                "--object-offset and --object-size require a relocatable object or archive",
+            );
+        }
+
         let route = match self.route() {
             Ok(r) => r,
             Err(e) => return usage(e),
@@ -428,7 +472,7 @@ impl EquivArgs {
                     goal_rounds: self.functions.goal_rounds.unwrap_or(0),
                     opts: self.replacement,
                 }
-                .run()
+                .run_with_outs(self.functions.outs)
             }
         }
     }
@@ -691,6 +735,7 @@ impl EquivCommand {
             Self::Check(args) => args.run(VerificationMode::Check),
             Self::Prove(args) => args.run(VerificationMode::Prove),
             Self::Cert { command } => command.run(),
+            Self::Object { command } => command.run(),
             Self::Dev { command } => command.run(),
         }
     }
@@ -792,6 +837,31 @@ mod tests {
         };
         let (a, b) = (file("o.elf"), file("c.elf"));
         (Elves(dir), a, b)
+    }
+
+    #[test]
+    fn in_place_thumb_outputs_require_explicit_ranges() {
+        let (_guard, a, b) = elves();
+        for path in [&a, &b] {
+            let mut header = std::fs::read(path).unwrap();
+            header[4] = 1;
+            header[18] = 40;
+            std::fs::write(path, header).unwrap();
+        }
+        let explicit = format!("prove {a}:0x100:0x120 {b}:0x100:0x120 --in-place --outs r1");
+        assert!(matches!(route(&explicit), Ok(Route::Replacement { .. })));
+        let multi = format!(
+            "prove {a} {b} --function 0x100:0x120,0x130:0x150 --in-place --outs 0x130:0x150=r1"
+        );
+        assert!(matches!(route(&multi), Ok(Route::Replacement { .. })));
+        assert!(
+            route(&format!(
+                "prove {a}:0x100:0x120,f {b}:0x100:0x120,f --in-place --outs 0x100:0x120=r1"
+            ))
+            .is_err()
+        );
+        assert!(route(&format!("{explicit} --zone 8")).is_err());
+        assert!(route(&format!("prove {a}:f {b}:f --in-place --outs r1")).is_err());
     }
 
     #[test]

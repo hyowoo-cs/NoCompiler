@@ -1,0 +1,59 @@
+outs r0
+zone 16
+frame 16
+
+cut L 0x8000058 R 0x8000058
+  vars bit partial remain tail count
+  fact sp <=u 0xffffffff
+  fact 16 <=u sp
+  L sp = sp - 16
+  R sp = sp - 16
+  slot L 0xffffffff & (sp - 4) 4 = r14
+  slot R 0xffffffff & (sp - 4) 4 = r14
+  L r0 = bit
+  R r0 = bit
+  L r1 = partial
+  R r1 = partial
+  L r4 = remain
+  R r4 = remain
+  L r12 = tail
+  R r12 = tail
+  L r14 = count
+  R r14 = count
+  L free r2 r3 r5 r7
+  R free r2 r3 r5 r7
+
+# The original callee's returned MSB count has just been subtracted from 32.
+cut L 0x8000016 R 0x8000016
+  vars leading input
+  fact sp <=u 0xffffffff
+  fact 16 <=u sp
+  L sp = sp - 16
+  R sp = sp - 16
+  slot L 0xffffffff & (sp - 4) 4 = r14
+  slot R 0xffffffff & (sp - 4) 4 = r14
+  L r0 = leading
+  R r0 = leading
+  L r4 = input
+  R r4 = input
+  L free r1 r2 r3 r5 r7 r12 r14
+  R free r1 r2 r3 r5 r7 r12 r14
+
+cut L 0x80000b2 R 0x80000b2
+  vars bit partial remain tail
+  fact sp <=u 0xffffffff
+  fact 16 <=u sp
+  L sp = sp - 16
+  R sp = sp - 16
+  slot L 0xffffffff & (sp - 4) 4 = r14
+  slot R 0xffffffff & (sp - 4) 4 = r14
+  L r0 = bit
+  R r0 = bit
+  L r1 = partial
+  R r1 = partial
+  L r4 = remain
+  R r4 = remain
+  L r12 = tail
+  R r12 = tail
+  L free r2 r3 r5 r7 r14
+  R free r2 r3 r5 r7 r14

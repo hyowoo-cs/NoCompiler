@@ -1,14 +1,54 @@
 # Optimized and proved functions
 
-Functions of released libraries and programs, replaced in the binary by a faster hand-written version
+Functions and selected code regions of released libraries and programs, replaced in the binary by a faster hand-written version
 and proved equivalent to the original in Lean. Each row links to its directory, with the command, the
 certificate, the tests and the patched file's sha256 ([RESULTS.md](RESULTS.md) has the hashes of the AArch64
 library rows).
+
+[Reusable libraries and relocatable object commands](REUSABLE.md) lists the patched archives and their proof scopes.
 
 | Library | Genre | Function | Arch | Gain | Edit distance | Precondition | Hand-written Lean (lines) | Theorem |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | TFLM person detection | ML inference | `MultiplyByQuantizedMultiplier` | RV64GC | 2.3 % (whole program) ᵠ | 34 | x, m are int32 and s ∈ [−31, 31] | 226 (12 goals) + 598 (composition) | [whole program](person/README.md) |
 | CMSIS-NN v8.0.0 | ML inference | `arm_q7_to_q15_with_offset` | Cortex-M7 (Thumb-2 DSP) | 11.1 % ᵐ | 12 | none | 182 (7 goals) | [function, in place](cmsis-nn/cortex-m/README.md) |
+| CMSIS-NN v8.0.0 | ML inference | `arm_s8_to_s16_unordered_with_offset` | Cortex-M7 (Thumb-2 DSP) | 25.0 % ᵐ | 7 | private 16-byte stack frame | 0 | [function, in place](cmsis-nn/cortex-m/README.md#arm_s8_to_s16_unordered_with_offset-proved) |
+| CMSIS-DSP | signal processing | `arm_dot_prod_q15` | Cortex-M7 (Thumb-2 DSP) | 14.3 % ᵐ | 10 | private 16-byte stack frame | 0 | [function, in place](cmsis-dsp/README.md#arm_dot_prod_q15-proved) |
+| CMSIS-DSP | signal processing | `arm_power_q15` | Cortex-M7 (Thumb-2 DSP) | 16.7 % ᵐ | 7 | eight-byte output disjoint from private eight-byte frame | 0 | [function, in place](cmsis-dsp/README.md#arm_power_q15-proved) |
+| CMSIS-NN v8.0.0 | ML inference | `arm_nn_mat_mult_kernel_s8_s16` 2×2 loop | Cortex-M7 (Thumb-2 DSP) | 11.8 % ᵐ | 14 | entry states agree | 0 | [region, in place](cmsis-nn/cortex-m/README.md#arm_nn_mat_mult_kernel_s8_s16-22-loop-proved) |
+| TFLM / KissFFT fixed16 | ML inference | `kf_bfly4` fragments | Cortex-M7 (Thumb-2 DSP) | 33.2 %, 5.9 % ᵐ | 7, 14 | entry states agree | 0 | [two regions, in place](tflm/cortex-m/README.md#radix-4-regions-proved) |
+| CMSIS-NN v8.0.0 | ML inference | `arm_nn_vec_mat_mult_t_s8` paired loops | Cortex-M7 (Thumb-2 DSP) | 28.6 %, 15.4 % ᵐ | 6, 10 | entry states agree | 0 | [two regions, in place](cmsis-nn/cortex-m/README.md#arm_nn_vec_mat_mult_t_s8-paired-loops-proved) |
+| CMSIS-DSP | signal processing | `arm_fir_q15` loops | Cortex-M7 (Thumb-2 DSP) | 11.1 %, 18.0 % ᵐ | 5, 7 | entry states agree | 0 | [two regions, in place](cmsis-dsp/README.md#fir-and-biquad-loop-schedules) |
+| CMSIS-DSP | signal processing | `arm_biquad_cascade_df1_q15` loop | Cortex-M7 (Thumb-2 DSP) | 7.1 % ᵐ | 10 | entry states agree | 0 | [region, in place](cmsis-dsp/README.md#fir-and-biquad-loop-schedules) |
+| CMSIS-DSP | signal processing | `arm_mat_mult_q15` loop | Cortex-M7 (Thumb-2 DSP) | 16.7 % ᵐ | 7 | entry states agree | 0 | [region, in place](cmsis-dsp/README.md#q15-matrix-multiply-and-convolution) |
+| CMSIS-DSP | signal processing | `arm_conv_q15` loop | Cortex-M7 (Thumb-2 DSP) | 14.3 % ᵐ | 10 | entry states agree | 0 | [region, in place](cmsis-dsp/README.md#q15-matrix-multiply-and-convolution) |
+| CMSIS-NN v8.0.0 | ML inference | `arm_nn_vec_mat_mult_t_s4` paired loops | Cortex-M7 (Thumb-2 DSP) | 7.7 %, 7.7 % ᵐ | 19, 16 | entry states agree | 0 | [two regions, in place](cmsis-nn/cortex-m/README.md#s4-vector-inner-loops-proved) |
+| CMSIS-DSP | signal processing | `arm_correlate_q15` loop | Cortex-M7 (Thumb-2 DSP) | 8.0 % ᵐ | 17 | entry states agree | 0 | [region, in place](cmsis-dsp/README.md#additional-fixed-point-filters) |
+| CMSIS-DSP | signal processing | `arm_fir_decimate_q15` loop | Cortex-M7 (Thumb-2 DSP) | 15.4 % ᵐ | 13 | entry states agree | 0 | [region, in place](cmsis-dsp/README.md#additional-fixed-point-filters) |
+| CMSIS-DSP | signal processing | `arm_biquad_cascade_df1_q31` loop | Cortex-M7 (Thumb-2 DSP) | 2.5 % ᵐ | 19 | entry states agree | 0 | [region, in place](cmsis-dsp/README.md#additional-fixed-point-filters) |
+| CMSIS-DSP | signal processing | `arm_rms_q15` loop | Cortex-M7 (Thumb-2 DSP) | 16.7 % ᵐ | 7 | entry states agree | 0 | [region, in place](cmsis-dsp/README.md#q15-transforms-and-rms) |
+| TFLM | ML inference | `ApplyWindow` first sample | Cortex-M7 (Thumb-2 DSP) | 11.1 % ᵐ | 6 | entry states agree | 0 | [region, in place](tflm/cortex-m/README.md#combined-cortex-m7-signal-firmware-proved) |
+| TFLM / KissFFT fixed16 | ML inference | `kf_bfly2` fragment | Cortex-M7 (Thumb-2 DSP) | 5.3 % ᵐ | 23 | disjoint complex outputs and twiddle storage, bounded addresses | 0 | [region, in place](tflm/cortex-m/README.md#packed-radix-2-region-proved) |
+| TFLM | ML inference | `SpectrumToEnergy` last-bin fragment | Cortex-M7 (Thumb-2 DSP) | 11.8 % ᵐ | 7 | bounded addresses and disjoint input word / preceding stores | 82 | [region, in place](tflm/cortex-m/README.md#spectrumtoenergy-last-bin-region-proved) |
+| CMSIS-NN v8.0.0 | ML inference | `arm_nn_mat_mult_kernel_row_offset_s8_s16` loop | Cortex-M7 (Thumb-2 DSP) | 10.5 % ᵐ | 12 | entry states agree | 0 | [region, in place](cmsis-nn/cortex-m/README.md#row-offset-s8-matrix-loop-proved) |
+| TFLM | ML inference | `Sqrt32` radix-4 loop | Cortex-M7 (Thumb-2) | 33 → 30 instruction slots | 9 | entry states agree | 0 | [region, in place](tflm/cortex-m/README.md#sqrt32-radix-4-loop-proved) |
+| CMSIS-NN v8.0.0 | ML inference | `arm_avgpool_s8` buffer accumulation | Cortex-M7 (Thumb-2 DSP) | 9.5 % ᵐ | 2, 2 | entry states agree | 0 | [two regions, in place](cmsis-nn/cortex-m/README.md#softmax-average-pooling-and-optimized-depthwise-convolution) |
+| CMSIS-NN v8.0.0 | ML inference | `arm_depthwise_conv_s8_opt` MAC loop | Cortex-M7 (Thumb-2 DSP) | 6.9 % ᵐ | 18 | entry states agree | 0 | [region, in place](cmsis-nn/cortex-m/README.md#softmax-average-pooling-and-optimized-depthwise-convolution) |
+| CMSIS-DSP | signal processing | `arm_mult_q15` saturation block | Cortex-M7 (Thumb-2 DSP) | 60.0 % ᵐ | 6 | entry states agree | 0 | [region, in place](cmsis-dsp/README.md#q15-vector-multiplication-and-power-on-cortex-m7) |
+| TFLM | ML inference | `DepthwiseConvPerChannel` index block | Cortex-A78 | 9.9 % | 4 | entry states agree | 0 | [region, in place](tflm/aarch64-reference/README.md#depthwiseconvperchannel-index-block-proved) |
+| CMSIS-NN v8.0.0 | ML inference | `arm_elementwise_mul_s8` offset unpack | Cortex-M7 (Thumb-2 DSP) | 12.5 % ᵐ | 12 | matching entry states, non-wrapping stack access | [67 lines](cmsis-nn/cortex-m/certs/ElementwiseLanes.lean) | [region, in place](cmsis-nn/cortex-m/README.md#arm_elementwise_add_s8-and-arm_elementwise_mul_s8) |
+| CMSIS-NN v8.0.0 | ML inference | `arm_elementwise_add_s8` offset unpack | Cortex-M7 (Thumb-2 DSP) | 7.7 % ᵐ | 12 | matching entry states, non-wrapping stack access | [kernel proofs](cmsis-nn/cortex-m/certs/ElementwiseLanes.lean) | [region, in place](cmsis-nn/cortex-m/README.md#arm_elementwise_add_s8-and-arm_elementwise_mul_s8) |
+| TFLM | ML inference | `FilterbankSqrt` load pair | Cortex-M7 (Thumb-2) | ~3 → ~3 cycles ᵐ, one fewer load | 2 | entry states agree | 0 | [region, in place](tflm/cortex-m/README.md#filterbanksqrt-load-pair-proved) |
+| CMSIS-DSP | signal processing | `arm_rfft_q15` forward split loop | Cortex-M7 (Thumb-2 DSP) | ~10 → ~10 cycles ᵐ, fewer loads | 10 | entry states agree | 0 | [region, in place](cmsis-dsp/README.md#forward-real-fft-split-loop-proved) |
+| TFLM | ML inference | `FftAutoScale` first load block | Cortex-M7 (Thumb-2) | 20.0 % ᵐ | 2 | entry states agree | 0 | [region, in place](tflm/cortex-m/README.md#fftautoscale-first-load-schedule-proved) |
+| TFLM | ML inference | `Log32` lookup and interpolation | Cortex-M7 (Thumb-2) | 5.0 % ᵐ | 8 | entry states agree | 0 | [region, in place](tflm/cortex-m/README.md#log32-interpolation-schedule-proved) |
+| CMSIS-DSP | signal processing | `arm_fir_interpolate_q15` tap spill reload | Cortex-M7 (Thumb-2) | one fewer load | 1 | matching entry states, non-wrapping stack access, 32-bit source | 0 | [region, in place](cmsis-dsp/README.md#q15-interpolation-reload-proved) |
+| TFLM | ML inference | `AddElementwise` requantization block | Cortex-A78 | 21.4 % | 7 | entry states agree | 0 | [region, in place](tflm/aarch64-reference/README.md#addelementwise-requantization-schedule-proved) |
+| CMSIS-NN v8.0.0 | ML inference | `arm_nn_mat_mult_kernel_s4_s16` weight unpack | Cortex-M7 (Thumb-2 DSP) | 10.0 % ᵐ | 5 | entry states agree | 0 | [region, in place](cmsis-nn/cortex-m/README.md#s4-matrix-unpack-schedule-proved) |
+| CMSIS-NN v8.0.0 | ML inference | `arm_nn_softmax_common_s8` scalar maximum | Cortex-M7 (Thumb-2 DSP) | 18.2 % ᵐ | 4 | entry states agree | 0 | [region, in place](cmsis-nn/cortex-m/README.md#softmax-scalar-maximum-schedule-proved) |
+| CMSIS-DSP | signal processing | `arm_cfft_q15` forward and inverse scale blocks | Cortex-M7 (Thumb-2) | 7.1 % ᵐ | 30, 30 | entry states agree | 0 | [two regions, in place](cmsis-dsp/README.md#complex-fft-halfword-scaling-schedule-proved) |
+| TFLM | ML inference | `FilterbankSpectralSubtraction` smoothing multiply | Cortex-M7 (Thumb-2) | ~11 % ᵐ | 10 | entry states agree | 0 | [region, in place](tflm/cortex-m/README.md#filterbank-spectral-multiply-schedule-proved) |
+| TFLM | ML inference | `MaxAbs16` last sample load | Cortex-M7 (Thumb-2) | 25.0 % ᵐ | 2 | entry states agree | 0 | [region, in place](tflm/cortex-m/README.md#maxabs16-last-sample-load-schedule-proved) |
+| TFLM | ML inference | `ApplyPcanAutoGainControlFixed` interpolation | Cortex-M7 (Thumb-2) | ~9 % ᵐ | 4 | entry states agree | 0 | [region, in place](tflm/cortex-m/README.md#pcan-interpolation-schedule-proved) |
 | AprilTag 3.4.5 | computer vision | `do_minmax_task` | AArch64 NEON | 53.8 % | 86 | none | 0 | [function, in place](apriltag/README.md) |
 | OctoMap 2.0.1 | robotics | `ColorOcTreeNode::getAverageChildColor` | AArch64 | 52.5 % | 59 | none | 48 (1 lemma) | [function, in place](octomap/README.md) |
 | Nav2 costmap_2d (Jazzy) | robotics | `CostmapLayer::updateWithMax` ˡ | AArch64 | 16.9 % | 8 | the rows do not overlap | 0 | [function, in place](nav2/README.md) |
@@ -52,8 +92,24 @@ How to read it:
 
 Not proved yet (candidates and the reason, in each README): OctoMap `isNodeCollapsible`,
 `getMaxChildLogOdds`, `computeRayKeys`; AprilTag's `uminv`/`umaxv` variant; Nav2 `updateWithMax` NEON;
-CMSIS-NN `arm_depthwise_conv_3x3_s8` and `arm_nn_mat_mult_nt_t_s8` on AArch64; TFLM `kf_work`, `MaxAbs16`;
+CMSIS-NN `arm_depthwise_conv_3x3_s8` and `arm_nn_mat_mult_nt_t_s8` on AArch64; TFLM `kf_work` and `Sqrt32` as whole functions, `MaxAbs16`;
 person detection `ConvPerChannel`; OpenCV `vlineSmooth3N121_u8`, `PyrDownVecV_u8`, `cornerScore16`.
+
+## Hot-path candidates
+
+The library notes give the original and patched ELF recipes, QEMU comparisons and
+loop estimates for the [CMSIS-NN Cortex-M7](cmsis-nn/cortex-m/README.md),
+[CMSIS-DSP Q15](cmsis-dsp/README.md), [TFLM Cortex-M7 signal](tflm/cortex-m/README.md),
+[Nav2 voxel](nav2/README.md#voxel-column-and-cell-candidates) and
+[GStreamer packing](gstreamer/README.md#rgb-and-bgr-packing-candidates) work.
+Proof status is recorded with each candidate.
+
+The 45 CMSIS-NN, CMSIS-DSP and TFLM hot paths each have a QEMU differential
+fixture. For the proved subsets, see the aggregate firmware recipes for
+[CMSIS-NN](cmsis-nn/cortex-m/README.md#combined-firmware-for-the-s8-and-s4-kernels),
+[CMSIS-DSP](cmsis-dsp/README.md#combined-firmware-with-all-proved-dsp-schedules)
+and [TFLM](tflm/cortex-m/README.md#combined-cortex-m7-signal-firmware-proved).
+
 
 ## Animations
 

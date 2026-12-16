@@ -1,0 +1,233 @@
+# Reusable patched libraries
+
+The Thumb archives below are produced by `build_thumb_archives.sh WORK_DIR OUT_DIR`.
+The script records the SHA-256, archive member, function, linked region start, object
+file offset and scope in one JSON manifest per archive. `nocompiler archive-check`
+checks the original and patched bytes against the L2-verified firmware regions,
+checks that no relocation writes within a replacement, and checks that all other
+archive bytes agree. The table records this tool-checked correspondence and the
+scope of the linked L2 proofs.
+
+| Archive | Regions | Patched SHA-256 |
+| --- | ---: | --- |
+| `libcmsis-nn-patched.a` | 15 | `4085f9f798f10af1ad0409fae464b1fd4f578d5124c1ee2c09b374a89ec40b60` |
+| `libcmsis-dsp-patched.a` | 17 | `a446303c43a3b89936a696d2ba2c98f99bc1fa315daac0782416c3fb5617bae2` |
+| `libtflm-signal-patched.a` | 13 | `a41b668f50c5b5dd3fd72b1131527a2db15ab93a2f3909271c4dec489f9acaef` |
+
+The AArch64 shared libraries have linked ET_DYN in-place L2 proofs.
+
+| Shared library | Proved regions | Patched SHA-256 |
+| --- | ---: | --- |
+| `libcmsis-nn-patched.so` | 3 | `4782162f497cc25d3f4fbc353ba4b8fcba5f60b6ed522f1ac3a7ef94e3a9a7a3` |
+| `libtflm-reference-patched.so` | 3 | `b73ac1d5b6f22c8b56cc3e5e25f51d5c3544d58a65261424e56c6b31f6f68ed8` |
+
+## Thumb patch regions
+
+The offsets below are relative to the start of the named `.o` member. A direct
+ET_REL proof checks instruction equivalence at any allowed section placement for
+that region. Each direct proof corresponds to a single in-place archive update.
+
+### cmsis-nn
+
+| Function | Member | Object file offset | Bytes | Scope |
+| --- | --- | ---: | ---: | --- |
+| `arm_elementwise_add_s8` | `arm_elementwise_add_s8.o` | `0xf2` | 70 | packed add lanes, direct ET_REL proof |
+| `arm_elementwise_mul_s8` | `arm_elementwise_mul_s8.o` | `0xaa` | 44 | packed multiply lanes, direct ET_REL proof |
+| `arm_s8_to_s16_unordered_with_offset` | `arm_s8_to_s16_unordered_with_offset.o` | `0x38` | 120 | whole function |
+| `arm_nn_mat_mult_kernel_s8_s16` | `arm_nn_mat_mult_kernel_s8_s16.o` | `0x270` | 94 | 2×2 accumulation loop, direct ET_REL proof |
+| `arm_nn_vec_mat_mult_t_s8` | `arm_nn_vec_mat_mult_t_s8.o` | `0x1c0` | 56 | first paired accumulation loop, direct ET_REL proof |
+| `arm_nn_vec_mat_mult_t_s8` | `arm_nn_vec_mat_mult_t_s8.o` | `0x4c0` | 56 | second paired accumulation loop, direct ET_REL proof |
+| `arm_nn_vec_mat_mult_t_s4` | `arm_nn_vec_mat_mult_t_s4.o` | `0x1b0` | 112 | first S4 unpack and accumulation loop, direct ET_REL proof |
+| `arm_nn_vec_mat_mult_t_s4` | `arm_nn_vec_mat_mult_t_s4.o` | `0x378` | 112 | second S4 unpack and accumulation loop, direct ET_REL proof |
+| `arm_nn_mat_mult_kernel_row_offset_s8_s16` | `arm_nn_mat_mult_kernel_row_offset_s8_s16.o` | `0x258` | 88 | row-offset accumulation loop, direct ET_REL proof |
+| `arm_avgpool_s8` | `arm_avgpool_s8.o` | `0x256` | 10 | pooling loop head, direct ET_REL proof |
+| `arm_avgpool_s8` | `arm_avgpool_s8.o` | `0x294` | 6 | pooling loop tail, direct ET_REL proof |
+| `arm_depthwise_conv_s8_opt` | `arm_depthwise_conv_s8_opt.o` | `0x4d0` | 128 | depthwise accumulation schedule, direct ET_REL proof |
+| `arm_nn_softmax_common_s8` | `arm_nn_softmax_common_s8.o` | `0xc8` | 50 | row maximum scan, direct ET_REL proof |
+| `arm_nn_mat_mult_kernel_s4_s16` | `arm_nn_mat_mult_kernel_s4_s16.o` | `0x36a` | 52 | S4 weight unpack and accumulation, direct ET_REL proof |
+| `arm_max_pool_s8` | `arm_max_pool_s8.o` | `0xb06` | 10 | max-pool update, direct ET_REL proof |
+
+The [2×2 loop certificate](cmsis-nn/cortex-m/certs/mat_mult_kernel_s8_s16_2x2_etrel.rel)
+and the [row-offset loop certificate](cmsis-nn/cortex-m/certs/mat_mult_row_offset_etrel.rel)
+relate live values at the loop headers and compare the live outputs at
+the slice exits. The [depthwise certificate](cmsis-nn/cortex-m/certs/depthwise_opt_etrel.rel)
+relates intermediate register states at the corresponding instruction offsets
+in the two schedules.
+
+The row maximum scan uses the [softmax slice certificate](cmsis-nn/cortex-m/certs/softmax_s8_scalar_etrel.rel).
+The [max-pool certificate](cmsis-nn/cortex-m/certs/max_pool_s8_etrel.rel) keeps all paths
+whose conditions remain unresolved without arithmetic search.
+
+The packed add and multiply slices use object-region certificates for
+[add](cmsis-nn/cortex-m/certs/elementwise_add_s8_etrel.rel) and
+[multiply](cmsis-nn/cortex-m/certs/elementwise_mul_s8_etrel.rel) with the existing
+lane arithmetic lemmas. The Thumb model's packed arithmetic semantics omit APSR.GE updates.
+
+### cmsis-dsp
+
+| Function | Member | Object file offset | Bytes | Scope |
+| --- | --- | ---: | ---: | --- |
+| `arm_dot_prod_q15` | `arm_dot_prod_q15.o` | `0x38` | 108 | whole function |
+| `arm_power_q15` | `arm_power_q15.o` | `0x38` | 104 | whole function |
+| `arm_fir_q15` | `arm_fir_q15.o` | `0x2e0` | 48 | first FIR accumulation loop, direct ET_REL proof |
+| `arm_fir_q15` | `arm_fir_q15.o` | `0x400` | 46 | second FIR accumulation loop, direct ET_REL proof |
+| `arm_biquad_cascade_df1_q15` | `arm_biquad_cascade_df1_q15.o` | `0xa0` | 94 | DF1 accumulation loop, direct ET_REL proof |
+| `arm_mat_mult_q15` | `arm_mat_mult_q15.o` | `0xd0` | 34 | matrix inner loop, direct ET_REL proof |
+| `arm_conv_q15` | `arm_conv_q15.o` | `0x1b8` | 34 | convolution inner loop, direct ET_REL proof |
+| `arm_correlate_q15` | `arm_correlate_q15.o` | `0x248` | 104 | correlation accumulation loop, direct ET_REL proof |
+| `arm_fir_decimate_q15` | `arm_fir_decimate_q15.o` | `0x180` | 58 | decimation accumulation loop, direct ET_REL proof |
+| `arm_biquad_cascade_df1_q31` | `arm_biquad_cascade_df1_q31.o` | `0xd0` | 196 | Q31 DF1 accumulation loop, direct ET_REL proof |
+| `arm_rms_q15` | `arm_rms_q15.o` | `0x50` | 24 | sum-of-squares loop, direct ET_REL proof |
+| `arm_mult_q15` | `arm_mult_q15.o` | `0x6a` | 22 | shift and saturation region, direct ET_REL proof |
+| `arm_rfft_q15` | `arm_rfft_q15.o` | `0xd4` | 118 | real FFT split |
+| `arm_fir_interpolate_q15` | `arm_fir_interpolate_q15.o` | `0x1a8` | 16 | interpolation reload, direct ET_REL proof |
+| `arm_cfft_radix4by2_q15` | `arm_cfft_q15.o` | `0x348` | 168 | forward radix-4-by-2 scaling, direct ET_REL proof |
+| `arm_cfft_radix4by2_inverse_q15` | `arm_cfft_q15.o` | `0x180` | 168 | inverse radix-4-by-2 scaling, direct ET_REL proof |
+| `arm_fir_q31` | `arm_fir_q31.o` | `0x386` | 60 | Q31 FIR tail, direct ET_REL proof |
+
+The [Q15 biquad certificate](cmsis-dsp/certs/biquad_df1_q15_etrel.rel)
+disables arithmetic search.
+
+The [matrix inner loop certificate](cmsis-dsp/certs/mat_mult_q15_etrel.rel)
+observes the live registers at the slice exit. Both paths from the following
+branch either repeat the slice without reading `r12` or overwrite `r12`
+before its next read.
+
+The [convolution loop certificate](cmsis-dsp/certs/conv_q15_etrel.rel)
+relates the accumulators, pointers, and loop index at the header.
+Each version overwrites `r0` and `r1` before reading them in the next iteration.
+
+The [RMS loop certificate](cmsis-dsp/certs/rms_q15_etrel.rel) relates the
+accumulator, loop count, and input pointer at the header. Each iteration
+overwrites `r2` before reading it, and the continuation overwrites it at
+the loop exit.
+
+The interpolation reload proof uses
+[its object-region certificate](cmsis-dsp/certs/fir_interpolate_q15_etrel.rel).
+The precondition `sp <=u 0xffffff8c` keeps the four-byte stack access
+at `sp + 112` within the 32-bit address space.
+
+The [Q31 biquad certificate](cmsis-dsp/certs/biquad_df1_q31_etrel.rel) pairs
+intermediate register states at the schedule boundaries.
+
+### tflm-signal
+
+| Function | Member | Object file offset | Bytes | Scope |
+| --- | --- | ---: | ---: | --- |
+| `tflm_signal::ApplyWindow` | `window.o` | `0x70` | 28 | first window sample, direct ET_REL proof |
+| `kf_work` | `kiss_fft.o` | `0x854` | 40 | first radix-4 butterfly fragment, direct ET_REL proof |
+| `kf_work` | `kiss_fft.o` | `0x8be` | 78 | second radix-4 butterfly fragment, direct ET_REL proof |
+| `kf_work` | `kiss_fft.o` | `0x1332` | 94 | packed radix-2 butterfly fragment |
+| `tflite::tflm_signal::SpectrumToEnergy` | `energy.o` | `0x152` | 32 | last-bin energy pair, direct ET_REL proof |
+| `tflite::tflm_signal::Sqrt32` | `square_root_32.o` | `0x88` | 84 | integer square-root loop, direct ET_REL proof |
+| `tflite::tflm_signal::FilterbankSqrt` | `filter_bank_square_root.o` | `0x50` | 6 | paired input loads, direct ET_REL proof |
+| `tflite::tflm_signal::FftAutoScale` | `fft_auto_scale.o` | `0x84` | 16 | auto-scale schedule, direct ET_REL proof |
+| `tflite::tflm_signal::FilterbankSpectralSubtraction` | `filter_bank_spectral_subtraction.o` | `0x80` | 50 | spectral subtraction schedule, direct ET_REL proof |
+| `tflite::tflm_signal::MaxAbs16` | `max_abs.o` | `0xa8` | 14 | last absolute-value sample, direct ET_REL proof |
+| `tflite::tflm_signal::ApplyPcanAutoGainControlFixed` | `pcan_argc_fixed.o` | `0x14a` | 36 | PCAN interpolation, direct ET_REL proof |
+| `tflite::tflm_signal::FilterbankAccumulateChannels` | `filter_bank.o` | `0x134` | 90 | channel accumulation, direct ET_REL proof |
+| `tflite::tflm_signal::Log32` | `log.o` | `0x70` | 58 | log interpolation after address materialization, direct ET_REL proof |
+
+The [window sample certificate](tflm/cortex-m/certs/apply_window_first_etrel.rel)
+checks the live registers and memory at the slice exit. With arithmetic search
+disabled, the checker keeps paths whose conditions remain unresolved.
+
+The second radix-4 fragment and the spectral subtraction, channel
+accumulation, and log interpolation schedules use the
+[shared object certificate](tflm/cortex-m/certs/schedule_etrel.rel).
+
+The [square-root certificate](tflm/cortex-m/certs/sqrt32_loop_it_etrel.rel) pairs
+the loop and conditional-update states. The [last-sample certificate](tflm/cortex-m/certs/max_abs16_last_sample_etrel.rel)
+checks the result of the conditional absolute-value update.
+
+The [last-bin certificate](tflm/cortex-m/certs/spectrum_to_energy_last_pair_etrel.rel)
+bounds the input and output addresses and requires the packed input word to be
+disjoint from the preceding output stores. The [hand-proved goal](tflm/cortex-m/certs/spectrum_to_energy_last_pair.lem)
+establishes the signed square-sum identity used by the path checker.
+
+## Relocatable object commands
+
+The object commands accept little-endian RV64/RVC, AArch64, and Thumb-mode ARM32
+ELF objects. Select a function with `file.o:function`, `lib.a:member.o:function`,
+or `lib.a:function` when the archive contains one definition.
+
+```sh
+nocompiler equiv object inspect libfoo.a:foo
+nocompiler equiv prove orig.o:foo opt.o:foo --in-place
+nocompiler equiv prove libfoo.a:foo opt.s:foo --in-place --patched libfoo-patched.a
+```
+
+Use `--object-offset` and `--object-size` to select a byte range within the
+function. The output preserves all bytes outside the region. The proof binds the
+replacement to the ELF section and quantifies over section placements and the
+contents of relocation fields outside the region. For supported regions on ordinary
+RV64, AArch64 and Thumb-2, the existing path checker checks a canonical region at
+offset zero and Lean transports the result to each aligned placement. Supply a
+`.rel` file with slice-relative addresses using `--cert`. Thumb proofs can also
+pass a hand-goal file with `--lemmas`. Lean checks those goals before certifying
+the generated archive. Without a certificate, use the default
+certificate, which observes every general-purpose register in addition to the
+ISA checker’s regular exit and memory observations.
+
+The canonical route covers RV64 integer arithmetic, loads, stores and local
+branches, AArch64 immediate arithmetic, logical-register and move-wide operations
+and local branches, and Thumb-2 immediate moves, adds and shifts,
+immediate-offset loads and stores, register moves and sign or zero extension,
+dual long accumulation, NOPs and local
+branches. The every-offset Thumb-2 placement check also supports IT blocks.
+Thumb-2 regions can use a verified set of instruction starts when the
+code contains wide instructions. Every in-region branch and fallthrough must
+land at a checked start.
+Supported leaf functions can end with the standard `ret` on ordinary RV64 and
+AArch64 or `bx lr` on Thumb-2. The checker requires direct edges to stay within
+the function, verifies that the body preserves the link register, and assumes the
+caller return address is outside the placed and canonical regions. PC-dependent
+values, other absolute transfers, and system calls remain outside this route.
+A region may contain a same-section local branch relocation on RV64
+(`R_RISCV_BRANCH`, `R_RISCV_JAL`, `R_RISCV_RVC_JUMP`), AArch64 (`R_AARCH64_CONDBR19`,
+`R_AARCH64_JUMP26`), or Thumb-2 (`R_ARM_THM_JUMP24` with a same-section
+even-valued local symbol and implicit REL addend). The proof reads the ELF
+symbol and addend, and checks the resulting instruction at every allowed section
+placement. The patch
+preserves the raw relocation instruction and table. A source candidate should
+emit the original field bytes as a literal instruction.
+
+AArch64 can also prove a relocation-free prefix followed by a terminal
+`R_AARCH64_CALL26`. Ordinary RV64 supports a straight-line prefix followed by
+a terminal `R_RISCV_CALL` or `R_RISCV_CALL_PLT` AUIPC/JALR pair through `ra`.
+Thumb-2 supports a terminal `R_ARM_THM_CALL` encoded as BL to a Thumb callee
+after a prefix with checked instruction starts. The prefix's last halfword
+must not be a wide instruction prefix when decoded by itself.
+Use `--object-size` to end the region at the call when the function has a
+continuation. The proof follows the call to an arbitrary encodable
+linker-selected address outside the region and checks the ABI return address. Callee execution and resumption after return are outside the scope of
+this proof. The CLI reports `terminal_call_relocation: true`. Unsupported
+overlapping relocations and RISC-V relaxation are rejected.
+
+AArch64 can also prove a straight-line prefix followed by an
+`ADRP` / unshifted `ADD` pair using `R_AARCH64_ADR_PREL_PG_HI21` and
+`R_AARCH64_ADD_ABS_LO12_NC`. The two fields must use the same symbol, RELA
+addend and general-purpose destination register. Ordinary RV64 objects support
+a terminal `AUIPC` / `ADDI` pair with `R_RISCV_PCREL_HI20` and
+`R_RISCV_PCREL_LO12_I`. The low relocation must point to the high
+instruction's local anchor. The high relocation identifies the destination
+symbol and its addend. Both proofs cover address materialization for every
+encodable placement. Thumb-2 also supports terminal `MOVW` / `MOVT` with
+`R_ARM_THM_MOVW_ABS_NC` and `R_ARM_THM_MOVT_ABS`. Both fields must have
+zero implicit addends and use the same symbol and destination register.
+The Thumb proof checks that the prefix cannot enter directly at `MOVT`.
+The CLI reports `terminal_data_relocation: true`.
+
+RV64C straight-line integer blocks and blocks with direct jumps along a single
+static path use the existing mixed-width symbolic lowering. The checker compares register and memory effects and permits different
+instruction widths and counts within the same byte range. A mixed-width leaf can
+end with an ordinary or compressed return when both versions preserve the link
+register and the caller return address is outside both placed code regions.
+This route generates its own block schedule. The CLI also handles identical
+regions and the Thumb FilterbankSqrt paired-load replacement. The FilterbankSqrt proof
+covers the six-byte slice at function offset 24 in the TFLM object and in an
+archive containing that patch.
+
+`equiv object patch` provides a structural checker and writer with the same
+file-preservation rule. It reports `tool-checked`. `archive-check --emit-binding`
+exports the byte-binding theorems for the Thumb manifests.

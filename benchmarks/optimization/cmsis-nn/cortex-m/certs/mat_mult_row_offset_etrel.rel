@@ -1,0 +1,25 @@
+outs r0 r1 r2 r3 r4 r5 r6 r7 r8 r9 r10 r11 r12 r14
+exit 0x58
+
+cut L 0x0 R 0x0
+  vars a b offset count accum0 accum1 stride accum2 accum3
+  L r0 = a
+  R r0 = a
+  L r1 = b
+  R r1 = b
+  L r4 = offset
+  R r4 = offset
+  L r5 = count
+  R r5 = count
+  L r8 = accum0
+  R r8 = accum0
+  L r9 = accum1
+  R r9 = accum1
+  L r10 = stride
+  R r10 = stride
+  L r11 = accum2
+  R r11 = accum2
+  L lr = accum3
+  R lr = accum3
+  L free r2 r3 r6 r7 r12
+  R free r2 r3 r6 r7 r12

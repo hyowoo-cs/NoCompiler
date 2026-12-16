@@ -148,6 +148,16 @@ hot patch's fallback.
 - Ends at different exits do not pair.
 - An exit inside either region is rejected.
 
+For in-place Thumb proofs of explicit numeric address ranges, `--outs` can specify
+the live registers at the region's exits instead of the default ABI register `r0`.
+Use comma-separated register names for one range. For several ranges, use
+`--outs "0x100:0x120=r1 r2,0x200:0x220=r3"`, with spaces between register names
+and commas between range entries. Omitted ranges use their defaults.
+The certificates can require additional outputs. The resulting theorem compares the selected
+registers and memory outside the zone. For a patch within a function, inspect the
+unchanged continuation at each exit to confirm that it overwrites omitted registers
+before reading them.
+
 References: `Cert.exits`, `checkWith_sound_with`.
 
 ### 3.5a Jump tables (`br xN`)

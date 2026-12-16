@@ -153,13 +153,17 @@ pub(crate) fn load_goals(o: &Opts, tmp: &Path) -> Result<Vec<GoalItem>, String> 
     let Some(f) = &o.lemmas else {
         return Ok(vec![]);
     };
-    let src = std::fs::read_to_string(f).map_err(|e| format!("{f}: {e}"))?;
-    let dir = Path::new(f).parent().unwrap_or(Path::new("."));
+    load_goals_from(Path::new(f), o.kernel, tmp)
+}
+
+pub(crate) fn load_goals_from(f: &Path, kernel: bool, tmp: &Path) -> Result<Vec<GoalItem>, String> {
+    let src = std::fs::read_to_string(f).map_err(|e| format!("{}: {e}", f.display()))?;
+    let dir = f.parent().unwrap_or(Path::new("."));
     let mut out = Vec::new();
-    for g in rules::parse_goals(&src, dir).map_err(|e| format!("{f}: {e}"))? {
+    for g in rules::parse_goals(&src, dir).map_err(|e| format!("{}: {e}", f.display()))? {
         let proof = match g.proof {
             Some((file, thm)) => GoalProof::Named(file, thm),
-            None => auto_goal(&g.name, &g.lits, o.kernel, tmp)?,
+            None => auto_goal(&g.name, &g.lits, kernel, tmp)?,
         };
         out.push(GoalItem {
             name: g.name,
@@ -176,6 +180,14 @@ pub(crate) fn load_goals(o: &Opts, tmp: &Path) -> Result<Vec<GoalItem>, String> 
 /// `hg_NAME_ok : HandGoal hg_NAME := PROOF` (Lean checks that the named theorem states this
 /// goal), `hand : HandRefs` (all goals), and `hand_ok : HandOk hand` when every goal is proved.
 pub(crate) fn goals_head(head: &str, goals: &[GoalItem]) -> Result<String, String> {
+    goals_head_in(head, goals, "RelCheck")
+}
+
+pub(crate) fn goals_head_in(
+    head: &str,
+    goals: &[GoalItem],
+    namespace: &str,
+) -> Result<String, String> {
     let mut files: Vec<String> = Vec::new();
     for g in goals {
         if let GoalProof::Named(f, _) = &g.proof {
@@ -244,14 +256,11 @@ pub(crate) fn goals_head(head: &str, goals: &[GoalItem]) -> Result<String, Strin
         });
         defs += &format!("theorem hand_ok : HandOk hand := {ok}\n");
     }
+    let declaration = format!("namespace {namespace}");
     let head = if bodies.is_empty() {
         head.to_string()
     } else {
-        head.replacen(
-            "namespace RelCheck",
-            &format!("{bodies}namespace RelCheck"),
-            1,
-        )
+        head.replacen(&declaration, &format!("{bodies}{declaration}"), 1)
     };
     Ok(imports.join("\n") + "\n" + &head + &defs)
 }

@@ -205,12 +205,22 @@ pub struct FunctionOptions {
     #[arg(long, value_name = "EPS")]
     approx: Option<String>,
     /// With --approx: a floating-point output, its address over the entry registers or a register
-    /// `dJ` (`sJ` with --fp32) or a lane `vJ.I`, e.g. d0 for a returned double (repeatable).
-    #[arg(long, value_name = "ADDR|dJ")]
+    /// `dJ` (`sJ` with --fp32) or a lane `vJ.I`, e.g. d0 for a returned double (repeatable);
+    /// `OUT@ABS` or `OUT@ABS,REL` gives it its own tolerance `|L - R| <= ABS + REL·|L|`.
+    #[arg(long, value_name = "ADDR|dJ[@ABS[,REL]]")]
     fp_out: Vec<String>,
+    /// With --approx: a relative part of the default tolerance, `|L - R| <= EPS + REL·|L|`
+    /// (outputs after a loop and output arrays use EPS alone).
+    #[arg(long, value_name = "REL")]
+    approx_rel: Option<String>,
     /// With --approx: an input and the bound of its magnitude, `dJ:B` or `[ADDR]:B` (repeatable).
     #[arg(long, value_name = "TERM:BOUND")]
     fp_in: Vec<String>,
+    /// With --approx: two inputs the sides read differently and the bound of their difference,
+    /// `A:B:DELTA` (`|A - B| <= DELTA`; repeatable): a Lipschitz-style contract of one function
+    /// against a perturbed argument, straight-line code only.
+    #[arg(long, value_name = "A:B:DELTA")]
+    fp_near: Vec<String>,
     /// With --approx: binary32 values instead of binary64.
     #[arg(long)]
     fp32: bool,
@@ -231,6 +241,10 @@ pub struct FunctionOptions {
     /// --fp-trip-multiple's.
     #[arg(long, value_name = "L:R")]
     fp_lanes: Option<String>,
+    /// With --fp-trip: the right loop unrolled K times (K of its lanes' elements one after the
+    /// other per iteration, the left loop run K times per iteration). A hint, like --fp-lanes.
+    #[arg(long, value_name = "K")]
+    fp_unroll: Option<u32>,
     /// With --fp-trip: a map loop's output array, its base register `xR`: each of its trip-count
     /// elements within EPS of the other side's (each array the loop reads is assumed to be this
     /// one or disjoint from it).
@@ -469,15 +483,18 @@ impl EquivArgs {
             let given = [
                 ("--fp-out", !f.fp_out.is_empty()),
                 ("--fp-in", !f.fp_in.is_empty()),
+                ("--fp-near", !f.fp_near.is_empty()),
                 ("--fp32", f.fp32),
                 ("--fp-trip", f.fp_trip.is_some()),
                 ("--fp-array", !f.fp_array.is_empty()),
                 ("--fp-acc", f.fp_acc.is_some()),
                 ("--fp-lanes", f.fp_lanes.is_some()),
+                ("--fp-unroll", f.fp_unroll.is_some()),
                 ("--fp-aout", f.fp_aout.is_some()),
                 ("--fp-elem", f.fp_elem.is_some()),
                 ("--fp-trip-multiple", f.fp_trip_multiple.is_some()),
                 ("--approx-bound", f.approx_bound),
+                ("--approx-rel", f.approx_rel.is_some()),
             ];
             let set: Vec<&str> = given.iter().filter(|g| g.1).map(|g| g.0).collect();
             if !set.is_empty() {
@@ -519,6 +536,7 @@ impl EquivArgs {
                 eps,
                 outs: f.fp_out,
                 ins: f.fp_in,
+                near: f.fp_near,
                 fp32: f.fp32,
                 trip: f.fp_trip,
                 arrays: f.fp_array,
@@ -528,6 +546,13 @@ impl EquivArgs {
                 elem: f.fp_elem,
                 trip_mul: f.fp_trip_multiple,
                 bound: f.approx_bound,
+                rel: f.approx_rel,
+                unroll: f.fp_unroll,
+                ctr_r: None,
+                two_entry: false,
+                rom_zero: Vec::new(),
+                cvt_trip: None,
+                ctr_l: None,
             }),
         };
         let (mut report, code) = prove_functions(&o, f.target);

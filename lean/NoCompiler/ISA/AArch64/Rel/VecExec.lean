@@ -529,6 +529,18 @@ def vPermute (σ : Side) (q : Bool) (size : BitVec 2) (rm : BitVec 5) (opc : Bit
     clear). -/
 def vExt (σ : Side) (q : Bool) (rm : BitVec 5) (imm4 : BitVec 4) (rn rd : BitVec 5) : Option Side :=
   if q = false ∧ imm4.getLsbD 3 = true then none else
+  -- a `.16b` shift by whole lanes of the registers' current size (`ext v1.16b, v0.16b, v0.16b, #8`
+  -- on `.4s` lanes): the lanes kept whole, so a later floating-point read of them is the lanes'
+  -- terms, not joins of their bytes
+  let e0 := esOf (σ.regs (vL rn.toNat))
+  if q = true ∧ e0 ≠ 8 ∧ esOf (σ.regs (vL rm.toNat)) = e0 ∧ imm4.toNat * 8 % e0 = 0 then
+    let k := imm4.toNat * 8 / e0
+    let n0 := 128 / e0
+    some (wrV σ rd.toNat e0 fun i =>
+      if i < n0 then
+        (if i + k < n0 then rdL σ rn.toNat e0 (i + k) else rdL σ rm.toNat e0 (i + k - n0))
+      else .lit 0)
+  else
   let n := if q then 16 else 8
   some (wrV σ rd.toNat 8 fun i =>
     if i < n then

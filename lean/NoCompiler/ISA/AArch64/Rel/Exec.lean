@@ -493,6 +493,15 @@ def vFpElem (σ : Side) (q sz : Bool) (idx op : BitVec 2) (rm rn rd : VReg) : Si
     else .uf (fpK 2 sz (2 * (if op = 1#2 then 1 else 0))) (L rn i) (L rm idx.toNat) (L rd i)
   wrV σ rd.toNat e (lowQ q e g)
 
+/-- Vector `fabs`/`fneg` on single-precision lanes (`simdTwoRegMisc`, opcode `01111`, `size = 10`;
+    upstream's sign-bit operations): each lane the scalar operation's uninterpreted function
+    (`fpK 3`, field 1 `fabs`, 2 `fneg`) of the lane. -/
+def vFp1Ok (size : BitVec 2) (opc : BitVec 5) : Bool := size == 2#2 && opc == 0b01111#5
+
+def vFp1 (σ : Side) (q u : Bool) (rn rd : VReg) : Side :=
+  wrV σ rd.toNat 32 (lowQ q 32 fun i =>
+    .uf (fpK 3 false (if u then 2 else 1)) (rdL σ rn.toNat 32 i) (.lit 0) (.lit 0))
+
 /-- `ftype` 00 (single) or 01 (double): `some dbl`; others (half precision) are not covered. -/
 def fpDbl (ftype : BitVec 2) : Option Bool :=
   if ftype = 0#2 then some false else if ftype = 1#2 then some true else none
@@ -666,6 +675,11 @@ def step1 (ld : LdOp → Tm → Tm → Tm) (pc : Word) (i : Arm64.Instr) (σ : S
     match vAcrossAll σ q u size opc rn rd with | some σ' => go σ' | none => .stuck
   | .simdInsDup q op imm5 imm4 rn rd =>
     match vInsDup σ q op imm5 imm4 rn rd with | some σ' => go σ' | none => .stuck
+  -- `dup` (scalar, `mov s2, v1.s[1]`): lane `k` of `vn` to lane 0 of `vd`, the rest zero
+  | .simdDupScalar imm5 rn rd =>
+    if imm5.extractLsb' 0 4 = 0#4 then .stuck else
+    let e := insE imm5
+    go (wrV σ rd.toNat e fun i => if i = 0 then rdL σ rn.toNat e (insIdx imm5 e) else .lit 0)
   | .simdImmShift q op immh immb opc rn rd =>
     match vImmShiftAll σ q op immh immb opc rn rd with | some σ' => go σ' | none => .stuck
   | .simdFpElem q sz idx op rm rn rd =>
@@ -674,7 +688,8 @@ def step1 (ld : LdOp → Tm → Tm → Tm) (pc : Word) (i : Arm64.Instr) (σ : S
     if simdFpThreeSameOk q u size opc then go (vFp3 σ q u size rm opc rn rd)
     else match vThreeSameAll σ q u size rm opc rn rd with | some σ' => go σ' | none => .stuck
   | .simdTwoRegMisc q u size opc rn rd =>
-    match vTwoMiscAll σ q u size opc rn rd with | some σ' => go σ' | none => .stuck
+    if vFp1Ok size opc then go (vFp1 σ q u rn rd)
+    else match vTwoMiscAll σ q u size opc rn rd with | some σ' => go σ' | none => .stuck
   | .simdPermute q size rm opc rn rd =>
     match vPermute σ q size rm opc rn rd with | some σ' => go σ' | none => .stuck
   | .simdExt q rm imm4 rn rd =>

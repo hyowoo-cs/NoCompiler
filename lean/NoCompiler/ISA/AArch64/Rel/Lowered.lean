@@ -1034,6 +1034,7 @@ private theorem vector_step_coverage {ld : LdOp → Tm → Tm → Tm} {ρ : Env}
   case simdTwoRegMisc => exact cov_simdTwoRegMisc ctx _ _ _ _ _ _
   case simdPermute => exact cov_simdPermute ctx _ _ _ _ _ _
   case simdExt => exact cov_simdExt ctx _ _ _ _ _
+  case simdDupScalar => exact cov_simdDupScalar ctx _ _ _
   all_goals exact trivial
 
 /-- A failed vector evaluation reports zero in the scratch slot. Until its

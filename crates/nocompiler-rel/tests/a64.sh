@@ -47,7 +47,9 @@ run() {
     v=$(printf '%s' "$j" | jq -r '.verdict // "none"' 2> /dev/null)
     p=$(printf '%s' "$j" | jq -r '.proof // "-"' 2> /dev/null)
     local got=$v
-    if [ "$v" = accept ] && [ "$p" != partial ] && [ "$p" != total ] && [ "$p" != total-left ] && [ "$p" != approx-partial ]; then got="accept-unproved"; fi
+    if [ "$v" = accept ] && [ "$p" != partial ] && [ "$p" != total ] && [ "$p" != total-left ] && [ "$p" != approx-partial ] && [ "$p" != approx-total ]; then got="accept-unproved"; fi
+    # `approx-total`: accepted with the typed total theorem (ApproxSig.lean, approx_of_sig)
+    if [ "$expect" = approx-total ] && [ "$v" = accept ] && [ "$p" = approx-total ]; then got=approx-total; fi
     if [ "$got" = "$expect" ]; then
         ok=$((ok + 1))
         echo "ok   $name: $got ($p, $((SECONDS - t0)) s)"
@@ -259,6 +261,15 @@ run reject fp_rel.s:divs_l fp_rel.s:divs_r --outs "" --approx 8e-16 --fp-out d0 
 run reject fp_rel.s:divs_l fp_rel.s:divs_r --outs "" --approx 1 --fp-out d0 --fp-in d0:1 --fp-in d1:1 --fp-in d2:1
 run accept fp_rel.s:divf_l fp_rel.s:divf_r --outs "" --approx 2.1e-15 --fp-out d0 --fp-in d0:1 --fp-in d1:1 --fp-in d2:1 --fp-in d3:0.5..4
 run reject fp_rel.s:divf_l fp_rel.s:divf_r --outs "" --approx 1.9e-15 --fp-out d0 --fp-in d0:1 --fp-in d1:1 --fp-in d2:1 --fp-in d3:0.5..4
+# relative and mixed tolerances, |L - R| <= EPS + REL·|L| (--approx-rel; per output OUT@ABS,REL):
+# the relative part is taken from the left output's least magnitude over the inputs' ranges
+DIVB=(--fp-in d0:1000..2000 --fp-in d1:1000..2000 --fp-in d2:1000..2000 --fp-in d3:1..2)
+run accept fp_rel.s:divf_l fp_rel.s:divf_r --outs "" --approx 0 --approx-rel 5e-15 --fp-out d0 "${DIVB[@]}"
+run reject fp_rel.s:divf_l fp_rel.s:divf_r --outs "" --approx 0 --approx-rel 4e-15 --fp-out d0 "${DIVB[@]}"
+run accept fp_rel.s:divf_l fp_rel.s:divf_r --outs "" --approx 1e-9 --approx-rel 3e-15 --fp-out d0 "${DIVB[@]}"
+run reject fp_rel.s:divf_l fp_rel.s:divf_r --outs "" --approx 1e-9 --approx-rel 2e-15 --fp-out d0 "${DIVB[@]}"
+run accept fp_rel.s:divf_l fp_rel.s:divf_r --outs "" --approx 1 --fp-out d0@0,5e-15 "${DIVB[@]}"
+run reject fp_rel.s:divf_l fp_rel.s:divf_r --outs "" --approx 1 --fp-out d0@0,4e-15 "${DIVB[@]}"
 # FSQRT on both sides (|sqrt x1 - sqrt x2| <= |x1 - x2| / (2s), x1, x2 >= s^2; in squares):
 # sqrt(a*b + c) against sqrt(fma(a, b, c)) with a*b + c in [1.25, 5] (1.17e-15); an operand range
 # reaching 0 is rejected
@@ -271,6 +282,16 @@ run reject fp_rel.s:sqrtf_l fp_rel.s:sqrtf_r --outs "" --approx 1 --fp-out d0 --
 run accept fp_rel.s:mixf_l fp_rel.s:mixf_r --outs "" --approx 3e-7 --fp-out d0 --fp-in d0:1 --fp-in d1:1 --fp-in d2:1
 run reject fp_rel.s:mixf_l fp_rel.s:mixf_r --outs "" --approx 2.9e-7 --fp-out d0 --fp-in d0:1 --fp-in d1:1 --fp-in d2:1
 run reject fp_rel.s:mixf_l fp_rel.s:mixf_r --outs "" --approx 1 --fp-out d0 --fp-in d0:1e40 --fp-in d1:1 --fp-in d2:1
+# FMAX/FMIN (fp_minmax.s): relu(a*b + c) against relu(fma(a, b, c)) (compared through the
+# operands: 5u); FMIN on the right rejected; min(a + b, 1) against min(b + a, 1) (4u); a
+# denominator max(c, 0.5) with c in [-1, 1] (its range [0.5, 1] from FMAX; 16u)
+MM=(--fp-in d0:1 --fp-in d1:1 --fp-in d2:1)
+run accept fp_minmax.s:relu_l fp_minmax.s:relu_r --outs "" --approx 6e-16 --fp-out d0 "${MM[@]}"
+run reject fp_minmax.s:relu_l fp_minmax.s:relu_r --outs "" --approx 5e-16 --fp-out d0 "${MM[@]}"
+run reject fp_minmax.s:relu_l fp_minmax.s:relumin_r --outs "" --approx 1e-15 --fp-out d0 "${MM[@]}"
+run accept fp_minmax.s:clamp_l fp_minmax.s:clamp_r --outs "" --approx 5e-16 --fp-out d0 "${MM[@]}"
+run accept fp_minmax.s:safediv_l fp_minmax.s:safediv_r --outs "" --approx 1.8e-15 --fp-out d0 "${MM[@]}"
+run reject fp_minmax.s:safediv_l fp_minmax.s:safediv_r --outs "" --approx 1.7e-15 --fp-out d0 "${MM[@]}"
 # vector results (fp_ret.c: float64x2_t lanes from v0..v2, float32x4_t from memory)
 VIN=(--fp-in v0.0:1 --fp-in v0.1:1 --fp-in v1.0:1 --fp-in v1.1:1 --fp-in v2.0:1 --fp-in v2.1:1)
 run accept fp_ret_off.s:mlav fp_ret_fast.s:mlav --outs "" --approx 1e-15 --fp-out v0.0 --fp-out v0.1 "${VIN[@]}"
@@ -311,6 +332,75 @@ run accept fp_map_fast.s:fma3 fp_map3.s:fma3 --outs "" --approx 1e-15 "${MAP3[@]
 run reject fp_map_fast.s:fma3 fp_map3.s:fma3 --outs "" --approx 1e-16 "${MAP3[@]}"
 run reject fp_map_off.s:fma3 fp_map3.s:fma3sub --outs "" --approx 1 "${MAP3[@]}"
 run reject fp_map_off.s:fma3 fp_map3.s:fma3skip --outs "" --approx 1 "${MAP3[@]}"
+# vector fneg/fabs (.4s, CMSIS-DSP's ARM_MATH_NEON shape: the counter n >> 2, n a multiple of 4):
+# exact (eps 0); fabs in place of fneg rejected
+VNEG=(--outs "" --fp32 --fp-aout x1 --fp-trip x2:1000 --fp-array x0:1 --fp-trip-multiple 4 --fp-lanes 1:4)
+run accept fp_vneg_l.s:negf fp_vneg_r.s:negf --approx 0 "${VNEG[@]}"
+run accept fp_vneg_l.s:absf fp_vneg_r.s:absf --approx 0 "${VNEG[@]}"
+run reject fp_vneg_l.s:negf fp_vneg_r.s:negbad --approx 1 "${VNEG[@]}"
+# vector map loops counting elements against a 32-bit left counter (subs w3: no affine term
+# the samples relate to the pointers; the pointer facts and each right register rebound to a left
+# term that holds inductively)
+VM32=(--outs "" --fp32 --fp-aout x2 --fp-trip x3:1000 --fp-array x0:1 --fp-array x1:1)
+run accept fp_vmap32_l.s:adds fp_vmap32_r.s:addd --approx 0 "${VM32[@]}" --fp-lanes 1:2 --fp-trip-multiple 2
+run accept fp_vmap32_l.s:adds fp_vmap32_r.s:addq --approx 0 "${VM32[@]}" --fp-lanes 1:4 --fp-trip-multiple 4
+run reject fp_vmap32_l.s:adds fp_vmap32_r.s:addbad --approx 1 "${VM32[@]}" --fp-lanes 1:4 --fp-trip-multiple 4
+# the same loop as clang -O2 vectorizes it with its scalar remainder (two cuts at the left loop
+# head; a segment from the remainder's cut is one element, kSL/kSR) and the remainder's second
+# entry (n = 1, or overlapping arrays): no trip multiple
+run accept fp_vmap32_l.s:adds fp_vrem_r.s:addrem --approx 0 "${VM32[@]}" --fp-lanes 1:2
+run reject fp_vmap32_l.s:adds fp_vrem_r.s:addrembad --approx 1 "${VM32[@]}" --fp-lanes 1:2
+run accept fp_vmap32_l.s:adds fp_vrem_r.s:addrem4 --approx 1e-6 "${VM32[@]}" --fp-lanes 1:4
+# eight elements per iteration in two .4s registers, the pointers 16 bytes ahead (clang -O3;
+# stage 1 about 220 s: eight left iterations per segment)
+CASE0=$CASE; CASE=400
+run accept fp_vmap32_l.s:adds fp_vrem_r.s:addrem8 --approx 0 "${VM32[@]}" --fp-lanes 1:8
+CASE=$CASE0
+# a scalar input broadcast before the vector loop (dup v1.2s, v0.s[0]: the register bound at the
+# vector loop's cut to its entry value; a lane of the word read as the input, lanes32); lane 1 of
+# v0 broadcast instead rejected
+VOFF=(--outs "" --fp32 --fp-aout x1 --fp-trip x2:1000 --fp-array x0:1 --fp-in s0:1 --fp-lanes 1:2)
+run accept fp_voff_l.s:offs fp_voff_r.s:offsv --approx 0 "${VOFF[@]}"
+run reject fp_voff_l.s:offs fp_voff_r.s:offsbad --approx 1 "${VOFF[@]}"
+# a .4s reduction counting n >> 2, the lanes added after it (ext #8, faddp, faddp; the ext keeps
+# whole lanes) and a straight-line remainder (CMSIS-DSP's ARM_MATH_NEON arm_dot_prod_f32): bound 0.121
+VDOT4=(--outs "" --fp32 --fp-out x3 --fp-trip x2:1000 --fp-array x0:1 --fp-array x1:1 --fp-trip-multiple 4 --fp-lanes 1:4)
+run accept fp_vdot_l.s:dotf fp_vdot_r.s:dotf --approx 0.13 "${VDOT4[@]}"
+run reject fp_vdot_l.s:dotf fp_vdot_r.s:dotf --approx 0.1 "${VDOT4[@]}"
+# the same sum as clang -O2 -ffast-math vectorizes it: a .2s loop, its lanes merged (faddp: a
+# one-time bound, ALoop.uX/mX/dX), a scalar remainder with a second entry; no trip multiple
+VRDOT=(--outs "" --fp32 --fp-out x3 --fp-trip x2:1000 --fp-array x0:1 --fp-array x1:1 --fp-lanes 1:2)
+run accept fp_vdot_l.s:dotf fp_vrdot_r.s:dotrem --approx 0.25 "${VRDOT[@]}"
+run reject fp_vdot_l.s:dotf fp_vrdot_r.s:dotrem --approx 0.2 "${VRDOT[@]}"
+run reject fp_vdot_l.s:dotf fp_vrdot_r.s:dotrembad --approx 1 "${VRDOT[@]}"
+# the accumulator initialised from a .rodata constant pool (+0, -0): assumed from the image
+# (rodata_zeros); a pool holding 1.0 rejected
+run accept fp_vdot_l.s:dotf fp_vpool_r.s:dotpool --approx 0.25 "${VRDOT[@]}"
+run reject fp_vdot_l.s:dotf fp_vpool_r.s:dotpoolbad --approx 1 "${VRDOT[@]}"
+# with a .4s loop: four lanes merged (bound 0.49)
+run accept fp_vdot_l.s:dotf fp_vrdot_r.s:dotrem4 --approx 0.5 "${VRDOT[@]/1:2/1:4}"
+# an unrolled loop adding a vector's lanes to a scalar accumulator in order (clang -O3, scalar
+# dup): the reference's bound; lane 1 added twice rejected
+run accept fp_vdot_l.s:dotf fp_vrdot_r.s:dotu2 --approx 0.13 --outs "" --fp32 --fp-out x3 --fp-trip x2:1000 \
+    --fp-array x0:1 --fp-array x1:1 --fp-unroll 2
+run reject fp_vdot_l.s:dotf fp_vrdot_r.s:dotu2bad --approx 1 --outs "" --fp32 --fp-out x3 --fp-trip x2:1000 \
+    --fp-array x0:1 --fp-array x1:1 --fp-unroll 2
+# the sum divided by the count (CMSIS's arm_mean_f32: `ucvtf s1, w1; fdiv`, a count from 1 to N
+# assumed): the accumulators' difference through the division by the same count (pairOutL), the
+# loop counting down a copy of n (ctrL); the count n + 1 on the right rejected
+MEAN=(--outs "" --fp32 --fp-out x2 --fp-trip x1:1000 --fp-array x0:1)
+run accept fp_mean_l.s:meanf fp_mean_l.s:meanf --approx 0.25 "${MEAN[@]}"
+run reject fp_mean_l.s:meanf fp_mean_r.s:meanbad --approx 1 "${MEAN[@]}"
+# clang -O3/-O2 forms (the remainder loop branching back to the exit block, a `ret` ending the
+# path: no loop there): unrolled twice with the pointer one element ahead, and a .2s accumulator
+# merged before the division (pairOutD: the numerators' bound, then the division); the second
+# element's load one element too far rejected
+run accept fp_mean_l.s:meanf fp_mean_u.s:meanu2 --approx 0.13 "${MEAN[@]}" --fp-unroll 2
+run accept fp_mean_l.s:meanf fp_mean_u.s:meanv2 --approx 0.25 "${MEAN[@]}" --fp-lanes 1:2
+run reject fp_mean_l.s:meanf fp_mean_u.s:meanv2 --approx 0.2 "${MEAN[@]}" --fp-lanes 1:2
+run reject fp_mean_l.s:meanf fp_mean_u.s:meanu2bad --approx 1 "${MEAN[@]}" --fp-unroll 2
+# two .4s accumulators (clang -O3): eight lanes merged before the remainder
+run accept fp_vdot_l.s:dotf fp_vrdot_r.s:dotrem8 --approx 1 "${VRDOT[@]/1:2/1:8}"
 run accept fp_map_off.s:axpy fp_map_fast.s:axpy --outs "" --approx 1e-15 --fp-aout x0 --fp-in d0:1 "${INF[@]}"
 run reject fp_map_off.s:axpy fp_map_fast.s:axpy --outs "" --approx 1e-17 --fp-aout x0 --fp-in d0:1 "${INF[@]}"
 # an accumulator update with a factor (fp_damp.s, Horner's rule s = s * x + c[i] with |x| <= 1):
@@ -341,6 +431,47 @@ run accept fp_loop_off.s:dotnf fp_vloop.s:dotv2f --outs "" --fp32 --approx 0.2 "
 run reject fp_loop_off.s:dotn fp_vloop.s:dotv --outs "" --approx 1e-9 --fp-out x0 --fp-trip x3:1000 \
     --fp-array x1:1 --fp-array x2:1 --fp-lanes 1:2
 cd "$ROOT/examples/equivalence/a64" || exit 2
+# typed FP pairs (ApproxSig.lean): both type-checked, the approximate theorem made total by the
+# signatures (`approx_of_sig`: both finish and meet their signatures); the trip count's bound from
+# the left signature (`--fp-trip sig`: n ≤ 256, checked by sigEntails), or given and entailed
+# (1000); a bound the signature does not entail (100) leaves the partial theorem; no bound in the
+# signature, no trip count
+TY=(--outs "" --fp32 --fp-out x3 --fp-elem 1)
+run approx-total fp_typed_l.s:dotf fp_typed_r.s:dotf --approx 1e-2 --fp-trip sig "${TY[@]}"
+run approx-total fp_typed_l.s:dotf fp_typed_r.s:dotf --approx 0.2 --fp-trip 1000 "${TY[@]}"
+run accept fp_typed_l.s:dotf fp_typed_r.s:dotf --approx 1e-2 --fp-trip 100 "${TY[@]}"
+run cert-error fp_typed_nb.s:dotf fp_typed_r.s:dotf --approx 1e-2 --fp-trip sig "${TY[@]}"
+# a typed map loop: the output array apart from the array read comes from the capabilities (ρ rw,
+# σ ro; disjT by sigEntails), not from an assumption
+run approx-total fp_typed_map_l.s:mapf fp_typed_map_r.s:mapf --outs "" --fp32 --approx 1e-6 \
+    --fp-aout x0 --fp-trip sig --fp-elem 1
+# the floating-point contract in the left file (`#~ fp dotf ...`) instead of options; an option
+# that conflicts with it is an error
+run approx-total fp_typed_c.s:dotf fp_typed_r.s:dotf --outs "" --approx 1e-2
+run cert-error fp_typed_c.s:dotf fp_typed_r.s:dotf --outs "" --approx 1e-2 --fp-elem 2
+# an unrolled right loop (counter n >> 2, no remainder): the multiple 4 from the signature's
+# `4 | n` (entailed); without it in the left signature the loops do not pair (n mod 4 left over)
+run approx-total fp_typed_u_l.s:dotf fp_typed_u_r.s:dotf --outs "" --fp32 --fp-out x3 --fp-elem 1 \
+    --approx 1e-2 --fp-trip x2:sig --fp-unroll 4
+run reject fp_typed_l.s:dotf fp_typed_u_r.s:dotf --outs "" --fp32 --fp-out x3 --fp-elem 1 \
+    --approx 1e-2 --fp-trip x2:sig --fp-unroll 4
+# FP refinement types on the signature's regions in the contract (`ρ:f32[-1,1]`: the elements of
+# the array x0 points to), intervals as element ranges; an option against the type is an error
+run approx-total fp_typed_t.s:dotf fp_typed_r.s:dotf --outs "" --approx 1e-2
+run cert-error fp_typed_t.s:dotf fp_typed_r.s:dotf --outs "" --approx 1e-2 --fp-array x0:2
+# x / d against x · (1 / d) with the contract's refinement types x: f32[-1,1], d: f32[0.5,1]
+# (recipCongr: bound 3.6e-7); below the bound, and with d: f32[-1,1] (0 in range), rejected
+run approx-total fp_recip_l.s:recip fp_recip_r.s:recip --target aarch64 --outs "" --approx 1e-6
+run reject fp_recip_l.s:recip fp_recip_r.s:recip --target aarch64 --outs "" --approx 3e-7
+run reject fp_recip_z.s:recip fp_recip_r.s:recip --target aarch64 --outs "" --approx 1
+# a Lipschitz-style contract: g against g on a perturbed argument (|d0 - d1| <= 1/1000, lipDiff:
+# bound 5e-3 = K·δ, K = 5); below it, and without the gap, rejected
+run accept fp_lip_l.s:g fp_lip_r.s:g --target aarch64 --outs "" --fp-out d0 \
+    --fp-in d0:-1..1 --fp-in d1:-1..1 --fp-near d0:d1:1/1000 --approx 1e-2
+run reject fp_lip_l.s:g fp_lip_r.s:g --target aarch64 --outs "" --fp-out d0 \
+    --fp-in d0:-1..1 --fp-in d1:-1..1 --fp-near d0:d1:1/1000 --approx 4e-3
+run reject fp_lip_l.s:g fp_lip_r.s:g --target aarch64 --outs "" --fp-out d0 \
+    --fp-in d0:-1..1 --fp-in d1:-1..1 --approx 1e-2
 
 echo "a64: $ok ok, $bad failed"
 [ "$bad" -eq 0 ]

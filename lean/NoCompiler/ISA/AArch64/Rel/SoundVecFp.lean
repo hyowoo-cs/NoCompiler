@@ -218,6 +218,101 @@ theorem cov_simdThreeSame (C : Ctx ld ρ σ s p) (q u : Bool) (size : BitVec 2) 
   · rename_i h; exact cov_vFp3 C q u size rm opc rn rd h
   · exact cov_vThreeSameAll C q u size rm opc rn rd
 
+/-! ## Vector `fabs`/`fneg` (`vFp1`): upstream's sign-bit operations lane by lane -/
+
+theorem fp1_mask (j : Nat) : ((1#128 <<< 31) - 1#128).getLsbD j = decide (j < 31) := by
+  rw [show (1#128 <<< 31) - 1#128 = BitVec.ofNat 128 (2 ^ 31 - 1) from by decide,
+    BitVec.getLsbD_ofNat, Nat.testBit_two_pow_sub_one]
+  by_cases h : j < 31 <;> simp [h] <;> omega
+
+theorem fp1_sign (j : Nat) : (1#128 <<< 31).getLsbD j = decide (j = 31) := by
+  rw [show (1#128 <<< 31) = BitVec.ofNat 128 (2 ^ 31) from by decide,
+    BitVec.getLsbD_ofNat, Nat.testBit_two_pow]
+  by_cases h : j = 31 <;> simp [h]; omega
+
+theorem fp1_mask32 (j : Nat) : (BitVec.ofNat 32 (2 ^ 31 - 1)).getLsbD j = decide (j < 31) := by
+  rw [BitVec.getLsbD_ofNat, Nat.testBit_two_pow_sub_one]
+  by_cases h : j < 31 <;> simp [h] <;> omega
+
+theorem fp1_sign32 (j : Nat) : (BitVec.ofNat 32 (2 ^ 31)).getLsbD j = decide (j = 31) := by
+  rw [BitVec.getLsbD_ofNat, Nat.testBit_two_pow]
+  by_cases h : j = 31 <;> simp [h]; omega
+
+/-- The scalar `fabs` of a single (`fpAbs`) is the vector lane's: the sign bit cleared. -/
+theorem fabs_lane (x : Word) :
+    (evalFp1Op32 (BitVec.ofNat 6 1) (x.truncate 32)).zeroExtend 64 =
+      BitVec.ofNat 64 (((x.zeroExtend 128) &&& ((1#128 <<< 31) - 1#128)).toNat % 2 ^ 32) := by
+  have e : evalFp1Op32 (BitVec.ofNat 6 1) (x.truncate 32) =
+      x.truncate 32 &&& BitVec.ofNat 32 (2 ^ 31 - 1) := rfl
+  rw [e]
+  apply BitVec.eq_of_getLsbD_eq; intro j hj
+  simp only [BitVec.getLsbD_setWidth, BitVec.getLsbD_and, fp1_mask32]
+  simp only [BitVec.getLsbD_ofNat, Nat.testBit_mod_two_pow, BitVec.testBit_toNat, BitVec.getLsbD_and,
+    BitVec.getLsbD_setWidth, fp1_mask]
+  by_cases h1 : j < 31 <;> by_cases h2 : j < 32 <;> simp [h1, h2, hj] <;> omega
+
+/-- The scalar `fneg` of a single (`fpNeg`) is the vector lane's: the sign bit flipped. -/
+theorem fneg_lane (x : Word) :
+    (evalFp1Op32 (BitVec.ofNat 6 2) (x.truncate 32)).zeroExtend 64 =
+      BitVec.ofNat 64 (((x.zeroExtend 128) ^^^ (1#128 <<< 31)).toNat % 2 ^ 32) := by
+  have e : evalFp1Op32 (BitVec.ofNat 6 2) (x.truncate 32) =
+      x.truncate 32 ^^^ BitVec.ofNat 32 (2 ^ 31) := rfl
+  rw [e]
+  apply BitVec.eq_of_getLsbD_eq; intro j hj
+  simp only [BitVec.getLsbD_setWidth, BitVec.getLsbD_xor, fp1_sign32]
+  simp only [BitVec.getLsbD_ofNat, Nat.testBit_mod_two_pow, BitVec.testBit_toNat, BitVec.getLsbD_xor,
+    BitVec.getLsbD_setWidth, fp1_sign]
+  by_cases h1 : j = 31 <;> by_cases h2 : j < 32 <;> simp [h1, h2, hj] <;> omega
+
+theorem exec_vfp1 (q u : Bool) (rn rd : BitVec 5) (s : Arm64.State) :
+    exec (.simdTwoRegMisc q u 2#2 0b01111#5 rn rd) s =
+      (s.writeVReg128 rd (mapSimdLanes q 32 (s.readVReg128 rn) fun a =>
+        if u then a ^^^ (1#128 <<< 31) else a &&& ((1#128 <<< 31) - 1#128))).advancePC := by
+  cases q <;> cases u <;> rfl
+
+theorem cov_vFp1 (C : Ctx ld ρ σ s p) (q u : Bool) (rn rd : BitVec 5) :
+    Cov ρ (exec (.simdTwoRegMisc q u 2#2 0b01111#5 rn rd) s)
+      (.next { vFp1 σ q u rn rd with pc := some (p + 4) }) := by
+  rw [exec_vfp1]
+  unfold vFp1
+  have he : okE 32 = true := rfl
+  refine cov_wrV C rd he ?_
+  intro i hi
+  rw [lowQ_W, laneN_map he]
+  have hL := rdL_V C rn he hi
+  have hg : getSimdLane (s.readVReg128 rn) 32 i = (laneN (s.readVReg128 rn) 32 i).zeroExtend 128 := by
+    apply BitVec.eq_of_toNat_eq
+    rw [getSimdLane_laneN (by decide), BitVec.toNat_setWidth,
+      Nat.mod_eq_of_lt (Nat.lt_trans (laneN _ _ _).isLt (by decide))]
+  have key : (Tm.uf (fpK 3 false (if u then 2 else 1)) (rdL σ rn.toNat 32 i) (.lit 0) (.lit 0)).W ρ =
+      BitVec.ofNat 64 ((if u then getSimdLane (s.readVReg128 rn) 32 i ^^^ (1#128 <<< 31)
+        else getSimdLane (s.readVReg128 rn) 32 i &&& ((1#128 <<< 31) - 1#128)).toNat % 2 ^ 32) := by
+    rw [uf_W C, hL, hg]
+    cases u
+    · simp only [fpU, fpK_tag (show 3 < 16 by decide), fpK_dbl 3 (by decide), fpK_f 3 (by decide),
+        Bool.false_eq_true, ite_false]
+      exact fabs_lane _
+    · simp only [fpU, fpK_tag (show 3 < 16 by decide), fpK_dbl 3 (by decide), fpK_f 3 (by decide),
+        Bool.false_eq_true, ite_false, ite_true]
+      exact fneg_lane _
+  rw [key]
+  have hi4 : i < 4 := hi
+  cases q
+  · by_cases h2 : i < 2 <;> simp [h2]
+  · simp [hi4]
+
+theorem cov_simdTwoRegMisc (C : Ctx ld ρ σ s p) (q u : Bool) (size : BitVec 2) (opc rn rd : BitVec 5) :
+    Cov ρ (exec (.simdTwoRegMisc q u size opc rn rd) s)
+      (step1 ld p (.simdTwoRegMisc q u size opc rn rd) σ) := by
+  simp only [step1]
+  split
+  · rename_i h
+    have hs : size = 2#2 := by simp [vFp1Ok] at h; exact h.1
+    have ho : opc = 0b01111#5 := by simp [vFp1Ok] at h; exact h.2
+    subst hs ho
+    exact cov_vFp1 C q u rn rd
+  · exact cov_vTwoMiscAll C q u size opc rn rd
+
 end
 
 end NoCompiler.ISA.AArch64.Rel

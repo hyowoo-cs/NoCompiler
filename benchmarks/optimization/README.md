@@ -78,6 +78,9 @@ GStreamer [`pack_RGB`, `pack_BGR`, `unpack_RGB`, `unpack_BGR`, `unpack_GRAY16_LE
 CMSIS-NN `arm_depthwise_conv_3x3_s8` and `arm_nn_mat_mult_nt_t_s8` on AArch64; TFLM `kf_work`, `MaxAbs16`;
 person detection `ConvPerChannel`; OpenCV `vlineSmooth3N121_u8`, `PyrDownVecV_u8`, `cornerScore16`.
 
+See [AArch64 shared-library proof coverage](aarch64-shared-libraries.md) for the
+installed ELF files and the scope of each proved region.
+
 ## Animations
 
 [scripts/explain_gif.py](scripts/explain_gif.py) draws a rewrite as an animated GIF, the original and the

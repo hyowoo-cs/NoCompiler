@@ -308,6 +308,20 @@ of a marked voxel. The candidate at `0x155f48:0x155f54` shifts the combined
 two-plane mask once. The extracted region matched 131,072 inputs under QEMU.
 The relational proof still needs the word-shift identity at that region.
 
+The indexed-memory variant at `0x155f48:0x155f8c` combines the column update
+and marked-threshold loop. The load and store use `[x4, w2, sxtw #2]`,
+removing one executed instruction per update relative to the earlier
+threshold-only patch. The proof assumes the incoming count is 1 and the
+unsigned marked threshold is at most 16. The preceding block sets the
+count to 1. The successors at `0x155c08` and `0x15619c` overwrite
+`x1` and `x2` before use.
+
+QEMU matched 243,712 extracted column updates and threshold decisions
+against both the original and the earlier patched library, including
+negative indices and both signed 32-bit extremes. On the nonzero-mask,
+zero-threshold trace, llvm-mca 23 for Cortex-A78AE estimates about 4.0
+cycles in both versions, with the resource bound at 2.4 → 2.2 cycles.
+
 In `clearVoxelLineInMap`, `ClearVoxelInMap::operator()` tests the marked
 population after writing the cleared column. The candidate at
 `0x28ac:0x28d8` replaces per-bit iteration with `cnt` and `addv` for the
@@ -335,7 +349,7 @@ The `markVoxelInMap` region also requires the original incoming count of 1.
 | Inlined operation | Library and region | Result |
 | --- | --- | --- |
 | `getVoxelColumn` marked check | `libvoxel_grid.so:0x31dc:0x3204` | proved in place, exit 0 |
-| `markVoxelInMap` marked check | `liblayers.so:0x155f64:0x155f8c` | proved in place, exit 0 |
+| `markVoxelInMap` column update and marked check | `liblayers.so:0x155f48:0x155f8c` | proved in place, exit 0 |
 | `ClearVoxelInMap::operator()` in `clearVoxelLineInMap` | `libvoxel_grid.so:0x28ac:0x28d8` | proved in place, exit 0 |
 | `getVoxel` classification after `numBits` | `libvoxel_grid.so:0x2ff4:0x3000` | proved in place, exit 0 |
 
@@ -358,7 +372,7 @@ The distributed libraries have four proved regions each:
 
 | Library | SHA-256 |
 | --- | --- |
-| `liblayers.so` | `993510ada87f7f0cd74b848d7ea2ef2317c9b0bc98ed980cd0be46df4f342f28` |
+| `liblayers.so` | `f8f07bd09940c778cdfbe3e631f89aa446e86f541bbb258d6742a98bc3e48923` |
 | `libvoxel_grid.so` | `2e812340790d2e77f10a3f88feac66e74f210f66f0a63fd4bb1c907b184a6c81` |
 
 To reproduce the final voxel library, append the following patch triples to
@@ -372,9 +386,11 @@ the 3D Bresenham patch command:
 
 Use the three corresponding `start:end` intervals in the combined proof,
 paired with the same stems under `certs/` and extension `.rel`. For the
-final layers library append `0x155f64 0x28 candidates/mark_voxel_threshold_ccmp.s`
+final layers library append `0x155f48 0x44 candidates/mark_voxel_indexed_ccmp.s`
 to the 2D Bresenham and inflation command and pair the proof region
-`0x155f64:0x155f8c` with `certs/mark_voxel_threshold_ccmp.rel`.
+`0x155f48:0x155f8c` with `certs/mark_voxel_indexed_ccmp.rel`. To compare
+the voxel stores and exit decisions, run
+`python3 harness/run_voxel_threshold_diff.py ORIGINAL.so PATCHED.so --region mark-indexed`.
 
 The one-sided and 65-cell diagnostic proofs also hit their limits, after
 30 and 20 minutes respectively. In the one-sided case, disabling search

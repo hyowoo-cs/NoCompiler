@@ -46,7 +46,7 @@ library rows).
 | GStreamer video 1.28.10 | multimedia | `pack_v210` ˡ | AArch64 | +1.00 cycles/store pair ᵃ | 2 | none | 0 | [region, in place](gstreamer/README.md#packed-10-bit-formats) |
 | GStreamer video 1.28.10 | multimedia | `unpack_v210` ˡ | AArch64 | 0 % (bound 2.0 → 1.2) ᵃ | 4 | zero-extended alpha | 0 | [region, in place](gstreamer/README.md#packed-10-bit-formats) |
 | Nav2 voxel_grid (Jazzy) | robotics | `getVoxelColumn` ˡ | AArch64 | 0 % (bound 1.2 → 1.0) ᵃ | 8 | threshold at most 16; 16-bit mask | 0 | [region, in place](nav2/README.md#additional-voxel-candidates) |
-| Nav2 costmap_2d (Jazzy) | robotics | `markVoxelInMap` ˡ | AArch64 | 0 % (bound 1.2 → 1.0) ᵃ | 8 | threshold at most 16; 16-bit mask; initial count 1 | 0 | [region, in place](nav2/README.md#additional-voxel-candidates) |
+| Nav2 costmap_2d (Jazzy) | robotics | `markVoxelInMap` ˡ | AArch64 | 1 fewer instruction per column update vs the threshold-only patch | 12 | threshold at most 16; initial count 1 | 0 | [region, in place](nav2/README.md#additional-voxel-candidates) |
 | Nav2 voxel_grid (Jazzy) | robotics | `ClearVoxelInMap::operator() / clearVoxelLineInMap` ˡ | AArch64 | 0 % (bound 1.2 → 1.0) ᵃ | 8 | threshold at most 16; 16-bit mask | 0 | [region, in place](nav2/README.md#additional-voxel-candidates) |
 | Nav2 voxel_grid (Jazzy) | robotics | `getVoxel (numBits result classification)` ˡ | AArch64 | 33.3 % ᵃ | 2 | none | 0 | [region, in place](nav2/README.md#additional-voxel-candidates) |
 
@@ -56,9 +56,9 @@ How to read it:
   README says which, with the numbers), unless marked: ᵠ instructions executed under qemu, ⁿ llvm-mca for
   Neoverse V2, ᵐ llvm-mca for Cortex-M7 (per 4 bytes), ᵃ llvm-mca 23 for Cortex-A78AE. "bound" is llvm-mca's resource bound, when the estimate itself does not move.
 - **Edit distance**: how many instructions were inserted, deleted or replaced (Levenshtein distance over the
-  instruction sequences, original disassembled from the released binary, branch targets ignored). ˡ only
-  the function's inner loop was replaced; ʳ only decEq's constructor test was replaced (the proof still
-  covers the whole function).
+  instruction sequences, original disassembled from the released binary, branch targets ignored).
+  ˡ the proof covers a region within the function; ʳ only decEq's constructor test was replaced
+  (the proof still covers the whole function).
 - **Precondition**: what the theorem assumes about the inputs. "The rows do not overlap": the input and
   output arrays are separate in memory. "none": the two versions agree on every input.
 - **Hand-written Lean**: lines of Lean proof written by hand. 0 means the tool checked everything by

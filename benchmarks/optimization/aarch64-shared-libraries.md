@@ -20,7 +20,7 @@ owning function. See the library READMEs for preconditions and test results.
 | `liblayers.so` | `0xe05a8:0xe05b8` | `InflationLayer::updateCosts` | Part, known-cell cost store inside the inflation loop |
 | same | `0x122320:0x122350` | `ObstacleLayer::raytraceFreespace` | Part, inlined x-major 2D Bresenham iteration |
 | same | `0x122468:0x12249c` | `ObstacleLayer::raytraceFreespace` | Part, inlined y-major 2D Bresenham iteration |
-| same | `0x155f64:0x155f8c` | `VoxelLayer::updateBounds` | Part, marked-population threshold loop in inlined `markVoxelInMap` |
+| same | `0x155f48:0x155f8c` | `VoxelLayer::updateBounds` | Part, voxel column update and marked-population threshold loop in inlined `markVoxelInMap` |
 | `libvoxel_grid.so` | `0x28ac:0x28d8` | `VoxelGrid::clearVoxelLineInMap` | Part, first marked-population threshold loop in inlined `ClearVoxelInMap::operator()` on the z-major path |
 | same | `0x2934:0x2948` | `VoxelGrid::clearVoxelLineInMap` | Part, minor-axis correction in the z-major 3D Bresenham loop |
 | same | `0x2ff4:0x3000` | `VoxelGrid::getVoxel` | Part, classification after the inlined `numBits` count |

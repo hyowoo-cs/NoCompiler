@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare marked-threshold decisions in extracted Nav2 voxel code."""
+"""Compare marked-threshold decisions and indexed voxel stores in extracted Nav2 code."""
 import argparse
 import re
 import subprocess
@@ -12,12 +12,16 @@ REGIONS = {
     "column": ("0x31dc", "0x3204", "0x32bc", ["mov w4, w1", "mov w1, w0"]),
     "state": ("0x2ff4", "0x3000", None, []),
     "mark": ("0x155f64", "0x155c08", "0x15619c", ["mov w3, w1", "mov w1, #1"]),
+    "mark-indexed": (
+        "0x155f48", "0x155c08", "0x15619c",
+        ["sub x4, x3, w2, sxtw #2", "mov w3, w1", "mov w1, #1"],
+    ),
 }
 
 
 def wrapper(path, name, region):
     start, below, above, inputs = REGIONS[region]
-    end = "0x155f8c" if region == "mark" else below
+    end = "0x155f8c" if region in ("mark", "mark-indexed") else below
     disassembly = subprocess.check_output([
         "llvm-objdump", "-d", "--no-show-raw-insn", f"--start-address={start}",
         f"--stop-address={end}", path,
@@ -45,9 +49,10 @@ def main():
         assembly = root / "threshold.s"
         assembly.write_text(wrapper(args.original, "original", args.region) + wrapper(args.candidate, "candidate", args.region))
         binary = root / "diff"
+        source = "mark_voxel_indexed_diff.c" if args.region == "mark-indexed" else "voxel_threshold_diff.c"
         subprocess.run([
             "zig", "cc", "-target", "aarch64-linux-musl", "-static", "-O2",
-            str(Path(__file__).with_name("voxel_threshold_diff.c")), str(assembly),
+            str(Path(__file__).with_name(source)), str(assembly),
             "-o", str(binary),
         ], check=True)
         subprocess.run(["qemu-aarch64-static", str(binary)], check=True)

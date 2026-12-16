@@ -98,6 +98,30 @@ compares every output byte and the returned pointer: equal; a variant with one `
 differs. Build: assemble both as thumbv7em objects (symbols `mm_o`, `mm_c`), link with
 `clang --target=armv7a-linux-gnueabihf -mthumb -ffreestanding -nostdlib -static -fuse-ld=lld`.
 
+### arm_nn_mat_mult_kernel_s8_s16 2×2 loop (proved)
+
+The isolated loop uses the 17 → 15 cycle schedule and restores the rotated
+scratch value on loop exit. All 4,000 whole-function QEMU comparisons
+matched for this image. The final L2 result for
+`[0x8010770, 0x80107ce)` was `proved`, exit 0, in 8.80 seconds.
+`RelCheck.deployed_equiv` establishes the loop's exit register and memory
+relation, and `RelCheck.in_place` establishes the unchanged bytes and
+permissions outside the loop. The certificate uses zero hand-written Lean
+lines. The instruction edit distance is 14. The proof covers the loop
+region.
+
+```sh
+python3 scripts/patch_inplace.py OUT/cmsis-nn-m7.elf OUT/mm-2x2.elf \
+  arm_nn_mat_mult_kernel_s8_s16+0x238:94=candidates/mat_mult_kernel_s8_s16_2x2.s
+nocompiler equiv prove OUT/cmsis-nn-m7.elf OUT/mm-2x2.elf --function 0x8010770:0x80107ce \
+  --in-place --cert certs/mat_mult_kernel_s8_s16_2x2.rel
+python3 scripts/diff_inplace.py OUT/cmsis-nn-m7.elf OUT/mm-2x2.elf test/diff_mat_mult.c \
+  arm_nn_mat_mult_kernel_s8_s16=mm
+```
+
+Patched SHA-256
+`84cd4ee6460ab063b426a9b43892036da123e21448fe4b3c5207f8c52f1dd02f`.
+
 ## arm_depthwise_conv_3x3_s8 (exploration; no worthwhile candidate yet)
 
 clang already folds the byte rotations here (`sxtab16 …, ror #8`). The loops reload loop-invariant

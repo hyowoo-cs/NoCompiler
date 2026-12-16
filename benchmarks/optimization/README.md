@@ -1,6 +1,6 @@
 # Optimized and proved functions
 
-Functions of released libraries and programs, replaced in the binary by a faster hand-written version
+Functions and selected code regions of released libraries and programs, replaced in the binary by a faster hand-written version
 and proved equivalent to the original in Lean. Each row links to its directory, with the command, the
 certificate, the tests and the patched file's sha256 ([RESULTS.md](RESULTS.md) has the hashes of the AArch64
 library rows).
@@ -12,6 +12,8 @@ library rows).
 | CMSIS-NN v8.0.0 | ML inference | `arm_s8_to_s16_unordered_with_offset` | Cortex-M7 (Thumb-2 DSP) | 25.0 % ᵐ | 7 | private 16-byte stack frame | 0 | [function, in place](cmsis-nn/cortex-m/README.md#arm_s8_to_s16_unordered_with_offset-proved) |
 | CMSIS-DSP | signal processing | `arm_dot_prod_q15` | Cortex-M7 (Thumb-2 DSP) | 14.3 % ᵐ | 10 | private 16-byte stack frame | 0 | [function, in place](cmsis-dsp/README.md#arm_dot_prod_q15-proved) |
 | CMSIS-DSP | signal processing | `arm_power_q15` | Cortex-M7 (Thumb-2 DSP) | 16.7 % ᵐ | 7 | eight-byte output disjoint from private eight-byte frame | 0 | [function, in place](cmsis-dsp/README.md#arm_power_q15-proved) |
+| CMSIS-NN v8.0.0 | ML inference | `arm_nn_mat_mult_kernel_s8_s16` 2×2 loop | Cortex-M7 (Thumb-2 DSP) | 11.8 % ᵐ | 14 | entry states agree | 0 | [region, in place](cmsis-nn/cortex-m/README.md#arm_nn_mat_mult_kernel_s8_s16-22-loop-proved) |
+| TFLM / KissFFT fixed16 | ML inference | `kf_bfly4` fragments | Cortex-M7 (Thumb-2 DSP) | 33.2 %, 5.9 % ᵐ | 7, 14 | entry states agree | 0 | [two regions, in place](tflm/cortex-m/README.md#radix-4-regions-proved) |
 | AprilTag 3.4.5 | computer vision | `do_minmax_task` | AArch64 NEON | 53.8 % | 86 | none | 0 | [function, in place](apriltag/README.md) |
 | OctoMap 2.0.1 | robotics | `ColorOcTreeNode::getAverageChildColor` | AArch64 | 52.5 % | 59 | none | 48 (1 lemma) | [function, in place](octomap/README.md) |
 | Nav2 costmap_2d (Jazzy) | robotics | `CostmapLayer::updateWithMax` ˡ | AArch64 | 16.9 % | 8 | the rows do not overlap | 0 | [function, in place](nav2/README.md) |

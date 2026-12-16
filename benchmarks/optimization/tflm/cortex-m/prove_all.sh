@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: prove_all.sh OUT_DIR [additional equiv prove options]
+# Usage: prove_all.sh OUT_DIR [--radix2] [additional equiv prove options]
 set -euo pipefail
 out=$1
 shift
@@ -12,9 +12,30 @@ a=0x80001a0:0x80001bc
 b=0x8000474:0x800049c
 c=0x80004de:0x800052c
 
-python3 "$patch" "$orig" "$cand"     "$window+0x38:28=$here/candidates/apply_window_first_schedule.s"     "kf_work+0x204:40=$here/candidates/kf_bfly4_schedule_204.s"     "kf_work+0x26e:78=$here/candidates/kf_bfly4_schedule_26e.s"
+patches=(
+    "$window+0x38:28=$here/candidates/apply_window_first_schedule.s"
+    "kf_work+0x204:40=$here/candidates/kf_bfly4_schedule_204.s"
+    "kf_work+0x26e:78=$here/candidates/kf_bfly4_schedule_26e.s"
+)
+ranges="$a,$b,$c"
+outputs=()
+extra_bindings=
+if [[ ${1:-} == --radix2 ]]; then
+    shift
+    cand="$out/tflm-all-butterflies-candidate.elf"
+    d=0x8000f52:0x8000fb0
+    patches+=("kf_work+0xce2:94=$here/candidates/kf_bfly2_packed_disjoint.s")
+    sed -e 's/0x8000d48/0x8000fb0/' -e 's/0x8000e80/0x80010e8/' \
+        "$here/certs/kf_bfly2_packed_disjoint.rel" > "$out/kf_bfly2.rel"
+    ranges+=",$d"
+    extra_bindings=",$d=$out/kf_bfly2.rel"
+    outputs=(--outs "$d=r1 r3 r4 r5 r6 r7 r8 r9 r10 r11 r14")
+fi
+
+python3 "$patch" "$orig" "$cand" "${patches[@]}"
 sed 's/0x8000234/0x800049c/' "$here/certs/kf_bfly4_204.rel" > "$out/kf_bfly4_204.rel"
 sed 's/0x80002c4/0x800052c/' "$here/certs/kf_bfly4_26e.rel" > "$out/kf_bfly4_26e.rel"
 bindings="$a=$here/certs/apply_window_first_schedule.rel,$b=$out/kf_bfly4_204.rel,$c=$out/kf_bfly4_26e.rel"
 sha256sum "$cand"
-"${NOCOMPILER:-nocompiler}" equiv prove "$orig" "$cand" --in-place     --function "$a,$b,$c" --cert "$bindings" "$@"
+"${NOCOMPILER:-nocompiler}" equiv prove "$orig" "$cand" --in-place \
+    --function "$ranges" --cert "$bindings$extra_bindings" "${outputs[@]}" "$@"

@@ -25,10 +25,11 @@ Run the differential test with `../../cmsis-nn/cortex-m/scripts/diff_inplace.py`
 passing both images and `test_signal.c`, followed by the mangled symbols above
 with `=energy` and `=window` as the aliases.
 
-Proof status: the [window certificate](certs/apply_window.rel) binds the loop's live
-registers and the saved return address. The Rust checker reports a decode failure
-on the original `ssat` at 0x80001b4. The spectrum function still needs a proof that
-covers its clearing calls and the packed-versus-halfword loads.
+The [window certificate](certs/apply_window.rel) binds the loop's live
+registers and the saved return address. Full-loop proof attempts timed out on
+saturation-related goals. The smaller window schedule below has an in-place
+proof. The spectrum function still needs a proof that covers its clearing
+calls and the packed-versus-halfword loads.
 
 The fixed16 `kf_work` radix-2 loop was also checked for a packed complex multiply.
 Replacing the separate products with `smusd` and `smuadx` cut the estimated
@@ -79,8 +80,7 @@ with `kf_work+0xce2:94=candidates/kf_bfly2_fixed16.s`. Its single-butterfly
 path executes 28 → 25 instructions and llvm-mca estimates 19.00 → 20.00 cycles.
 QEMU matched the original on all 4,000 cases for each patched image across
 FFT sizes 2 through 256, forward and inverse transforms, and input strides.
-The two scheduled radix-4 regions were proved in the same image. The
-radix-2 trial's proof is pending.
+The two scheduled radix-4 regions were proved in the same image. The second radix-2 candidate below has its own in-place proof.
 
 The [second radix-2 candidate](candidates/kf_bfly2_packed_disjoint.s)
 reuses the loaded operands and removes an intermediate store. Its
@@ -90,6 +90,20 @@ in the FFT fixture. Replay it from `OUT/fft.elf` with
 `kf_work+0xce2:94=candidates/kf_bfly2_packed_disjoint.s` and the same
 `test_fft.c` command. All 4,000 cases matched. The patched SHA-256 is
 `ec24476970802fd4aa72531d8ce254c935c634480e544177bce8d7cef2d8c135`.
+
+#### Packed radix-2 region (proved)
+
+```sh
+r=0x8000cea:0x8000d48
+nocompiler equiv prove "OUT/fft.elf:$r" "OUT/radix2.elf:$r" --in-place \
+  --outs r1,r3,r4,r5,r6,r7,r8,r9,r10,r11,r14 \
+  --cert certs/kf_bfly2_packed_disjoint.rel
+```
+
+With the disjointness and bounds in the certificate, the exact image above
+was proved at L2 in 53.75 seconds with exit 0. The two unchanged continuations
+overwrite the omitted scratch registers before reading them. The certificate
+has no hand-written Lean lines. The instruction edit distance is 23.
 
 #### Radix-4 regions (proved)
 
@@ -209,3 +223,11 @@ use zero hand-written Lean lines.
 The FFT and signal QEMU harnesses also passed against this exact image.
 Patched SHA-256
 `4d99a17d03353a4b60eef5c5b26c122a8784a8283eb040d9a0f776b969d0193f`.
+
+Run `./prove_all.sh OUT --radix2` to add the proved radix-2 replacement
+to this same firmware. The four-region L2 result was `proved`, exit 0,
+after 130.20 seconds. It adds the region `[0x8000f52, 0x8000fb0)`
+with the previous radix-2 prerequisites and live outputs. The FFT and
+signal QEMU comparisons matched for this exact image. The expanded
+image's SHA-256 is
+`fbb294950760752589562cac8ecb2ca4e3b0df194c06d21c23a45ec21ec6dee9`.

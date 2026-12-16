@@ -1,0 +1,12 @@
+outs r1 r3 r4 r5 r6 r7 r8 r9 r10 r11 r14
+exit 0x8000d48
+exit 0x8000e80
+
+pre 1 <=u r11
+pre r11 <=u 0x7fffff
+pre r4 <=u 0xfffffffb
+pre r1 <=u 0xfffffffb
+pre r6 <=u 0xfffffef0
+pre (0xffffffff & (r4 + 4*r11)) == r1
+sep r4, 4, r1, 4
+sep r1, 4, r6 + 264, 4

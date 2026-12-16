@@ -60,8 +60,24 @@ theorem inZoneH_sound {Img DomT : Type} (I : Isa Img DomT) (ρ : Env) {z zh : Na
 def storeOk {Img DomT : Type} (I : Isa Img DomT) (dec : Path → Tm → Option Bool) (z zh : Nat)
     (cells : List Tm) (P : Path) (a : Tm) (w : Nat) : Bool :=
   inZoneH I z zh a w ||
+    let normalized := cells.map norm
     (List.range w).all fun i =>
-      cells.any fun c => dec P (eqT (.rop .add a (.lit (BitVec.ofNat 64 i))) c) == some true
+      let addr := Tm.rop .add a (.lit (BitVec.ofNat 64 i))
+      normalized.contains (norm addr) ||
+        cells.any fun c => dec P (eqT addr c) == some true
+
+theorem storeCellOk_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec)
+    {cells : List Tm} {P : Path} {addr : Tm} {ρ : Env} (hP : P.Holds ρ)
+    (h : ((cells.map norm).contains (norm addr) ||
+      cells.any (fun c => dec P (eqT addr c) == some true)) = true) :
+    ∃ c ∈ cells, addr.W ρ = c.W ρ := by
+  rcases Bool.or_eq_true_iff.1 h with h | h
+  · obtain ⟨c, hc, he⟩ := List.mem_map.1 (List.contains_iff_mem.1 h)
+    exact ⟨c, hc, by rw [← norm_W, ← he, norm_W]⟩
+  · obtain ⟨c, hc, hd⟩ := List.any_eq_true.1 h
+    have he := hdec ρ P _ true (beq_iff_eq.1 hd) hP
+    rw [eqT_B] at he
+    exact ⟨c, hc, beq_iff_eq.1 he⟩
 
 /-- Every path end of the unit: memory the start memory `Mv` plus stores that are `storeOk`. -/
 def unitWrites {Img DomT : Type} (I : Isa Img DomT) (dec : Path → Tm → Option Bool) (z zh : Nat)
@@ -87,12 +103,9 @@ theorem unitWrites_sound {Img DomT : Type} (I : Isa Img DomT) {dec : Path → Tm
   rcases Bool.or_eq_true_iff.1 hok with hzn | hall
   · exact hz (inZoneH_sound I ρ hzn hlt)
   · have hi := List.all_eq_true.1 hall _ (List.mem_range.2 hlt)
-    obtain ⟨c, hcm, hd⟩ := List.any_eq_true.1 hi
-    have hb := hdec ρ o.2 _ true (by simpa using hd) hP
-    rw [eqT_B] at hb
+    obtain ⟨c, hcm, hb⟩ := storeCellOk_sound hdec hP hi
     have hcx : c.W ρ = x := by
-      have e := (beq_iff_eq.1 hb).symm
-      rw [e]
+      rw [← hb]
       show evalR .add (p.1.W ρ) (BitVec.ofNat 64 (x - p.1.W ρ).toNat) = x
       simp only [evalR, BitVec.ofNat_toNat, BitVec.setWidth_eq]
       bv_omega

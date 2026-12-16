@@ -42,10 +42,10 @@ library rows).
 | GStreamer video 1.28.10 | multimedia | `unpack_NV12_10LE40` ˡ | AArch64 | 33.0 % ᵃ | 2 | zero-extended alpha | 0 | [region, in place](gstreamer/README.md#packed-10-bit-formats) |
 | GStreamer video 1.28.10 | multimedia | `pack_v210` ˡ | AArch64 | +1.00 cycles/store pair ᵃ | 2 | none | 0 | [region, in place](gstreamer/README.md#packed-10-bit-formats) |
 | GStreamer video 1.28.10 | multimedia | `unpack_v210` ˡ | AArch64 | 0 % (bound 2.0 → 1.2) ᵃ | 4 | zero-extended alpha | 0 | [region, in place](gstreamer/README.md#packed-10-bit-formats) |
-| Nav2 voxel_grid (Jazzy) | robotics | `getVoxelColumn` ˡ | AArch64 | 0 % (bound 1.2 → 1.0) ᵃ | see patch | at most 16; 16-bit mask | 0 | [region, in place](nav2/README.md#additional-voxel-candidates) |
-| Nav2 costmap_2d (Jazzy) | robotics | `markVoxelInMap` ˡ | AArch64 | 0 % (bound 1.2 → 1.0) ᵃ | see patch | at most 16; 16-bit mask; initial count 1 | 0 | [region, in place](nav2/README.md#additional-voxel-candidates) |
-| Nav2 voxel_grid (Jazzy) | robotics | `ClearVoxelInMap::operator() / clearVoxelLineInMap` ˡ | AArch64 | 0 % (bound 1.2 → 1.0) ᵃ | see patch | at most 16; 16-bit mask | 0 | [region, in place](nav2/README.md#additional-voxel-candidates) |
-| Nav2 voxel_grid (Jazzy) | robotics | `getVoxel (numBits result classification)` ˡ | AArch64 | 33.3 % ᵃ | 3 | none | 0 | [region, in place](nav2/README.md#additional-voxel-candidates) |
+| Nav2 voxel_grid (Jazzy) | robotics | `getVoxelColumn` ˡ | AArch64 | 0 % (bound 1.2 → 1.0) ᵃ | 8 | threshold at most 16; 16-bit mask | 0 | [region, in place](nav2/README.md#additional-voxel-candidates) |
+| Nav2 costmap_2d (Jazzy) | robotics | `markVoxelInMap` ˡ | AArch64 | 0 % (bound 1.2 → 1.0) ᵃ | 8 | threshold at most 16; 16-bit mask; initial count 1 | 0 | [region, in place](nav2/README.md#additional-voxel-candidates) |
+| Nav2 voxel_grid (Jazzy) | robotics | `ClearVoxelInMap::operator() / clearVoxelLineInMap` ˡ | AArch64 | 0 % (bound 1.2 → 1.0) ᵃ | 8 | threshold at most 16; 16-bit mask | 0 | [region, in place](nav2/README.md#additional-voxel-candidates) |
+| Nav2 voxel_grid (Jazzy) | robotics | `getVoxel (numBits result classification)` ˡ | AArch64 | 33.3 % ᵃ | 2 | none | 0 | [region, in place](nav2/README.md#additional-voxel-candidates) |
 
 How to read it:
 
@@ -72,7 +72,9 @@ How to read it:
   that a store through a base other than sp misses its 20-byte stack frame.
 
 Not proved yet (candidates and the reason, in each README): OctoMap `isNodeCollapsible`,
-`getMaxChildLogOdds`, `computeRayKeys`; AprilTag's `uminv`/`umaxv` variant; Nav2 `updateWithMax` NEON;
+`getMaxChildLogOdds`, `computeRayKeys`; AprilTag's `uminv`/`umaxv` variant;
+Nav2 [`updateWithMax` NEON and direct `numBits` rewrite](nav2/README.md);
+GStreamer [`pack_RGB`, `pack_BGR`, `unpack_RGB`, `unpack_BGR`, `unpack_GRAY16_LE` and `nal_reader_get_ue`](gstreamer/README.md);
 CMSIS-NN `arm_depthwise_conv_3x3_s8` and `arm_nn_mat_mult_nt_t_s8` on AArch64; TFLM `kf_work`, `MaxAbs16`;
 person detection `ConvPerChannel`; OpenCV `vlineSmooth3N121_u8`, `PyrDownVecV_u8`, `cornerScore16`.
 

@@ -360,3 +360,18 @@ The distributed libraries have four proved regions each:
 | --- | --- |
 | `liblayers.so` | `993510ada87f7f0cd74b848d7ea2ef2317c9b0bc98ed980cd0be46df4f342f28` |
 | `libvoxel_grid.so` | `2e812340790d2e77f10a3f88feac66e74f210f66f0a63fd4bb1c907b184a6c81` |
+
+To reproduce the final voxel library, append the following patch triples to
+the 3D Bresenham patch command:
+
+```text
+0x28ac 0x2c candidates/clear_voxel_marked_ccmp.s
+0x2ff4 0x0c candidates/voxel_state_select.s
+0x31dc 0x28 candidates/voxel_column_marked_ccmp.s
+```
+
+Use the three corresponding `start:end` intervals in the combined proof,
+paired with the same stems under `certs/` and extension `.rel`. For the
+final layers library append `0x155f64 0x28 candidates/mark_voxel_threshold_ccmp.s`
+to the 2D Bresenham and inflation command and pair the proof region
+`0x155f64:0x155f8c` with `certs/mark_voxel_threshold_ccmp.rel`.

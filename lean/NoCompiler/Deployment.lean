@@ -57,6 +57,7 @@ import NoCompiler.Deployment.Binding.RV64Pages
 import NoCompiler.Deployment.Binding.RV64Placement
 import NoCompiler.Deployment.Binding.Relocatable
 import NoCompiler.Deployment.Binding.LocalBranch
+import NoCompiler.Deployment.Binding.AArch64Call
 import NoCompiler.Deployment.Binding.Target
 import NoCompiler.Deployment.Binding.ThumbCanonical
 import NoCompiler.Deployment.Binding.ThumbLoadPair

@@ -438,6 +438,36 @@ impl<'a> Object<'a> {
         Ok(())
     }
 
+    /// Check for one AArch64 CALL26 at the end of an otherwise relocation-free region.
+    pub fn terminal_aarch64_call(
+        &self,
+        f: &Function<'_>,
+        offset: usize,
+        length: usize,
+    ) -> Result<Option<[u8; 4]>, String> {
+        if self.isa != Isa::AArch64 || length <= 4 {
+            return Ok(None);
+        }
+        let region = self.checked_window(f, offset, length)?;
+        let fields = self.window_relocations(f, &region)?;
+        let [(relocation, field)] = fields.as_slice() else {
+            return Ok(None);
+        };
+        if relocation.kind != 283
+            || relocation.addend.is_none()
+            || field.end != region.end
+            || field.len() != 4
+        {
+            return Ok(None);
+        }
+        let site = self.sections[f.section].file.start + field.start;
+        let raw = u32_at(self.data, site)?;
+        if raw & 0xfc000000 != 0x94000000 {
+            return Err("CALL26 relocation does not designate a BL instruction".into());
+        }
+        Ok(Some(raw.to_le_bytes()))
+    }
+
     fn local_symbol(&self, relocation: &Relocation, section: usize) -> Result<Option<u64>, String> {
         let (stride, info, shndx) = if self.wide { (24, 4, 6) } else { (16, 12, 14) };
         let Some(table) = self.sections.get(relocation.symbol_table).filter(|table| {

@@ -338,3 +338,18 @@ llvm-ar rcsD "$out/rvc-local-cj.a" "$out/rvc-local-cj.o"
 "$tool" equiv prove "$out/rvc-local-cj.a:sample" "$out/rvc-local-cj-right.s" \
     --in-place --patched "$out/rvc-local-cj-patched.a" | tee "$out/rvc-local-cj.json"
 rg -q '"resolved_local_relocations":1' "$out/rvc-local-cj.json"
+
+# The symbol address is supplied by the linker, and the proof runs through BL
+# to callee entry with the relocated PC and the correct X30 on both sides.
+asm_source aarch64-none-elf $'add x0, x0, #1\nadd x1, x1, #2\nbl external' > "$out/a64-terminal-call.s"
+printf '%s\n' $'add x1, x1, #2\nadd x0, x0, #1\n.inst 0x94000000' > "$out/a64-terminal-call-right.s"
+assemble aarch64-none-elf "$out/a64-terminal-call"
+llvm-ar rcsD "$out/a64-terminal-call.a" "$out/a64-terminal-call.o"
+"$tool" equiv prove "$out/a64-terminal-call.a:sample" "$out/a64-terminal-call-right.s" \
+    --in-place --patched "$out/a64-terminal-call-patched.a" | tee "$out/a64-terminal-call.json"
+rg -q '"terminal_call_relocation":true' "$out/a64-terminal-call.json"
+"$tool" equiv prove "$out/a64-terminal-call.a:sample" "$out/a64-terminal-call-patched.a:sample" --in-place
+sed 's/94000000/94000001/' "$out/a64-terminal-call-right.s" > "$out/a64-terminal-call-bad.s"
+reject 'changes the terminal CALL26 relocation field' "$tool" equiv prove "$out/a64-terminal-call.o:sample" \
+    "$out/a64-terminal-call-bad.s" --in-place --patched "$out/a64-terminal-call-bad.o"
+test ! -e "$out/a64-terminal-call-bad.o"

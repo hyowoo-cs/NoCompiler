@@ -122,8 +122,15 @@ even-valued local symbol and implicit REL addend). The proof reads the ELF
 symbol and addend, and checks the resulting instruction at every allowed section
 placement. The patch
 preserves the raw relocation instruction and table. A source candidate should
-emit the original field bytes as a literal instruction. Overlapping relocations
-outside this set and RISC-V relaxation are rejected.
+emit the original field bytes as a literal instruction.
+
+AArch64 can also prove a relocation-free prefix followed by a single terminal
+`R_AARCH64_CALL26` field. Use `--object-size` to end the region at the call
+when the function has a continuation. The proof follows the call to an arbitrary
+encodable linker-selected address outside the region, including the X30 return
+address. Callee execution and resumption after return are outside the scope of
+this proof. The CLI reports `terminal_call_relocation: true`. Unsupported
+overlapping relocations and RISC-V relaxation are rejected.
 
 RV64C straight-line integer blocks and blocks with direct jumps along a single
 static path use the existing mixed-width symbolic lowering. The checker compares register and memory effects and permits different

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: prove_all.sh OUT_DIR [--radix2] [--spectrum] [--sqrt] [additional equiv prove options]
+# Usage: prove_all.sh OUT_DIR [--radix2] [--spectrum] [--sqrt] [--filterbank-sqrt] [additional equiv prove options]
 set -euo pipefail
 out=$1
 shift
@@ -63,6 +63,17 @@ if [[ ${1:-} == --sqrt ]]; then
         -e 's/0x800008a/0x80013a2/g' -e 's/0x8000086/0x800139e/g' \
         -e 's/0x80000a2/0x80013ba/g' -e 's/0x800009c/0x80013b4/g' \
         "$here/certs/sqrt32_loop_it.rel" > "$out/sqrt32_loop_it.rel"
+fi
+
+if [[ ${1:-} == --filterbank-sqrt ]]; then
+    shift
+    cand="$out/tflm-all-proved-with-filterbank.elf"
+    filterbank=_ZN6tflite11tflm_signal14FilterbankSqrtEPKyiiPj
+    g=0x8001468:0x800146e
+    patches+=("$filterbank+0x18:6=$here/candidates/filterbank_sqrt_ldrd.s")
+    ranges+=",$g"
+    extra_bindings+=",$g=$out/filterbank_sqrt_ldrd.rel"
+    sed 's/0x80004be/0x800146e/' "$here/certs/filterbank_sqrt_ldrd.rel" > "$out/filterbank_sqrt_ldrd.rel"
 fi
 
 python3 "$patch" "$orig" "$cand" "${patches[@]}"

@@ -41,6 +41,7 @@ void _start(void)
     int failed = 0;
     for (unsigned trial = 0; trial < 4000 && !failed; ++trial) {
         int channels = (int)(trial % MaxChannels) - 1;
+#ifndef FILTERBANK_SQRT_ONLY
         struct filter_config config = { channels, frequency, offset, width, weight, unweight };
         for (unsigned i = 0; i < MaxBins; ++i) {
             energy[i] = next();
@@ -60,12 +61,21 @@ void _start(void)
         for (unsigned i = 0; i < MaxChannels; ++i)
             failed |= original[i] != candidate[i];
 
+#else
+        for (unsigned i = 0; i < MaxChannels; ++i) {
+            const uint64_t high = next();
+            original[i] = (high << 32) | next();
+            sqrt_original[i] = sqrt_candidate[i] = 0x5a5a;
+        }
+#endif
+
         int shift = trial % 32;
         sqrt_o(original, channels + 1, shift, sqrt_original);
         sqrt_c(original, channels + 1, shift, sqrt_candidate);
         for (unsigned i = 0; i < MaxChannels; ++i)
             failed |= sqrt_original[i] != sqrt_candidate[i];
 
+#ifndef FILTERBANK_SQRT_ONLY
         struct spectral_config spectral = {
             channels + 1, next(), next(), next(), next(), next(), trial % 32, trial % 64, trial & 1,
         };
@@ -81,6 +91,7 @@ void _start(void)
             x = 1u << (trial % 32);
         uint32_t scale = next();
         failed |= log_o(x, scale) != log_c(x, scale);
+#endif
     }
     register int status __asm__("r0") = failed;
     register int syscall __asm__("r7") = 1;

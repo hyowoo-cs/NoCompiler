@@ -234,6 +234,25 @@ full-range energy, both noise clamping modes and all spectral shifts 0–63.
 The patched SHA-256 is
 `aee7922f641342424a5bade1d7da2d2143a791b8bc5acf2c78c3b3568864a47f`.
 
+### FilterbankSqrt load pair (proved)
+
+The post-indexed `ldrd` trial combines the two scalar loads into one memory
+instruction and retains a padding NOP. LLVM-MCA estimates approximately
+three cycles for either block. The isolated load-pair replacement and its
+certificate establish L2 equivalence in `[0x80004b8, 0x80004be)`, with
+exit 0 after 4.25 seconds. The original input is a `uint64_t` buffer.
+All 4,000 QEMU comparisons matched. The patched SHA-256 is
+`2255719da32ccb0aeed79cad1377d7aad03e18a456143d3080d40d710b12405c`.
+
+```sh
+f=_ZN6tflite11tflm_signal14FilterbankSqrtEPKyiiPj
+r=0x80004b8:0x80004be
+python3 ../../cmsis-nn/cortex-m/scripts/patch_inplace.py OUT/filterbank.elf OUT/filterbank-ldrd.elf \
+  "$f+0x18:6=candidates/filterbank_sqrt_ldrd.s"
+nocompiler equiv prove "OUT/filterbank.elf:$r" "OUT/filterbank-ldrd.elf:$r" \
+  --in-place --cert certs/filterbank_sqrt_ldrd.rel
+```
+
 For `ApplyPcanAutoGainControlFixed`, build with `build.sh TFLM_DIR OUT pcan`.
 The inlined CLZ removes the call and the corresponding register saves in the
 path for noise estimates greater than two.
@@ -297,3 +316,14 @@ The final L2 result was `proved`, exit 0, in 91.50 seconds. The
 additional loop is `[0x8001370, 0x80013c4)` in this image. The FFT,
 signal and square-root QEMU comparisons matched. The patched SHA-256 is
 `6b8fac21d5bdaea17ff90a365e87a335eea5b146083873d09e40d496219d795f`.
+
+The seven-region build also includes the proved FilterbankSqrt load
+pair at `[0x8001468, 0x800146e)`. The L2 run reported `proved`, exit 0,
+in 91.17 seconds. FFT, signal, square-root and filterbank QEMU comparisons
+matched this exact image. The patched SHA-256 is
+`c8eb9ca868f96e6bd9f325608cabf4a34002669a33574ebd9c3727c74d98e18f`.
+
+```sh
+./build_proved.sh TFLM_DIR KISS_FFT_DIR OUT --sqrt --filterbank-sqrt
+./prove_all.sh OUT --radix2 --spectrum --sqrt --filterbank-sqrt
+```

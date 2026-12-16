@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: build_proved.sh TFLM_DIR KISS_FFT_DIR OUT_DIR [--sqrt]
+# Usage: build_proved.sh TFLM_DIR KISS_FFT_DIR OUT_DIR [--sqrt [--filterbank-sqrt]]
 set -euo pipefail
 src=$1
 fft=$2
@@ -19,6 +19,12 @@ if [[ ${4:-} == --sqrt ]]; then
     "$here/build.sh" "$src" "$out/sqrt" sqrt
     link_objects+=("$out/sqrt/square_root_32.o" "$out/sqrt/msb_32.o")
     roots+=(-u _ZN6tflite11tflm_signal6Sqrt32Ej)
+fi
+if [[ ${5:-} == --filterbank-sqrt ]]; then
+    "$here/build.sh" "$src" "$out/filterbank" filterbank
+    link_objects+=("$out/filterbank/filter_bank_square_root.o"
+                   "$out/filterbank/square_root_64.o" "$out/filterbank/msb_64.o")
+    roots+=(-u _ZN6tflite11tflm_signal14FilterbankSqrtEPKyiiPj)
 fi
 ld.lld --gc-sections --build-id=none -T "$runtime/m7.ld" \
     "${roots[@]}" "${link_objects[@]}" -o "$out/tflm-proved.elf"

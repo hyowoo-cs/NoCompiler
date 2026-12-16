@@ -128,13 +128,52 @@ diff=../cmsis-nn/cortex-m/scripts/diff_inplace.py
 python3 "$patch" OUT/more-filters.elf OUT/more-filters-candidate.elf \
   arm_correlate_q15+0x210:104=candidates/correlate_q15_schedule.s \
   arm_fir_decimate_q15+0x148:58=candidates/fir_decimate_q15_schedule.s \
+  arm_fir_q31+0x2b8:138=candidates/fir_q31_pointer_walk.s \
+  arm_fir_interpolate_q15+0x170:180=candidates/fir_interpolate_q15_reload.s \
   arm_biquad_cascade_df1_q31+0x98:196=candidates/biquad_cascade_df1_q31_schedule.s
 python3 "$diff" OUT/more-filters.elf OUT/more-filters-candidate.elf test/diff_more_filters.c \
-  arm_correlate_q15=corr arm_fir_decimate_q15=dec arm_biquad_cascade_df1_q31=bq
+  arm_correlate_q15=corr arm_fir_decimate_q15=dec arm_biquad_cascade_df1_q31=bq \
+  arm_fir_q31=fir arm_fir_interpolate_q15=interp
 ```
 
 The QEMU run matched all 4,000 cases per function, including filter state.
-The patched SHA-256 is
-`4750d738a3099966aea4c964e08148b3b7ce0db42b921a93a8bd9eebc964a09d`.
-Proofs pending. The initial scheduling search measured no cycle improvement
-in the selected `arm_fir_interpolate_q15` or `arm_fir_q31` loops.
+The Q31 FIR pointer-walk trial measured 27.00 → 28.00 cycles and the Q15
+interpolator reload trial measured 41.00 → 41.00. The patched SHA-256 is
+`227e1837f23fcbf7e324b7af84fd02989cade1ae0c73650e9381f8a641b06b24`.
+Proofs pending.
+
+## Q15 transforms and RMS
+
+Build with `build.sh CMSIS_DSP_DIR CMSIS_CORE_INCLUDE OUT transforms` or
+`build.sh CMSIS_DSP_DIR CMSIS_CORE_INCLUDE OUT rms`.
+
+- `arm_cfft_q15` reaches the same replacement in its forward and inverse
+  radix-4-by-2 helpers. The scaling pass doubles 16 halfwords with
+  `sadd16`. The Cortex-M7 estimate is 42.00 → 20.00 cycles per loop
+  iteration. The replacement uses word loads and stores.
+- `arm_rfft_q15` reuses loaded packed products in its forward split
+  kernel. The estimated instruction block remains approximately 10 cycles.
+- `arm_rms_q15` uses a post-indexed load in its sum-of-squares loop.
+  The estimate is 6.00 → 5.00 cycles per four samples. The freestanding
+  fixture supplies the EABI signed quotient and remainder routine. The
+  measurement excludes the division and square root.
+
+```sh
+patch=../cmsis-nn/cortex-m/scripts/patch_inplace.py
+diff=../cmsis-nn/cortex-m/scripts/diff_inplace.py
+python3 "$patch" OUT/transforms.elf OUT/transforms-candidate.elf \
+  arm_cfft_radix4by2_q15+0x80:170=candidates/cfft_q15_scale.s \
+  arm_cfft_radix4by2_inverse_q15+0x80:170=candidates/cfft_q15_scale.s \
+  arm_rfft_q15+0xc0:52=candidates/rfft_q15_split.s
+python3 "$diff" OUT/transforms.elf OUT/transforms-candidate.elf test/diff_transforms.c \
+  arm_cfft_q15=cfft arm_rfft_q15=rfft
+python3 "$patch" OUT/rms.elf OUT/rms-candidate.elf arm_rms_q15+0x18:24=candidates/rms_q15_schedule.s
+python3 "$diff" OUT/rms.elf OUT/rms-candidate.elf test/diff_rms.c arm_rms_q15=rms --shared-rodata
+```
+
+All 4,000 QEMU comparisons matched per function, including forward and
+inverse transforms for five sizes and halfword-aligned buffers. The test
+does not request FFT output bit reversal. Patched SHA-256 values are
+`2a30ca98c6709d153511c871202ae467a5f375a3cf184067e345adef30566c8d`
+for transforms and `5c46448914ba4608e10024d276d951a3e4badad2bea36bc9840835c7eed8827a`
+for RMS. Proofs pending.

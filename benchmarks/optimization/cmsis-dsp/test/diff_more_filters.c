@@ -1,12 +1,18 @@
 #include <stdint.h>
 
 struct decimate { uint8_t factor; uint16_t taps; const int16_t *coeffs; int16_t *state; };
+struct interpolate { uint8_t factor; uint16_t phase_len; const int16_t *coeffs; int16_t *state; };
+struct fir31 { uint16_t taps; int32_t *state; const int32_t *coeffs; };
 struct biquad { uint32_t stages; int32_t *state; const int32_t *coeffs; uint8_t post_shift; };
 
 void corr_o(const int16_t *, uint32_t, const int16_t *, uint32_t, int16_t *);
 void corr_c(const int16_t *, uint32_t, const int16_t *, uint32_t, int16_t *);
 void dec_o(const struct decimate *, const int16_t *, int16_t *, uint32_t);
 void dec_c(const struct decimate *, const int16_t *, int16_t *, uint32_t);
+void interp_o(const struct interpolate *, const int16_t *, int16_t *, uint32_t);
+void interp_c(const struct interpolate *, const int16_t *, int16_t *, uint32_t);
+void fir_o(const struct fir31 *, const int32_t *, int32_t *, uint32_t);
+void fir_c(const struct fir31 *, const int32_t *, int32_t *, uint32_t);
 void bq_o(const struct biquad *, const int32_t *, int32_t *, uint32_t);
 void bq_c(const struct biquad *, const int32_t *, int32_t *, uint32_t);
 
@@ -63,6 +69,25 @@ void _start(void)
             failed |= output15_o[i] != output15_c[i];
         for (unsigned i = 0; i < MaxState; ++i)
             failed |= state15_o[i] != state15_c[i];
+
+        unsigned interpolation = 2 + trial % 3;
+        struct interpolate into = { interpolation, 1 + next() % 16, other15, state15_o };
+        struct interpolate intc = { interpolation, into.phase_len, other15, state15_c };
+        interp_o(&into, input15, output15_o, (n >> 1));
+        interp_c(&intc, input15, output15_c, (n >> 1));
+        for (unsigned i = 0; i < MaxOutput; ++i)
+            failed |= output15_o[i] != output15_c[i];
+        for (unsigned i = 0; i < MaxState; ++i)
+            failed |= state15_o[i] != state15_c[i];
+
+        struct fir31 firo = { 1 + next() % 20, state31_o, coeff31 };
+        struct fir31 firc = { firo.taps, state31_c, coeff31 };
+        fir_o(&firo, input31, output31_o, n);
+        fir_c(&firc, input31, output31_c, n);
+        for (unsigned i = 0; i < MaxOutput; ++i)
+            failed |= output31_o[i] != output31_c[i];
+        for (unsigned i = 0; i < MaxState; ++i)
+            failed |= state31_o[i] != state31_c[i];
 
         struct biquad bqo = { 1 + trial % 4, state31_o, coeff31, trial % 4 };
         struct biquad bqc = { bqo.stages, state31_c, coeff31, bqo.post_shift };

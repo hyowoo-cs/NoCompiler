@@ -1,0 +1,28 @@
+outs
+zone 16
+frame 16
+
+cut L 0x8000888 R 0x8000886
+  vars a b n result count lo hi
+  fact sp <=u 0xffffffff
+  fact 16 <=u sp
+  L sp = sp - 16
+  R sp = sp - 16
+  slot L 0xffffffff & (sp - 4) 4 = r14
+  slot R 0xffffffff & (sp - 4) 4 = r14
+  L r0 = a
+  R r0 = a
+  L r1 = b
+  R r1 = b
+  L r2 = n
+  R r2 = n
+  L r3 = result
+  R r3 = result
+  L r4 = count
+  R r4 = count
+  L r12 = lo
+  R r12 = lo
+  L r14 = hi
+  R r14 = hi
+  L free r5 r6
+  R free r5 r6

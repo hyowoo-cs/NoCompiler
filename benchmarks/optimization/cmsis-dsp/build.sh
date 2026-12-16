@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Usage: build.sh CMSIS_DSP_DIR CMSIS_CORE_INCLUDE OUT_DIR
+set -euo pipefail
+
+src=$1
+core=$2
+out=$3
+here=$(cd "$(dirname "$0")" && pwd)
+runtime="$here/../cmsis-nn/cortex-m/support"
+CC=${CC:-$HOME/.local/opt/llvm23/clang-23}
+HDR=${HDR:-$(clang -print-resource-dir)/include}
+flags=(--target=thumbv7em-none-eabihf -mcpu=cortex-m7 -mthumb -mfloat-abi=hard -mfpu=fpv5-d16 -O3
+       -ffunction-sections -DARM_MATH_LOOPUNROLL -isystem "$runtime" -isystem "$here/support"
+       -idirafter "$HDR" -I "$src/Include" -I "$src/PrivateInclude" -I "$core")
+
+mkdir -p "$out/obj"
+objects=()
+for source in FilteringFunctions/arm_fir_q15 FilteringFunctions/arm_biquad_cascade_df1_q15 BasicMathFunctions/arm_dot_prod_q15; do
+    obj="$out/obj/${source##*/}.o"
+    "$CC" "${flags[@]}" -c "$src/Source/$source.c" -o "$obj"
+    objects+=("$obj")
+done
+"$CC" "${flags[@]}" -c "$runtime/rt.c" -o "$out/obj/rt.o"
+ld.lld --build-id=none -T "$runtime/m7.ld" "${objects[@]}" "$out/obj/rt.o" -o "$out/cmsis-dsp-m7.elf"
+sha256sum "$out/cmsis-dsp-m7.elf"

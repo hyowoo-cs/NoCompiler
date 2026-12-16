@@ -108,6 +108,24 @@ def positionIndependent (bytes : Array Byte) : Bool :=
     | some op => op.relocatesPc
     | none => true
 
+/-- Fetch a placed instruction through its zero-based section offset. -/
+theorem canonicalFetch (base : Word) (bytes : Array Byte)
+    (alignedBase : aligned base 2) (fits : base.toNat + bytes.size ≤ 2^64)
+    (q : Word) (active : inside base bytes q) :
+    (Image.mk base bytes).fetch q = (Image.mk 0 bytes).fetch (q + -base) := by
+  have sub : q + -base = q - base := by bv_omega
+  let off := (q - base).toNat
+  have hsize : off < bytes.size := active
+  have hloc : BitVec.ofNat 64 off = q - base := by
+    change BitVec.ofNat 64 (q - base).toNat = q - base
+    rw [BitVec.ofNat_toNat, BitVec.setWidth_eq]
+  have hl : base + BitVec.ofNat 64 off = q := by rw [hloc]; bv_omega
+  have hr : 0 + BitVec.ofNat 64 off = q + -base := by rw [hloc, sub]; simp
+  have leftFits : base.toNat + off < 2^64 := by omega
+  have rightFits : (0 : Word).toNat + off < 2^64 := by simp; omega
+  have parity : base.toNat % 2 = (0 : Word).toNat % 2 := by simpa [aligned] using alignedBase
+  simpa only [hl, hr] using fetchAtOffset bytes base 0 off leftFits rightFits parity
+
 private theorem transportFacts (base : Word) (bytes : Array Byte)
     (alignedBase : aligned base 2) (fits : base.toNat + bytes.size ≤ 2^64)
     (safe : positionIndependent bytes = true) :
@@ -117,26 +135,13 @@ private theorem transportFacts (base : Word) (bytes : Array Byte)
     (∀ q raw op, inside base bytes q → (Image.mk base bytes).fetch q = some raw →
       decodeFetched raw = some op → op.relocatesPc = true) := by
   have sub (q : Word) : q + -base = q - base := by bv_omega
-  have sameFetch (q : Word) (active : inside base bytes q) :
-      (Image.mk base bytes).fetch q = (Image.mk 0 bytes).fetch (q + -base) := by
-    let off := (q - base).toNat
-    have hsize : off < bytes.size := active
-    have hloc : BitVec.ofNat 64 off = q - base := by
-      change BitVec.ofNat 64 (q - base).toNat = q - base
-      rw [BitVec.ofNat_toNat, BitVec.setWidth_eq]
-    have hl : base + BitVec.ofNat 64 off = q := by rw [hloc]; bv_omega
-    have hr : 0 + BitVec.ofNat 64 off = q + -base := by rw [hloc, sub]; simp
-    have leftFits : base.toNat + off < 2^64 := by omega
-    have rightFits : (0 : Word).toNat + off < 2^64 := by simp; omega
-    have parity : base.toNat % 2 = (0 : Word).toNat % 2 := by simpa [aligned] using alignedBase
-    simpa only [hl, hr] using fetchAtOffset bytes base 0 off leftFits rightFits parity
-  refine ⟨fun q => ?_, fun q raw active found => (sameFetch q active).symm.trans found, ?_⟩
+  refine ⟨fun q => ?_, fun q raw active found => (canonicalFetch base bytes alignedBase fits q active).symm.trans found, ?_⟩
   · simp [inside, sub, -BitVec.toNat_sub]
   · intro q raw op active fetched decoded
     have h := List.all_eq_true.mp safe (q - base).toNat (List.mem_range.mpr active)
     have normal : (Image.mk 0 bytes).fetch (BitVec.ofNat 64 (q - base).toNat) = some raw := by
       rw [BitVec.ofNat_toNat, ← sub]
-      exact (sameFetch q active).symm.trans fetched
+      exact (canonicalFetch base bytes alignedBase fits q active).symm.trans fetched
     change (match (Image.mk 0 bytes).fetch (BitVec.ofNat 64 (q - base).toNat) >>= decodeFetched with
       | some i => i.relocatesPc
       | none => true) = true at h
@@ -145,6 +150,17 @@ private theorem transportFacts (base : Word) (bytes : Array Byte)
       | some i => i.relocatesPc
       | none => true) = true at h
     simpa only [decoded] using h
+
+/-- Move a checked position-independent run back to its canonical image. -/
+theorem runAtZero (base : Word) (bytes : Array Byte)
+    (alignedBase : aligned base 2) (alignedNeg : aligned (-base) 2)
+    (fits : base.toNat + bytes.size ≤ 2^64) (safe : positionIndependent bytes = true)
+    {s t : State}
+    (run : Core.Run (Step ⟨base, bytes⟩ .top) (fun u => inside base bytes u.integer.pc) s t) :
+    Core.Run (Step ⟨0, bytes⟩ .top) (fun u => inside 0 bytes u.integer.pc)
+      (shiftMixedPc (-base) s) (shiftMixedPc (-base) t) := by
+  obtain ⟨domain, fetch, known⟩ := transportFacts base bytes alignedBase fits safe
+  exact rebaseRun (-base) alignedNeg domain fetch known run
 
 /-- Lift a canonical certificate over byte arrays to any aligned placement
     where both arrays fit. The instruction checks are independent of placement

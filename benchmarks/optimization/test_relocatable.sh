@@ -222,3 +222,21 @@ rg -q '"covers_whole_function":true' "$out/thumb-leaf.json"
     --in-place --patched "$out/thumb-leaf-patched.a"
 llvm-ar p "$out/thumb-leaf-patched.a" thumb-leaf-left.o > "$out/thumb-leaf-member.o"
 cmp "$out/thumb-leaf-member.o" "$out/thumb-leaf-patched.o"
+
+# The mixed-width symbolic block route permits different instruction counts.
+asm_source riscv64-unknown-elf $'c.addi a0, 1\nc.nop' > "$out/rvc-block-left.s"
+asm_source riscv64-unknown-elf $'.option push\n.option norvc\naddi a0, a0, 1\n.option pop' > "$out/rvc-block-right.s"
+assemble riscv64-unknown-elf "$out/rvc-block-left" -march=rv64gc -mno-relax
+assemble riscv64-unknown-elf "$out/rvc-block-right" -march=rv64gc -mno-relax
+llvm-ar rcsD "$out/rvc-block.a" "$out/rvc-block-left.o"
+"$tool" equiv prove "$out/rvc-block-left.o:sample" "$out/rvc-block-right.o:sample" \
+    --in-place --patched "$out/rvc-block-patched.o"
+"$tool" equiv prove "$out/rvc-block.a:sample" "$out/rvc-block-right.o:sample" \
+    --in-place --patched "$out/rvc-block-patched.a"
+llvm-ar p "$out/rvc-block-patched.a" rvc-block-left.o > "$out/rvc-block-member.o"
+cmp "$out/rvc-block-member.o" "$out/rvc-block-patched.o"
+
+asm_source riscv64-unknown-elf $'.option push\n.option norvc\naddi a0, a0, 2\n.option pop' > "$out/rvc-block-bad.s"
+reject 'effects|native_decide' "$tool" equiv prove "$out/rvc-block-left.o:sample" "$out/rvc-block-bad.s:sample" \
+    --in-place --patched "$out/rvc-block-bad.o"
+test ! -e "$out/rvc-block-bad.o"

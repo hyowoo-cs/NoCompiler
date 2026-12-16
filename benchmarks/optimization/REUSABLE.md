@@ -117,8 +117,10 @@ caller return address is outside the placed and canonical regions. PC-dependent
 values, other absolute transfers, and system calls remain outside this route.
 The checker rejects relocation writes inside the region and RISC-V relaxation.
 
-The CLI also handles identical regions, the RVC ADDI form in the test fixtures,
-and the Thumb FilterbankSqrt paired-load replacement. The FilterbankSqrt proof
+RV64C straight-line integer blocks use the existing mixed-width symbolic
+lowering. The checker compares register and memory effects and permits different
+instruction widths and counts within the same byte range. The CLI also handles
+identical regions and the Thumb FilterbankSqrt paired-load replacement. The FilterbankSqrt proof
 covers the six-byte slice at function offset 24 in the TFLM object and in an
 archive containing that patch.
 

@@ -690,6 +690,47 @@ end ObjectProof
     ))
 }
 
+const RVC_BLOCK_IMPORTS: &str = "import NoCompiler.Deployment.Binding.RV64MixedBlock\n";
+
+fn rvc_block_proof(code_l: &[u8], code_r: &[u8]) -> String {
+    let left = words(code_l, 1);
+    let right = words(code_r, 1);
+    format!(
+        r#"
+open NoCompiler.ISA.RV64.Mixed
+open NoCompiler.Deployment.Binding.RV64MixedBlock
+
+def leftBytes : Array Byte := #[{left}]
+def rightBytes : Array Byte := #[{right}]
+def bytesL : CodeBytes := rvcBytes sectionOffset ⟨0, leftBytes⟩
+def bytesR : CodeBytes := rvcBytes sectionOffset ⟨0, rightBytes⟩
+theorem boundL : Relocatable.check originalSection sectionOffset bytesL.bytes = true := by native_decide
+theorem boundR : Relocatable.check patchedSection sectionOffset bytesR.bytes = true := by native_decide
+theorem planL : checked leftBytes = true := by native_decide
+theorem planR : checked rightBytes = true := by native_decide
+theorem safeL : RV64Placement.positionIndependent leftBytes = true := by native_decide
+theorem safeR : RV64Placement.positionIndependent rightBytes = true := by native_decide
+theorem effects : equalEffects leftBytes rightBytes = true := by native_decide
+def placeBase (p : Nat) : Word := BitVec.ofNat 64 (p + sectionOffset)
+
+theorem deployed_equiv (p : Nat) (mL mR : Word → Byte)
+    (loadedL : Relocatable.Holds originalSection p mL)
+    (loadedR : Relocatable.Holds patchedSection p mR)
+    (align : aligned (placeBase p) 2) (alignNeg : aligned (-(placeBase p)) 2)
+    (fitsL : (placeBase p).toNat + leftBytes.size ≤ 2^64)
+    (fitsR : (placeBase p).toNat + rightBytes.size ≤ 2^64) :
+    FileMatches ∧ InMem bytesL p mL ∧ InMem bytesR p mR ∧
+    (∀ s l r : State, s.integer.pc = placeBase p → s.integer.exit = none →
+      RunAt (placeBase p) leftBytes s l → RunAt (placeBase p) rightBytes s r →
+      Equivalent l r) :=
+  ⟨in_place, Relocatable.inMem boundL loadedL, Relocatable.inMem boundR loadedR,
+    placed (placeBase p) align alignNeg fitsL fitsR safeL safeR planL planR effects⟩
+
+end ObjectProof
+"#
+    )
+}
+
 fn aarch64_discarded_orr(code: &[u8]) -> bool {
     let Ok(word) = <[u8; 4]>::try_from(code) else {
         return false;
@@ -806,6 +847,7 @@ impl ObjectProof {
                 && (left.function.offset + self.offset as u64) % 4 == 0
                 && size % 4 == 0);
         let mut canonical = self.cert.is_some();
+        let mut mixed_block = false;
         let semantic = if let Some(cert) = self.cert.as_deref() {
             if !canonical_supported {
                 return Err(
@@ -834,6 +876,9 @@ impl ObjectProof {
         } else if canonical_supported {
             canonical = true;
             canonical_certificate_proof(isa, old_code, new_code, None)?
+        } else if isa == Isa::Rv64 && left.object.flags & 1 != 0 {
+            mixed_block = true;
+            rvc_block_proof(old_code, new_code)
         } else {
             return Err("no placement-independent semantic derivation for this replacement".into());
         };
@@ -867,6 +912,9 @@ impl ObjectProof {
                     Isa::Thumb => THUMB_CERT_IMPORTS,
                 },
             );
+        }
+        if mixed_block {
+            module.insert_str(0, RVC_BLOCK_IMPORTS);
         }
         module.push_str(&semantic.replace("WINDOW_SIZE", &size.to_string()));
         if let Some(dir) = &self.keep {

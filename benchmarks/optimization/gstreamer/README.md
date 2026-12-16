@@ -320,3 +320,66 @@ mixer and unpack candidates are tested by their own harnesses (above).
 - **Out of scope:** floating-point kernels (`matrix_float`, audioresample float), left for the error-bounded
   work.
 
+
+## Additional AArch64 kernels
+
+| Function | Cortex-A78 cycles per iteration (resource bound) | Result |
+| --- | --- | --- |
+| `unpack_I422_10LE` | 13.01 → 11.68 (13.0 → 11.7) | L2 in place, entire function |
+| `gst_byte_reader_masked_scan_uint32` | 3.01 → 3.01 (2.7 → 2.3) | L2 in place, fast-path region |
+| `pack_RGB` | 23.02 → 11.00 (18.7 → 7.3) | candidate |
+| `pack_BGR` | 23.02 → 11.00 (18.7 → 8.3) | candidate |
+| `unpack_BGR` | 16 pixels 10.01 → 10.01 (8.7 → 8.3), 8 pixels 9.00 → 9.00 (5.7 → 5.3) | candidate |
+
+These are llvm-mca 15 estimates for Cortex-A78. The scan trace is the three-byte
+advance where the high byte fails the start-code test. The format traces are
+the indicated SIMD loop or one pixel for I422_10LE.
+
+`unpack_I422_10LE` uses the same range-mask rewrite as I420_10LE, with no input
+precondition. The in-place proof returned `proved`, exit 0. Direct QEMU unpack
+tests over flags, origins and widths both hashed to `e67e8a04`.
+
+The scan rewrite applies to the C `00 00 01` start-code path. It loads from a
+fixed window base rather than using indexed writeback. The region starts at
+`0x7a488`, where the original preceding code sets `x10 = x11`. The certificate
+requires that equality. It covers both exits, `0x7a518` and `0x7a524`, and
+returned `proved`, exit 0. The QEMU test ran 10,000 generated scan windows
+with sparse start codes, zero-heavy buffers and varied limits, returning
+`6207f332` on both libraries.
+
+```sh
+python3 scripts/patch.py libgstbase-1.0.so.0.2810.0 libgstbase-1.0.so.0 \
+  0x7a488 0x4c candidates/masked_scan_start_code.s
+nocompiler equiv prove libgstbase-1.0.so.0.2810.0:0x7a488:0x7a4d4 libgstbase-1.0.so.0:0x7a488:0x7a4d4 \
+  --in-place --strategy path --infer rust --cert certs/masked_scan_start_code.rel
+```
+
+Patched base SHA-256 `78499ab49fe319529dc78da1dbed57545bdb428bd3883dfce27ea588d84e751b`.
+
+The 16-pixel C pack loops replace table shuffles with `ld4` and `st3`.
+The BGR C unpack loops place the first loaded component in its final register
+to save a vector move. The compiler already uses `ld3` and `st4` in the RGB
+unpack path. These C functions run for the tested CPU conversions with ORC enabled.
+The combined RGB/BGR candidate matched all 67 video checks, the conversion survey,
+and four 1920×1080 AYUV/RGB and AYUV/BGR conversions under QEMU.
+Relational proofs for these SIMD structure-load/store paths are pending.
+Jetson hardware decoder and converter throughput was outside these CPU tests.
+
+```sh
+python3 scripts/patch.py libgstvideo-1.0.so.0.2810.0 gstvideo-rgb-candidate.so \
+  0xa4bf4 0x40 candidates/pack_RGB_ld4.s 0xa4e98 0x40 candidates/pack_BGR_ld4.s \
+  0xa4d00 0x1c candidates/unpack_BGR_8.s 0xa4d8c 0x1c candidates/unpack_BGR_16.s
+```
+
+The six proved video functions were also checked together. Add
+`0xaaaac 288 candidates/unpack_I422_10LE_mask.s` to the original five patch
+triples, and add `unpack_I422_10LE` with `certs/unpack_I422_10LE.rel` to the
+combined proof command. The six-function proof returned `proved`, exit 0.
+Combined video SHA-256 `e06a5a02dc0890bcdbaad1ebb8c73e6cca6ada9bf6a17affc56abe22bcb56238`.
+
+For `unpack_GRAY16_LE`, both vector loops can load little-endian samples
+directly into their 16-bit lanes. This eliminates the byte deinterleave
+and widening instructions. The direct QEMU unpack test returned
+`4fb1ceb9` on both libraries. The assembly candidates are at
+`0xa7ae0:0xa7b00` and `0xa7b6c:0xa7bb0`. The structure stores still need
+proof support.

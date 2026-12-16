@@ -142,8 +142,17 @@ section
 variable (dec : Path → Tm → Option Bool) (P : Path) (outT lenT spT : Tm) (z : Nat) (mR mL : Nat)
   (c : Tm)
 
+/-- A non-wrapping load lies entirely before a non-wrapping output interval. -/
+private def belowOutput8 (a : Tm) : Bool :=
+  let last := Tm.rop .add a (.lit 7)
+  z == 0 &&
+    dec P (NLemma.leT a last) == some true &&
+    dec P (NLemma.ltT last outT) == some true &&
+    dec P (NLemma.leT outT (.rop .add outT lenT)) == some true
+
 /-- The 8 bytes at `a` are outside out ∪ zone (the zone: `z` bytes below `spT`). -/
 def outside8 (a : Tm) : Bool :=
+  belowOutput8 dec P outT lenT z a ||
   let outEnd := Tm.rop .add outT lenT
   -- This query is independent of the byte offset and is only needed on the second path.
   let noWrap : Thunk Bool := ⟨fun _ => dec P (NLemma.leT outT outEnd) == some true⟩
@@ -154,9 +163,9 @@ def outside8 (a : Tm) : Bool :=
       (z == 0 || dec P (NLemma.leT (.lit (BitVec.ofNat 64 z))
         (.rop .sub y (.rop .sub spT (.lit (BitVec.ofNat 64 z))))) == some true)
 
-/-- A one-byte load at the cell `c` (the term itself), outside the zone. -/
+/-- A one-byte load at the cell `c`, outside the zone. -/
 def cellByte (op : LdOp) (a : Tm) : Bool :=
-  a == c && (op == .lbu || op == .lb) &&
+  (op == .lbu || op == .lb) && norm a == norm c &&
     (z == 0 || dec P (NLemma.leT (.lit (BitVec.ofNat 64 z))
       (.rop .sub a (.rop .sub spT (.lit (BitVec.ofNat 64 z))))) == some true)
 
@@ -187,6 +196,24 @@ theorem sub_ge {o l y : Word} (h1 : o.toNat ≤ (evalR .add o l).toNat)
   simp only [evalR] at *
   bv_omega
 
+private theorem belowOutput8_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec)
+    {P : Path} {ρ : Env} (hP : P.Holds ρ) {a outT lenT : Tm} {z : Nat}
+    (h : belowOutput8 dec P outT lenT z a = true) {i : Nat} (hi : i < 8) :
+    z = 0 ∧ (lenT.W ρ).toNat ≤ (a.W ρ + BitVec.ofNat 64 i - outT.W ρ).toNat := by
+  simp only [belowOutput8, Bool.and_eq_true, beq_iff_eq] at h
+  obtain ⟨⟨⟨hz, ha⟩, hb⟩, hc⟩ := h
+  have ha' := hdec ρ P _ true ha hP
+  have hb' := hdec ρ P _ true hb hP
+  have hc' := hdec ρ P _ true hc hP
+  rw [NLemma.leT_B, decide_eq_true_eq, Tm.W_rop, Tm.W_lit, evalR] at ha'
+  rw [NLemma.ltT_B, decide_eq_true_eq, Tm.W_rop, Tm.W_lit, evalR] at hb'
+  rw [NLemma.leT_B, decide_eq_true_eq, Tm.W_rop, evalR] at hc'
+  refine ⟨hz, ?_⟩
+  have hi' : (BitVec.ofNat 64 i).toNat < 8 := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    exact hi
+  bv_omega
+
 theorem agreeR_eval {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {P : Path} {ρ : Env}
     (hP : P.Holds ρ) {outT lenT spT : Tm} {z : Nat} {mR mL : Nat} (hz : z < 2 ^ 64)
     (hag : ∀ y : Word, (lenT.W ρ).toNat ≤ (y - outT.W ρ).toNat →
@@ -209,8 +236,10 @@ theorem agreeR_eval {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {P
           have ha' : (agreeR dec P outT lenT spT z mR mL c a).W ρ = a.W ρ := by unfold Tm.W; rw [iha]
           unfold cellByte at hcb
           simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hcb
-          obtain ⟨⟨hac, hop⟩, hz'⟩ := hcb
-          have hcW : c.W ρ = a.W ρ := by rw [← hac]; exact ha'
+          obtain ⟨⟨hop, hac⟩, hz'⟩ := hcb
+          have hcW : c.W ρ = a.W ρ := by
+            rw [← norm_W ρ c, ← hac, norm_W]
+            exact ha'
           have hzc : z ≤ (c.W ρ - (spT.W ρ - BitVec.ofNat 64 z)).toNat := by
             rcases hz' with hz0 | hz1
             · subst hz0; exact Nat.zero_le _
@@ -226,33 +255,41 @@ theorem agreeR_eval {dec : Path → Tm → Option Bool} (hdec : DecSound dec) {P
         simp only [Tm.eval, iha]
         rw [hj]
         have ha' : (agreeR dec P outT lenT spT z mR mL c a).W ρ = a.W ρ := by unfold Tm.W; rw [iha]
-        refine congrArg _ (loadVal_congr op _ fun i hi => (hag _ ?_ ?_).symm)
-        · have this := List.all_eq_true.1 ho i (List.mem_range.2 hi)
-          simp only [Thunk.get, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at this
-          rcases this.1 with h1 | ⟨h1, h2⟩
-          · have h := hdec ρ P _ true h1 hP
+        unfold outside8 at ho
+        rcases Bool.or_eq_true_iff.1 ho with hbelow | ho
+        · refine congrArg _ (loadVal_congr op _ fun i hi => (hag _ ?_ ?_).symm)
+          · have hb := (belowOutput8_sound hdec hP hbelow hi).2
+            rw [ha'] at hb
+            exact hb
+          · rw [(belowOutput8_sound hdec hP hbelow hi).1]
+            exact Nat.zero_le _
+        · refine congrArg _ (loadVal_congr op _ fun i hi => (hag _ ?_ ?_).symm)
+          · have this := List.all_eq_true.1 ho i (List.mem_range.2 hi)
+            simp only [Thunk.get, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at this
+            rcases this.1 with h1 | ⟨h1, h2⟩
+            · have h := hdec ρ P _ true h1 hP
+              rw [NLemma.leT_B, decide_eq_true_eq] at h
+              change _ ≤ (evalR .sub (evalR .add ((agreeR dec P outT lenT spT z mR mL c a).W ρ)
+                (BitVec.ofNat 64 i)) (outT.W ρ)).toNat at h
+              rw [ha'] at h; exact h
+            · have g1 := hdec ρ P _ true h1 hP
+              have g2 := hdec ρ P _ true h2 hP
+              rw [NLemma.leT_B, decide_eq_true_eq] at g1 g2
+              change (outT.W ρ).toNat ≤ (evalR .add (outT.W ρ) (lenT.W ρ)).toNat at g1
+              change (evalR .add (outT.W ρ) (lenT.W ρ)).toNat ≤ (evalR .add
+                ((agreeR dec P outT lenT spT z mR mL c a).W ρ) (BitVec.ofNat 64 i)).toNat at g2
+              rw [ha'] at g2
+              exact sub_ge g1 g2
+          · have this := List.all_eq_true.1 ho i (List.mem_range.2 hi)
+            simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at this
+            rcases this.2 with hz0 | hz1
+            · subst hz0; exact Nat.zero_le _
+            have h := hdec ρ P _ true hz1 hP
             rw [NLemma.leT_B, decide_eq_true_eq] at h
-            change _ ≤ (evalR .sub (evalR .add ((agreeR dec P outT lenT spT z mR mL c a).W ρ)
-              (BitVec.ofNat 64 i)) (outT.W ρ)).toNat at h
-            rw [ha'] at h; exact h
-          · have g1 := hdec ρ P _ true h1 hP
-            have g2 := hdec ρ P _ true h2 hP
-            rw [NLemma.leT_B, decide_eq_true_eq] at g1 g2
-            change (outT.W ρ).toNat ≤ (evalR .add (outT.W ρ) (lenT.W ρ)).toNat at g1
-            change (evalR .add (outT.W ρ) (lenT.W ρ)).toNat ≤ (evalR .add
-              ((agreeR dec P outT lenT spT z mR mL c a).W ρ) (BitVec.ofNat 64 i)).toNat at g2
-            rw [ha'] at g2
-            exact sub_ge g1 g2
-        · have this := List.all_eq_true.1 ho i (List.mem_range.2 hi)
-          simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at this
-          rcases this.2 with hz0 | hz1
-          · subst hz0; exact Nat.zero_le _
-          have h := hdec ρ P _ true hz1 hP
-          rw [NLemma.leT_B, decide_eq_true_eq] at h
-          change (BitVec.ofNat 64 z).toNat ≤ (evalR .sub (evalR .add
-            ((agreeR dec P outT lenT spT z mR mL c a).W ρ) (BitVec.ofNat 64 i))
-            (evalR .sub (spT.W ρ) (BitVec.ofNat 64 z))).toNat at h
-          rw [ha', BitVec.toNat_ofNat, Nat.mod_eq_of_lt hz] at h; exact h
+            change (BitVec.ofNat 64 z).toNat ≤ (evalR .sub (evalR .add
+              ((agreeR dec P outT lenT spT z mR mL c a).W ρ) (BitVec.ofNat 64 i))
+              (evalR .sub (spT.W ρ) (BitVec.ofNat 64 z))).toNat at h
+            rw [ha', BitVec.toNat_ofNat, Nat.mod_eq_of_lt hz] at h; exact h
       · simp only [Tm.eval, iha]
     | _ => simp_all [agreeR, Tm.eval]
   | ite c a b ihc iha ihb => simp only [agreeR, Tm.eval, ihc, iha, ihb]

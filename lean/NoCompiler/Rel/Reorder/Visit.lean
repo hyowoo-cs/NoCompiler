@@ -1,5 +1,6 @@
 import NoCompiler.Rel.Reorder.CheckerSound
 import NoCompiler.Rel.Symbolic.Copy
+import Std.Tactic.BVDecide
 
 /-!
 The per-visit queries of the reorder rule, all `dec` queries under the head cut's facts: the
@@ -19,6 +20,98 @@ def neT (a b : Tm) : Tm := .bnot (eqT a b)
 def pairs (n : Nat) : List (Nat × Nat) :=
   (List.range n).flatMap fun j => (List.range j).map fun i => (i, j)
 
+def visitSingleDistinct (dec : Path → Tm → Option Bool) (P : Path) (a b : Tm) : Bool :=
+  differentLowNibble a b || decN dec P (eqT a b) == some false
+
+theorem visitSingleDistinct_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec)
+    {P : Path} {a b : Tm} {ρ : Env} (hP : P.Holds ρ)
+    (h : visitSingleDistinct dec P a b = true) : (eqT a b).B ρ = false := by
+  simp only [visitSingleDistinct, Bool.or_eq_true, beq_iff_eq] at h
+  rcases h with h | h
+  · exact differentLowNibble_sound h ρ
+  · exact decN_sound hdec ρ P _ false h hP
+
+private def visitWidth (narrow : Bool) : Word := if narrow then 8 else 16
+
+private def rankLimit (narrow : Bool) : Word := if narrow then 0x2000000000000000#64 else 0x1000000000000000#64
+
+private def scaledRank (narrow : Bool) (r s : Tm) : LinW :=
+  ((lin r).sub (lin s)).smul (visitWidth narrow)
+
+/-- Scaling by the visit width preserves differences between bounded ranks.
+    Share the bound checks
+    across the cell pairs and fall back to the general solver for other layouts. -/
+private def visitDistinct (narrow : Bool) (P : Path) (r s : Tm) : Tm → Tm → Bool :=
+  let bounded : Thunk Bool := ⟨fun _ =>
+    decN dec P (NLemma.ltT r (.lit (rankLimit narrow))) == some true &&
+      decN dec P (NLemma.ltT s (.lit (rankLimit narrow))) == some true⟩
+  let rankDiff := scaledRank narrow r s
+  fun a b => differentLowBits (if narrow then 3 else 4) a b ||
+    (((lin a).sub (lin b)).sub rankDiff).const? == some 0 && bounded.get ||
+    decN dec P (eqT a b) == some false
+
+private theorem scaledRanksDiffer (narrow : Bool) (a b : Word)
+    (ha : a.ult (rankLimit narrow) = true) (hb : b.ult (rankLimit narrow) = true)
+    (hne : a ≠ b) : visitWidth narrow * (a - b) ≠ 0 := by
+  cases narrow <;> simp only [visitWidth, rankLimit, Bool.false_eq_true, ↓reduceIte] at * <;> bv_decide
+
+theorem visitDistinct_sound (hdec : DecSound dec) {narrow : Bool} {P : Path} {a b r s : Tm}
+    {ρ : Env} (hP : P.Holds ρ) (hne : (eqT r s, false) ∈ P)
+    (h : visitDistinct dec narrow P r s a b = true) :
+    (eqT a b).B ρ = false := by
+  simp only [visitDistinct, Thunk.get, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at h
+  rcases h with (h | ⟨hd, hr, hs⟩) | h
+  · exact differentLowBits_sound (by cases narrow <;> decide) h ρ
+  · have hr' := decN_sound hdec ρ P _ true hr hP
+    have hs' := decN_sound hdec ρ P _ true hs hP
+    rw [NLemma.ltT_B, Tm.W_lit] at hr' hs'
+    have hneq := hP _ hne
+    rw [eqT_B, beq_eq_false_iff_ne] at hneq
+    have hz := LinW.const?_eval ρ hd
+    simp only [scaledRank, LinW.eval_sub, LinW.eval_smul, lin_eval] at hz
+    rw [eqT_B, beq_eq_false_iff_ne]
+    intro hab
+    rw [hab, BitVec.sub_self] at hz
+    have hscale : visitWidth narrow * (r.W ρ - s.W ρ) = 0 := by bv_omega
+    exact scaledRanksDiffer narrow _ _ (by rwa [BitVec.ult_eq_decide])
+      (by rwa [BitVec.ult_eq_decide]) hneq hscale
+  · exact decN_sound hdec ρ P _ false h hP
+
+def visitInside (dec : Path → Tm → Option Bool) (narrow : Bool) (P : Path) (r n out len : Tm) : Tm → Bool :=
+  let lenMatches := ((lin len).sub ((lin n).smul (visitWidth narrow))).const? == some 0
+  let bounded : Thunk Bool := ⟨fun _ =>
+    decN dec P (NLemma.ltT r n) == some true &&
+      decN dec P (NLemma.ltT n (.lit (rankLimit narrow))) == some true⟩
+  let base := (lin out).add ((lin r).smul (visitWidth narrow))
+  fun c =>
+    (lenMatches && (((lin c).sub base).const?.any (fun lane => lane.ult (visitWidth narrow))) && bounded.get) ||
+      decN dec P (NLemma.ltT (.rop .sub c out) len) == some true
+
+private theorem visitOffsetInRange (narrow : Bool) (r n lane : Word)
+    (hr : r.ult n = true) (hn : n.ult (rankLimit narrow) = true)
+    (hi : lane.ult (visitWidth narrow) = true) :
+    (visitWidth narrow * r + lane).ult (visitWidth narrow * n) = true := by
+  cases narrow <;> simp only [visitWidth, rankLimit, Bool.false_eq_true, ↓reduceIte] at * <;> bv_decide
+
+theorem visitInside_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec)
+    {narrow : Bool} {P : Path} {r n out len c : Tm} {ρ : Env} (hP : P.Holds ρ)
+    (h : visitInside dec narrow P r n out len c = true) : (NLemma.ltT (.rop .sub c out) len).B ρ = true := by
+  simp only [visitInside, Thunk.get, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at h
+  rcases h with ⟨⟨hl, hi⟩, hr, hn⟩ | h
+  · obtain ⟨lane, he, hLane⟩ := (Option.any_eq_true _ _).1 hi
+    have hLen := LinW.const?_eval ρ hl
+    have hCell := LinW.const?_eval ρ he
+    simp only [LinW.eval_sub, LinW.eval_add, LinW.eval_smul, lin_eval] at hLen hCell
+    have eLen : len.W ρ = visitWidth narrow * n.W ρ := by bv_omega
+    have eCell : c.W ρ - out.W ρ = visitWidth narrow * r.W ρ + lane := by bv_omega
+    have hb := decN_sound hdec ρ P _ true hr hP
+    have hn' := decN_sound hdec ρ P _ true hn hP
+    rw [NLemma.ltT_B, Tm.W_lit] at hn'
+    rw [NLemma.ltT_B] at hb
+    rw [NLemma.ltT_B, Tm.W_rop, evalR, eCell, eLen, ← BitVec.ult_eq_decide]
+    exact visitOffsetInRange narrow _ _ _ (by rwa [BitVec.ult_eq_decide]) (by rwa [BitVec.ult_eq_decide]) hLane
+  · exact decN_sound hdec ρ P _ true h hP
+
 def Spec.visitOk (outT lenT : Tm) (lim : Nat) : Bool :=
   let P0 := factsPath S.C.facts
   let cs := S.cells.map (S.sT dec)
@@ -26,17 +119,18 @@ def Spec.visitOk (outT lenT : Tm) (lim : Nat) : Bool :=
   let rA := S.sT dec S.rank
   let pf := S.C.facts.filter (Tm.pure lim)
   let P2 := factsPath pf ++ factsPath (pf.map (Tm.shift lim)) ++ [(eqT rA (Tm.shift lim rA), false)]
+  let distinct := visitDistinct dec (k == 8) P2 rA (Tm.shift lim rA)
   decide (32 ≤ lim) && Tm.pure 32 outT && Tm.pure 32 lenT && decide (S.zone + S.zoneHi < 2 ^ 64) &&
     decide (0 < k) && decide (k < 2 ^ 64) && Tm.pure lim rA && cs.all (Tm.pure lim) &&
     (pairs k).all (fun p => (cs[p.1]?.bind fun a => cs[p.2]?.map fun b =>
-      decN dec P0 (eqT a b) == some false).getD false) &&
-    cs.all (fun c => decN dec P0 (NLemma.ltT (.rop .sub c outT) lenT) == some true) &&
+      visitSingleDistinct dec P0 a b).getD false) &&
+    cs.all (visitInside dec (k == 8) P0 rA (S.sT dec S.N) outT lenT) &&
     cs.all (fun c => S.zone + S.zoneHi == 0 ||
       decN dec P0 (NLemma.leT (.lit (BitVec.ofNat 64 (S.zone + S.zoneHi)))
       (.rop .sub c (.rop .sub (.var I.sp) (.lit (BitVec.ofNat 64 S.zone))))) == some true) &&
     decN dec P0 (eqT (.rop .mul (S.sT dec S.N) (.lit (BitVec.ofNat 64 k))) lenT) == some true &&
     (k == 1 || decN dec P0 (NLemma.leT (S.sT dec S.N) (.lit (BitVec.ofNat 64 ((2 ^ 64 - 1) / k)))) == some true) &&
-    cs.all (fun a => cs.all fun b => decN dec P2 (eqT a (Tm.shift lim b)) == some false) &&
+    cs.all (fun a => cs.all fun b => distinct a (Tm.shift lim b)) &&
     decide (S.wz ≤ S.zone ∧ S.wzh ≤ S.zoneHi)
 
 end
@@ -141,8 +235,11 @@ theorem spec_ok_at (hI : Sym M I) {dec : Path → Tm → Option Bool} (hdec : De
     hnz⟩, hcnt⟩, hNb⟩, hinj⟩, hwz1, hwz2⟩ := hv
   -- what one visit gives
   have visit : ∀ {N' k : Nat} {u : M.S}, S.Inv M I w0 N' k u → ∃ ρ : Env,
-      (∀ t, decN dec (factsPath S.C.facts) t = some true → t.B (startEnv (M := M) ρ u u) = true) ∧
-      (∀ t, decN dec (factsPath S.C.facts) t = some false → t.B (startEnv (M := M) ρ u u) = false) ∧
+      ((∀ t, decN dec (factsPath S.C.facts) t = some true → t.B (startEnv (M := M) ρ u u) = true) ∧
+       (∀ c, visitInside dec (S.cells.length == 8) (factsPath S.C.facts) (S.sT dec S.rank) (S.sT dec S.N) outT lenT c = true →
+         (NLemma.ltT (.rop .sub c outT) lenT).B (startEnv (M := M) ρ u u) = true)) ∧
+      (∀ a b, visitSingleDistinct dec (factsPath S.C.facts) a b = true →
+        (eqT a b).B (startEnv (M := M) ρ u u) = false) ∧
       (∀ a ∈ S.cells, (S.sT dec a).W (startEnv (M := M) ρ u u) = a.eval (M.reg u) (M.mem u) fun _ => 0) ∧
       (S.sT dec S.N).W (startEnv (M := M) ρ u u) = S.N.eval (M.reg u) (M.mem u) ρ.w ∧
       outT.W (startEnv (M := M) ρ u u) = outT.W (env0 w0) ∧
@@ -154,7 +251,8 @@ theorem spec_ok_at (hI : Sym M I) {dec : Path → Tm → Option Bool} (hdec : De
     have he : ∀ e : AExp, ∀ b, e.regsOk b = true → (S.sT dec e).W (startEnv (M := M) ρ u u) =
         e.eval (M.reg u) (M.mem u) ρ.w := fun e b he => by
       rw [sT_W hdec hP0, regs_of_rep hrep _ e he]; rfl
-    exact ⟨ρ, fun t h => decN_sound hdec _ _ t true h hP0, fun t h => decN_sound hdec _ _ t false h hP0,
+    exact ⟨ρ, ⟨fun t h => decN_sound hdec _ _ t true h hP0, fun _ h => visitInside_sound hdec hP0 h⟩,
+      fun _ _ h => visitSingleDistinct_sound hdec hP0 h,
       fun a ha => (he a _ (hcells a ha)).trans (cell_cv a (hcells a ha)), he _ _ hNk,
       pure_W (fun i hi => hw i hi) hpo,
       pure_W (fun i hi => hw i hi) hpl, hw I.sp hI.sp_lt, hN'⟩
@@ -173,8 +271,8 @@ theorem spec_ok_at (hI : Sym M I) {dec : Path → Tm → Option Bool} (hdec : De
       exact ⟨j, hj, i, hij, rfl, rfl⟩
     have := hpairs _ hp
     simp only [List.getElem?_map, List.getElem?_eq_getElem hi, List.getElem?_eq_getElem hj,
-      Option.map_some, Option.bind_some, Option.getD_some, beq_iff_eq] at this
-    have hb := dF _ this
+      Option.map_some, Option.bind_some, Option.getD_some] at this
+    have hb := dF _ _ this
     rw [eqT_B, hcv _ (List.getElem_mem hi), hcv _ (List.getElem_mem hj), e] at hb
     simp at hb
   · intro k u _; simp [Spec.toSideAt, Spec.addrs]
@@ -230,7 +328,7 @@ theorem spec_ok_at (hI : Sym M I) {dec : Path → Tm → Option Bool} (hdec : De
     have hpa := hpcs _ (List.mem_map.2 ⟨a, ha, rfl⟩)
     have hpb := hpcs _ (List.mem_map.2 ⟨b, hb, rfl⟩)
     have hq := hinj _ (List.mem_map.2 ⟨a, ha, rfl⟩) _ (List.mem_map.2 ⟨b, hb, rfl⟩)
-    have hfalse := decN_sound hdec ρst _ _ false hq hP2
+    have hfalse := visitDistinct_sound dec hdec hP2 (by simp) hq
     rw [eqT_B, evA _ _ (hcells a ha) hpa, evB _ _ (hcells b hb) hpb,
       cell_cv a (hcells a ha) (cv := ρa.w) (cv' := fun _ => 0),
       cell_cv b (hcells b hb) (cv := ρb.w) (cv' := fun _ => 0), e] at hfalse
@@ -239,7 +337,7 @@ theorem spec_ok_at (hI : Sym M I) {dec : Path → Tm → Option Bool} (hdec : De
     intro k u hinv x hx
     obtain ⟨ρ, dT, _, hcv, _, hout, hlen, _⟩ := visit hinv
     obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hx
-    have := dT _ (hin _ (List.mem_map.2 ⟨a, ha, rfl⟩))
+    have := dT.2 _ (hin _ (List.mem_map.2 ⟨a, ha, rfl⟩))
     rw [NLemma.ltT_B] at this
     change decide ((evalR .sub ((S.sT dec a).W _) (outT.W _)).toNat < _) = true at this
     rw [hcv a ha, hout, hlen] at this
@@ -252,7 +350,7 @@ theorem spec_ok_at (hI : Sym M I) {dec : Path → Tm → Option Bool} (hdec : De
     simp only [Bool.or_eq_true, beq_iff_eq] at hz0
     rcases hz0 with hz0 | hz0
     · unfold Spec.Z zoneR Machine.Region.mem at hz; rw [hz0] at hz; simp at hz
-    have := dT _ hz0
+    have := dT.1 _ hz0
     rw [NLemma.leT_B] at this
     change decide ((BitVec.ofNat 64 (S.zone + S.zoneHi)).toNat ≤ (evalR .sub ((S.sT dec a).W _)
       (evalR .sub ((Tm.var I.sp).W _) (BitVec.ofNat 64 S.zone))).toNat) = true at this
@@ -264,7 +362,7 @@ theorem spec_ok_at (hI : Sym M I) {dec : Path → Tm → Option Bool} (hdec : De
     omega
   · -- the count, from the first visit
     obtain ⟨ρ, dT, _, _, hNv, _, hlen, _, hN⟩ := visit h0
-    have e := dT _ hcnt
+    have e := dT.1 _ hcnt
     rw [eqT_B, beq_iff_eq] at e
     change evalR .mul ((S.sT dec S.N).W _) (BitVec.ofNat 64 S.cells.length) = _ at e
     rcases (by simpa only [Bool.or_eq_true, beq_iff_eq] using hNb :
@@ -272,7 +370,7 @@ theorem spec_ok_at (hI : Sym M I) {dec : Path → Tm → Option Bool} (hdec : De
     · show N * S.cells.length = _
       rw [hNv, hlen] at e
       rw [← e, ← hN, hk1]; simp [evalR]
-    have b := dT _ hNb
+    have b := dT.1 _ hNb
     rw [NLemma.leT_B] at b
     change decide (((S.sT dec S.N).W _).toNat ≤ (BitVec.ofNat 64 ((2 ^ 64 - 1) / S.cells.length)).toNat) = true at b
     rw [hNv] at e b

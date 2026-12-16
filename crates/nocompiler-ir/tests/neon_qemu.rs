@@ -52,3 +52,58 @@ fn simd_lifts_agree_with_qemu() {
     }
     assert_eq!(cases, 342);
 }
+
+#[test]
+fn eight_pixel_structure_transfers() {
+    use nocompiler_ir::lift::aarch64::gpr_offset;
+
+    let mut m = Machine::new();
+    let input = 0x2000;
+    let output = 0x3000;
+    m.set_reg(gpr_offset(15), 8, input);
+    m.set_reg(gpr_offset(13), 8, output);
+    let packed: Vec<u8> = (0..24).collect();
+    m.write_mem(input, &packed);
+    for v in 3..6 {
+        m.set_reg(vec_offset(v) + 8, 8, u64::MAX);
+    }
+
+    // ld3 {v3.8b, v4.8b, v5.8b}, [x15], #24
+    let ld = decode_word(0x0cdf_41e3, Addr(0x1000)).unwrap();
+    let lifted = lift(&ld);
+    assert!(lifted.complete);
+    for op in &lifted.ops {
+        assert!(matches!(step(&mut m, op), Step::Next));
+    }
+    assert_eq!(m.reg(gpr_offset(15), 8), input + 24);
+    for channel in 0..3u8 {
+        let expected: Vec<u8> = packed
+            .iter()
+            .copied()
+            .skip(usize::from(channel))
+            .step_by(3)
+            .collect();
+        assert_eq!(m.reg(vec_offset(3 + channel), 8), word(&expected));
+        assert_eq!(m.reg(vec_offset(3 + channel) + 8, 8), 0);
+    }
+
+    m.set_reg(vec_offset(0), 8, u64::MAX);
+    m.set_reg(vec_offset(1), 8, m.reg(vec_offset(5), 8));
+    m.set_reg(vec_offset(2), 8, m.reg(vec_offset(4), 8));
+    // st4 {v0.8b, v1.8b, v2.8b, v3.8b}, [x13], #32
+    let st = decode_word(0x0c9f_01a0, Addr(0x1004)).unwrap();
+    let lifted = lift(&st);
+    assert!(lifted.complete);
+    for op in &lifted.ops {
+        assert!(matches!(step(&mut m, op), Step::Next));
+    }
+    assert_eq!(m.reg(gpr_offset(13), 8), output + 32);
+    for pixel in 0..8 {
+        let offset = pixel * 3;
+        let expected = [255, packed[offset + 2], packed[offset + 1], packed[offset]];
+        assert_eq!(
+            m.read_mem(output + (pixel * 4) as u64, 4),
+            u64::from(u32::from_le_bytes(expected))
+        );
+    }
+}

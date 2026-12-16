@@ -36,7 +36,7 @@ theorem eqUnder_of_ite {dec : Path → Tm → Option Bool} {n : Nat} {P : Path} 
     (h2 : eqUnder dec n (((litOf (norm c)).1, !(litOf (norm c)).2) :: P) a b = true) :
     eqUnder dec (n + 1) P a b = true := by
   simp only [eqUnderCond] at hc
-  simp only [eqUnder, hc, h1, h2, Bool.and_self, Bool.or_true]
+  simp only [eqUnder, simpWithLits_eq, hc, h1, h2, Bool.and_self, Bool.or_true]
 
 /-- A list's `all` from its elements by position. -/
 theorem all_of_getD {α : Type} (L : List α) (f : α → Bool) (d : α) (n : Nat)

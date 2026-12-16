@@ -51,7 +51,7 @@ library rows).
 | TFLM | ML inference | `ApplyPcanAutoGainControlFixed` interpolation | Cortex-M7 (Thumb-2) | ~9 % ᵐ | 4 | entry states agree | 0 | [region, in place](tflm/cortex-m/README.md#pcan-interpolation-schedule-proved) |
 | AprilTag 3.4.5 | computer vision | `do_minmax_task` | AArch64 NEON | 53.8 % | 86 | none | 0 | [function, in place](apriltag/README.md) |
 | OctoMap 2.0.1 | robotics | `ColorOcTreeNode::getAverageChildColor` | AArch64 | 52.5 % | 59 | none | 48 (1 lemma) | [function, in place](octomap/README.md) |
-| Nav2 costmap_2d (Jazzy) | robotics | `CostmapLayer::updateWithMax` ˡ | AArch64 | 16.9 % | 8 | the rows do not overlap | 0 | [function, in place](nav2/README.md) |
+| Nav2 costmap_2d (Jazzy) | robotics | `CostmapLayer::updateWithMax` ˡ | AArch64 | 16.80 % ᵠ | 13 | costmap pointer field disjoint from the master output | 0 | [loop region, in place](nav2/README.md#one-library-with-all-five-merges) |
 | Nav2 costmap_2d (Jazzy) | robotics | `CostmapLayer::updateWithMaxWithoutUnknownOverwrite` ˡ | AArch64 | 16.9 % | 13 | the rows do not overlap | 0 | [function, in place](nav2/README.md) |
 | Nav2 costmap_2d (Jazzy) | robotics | `CostmapLayer::updateWithOverwrite` ˡ | AArch64 | 10.1 % | 7 | the rows do not overlap | 0 | [function, in place](nav2/README.md) |
 | Nav2 costmap_2d (Jazzy) | robotics | `CostmapLayer::updateWithAddition` ˡ | AArch64 | 4.8 % | 8 | the rows do not overlap | 0 | [function, in place](nav2/README.md) |
@@ -65,16 +65,46 @@ library rows).
 | Info-ZIP unzip 6.0 | compression | `crc32` | AArch64 + CRC32 | 98.2 % ⁿ | 50 | the table is the CRC-32 table; the saved return address is outside both regions | 2,172 (the whole proof) | [function, in place](unzip/README.md) |
 | NoCompiler's own checker | compiler / tooling | `instDecidableEqTm.decEq` ʳ | AArch64 | 19.2 % ᵠ | 96 | none | 0 | [function, in place](nocompiler-self/README.md) |
 | NoCompiler's own checker | compiler / tooling | six `ctorIdx` (`ROp`, `RWOp`, `UOp`, boxed and unboxed) | AArch64 | slower (no jump table) ᵠ | 29–67 | none | 0 | [functions, in place, one library](nocompiler-self/README.md) |
+| Nav2 costmap_2d (Jazzy) | robotics | `bresenham2D` ˡ | AArch64 | +1.50 cycles/iteration ᵃ | 5 / 6 | none | 0 | [two regions, in place](nav2/README.md#bresenham-steps) |
+| Nav2 voxel_grid (Jazzy) | robotics | `bresenham3D` ˡ | AArch64 | +0.25 cycles/correction ᵃ | 5 | 32-bit column index | 0 | [region, in place](nav2/README.md#bresenham-steps) |
+| Fast-CDR 2.2.8 | serialization | `serialize_array(const int16_t*)` ˡ | AArch64 | 25.0 % ᵃ | 8 | source, destination and cursor are disjoint | 0 | [region, in place](fastcdr/README.md) |
+| Fast-CDR 2.2.8 | serialization | `serialize_array(const int32_t*)` ˡ | AArch64 | 42.8 % ᵃ | 15 | source, destination and cursor are disjoint | 0 | [region, in place](fastcdr/README.md) |
+| Fast-CDR 2.2.8 | serialization | `deserialize_array(int16_t*)` ˡ | AArch64 | 0 % ᵃ | 3 | destination and cursor are disjoint | 0 | [region, in place](fastcdr/README.md) |
+| Fast-CDR 2.2.8 | serialization | `deserialize_array(int32_t*)` ˡ | AArch64 | 42.8 % ᵃ | 18 | source, destination and cursor are disjoint | 0 | [region, in place](fastcdr/README.md) |
+| GStreamer video 1.28.10 | multimedia | `unpack_I422_10LE` | AArch64 | 11.1 % ᵃ | 25 | none | 0 | [function, in place](gstreamer/README.md#additional-aarch64-kernels) |
+| GStreamer video 1.28.10 | multimedia | `pack_BGR` ˡ | AArch64 | 3.10 % ᵠ | 6 | none | 0 | [scalar tail, in place](gstreamer/README.md#bgr-scalar-tails) |
+| GStreamer video 1.28.10 | multimedia | `unpack_BGR` ˡ | AArch64 | 3.58 % ᵠ | 7 | none | 0 | [scalar tail, in place](gstreamer/README.md#bgr-scalar-tails) |
+| GStreamer video 1.28.10 | multimedia | `unpack_BGR` ˡ | AArch64 | 0.50 % ᵠ | 6 | none | 458 | [eight-pixel SIMD loop, in place](gstreamer/README.md#bgr-simd-loops) |
+| GStreamer video 1.28.10 | multimedia | `unpack_BGR` ˡ | AArch64 | 1.61 % vs the previous delivery ᵠ | 5 | none | 452 | [sixteen-pixel SIMD loop, in place](gstreamer/README.md#bgr-simd-loops) |
+| GStreamer video 1.28.10 | multimedia | `pack_RGB` ˡ | AArch64 | 13.32 % ᵠ | 13 | six TBL masks in v0–v5 | 893 | [sixteen-pixel SIMD loop, in place](gstreamer/README.md#rgb-16-pixel-packing-loop) |
+| GStreamer video 1.28.10 | multimedia | `pack_BGR` ˡ | AArch64 | 10.27 % vs the previous delivery ᵠ | 13 | six TBL masks in v0–v5 | 923 | [sixteen-pixel SIMD loop, in place](gstreamer/README.md#bgr-16-pixel-packing-loop) |
+| GStreamer video 1.28.10 | multimedia | `pack_BGR` ˡ | AArch64 | 0.51 % vs the previous delivery ᵠ | 5 | none | 507 | [eight-pixel SIMD remainder, in place](gstreamer/README.md#bgr-8-pixel-packing-remainder) |
+| GStreamer video 1.28.10 | multimedia | `unpack_GRAY16_LE` ˡ | AArch64 | 3.15 % ᵠ | 5 | none | 0 | [scalar tail, in place](gstreamer/README.md#additional-aarch64-kernels) |
+| GStreamer codecparsers 1.28.10 | multimedia | `nal_reader_get_ue` ˡ | AArch64 | 12.93 % ᵠ | 5 per region | 1–8 pending bits; low word of `x22` is 9 on the loop path | 155 | [two regions, in place](gstreamer/README.md#codecparser-exp-golomb-bit-extraction) |
+| GStreamer base 1.28.10 | multimedia | `gst_byte_reader_masked_scan_uint32` ˡ | AArch64 | 16.1 % ᵃ | 9 | window base equals the original load pointer | 0 | [region, in place](gstreamer/README.md#additional-aarch64-kernels) |
+| Nav2 costmap_2d (Jazzy) | robotics | `InflationLayer::updateCosts` ˡ | AArch64 | 33.3 % ᵃ | 1 | none | 0 | [region, in place](nav2/README.md#costmap-downsampling-and-inflation) |
+| Nav2 SMAC planner (Jazzy) | robotics | `CostmapDownsampler::setCostOfCell` ˡ | AArch64 | 50.0 % ᵃ | 3 per path | 8-bit accumulator | 0 | [two regions, in place](nav2/README.md#costmap-downsampling-and-inflation) |
+| GStreamer video 1.28.10 | multimedia | `pack_I420_10LE` ˡ | AArch64 | 19.9 % ᵃ | 5 | none | 0 | [region, in place](gstreamer/README.md#packed-10-bit-formats) |
+| GStreamer video 1.28.10 | multimedia | `pack_P010_10LE` ˡ | AArch64 | 19.9 % ᵃ | 5 | none | 0 | [region, in place](gstreamer/README.md#packed-10-bit-formats) |
+| GStreamer video 1.28.10 | multimedia | `unpack_P010_10LE` ˡ | AArch64 | 33.0 % ᵃ | 4 | zero-extended low halfwords | 0 | [region, in place](gstreamer/README.md#packed-10-bit-formats) |
+| GStreamer video 1.28.10 | multimedia | `pack_NV12_10LE40` ˡ | AArch64 | +1.00 cycles/store pair ᵃ | 2 per region | none | 0 | [region, in place](gstreamer/README.md#packed-10-bit-formats) |
+| GStreamer video 1.28.10 | multimedia | `unpack_NV12_10LE40` ˡ | AArch64 | 33.0 % ᵃ | 2 | zero-extended alpha | 0 | [region, in place](gstreamer/README.md#packed-10-bit-formats) |
+| GStreamer video 1.28.10 | multimedia | `pack_v210` ˡ | AArch64 | +1.00 cycles/store pair ᵃ | 2 | none | 0 | [region, in place](gstreamer/README.md#packed-10-bit-formats) |
+| GStreamer video 1.28.10 | multimedia | `unpack_v210` ˡ | AArch64 | 0 % (bound 2.0 → 1.2) ᵃ | 4 | zero-extended alpha | 0 | [region, in place](gstreamer/README.md#packed-10-bit-formats) |
+| Nav2 voxel_grid (Jazzy) | robotics | `getVoxelColumn` ˡ | AArch64 | 13.1–16.0 % vs the earlier deployed library ᵠ | 8 / 4 | 16-bit masks | 0 | [marked and unknown loops, in place](nav2/README.md#additional-voxel-candidates) |
+| Nav2 costmap_2d (Jazzy) | robotics | `markVoxelInMap` ˡ | AArch64 | 0–13.5 % vs the earlier deployed library ᵠ | 10 | threshold at most 16; initial count 1 | 0 | [region, in place](nav2/README.md#additional-voxel-candidates) |
+| Nav2 voxel_grid (Jazzy) | robotics | `ClearVoxelInMap::operator() / clearVoxelLineInMap` ˡ | AArch64 | 12.9–15.8 % vs the earlier deployed library ᵠ | 8 / 8 | 16-bit marked mask | 0 | [marked and unknown loops, in place](nav2/README.md#additional-voxel-candidates) |
+| Nav2 voxel_grid (Jazzy) | robotics | `getVoxel (nonzero-cell classification)` ˡ | AArch64 | 71.4 % ᵃ | 6 | nonzero 32-bit masked cell | 135 | [region, in place](nav2/README.md#additional-voxel-candidates) |
 
 How to read it:
 
 - **Gain**: the reduction in llvm-mca's cycle estimate for Cortex-A78AE on the hot loop or call (each
   README says which, with the numbers), unless marked: ᵠ instructions executed under qemu, ⁿ llvm-mca for
-  Neoverse V2, ᵐ llvm-mca for Cortex-M7 (per 4 bytes). "bound" is llvm-mca's resource bound, when the estimate itself does not move.
+  Neoverse V2, ᵐ llvm-mca for Cortex-M7 (per 4 bytes), ᵃ llvm-mca 23 for Cortex-A78AE. "bound" is llvm-mca's resource bound, when the estimate itself does not move.
 - **Edit distance**: how many instructions were inserted, deleted or replaced (Levenshtein distance over the
-  instruction sequences, original disassembled from the released binary, branch targets ignored). ˡ only
-  the function's inner loop was replaced; ʳ only decEq's constructor test was replaced (the proof still
-  covers the whole function).
+  instruction sequences, original disassembled from the released binary, branch targets ignored).
+  ˡ the proof covers a region within the function; ʳ only decEq's constructor test was replaced
+  (the proof still covers the whole function).
 - **Precondition**: what the theorem assumes about the inputs. "The rows do not overlap": the input and
   output arrays are separate in memory. "none": the two versions agree on every input.
 - **Hand-written Lean**: lines of Lean proof written by hand. 0 means the tool checked everything by
@@ -91,9 +121,14 @@ How to read it:
   that a store through a base other than sp misses its 20-byte stack frame.
 
 Not proved yet (candidates and the reason, in each README): OctoMap `isNodeCollapsible`,
-`getMaxChildLogOdds`, `computeRayKeys`; AprilTag's `uminv`/`umaxv` variant; Nav2 `updateWithMax` NEON;
+`getMaxChildLogOdds`, `computeRayKeys`; AprilTag's `uminv`/`umaxv` variant;
+Nav2 [`updateWithMax` NEON and SIMD marked-threshold candidates](nav2/README.md);
+GStreamer [the `unpack_GRAY16_LE` SIMD loop](gstreamer/README.md);
 CMSIS-NN `arm_depthwise_conv_3x3_s8` and `arm_nn_mat_mult_nt_t_s8` on AArch64; TFLM `kf_work` and `Sqrt32` as whole functions, `MaxAbs16`;
 person detection `ConvPerChannel`; OpenCV `vlineSmooth3N121_u8`, `PyrDownVecV_u8`, `cornerScore16`.
+
+See [AArch64 shared-library proof coverage](aarch64-shared-libraries.md) for the
+installed ELF files and the scope of each proved region.
 
 ## Hot-path candidates
 
@@ -101,7 +136,7 @@ The library notes give the original and patched ELF recipes, QEMU comparisons an
 loop estimates for the [CMSIS-NN Cortex-M7](cmsis-nn/cortex-m/README.md),
 [CMSIS-DSP Q15](cmsis-dsp/README.md), [TFLM Cortex-M7 signal](tflm/cortex-m/README.md),
 [Nav2 voxel](nav2/README.md#voxel-column-and-cell-candidates) and
-[GStreamer packing](gstreamer/README.md#rgb-and-bgr-packing-candidates) work.
+[GStreamer packing](gstreamer/README.md#rgb-16-pixel-packing-loop) work.
 Proof status is recorded with each candidate.
 
 The 45 CMSIS-NN, CMSIS-DSP and TFLM hot paths each have a QEMU differential
@@ -109,7 +144,6 @@ fixture. For the proved subsets, see the aggregate firmware recipes for
 [CMSIS-NN](cmsis-nn/cortex-m/README.md#combined-firmware-for-the-s8-and-s4-kernels),
 [CMSIS-DSP](cmsis-dsp/README.md#combined-firmware-with-all-proved-dsp-schedules)
 and [TFLM](tflm/cortex-m/README.md#combined-cortex-m7-signal-firmware-proved).
-
 
 ## Animations
 

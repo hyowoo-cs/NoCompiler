@@ -1,0 +1,5 @@
+zone 0
+exit 0xaf3bc
+outs x0 x10
+pre x12 <=u 0xffff
+pre x9 <=u 0xffff

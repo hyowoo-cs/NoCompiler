@@ -1,0 +1,3 @@
+zone 0
+exit 0x3000
+outs x0

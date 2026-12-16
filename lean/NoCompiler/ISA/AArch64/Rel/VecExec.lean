@@ -388,10 +388,19 @@ def vPairLong (σ : Side) (q u : Bool) (size : BitVec 2) (opc : BitVec 5) (rn rd
     let sum := nf (.rop .add (ext (rdL σ rn.toNat e (2 * i))) (ext (rdL σ rn.toNat e (2 * i + 1))))
     mskT (2 * e) (if opc = 0b00110#5 then nf (.rop .add (rdL σ rd.toNat (2 * e) i) sum) else sum)))
 
+/-- Byte population count written as a sum of the eight extracted bits. -/
+def cntByteT (t : Tm) : Tm :=
+  (List.range 8).foldl (fun acc i =>
+    .rop .add acc (.rop .and (.sh .srli t i) (.lit 1))) (.lit 0)
+
+def vCnt (σ : Side) (q : Bool) (rn rd : VReg) : Side :=
+  wrV σ rd.toNat 8 (lowQ q 8 fun i => cntByteT (rdL σ rn.toNat 8 i))
+
 def vTwoMiscAll (σ : Side) (q u : Bool) (size : BitVec 2) (opc : BitVec 5) (rn rd : VReg) : Option Side :=
-  match vTwoMisc σ q u size opc rn rd with
-  | some σ' => some σ'
-  | none => vPairLong σ q u size opc rn rd
+  if !u && size == 0#2 && opc == 0b00101#5 then some (vCnt σ q rn rd)
+  else match vTwoMisc σ q u size opc rn rd with
+       | some σ' => some σ'
+       | none => vPairLong σ q u size opc rn rd
 
 /-- The lane-function number of a narrowing shift: `shrn`/`rshrn` (`0` `1000r`), `sqshrun`/
     `sqrshrun` (`1` `1000r`), `sqshrn`/`sqrshrn` (`0` `1001r`), `uqshrn`/`uqrshrn` (`1` `1001r`). -/

@@ -1,0 +1,5 @@
+zone 0
+exit 0x3000
+outs x0
+pre ((x3 & 0xffff) & ((x3 & 0xffff) - 1)) == 0
+pre (srli(x3, 16) & 0xffff) == (x3 & 0xffff)

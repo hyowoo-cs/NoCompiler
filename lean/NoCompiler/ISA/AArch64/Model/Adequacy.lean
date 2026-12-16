@@ -104,6 +104,13 @@ theorem access_lane (isLoad q post : Bool) (rm : BitVec 5) (opcode : BitVec 3) (
       if isLoad then .rd (s.readReg64 rn) (laneBytes opcode size) else .none := by
   cases isLoad <;> rfl
 
+theorem access_interleaved (isLoad q : Bool) (size : BitVec 2) (n : Nat) (rn : Arm64.Reg)
+    (post : Bool) (rm vt : BitVec 5) (s : Arm64.State) :
+    access (.simdLdStMulti isLoad q size n rn post rm vt) s =
+      if (size == 3#2 && !q) || !(n == 2 || n == 3 || n == 4) then .none
+      else if isLoad then .rd (s.readReg64 rn) (n * (SimdMemSize.ofQ q).bytes)
+      else .wr (s.readReg64 rn) (n * (SimdMemSize.ofQ q).bytes) := rfl
+
 set_option maxHeartbeats 4000000 in
 /-- The supervisor-call handler matters only to SVC, which is outside the profile. -/
 theorem exec_svc {i : Arm64.Instr} {s : Arm64.State} (h : access i s ≠ .none) (svc : Arm64.State → Arm64.State) :
@@ -119,6 +126,11 @@ theorem exec_mem_pure {i : Arm64.Instr} {s : Arm64.State} (h : access i s = .pur
   all_goals first | (cases h; done) | (rw [access_ld1] at h; split at h <;> cases h) | skip
   case simdLdSt1Single isLoad q post rm opcode sBit size rn vt =>
     rw [access_lane] at h; split at h <;> cases h
+  case simdLdStMulti =>
+    rw [access_interleaved] at h
+    split at h
+    · cases h
+    · split at h <;> cases h
   all_goals first
     | exact threeSame_mem _ _ _ _ _ _ _ _ | exact twoReg_mem _ _ _ _ _ _ _ | exact across_mem _ _ _ _ _ _ _
     | exact permute_mem _ _ _ _ _ _ _ | exact ext_mem _ _ _ _ _ _ | exact tbl_mem _ _ _ _ _ _ _
@@ -152,6 +164,17 @@ theorem exec_mem_rd {i : Arm64.Instr} {s : Arm64.State} {a : Word} {n : Nat} (h 
         split <;> simp only [mem_advancePC, mem_writeReg64, simdLoadRegs_mem]
       · simp [exec, execInstWithSvc, hb, hr]
     · simp [exec, execInstWithSvc, hb]
+  case simdLdStMulti isLoad q size n rn post rm vt =>
+    rw [access_interleaved] at h
+    split at h
+    · cases h
+    · rename_i valid
+      cases isLoad
+      · simp at h
+      · rw [show exec (.simdLdStMulti true q size n rn post rm vt) s =
+            execInstWithSvc noSyscalls (.simdLdStMulti true q size n rn post rm vt) s by rfl]
+        simp only [execInstWithSvc, valid, ↓reduceIte]
+        repeat' (first | (simp; done) | split)
   all_goals simp [exec, execInstWithSvc]
   all_goals repeat' (first | (simp; done) | split)
 
@@ -228,6 +251,27 @@ theorem exec_mem_wr {i : Arm64.Instr} {s : Arm64.State} {a : Word} {n : Nat} (h 
             exact simdStoreRegs_mono _ _ _ _ _ _
       · left; simp [exec, execInstWithSvc, hb, hw]
     · left; simp [exec, execInstWithSvc, hb]
+  case simdLdStMulti isLoad q size n rn post rm vt =>
+    rw [access_interleaved] at h
+    split at h
+    · cases h
+    · rename_i valid
+      cases isLoad
+      · simp only [Bool.false_eq_true, ↓reduceIte, Access.wr.injEq] at h
+        obtain ⟨rfl, rfl⟩ := h
+        simp only [exec, execInstWithSvc, if_neg valid]
+        by_cases ha : checkRegSPAligned s rn = true
+        · by_cases hw : s.mem.canWrite (s.readReg64 rn) (n * (SimdMemSize.ofQ q).bytes) = true
+          · refine .inr (.inr (.inr ⟨fun x hx => ?_, ?_⟩))
+            · cases post <;> simpa [ha, hw] using
+                (simdStoreRegs_out (SimdMemSize.ofQ q)
+                  (simdInterleaveChunk q size n vt s.readVReg128) n vt (s.readReg64 rn) s.mem x hx)
+            · cases post <;> simpa [ha, hw] using
+                (simdStoreRegs_mono (SimdMemSize.ofQ q)
+                  (simdInterleaveChunk q size n vt s.readVReg128) n vt (s.readReg64 rn) s.mem)
+          · left; simp [ha, hw]
+        · left; simp [ha]
+      · simp at h
   case strSimd sz vt addr =>
     cases h
     by_cases hb : checkAddrSPAligned s addr = true

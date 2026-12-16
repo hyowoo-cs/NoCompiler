@@ -1,0 +1,7 @@
+zone 0
+exit 0x10ce4
+exit 0x10d3c
+outs x0 x1 x2 x3 x19
+sep x19 + 152, 8, x0, 4
+sep x19 + 152, 8, x1, 4
+sep x0, 4, x1, 4

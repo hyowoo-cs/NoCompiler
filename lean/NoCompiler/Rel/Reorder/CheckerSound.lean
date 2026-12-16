@@ -75,12 +75,9 @@ theorem storeOk_M (hdec : DecSound dec) {z zh : Nat} {cells : List Tm} {P : Path
   rcases Bool.or_eq_true_iff.1 hok with hzn | hall
   · exact hz (inZoneH_sound I ρ hzn hlt)
   · have hi := List.all_eq_true.1 hall _ (List.mem_range.2 hlt)
-    obtain ⟨c, hcm, hd⟩ := List.any_eq_true.1 hi
-    have hb := hdec ρ P _ true (by simpa using hd) hP
-    rw [eqT_B] at hb
+    obtain ⟨c, hcm, hb⟩ := storeCellOk_sound hdec hP hi
     have hcx : c.W ρ = x := by
-      have e := (beq_iff_eq.1 hb).symm
-      rw [e]
+      rw [← hb]
       show evalR .add (p.1.W ρ) (BitVec.ofNat 64 (x - p.1.W ρ).toNat) = x
       simp only [evalR, BitVec.ofNat_toNat, BitVec.setWidth_eq]
       bv_omega

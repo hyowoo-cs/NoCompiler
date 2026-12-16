@@ -67,7 +67,7 @@ def pairCheck (SL SR : Spec) (endsL endsR : List (Rel.Side × Path)) (outT lenT 
           (agreeR (decN dec) Q (Tm.relabel labL outT) (Tm.relabel labL lenT)
             (.rop .add (.var (2 * I.sp)) (.lit (BitVec.ofNat 64 SL.zoneHi))) (SL.zone + SL.zoneHi)
             (2 * SR.C.mem + 1) (2 * SL.C.mem) ta
-            (canon (decN dec) Q (ta :: ldAddrs l)
+            (canon (decN dec) Q (ta :: ldAddrs l).eraseDups
               ((linkRws dec Q links).foldl (fun t e => rwTm e.1 e.2 t)
                 (byteAt (Tm.relabel labR oR.1.mem) ta 0))))
 
@@ -297,14 +297,14 @@ theorem pair_sound (hI : Sym M I) (hdec : DecSound dec) {cL cR : Img} {DL DR : D
         Nat.mul_div_cancel_left _ (show 0 < 2 by decide)]
       exact hm.symm
     have hc := (canon_eval (decN_sound hdec) hQ (Tm.relabel labL (SL.sT dec a) ::
-      ldAddrs (byteAt (Tm.relabel labL oL.1.mem) (Tm.relabel labL (SL.sT dec a)) 0))
+      ldAddrs (byteAt (Tm.relabel labL oL.1.mem) (Tm.relabel labL (SL.sT dec a)) 0)).eraseDups
       ((linkRws dec _ links).foldl (fun t e => rwTm e.1 e.2 t)
         (byteAt (Tm.relabel labR oR.1.mem) (Tm.relabel labL (SL.sT dec a)) 0))).trans
       (linkRws_eval hdec hQ links _)
     have hr := agreeR_eval (decN_sound hdec) hQ hz64 hag' hagc (canon (decN dec) ((eqT (Tm.relabel labL (SL.sT dec a))
         (Tm.relabel labR (SR.sT dec b)), true) :: (relPath labL oL.2 ++ relPath labR oR.2 ++ links.map (·, true)))
       (Tm.relabel labL (SL.sT dec a) ::
-        ldAddrs (byteAt (Tm.relabel labL oL.1.mem) (Tm.relabel labL (SL.sT dec a)) 0))
+        ldAddrs (byteAt (Tm.relabel labL oL.1.mem) (Tm.relabel labL (SL.sT dec a)) 0)).eraseDups
       ((linkRws dec ((eqT (Tm.relabel labL (SL.sT dec a)) (Tm.relabel labR (SR.sT dec b)), true) ::
           (relPath labL oL.2 ++ relPath labR oR.2 ++ links.map (·, true))) links).foldl
         (fun t e => rwTm e.1 e.2 t) (byteAt (Tm.relabel labR oR.1.mem) (Tm.relabel labL (SL.sT dec a)) 0)))

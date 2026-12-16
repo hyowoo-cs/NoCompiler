@@ -1,0 +1,20 @@
+zone 0
+exit 0x322c
+outs x0
+pre x0 <=u 0xffff
+
+cut L 0x3210 R 0x3210
+  vars mask count
+  L x0 = mask
+  R x0 = mask
+  L x2 = count
+  R x2 = (x3 & 0xffffffff) - count + 1
+  L x3 = x3
+  R x3 = x3
+  L free x1
+  R free x1
+  fact 1 <=u count
+  fact count <=u (x3 & 0xffffffff)
+  fact mask <=u 0xffff
+  fact count <=u 0x10000
+  fact count + mask <=u 0x10000

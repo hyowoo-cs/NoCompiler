@@ -70,4 +70,25 @@ theorem inplace_fwd_bwd (tr : List Event) (w0 : Nat → Word) {N : Nat} (hN : 0 
 /- The in-place forward loop against the backward `out[i] = in[i] + 1`: different functions. -/
 #guard pairCheck I dec SLI SR (SLI.ends I dec fwdI DfI) (SR.ends I dec bwd Db) outT lenT = false
 
+-- Eight-byte visits use three low bits and exclude the first lane of the following visit.
+private def atLane (rank : Tm) (lane : Nat) : Tm :=
+  .rop .add (.rop .mul (.lit 8) rank) (.lit (BitVec.ofNat 64 lane))
+
+example : differentLowBits 3 (atLane (.var 0) 2) (atLane (.var 1) 5) = true := by
+  native_decide
+
+example : differentLowBits 3 (atLane (.var 0) 2) (atLane (.var 1) 2) = false := by
+  native_decide
+
+private def rankBounds (t : Tm) : Option Bool :=
+  if t == NLemma.ltT (.var 0) (.var 1) ||
+      t == NLemma.ltT (.var 1) (.lit 0x2000000000000000#64) then some true else none
+
+private def insideEightBytes (lane : Nat) : Bool :=
+  visitInside (fun _ => rankBounds) true [] (.var 0) (.var 1) (.lit 0)
+    (.rop .mul (.lit 8) (.var 1)) (atLane (.var 0) lane)
+
+example : insideEightBytes 7 = true := by native_decide
+example : insideEightBytes 8 = false := by native_decide
+
 end Tests.Rel.ReorderInPlace

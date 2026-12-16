@@ -1,0 +1,3 @@
+zone 0
+exit 0xb70ec
+outs x0 x8

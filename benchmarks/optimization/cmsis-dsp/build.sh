@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: build.sh CMSIS_DSP_DIR CMSIS_CORE_INCLUDE OUT_DIR [filters|matrix-convolution|basic|more-filters|transforms|rms|filters-power|all-proved|all-schedules]
+# Usage: build.sh CMSIS_DSP_DIR CMSIS_CORE_INCLUDE OUT_DIR [filters|matrix-convolution|basic|more-filters|transforms|rms|filters-power|all-proved|all-schedules|all-schedules-mult]
 set -euo pipefail
 
 src=$1
@@ -16,16 +16,19 @@ case "$target" in
                  BasicMathFunctions/arm_dot_prod_q15 StatisticsFunctions/arm_power_q15)
         image=filters-power.elf
         ;;
-    all-proved|all-schedules)
+    all-proved|all-schedules|all-schedules-mult)
         sources=(FilteringFunctions/arm_fir_q15 FilteringFunctions/arm_biquad_cascade_df1_q15
                  BasicMathFunctions/arm_dot_prod_q15 StatisticsFunctions/arm_power_q15
                  MatrixFunctions/arm_mat_mult_q15 MatrixFunctions/arm_mat_trans_q15 FilteringFunctions/arm_conv_q15)
         image=all-proved.elf
-        if [[ "$target" == all-schedules ]]; then
+        if [[ "$target" == all-schedules* ]]; then
             sources+=(FilteringFunctions/arm_correlate_q15 FilteringFunctions/arm_fir_decimate_q15
                       FilteringFunctions/arm_biquad_cascade_df1_q31 StatisticsFunctions/arm_rms_q15
                       FastMathFunctions/arm_sqrt_q15 CommonTables/arm_common_tables)
-            image=all-schedules.elf
+            image=$target.elf
+            if [[ "$target" == all-schedules-mult ]]; then
+                sources+=(BasicMathFunctions/arm_mult_q15)
+            fi
         fi
         ;;
     matrix-convolution)
@@ -77,7 +80,7 @@ done
 rt_flags=()
 [[ "$target" == filters ]] || rt_flags=(-ffreestanding)
 "$CC" "${flags[@]}" "${rt_flags[@]}" -c "$runtime/rt.c" -o "$out/obj/rt.o"
-if [[ "$target" == rms || "$target" == all-schedules ]]; then
+if [[ "$target" == rms || "$target" == all-schedules* ]]; then
     "$CC" "${flags[@]}" -ffreestanding -c "$here/support/ldivmod.c" -o "$out/obj/ldivmod-c.o"
     "$CC" "${flags[@]}" -c "$here/support/ldivmod.s" -o "$out/obj/ldivmod-s.o"
     objects+=("$out/obj/ldivmod-c.o" "$out/obj/ldivmod-s.o")

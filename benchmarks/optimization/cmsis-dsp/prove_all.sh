@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: prove_all.sh OUT_DIR [--expanded] [additional equiv prove options]
+# Usage: prove_all.sh OUT_DIR [--expanded [--mult]] [additional equiv prove options]
 set -euo pipefail
 out=$1
 shift
@@ -47,6 +47,17 @@ if [[ ${1:-} == --expanded ]]; then
     sed -e 's/0x8000020/0x8002510/g' -e 's/0x8000038/0x8002528/g' "$cert/rms_q15_loop.rel" > "$out/rms.rel"
     functions+=",$corr,$dec,$biquad31,$rms"
     extra_bindings=",$corr=$out/corr.rel,$dec=$out/dec.rel,$biquad31=$out/biquad31.rel,$rms=$out/rms.rel"
+fi
+
+if [[ ${1:-} == --mult ]]; then
+    shift
+    orig="$out/all-schedules-mult.elf"
+    candidate="$out/all-schedules-mult-candidate.elf"
+    mult=0x800265a:0x8002670
+    patches+=("arm_mult_q15+0x32:22=$here/candidates/mult_q15_saturation.s")
+    sed 's/0x8000050/0x8002670/' "$cert/mult_q15_saturation.rel" > "$out/mult.rel"
+    functions+=",$mult"
+    extra_bindings+=",$mult=$out/mult.rel"
 fi
 
 python3 "$patch" "$orig" "$candidate" "${patches[@]}"

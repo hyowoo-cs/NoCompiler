@@ -137,7 +137,23 @@ python3 "$diff" OUT/basic.elf OUT/basic-candidate.elf test/diff_basic.c \
 All 4,000 QEMU cases matched per function, including zero lengths,
 halfword-aligned buffers, and operands equal to `INT16_MIN`. The patched
 SHA-256 is `7305ea6b3e16b5f7f4e15a645799f61dec47dde2f7e82212d824f84008578536`.
-The multiplication proof is pending.
+The broader multiplication-loop trial is pending. The narrower
+[saturation patch](candidates/mult_q15_saturation.s) combines three explicit
+right shifts with their signed saturations. Cortex-M7 LLVM-MCA estimates
+10.00 → 4.00 cycles for this block including the early branch to the common
+packing code. All 4,000 QEMU comparisons matched. The region
+`[0x800003a, 0x8000050)` was proved at L2 in 16.45 seconds, exit 0.
+The certificate compares matching entry states and uses zero hand-written Lean lines.
+The candidate SHA-256 is
+`7ac246e4af5a2b2c93d6e95a2ed7a73d88475f8157eae3d4d116000b6895f6b1`.
+
+```sh
+python3 "$patch" OUT/basic.elf OUT/mult-saturation.elf \
+  arm_mult_q15+0x32:22=candidates/mult_q15_saturation.s
+r=0x800003a:0x8000050
+nocompiler equiv prove "OUT/basic.elf:$r" "OUT/mult-saturation.elf:$r" --in-place \
+  --cert certs/mult_q15_saturation.rel
+```
 
 ### arm_power_q15 (proved)
 

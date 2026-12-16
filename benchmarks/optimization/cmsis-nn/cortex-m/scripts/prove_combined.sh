@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: prove_combined.sh ORIGINAL.elf PATCHED.elf [--row-offset] [--pool-depthwise] [--elementwise-mul] [--elementwise-add] [--softmax] [--matrix-s4] [additional equiv prove options]
+# Usage: prove_combined.sh ORIGINAL.elf PATCHED.elf [--row-offset] [--pool-depthwise] [--elementwise-mul] [--elementwise-add] [--softmax] [--matrix-s4] [--maxpool] [additional equiv prove options]
 set -euo pipefail
 orig=$1
 candidate=$2
@@ -78,6 +78,13 @@ if [[ ${1:-} == --matrix-s4 ]]; then
     patches+=("arm_nn_mat_mult_kernel_s4_s16+0x332:52=$here/candidates/mat_mult_kernel_s4_s16_schedule.s")
     ranges+=",$mats4"
     extra_bindings+=",$mats4=$cert/mat_mult_kernel_s4_s16_schedule.rel"
+fi
+if [[ ${1:-} == --maxpool ]]; then
+    shift
+    maxpool=0x800c4f6:0x800c500
+    patches+=("arm_max_pool_s8+0xad2:2=$here/candidates/maxpool_skip_duplicate.s")
+    ranges+=",$maxpool"
+    extra_bindings+=",$maxpool=$cert/maxpool_skip_duplicate.rel"
 fi
 python3 "$here/scripts/patch_inplace.py" "$orig" "$candidate" "${patches[@]}"
 

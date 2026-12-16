@@ -5,6 +5,8 @@ and proved equivalent to the original in Lean. Each row links to its directory, 
 certificate, the tests and the patched file's sha256 ([RESULTS.md](RESULTS.md) has the hashes of the AArch64
 library rows).
 
+[Reusable libraries and relocatable object commands](REUSABLE.md) lists the patched archives and their proof scopes.
+
 | Library | Genre | Function | Arch | Gain | Edit distance | Precondition | Hand-written Lean (lines) | Theorem |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | TFLM person detection | ML inference | `MultiplyByQuantizedMultiplier` | RV64GC | 2.3 % (whole program) ᵠ | 34 | x, m are int32 and s ∈ [−31, 31] | 226 (12 goals) + 598 (composition) | [whole program](person/README.md) |

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: prove_all.sh OUT_DIR [--radix2] [--spectrum] [--sqrt] [--filterbank-sqrt] [--scale] [--log] [--spectral] [--maxabs] [--pcan] [additional equiv prove options]
+# Usage: prove_all.sh OUT_DIR [--radix2] [--spectrum] [--sqrt] [--filterbank-sqrt] [--scale] [--log] [--spectral] [--maxabs] [--pcan] [--accumulate] [--log-archive] [additional equiv prove options]
 set -euo pipefail
 out=$1
 shift
@@ -155,6 +155,36 @@ if [[ ${1:-} == --pcan ]]; then
     ranges+=",$l"
     extra_bindings+=",$l=$out/pcan_interp_schedule.rel"
     sed "s/0x800012e/$pcan_exit/" "$here/certs/pcan_interp_schedule.rel" > "$out/pcan_interp_schedule.rel"
+fi
+
+if [[ ${1:-} == --accumulate ]]; then
+    shift
+    cand="$out/tflm-all-proved-with-accumulate.elf"
+    accumulate=_ZN6tflite11tflm_signal28FilterbankAccumulateChannelsEPKNS0_16FilterbankConfigEPKjPy
+    accumulate_symbol=$(llvm-nm --defined-only "$orig" | awk -v name="$accumulate" '$3 == name { print $1 }')
+    accumulate_base=$((16#$accumulate_symbol))
+    printf -v accumulate_start '0x%x' "$((accumulate_base + 0xfc))"
+    printf -v accumulate_exit '0x%x' "$((accumulate_base + 0x156))"
+    m="$accumulate_start:$accumulate_exit"
+    patches+=("$accumulate+0x108:78=$here/candidates/filterbank_accumulate_schedule.s")
+    ranges+=",$m"
+    extra_bindings+=",$m=$out/filterbank_accumulate_schedule.rel"
+    sed "s/0x800015e/$accumulate_exit/" "$here/certs/filterbank_accumulate_schedule.rel" > "$out/filterbank_accumulate_schedule.rel"
+fi
+
+if [[ ${1:-} == --log-archive ]]; then
+    shift
+    cand="$out/tflm-library-candidate.elf"
+    log=_ZN6tflite11tflm_signal5Log32Ejj
+    log_symbol=$(llvm-nm --defined-only "$orig" | awk -v name="$log" '$3 == name { print $1 }')
+    log_base=$((16#$log_symbol))
+    printf -v log_start '0x%x' "$((log_base + 0x38))"
+    printf -v log_exit '0x%x' "$((log_base + 0x72))"
+    log_region="$log_start:$log_exit"
+    patches+=("$log+0x38:58=$here/candidates/log32_after_relocation.s")
+    ranges+=",$log_region"
+    extra_bindings+=",$log_region=$out/log32_after_relocation.rel"
+    sed "s/0x800054a/$log_exit/" "$here/certs/log32_after_relocation.rel" > "$out/log32_after_relocation.rel"
 fi
 
 python3 "$patch" "$orig" "$cand" "${patches[@]}"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: prove_all.sh OUT_DIR [--expanded [--mult [--rfft [--interp [--cfft]]]]] [additional equiv prove options]
+# Usage: prove_all.sh OUT_DIR [--expanded [--mult [--rfft [--interp [--cfft [--fir-q31]]]]]] [additional equiv prove options]
 set -euo pipefail
 out=$1
 shift
@@ -72,6 +72,9 @@ if [[ ${1:-} == --rfft ]]; then
         orig="$out/all-schedules-interp.elf"
         candidate="$out/all-schedules-interp-candidate.elf"
     fi
+    if [[ ${1:-} == --interp && ${2:-} == --cfft && ${3:-} == --fir-q31 ]]; then
+        orig="$out/all-schedules-complete.elf"
+    fi
     rfft_symbol=$(llvm-nm --defined-only "$orig" | awk '$3 == "arm_rfft_q15" { print $1 }')
     rfft_base=$((16#$rfft_symbol))
     printf -v rfft_start '0x%x' "$((rfft_base + 0x9c))"
@@ -112,6 +115,21 @@ if [[ ${1:-} == --cfft ]]; then
         functions+=",$cfft"
         extra_bindings+=",$cfft=$out/$symbol.rel"
     done
+fi
+
+if [[ ${1:-} == --fir-q31 ]]; then
+    shift
+    candidate="$out/all-schedules-complete-candidate.elf"
+    fir31_symbol=$(llvm-nm --defined-only "$orig" | awk '$3 == "arm_fir_q31" { print $1 }')
+    fir31_base=$((16#$fir31_symbol))
+    printf -v fir31_start '0x%x' "$((fir31_base + 0x34e))"
+    printf -v fir31_exit '0x%x' "$((fir31_base + 0x38a))"
+    fir31="$fir31_start:$fir31_exit"
+    patches+=("arm_fir_q31+0x34e:60=$here/candidates/fir_q31_tail_schedule.s")
+    ranges_extra="$out/fir_q31_tail_schedule.rel"
+    sed "s/0x8001882/$fir31_exit/" "$cert/fir_q31_tail_schedule.rel" > "$ranges_extra"
+    functions+=",$fir31"
+    extra_bindings+=",$fir31=$ranges_extra"
 fi
 
 python3 "$patch" "$orig" "$candidate" "${patches[@]}"

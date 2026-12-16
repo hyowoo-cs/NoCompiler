@@ -79,6 +79,21 @@ All five kernel harnesses matched this exact image in QEMU. The patched
 SHA-256 is
 `1de1cb008b1bc1343f525ce118cd7597ebc5bae514c6bb123dc5d5ddc6e16615`.
 
+To add average pooling and the optimized depthwise convolution, build
+the baseline with freestanding runtime copies and enable the two schedules.
+
+```sh
+RT_FREESTANDING=1 ./build.sh CMSIS_NN_DIR OUT_RT
+REL_STAGE1_NOCHECK=1 ./scripts/prove_combined.sh OUT_RT/cmsis-nn-m7.elf \
+  OUT_RT/cmsis-nn-pool-depthwise.elf --row-offset --pool-depthwise
+```
+
+The ten-region L2 run proved this firmware with exit 0 in 311.28 seconds.
+All seven affected kernel harnesses matched in QEMU. The original and patched
+SHA-256 values are
+`262ae400cfdeafa1eaba4eb500baf08507189f341b3d772ace4b32a872f6dfbc` and
+`a7ead7c7b10a00e185178ce0ed511fd55f5cd429d2445fa8b6ccc818948a034e`.
+
 ## arm_q7_to_q15_with_offset (proved)
 
 `candidates/q7_to_q15.s`: clang's software-pipelined loop with the byte rotation folded into

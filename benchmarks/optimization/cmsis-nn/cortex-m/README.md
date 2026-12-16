@@ -58,6 +58,21 @@ points and program headers. The hypotheses include the binding of executable
 bytes and a private stack frame of 20 and 16 bytes, respectively. The
 certificates require zero hand-written Lean lines.
 
+### Combined firmware for the S8 and S4 kernels
+
+```sh
+REL_STAGE1_NOCHECK=1 ./scripts/prove_combined.sh OUT/cmsis-nn-m7.elf OUT/cmsis-nn-expanded.elf
+```
+
+The combined image patches the entire S8 conversion, one S8 matrix loop
+and two inner loops in each of the S8 and S4 vector-matrix kernels.
+The final L2 result was `proved`, exit 0, in 383.38 seconds. Lean checked
+the deployed relation across all six regions and image equality outside the
+union. The S8 conversion requires the documented private stack frame.
+The four kernel harnesses matched on 4,000 QEMU cases each against this
+exact image. The patched SHA-256 is
+`d30c6cc90a70b1c68331581aea40c9bc17fa9db4d1a41a2418411f6f802445af`.
+
 ## arm_q7_to_q15_with_offset (proved)
 
 `candidates/q7_to_q15.s`: clang's software-pipelined loop with the byte rotation folded into
@@ -250,6 +265,22 @@ python3 scripts/diff_inplace.py OUT/cmsis-nn-m7.elf OUT/mat-kernels.elf \
 All 4,000 comparisons matched per function, including odd channel counts,
 bias and no bias, and varied strides and column tails. Patched SHA-256
 `c4e148d59b15ce363178e1a0b2bf6a47b60d09d48994b06abb6365947587c173`.
+
+### S4 vector inner loops (proved)
+
+Patch only the two S4 vector regions in the command above to produce
+`OUT/vec-s4.elf`. Both regions were proved together at L2 in 22.61 seconds
+with exit 0. The proof compares matching entry states, uses zero
+hand-written Lean lines and confirms equality outside their union.
+The patched SHA-256 is
+`94eb816393b21bc21a3922a8b9a353a05db64f45c62a4b309cac0c3d4420e59d`.
+
+```sh
+a=0x8018e48:0x8018eb8
+b=0x8019010:0x8019080
+nocompiler equiv prove OUT/cmsis-nn-m7.elf OUT/vec-s4.elf --in-place \
+  --function "$a,$b" --cert "$a=certs/vec_mat_mult_t_s4_8e48.rel,$b=certs/vec_mat_mult_t_s4_9010.rel"
+```
 
 ## Softmax, average pooling and optimized depthwise convolution
 

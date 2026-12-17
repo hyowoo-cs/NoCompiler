@@ -228,6 +228,41 @@ theorem RegionRefines.matchRun {stepL stepR : σ → σ → Prop} {inL inR : σ 
   obtain ⟨r, hr, _⟩ := (term totL).run
   exact ⟨r, hr, part s l r trivial hl hr⟩
 
+
+/-- Lift a checked region to a deterministic function. The prefix certificate
+establishes the region entry relation. The continuation certificate consumes
+the region postcondition and establishes the whole-function observation. The
+original function's totality comes from its unary proof. -/
+theorem RegionRefines.totalRefineFunction
+    {stepL stepR : σ → σ → Prop}
+    {wholeL wholeR prefixL prefixR regionL regionR : σ → Prop}
+    {contract : RegionContract σ} {obs : σ → σ → Prop} {s t : σ}
+    (region : RegionRefines stepL stepR regionL regionR contract)
+    (prefixInL : ∀ u, prefixL u → wholeL u)
+    (prefixInR : ∀ u, prefixR u → wholeR u)
+    (regionInL : ∀ u, regionL u → wholeL u)
+    (regionInR : ∀ u, regionR u → wholeR u)
+    (detL : Det stepL wholeL) (detR : Det stepR wholeR)
+    (original : Exec stepL wholeL (fun _ => True) s)
+    (matchPrefix : ∀ a, Run stepL prefixL s a →
+      ∃ b, Run stepR prefixR t b ∧ contract.Rin a b)
+    (continuation : ∀ a b l r f,
+      Run stepL prefixL s a → Run stepR prefixR t b →
+      contract.Rout a b l r → Run stepL wholeL l f →
+      ∃ g, Run stepR wholeR r g ∧ obs f g) :
+    TotalRefine stepL stepR wholeL wholeR obs s t := by
+  obtain ⟨f, left, _⟩ := original.run
+  obtain ⟨a, frontL, tailL⟩ := left.splitAtExit prefixInL
+  obtain ⟨l, regionRunL, restL⟩ := tailL.splitAtExit regionInL
+  obtain ⟨b, frontR, entry⟩ := matchPrefix a frontL
+  have detRegionL : Det stepL regionL :=
+    fun u x y hu => detL u x y (regionInL u hu)
+  obtain ⟨r, regionRunR, exit⟩ :=
+    region.matchRun entry (regionRunL.exec detRegionL trivial) l regionRunL
+  obtain ⟨g, restR, observed⟩ := continuation a b l r f frontL frontR exit restL
+  exact TotalRefine.of_matched_runs detL detR left
+    (frontR.append prefixInR (regionRunR.append regionInR restR)) observed
+
 end NoCompiler.Core
 
 /-! ## Prefixes of the right run, without termination -/

@@ -48,4 +48,93 @@ theorem stepF_of_borrow {f : Fn} {E : Env32} {F : Nat} {prof : Profile}
   obtain ⟨a,rfl,hw,limit,active,lower,upper,borrow⟩ := coverage addr w h
   exact borrowDisjoint (f := f) (E := E) pre borrow lower upper limit hw active
 
+def borrowStore (f : Fn) (S : Ty) (F : Nat) (rn : Reg4) (w : Nat) : Bool :=
+  match S.reg rn, S.reg Reg4.sp with
+  | some a, some p =>
+    decide (0 < w ∧ w ≤ 2^32 ∧ 0 < F) && f.capCovers S a w 1 true &&
+      (f.stackOffset? S p F 1).isSome
+  | _, _ => false
+
+def checkedStore (f : Fn) (S : Ty) (F : Nat) : Option Instr → Bool
+  | some (.str mw _ rn mode _) =>
+    rn == Reg4.sp || match mode with
+      | .off imm => imm == 0 && borrowStore f S F rn mw.bytes
+      | .post _ => borrowStore f S F rn mw.bytes
+      | _ => false
+  | some (.strd _ _ rn mode) =>
+    rn == Reg4.sp || match mode with
+      | .off imm => imm == 0 && borrowStore f S F rn 8
+      | .post _ => borrowStore f S F rn 8
+      | _ => false
+  | _ => true
+
+def checkedStores (f : Fn) (c : ISA.Armv7EM.Code) (F : Nat) : Bool :=
+  (List.range f.size).all fun k =>
+    (f.tyAt k).any fun S => checkedStore f S F (c.instr (f.pcOf k))
+
+private theorem store_base {f : Fn} {S : Ty} {F w : Nat} {s : State} {a : Word}
+    {c : ISA.Armv7EM.Code} (h : checkedStore f S F (c.instr s.pc) = true)
+    (wr : frameWr c s = some (a,w)) :
+    ∃ rn, a = (s.reg rn).zeroExtend 64 ∧ borrowStore f S F rn w = true := by
+  unfold frameWr at wr
+  cases di : c.instr s.pc with
+  | none => simp [di] at wr
+  | some i =>
+    rw [di] at wr h
+    cases i <;> try cases wr
+    case str mw rt rn mode width =>
+      refine ⟨rn, ?_⟩
+      by_cases he : rn = Reg4.sp
+      · simp [he] at wr
+      cases mode <;> simp [checkedStore, he, evalAddrMode] at h wr <;> simp_all
+    case strd rt rt2 rn mode =>
+      refine ⟨rn, ?_⟩
+      by_cases he : rn = Reg4.sp
+      · simp [he] at wr
+      cases mode <;> simp [checkedStore, he, evalDualMode] at h wr <;> simp_all
+
+theorem coversBorrowedFrame {prof : Profile} {f : Fn} {c : ISA.Armv7EM.Code} {F : Nat}
+    (ok : f.check prof c = true) (leaf : f.callees = []) (checked : checkedStores f c F = true) :
+    CoversTypedRuns prof f c (StepF prof F c) := by
+  intro T a s t entry pre protectedCode run
+  have st : f.structOk = true := by
+    unfold Fn.check at ok; simp only [Bool.and_eq_true] at ok; exact ok.1.1
+  have sf := structOk_spec st
+  suffices ∀ u, Core.Steps (Step prof c Perm32.top) (InD [(f.entry,f.byteSize)]) s u →
+      Run prof c [(f.entry,f.byteSize)] u t →
+      Core.Run (StepF prof F c) (InD [(f.entry,f.byteSize)]) u t from this s (.refl _) run
+  intro u steps trace
+  clear run
+  induction trace with
+  | done h => exact .done h
+  | @step u v t active one rest ih =>
+    refine .step active ?_ (ih (steps.trans (.step active one (.refl _))))
+    obtain ⟨⟨k, ι⟩, hk, pc, S, ty, holds⟩ :=
+      Fn.reach_inv ok leaf (Machine.Dom.sub_refl _) entry pre protectedCode steps active
+    have chk := List.all_eq_true.mp checked k (List.mem_range.mpr hk)
+    rw [ty, ← pc] at chk
+    apply stepF_of_borrow (f := f) (E := ⟨T,a.1,a.2,s⟩) pre one
+    intro addr w wr
+    obtain ⟨rn,rfl,good⟩ := store_base (S := S) (f := f) (F := F) chk wr
+    unfold borrowStore at good
+    split at good <;> try contradiction
+    rename_i e p ea ep
+    simp only [Bool.and_eq_true, decide_eq_true_eq, Option.isSome_iff_exists] at good
+    obtain ⟨⟨⟨hw,limit,hF⟩,cap⟩,offset,stack⟩ := good
+    have ha : HasInt32 ι (u.reg rn) e := holds.regs _ (lookup_mem ea)
+    have hp : HasInt32 ι (u.reg Reg4.sp) p := holds.regs _ (lookup_mem ep)
+    obtain ⟨_,⟨b,mem,owns,_⟩,_⟩ := capCovers_sound (E := ⟨T,a.1,a.2,s⟩) sf entry pre holds ha hw (by decide : 1 ≥ 1) cap
+    obtain ⟨eq,lo,hi,_⟩ := stackOffset_sound sf holds hp stack
+    refine ⟨u.reg rn,rfl,hw,limit,hF,?_,?_,b,mem,owns⟩
+    all_goals
+      have bound : f.sig.stack ≤ (s.reg Reg4.sp).toNat := pre.2.2.2.2.2
+      change u.reg Reg4.sp = s.reg Reg4.sp + BitVec.ofInt 32 offset at eq
+      have val := NoCompiler.Typed.frame_byte_toNat (i := 0) bound lo (by simp at hi; omega)
+      rw [show ∀ x : Addr32, x + BitVec.ofNat 32 0 = x from fun x => by bv_omega] at val
+      dsimp only
+      change ((s.reg Reg4.sp + BitVec.ofInt 32 offset).toNat : Int) = (s.reg Reg4.sp).toNat + (offset + 0) at val
+      simp at lo hi
+      rw [eq]
+      omega
+
 end NoCompiler.ISA.Armv7EM.Rel

@@ -14,9 +14,14 @@ theorem placed_refinement (T : TokEnv32) (a : Logic.Val × TokFp32) (s : State)
     Core.TotalRefine (Step prof ⟨eL+x,codeL.halfwords⟩ ((Sig32.spec fnL.sig T).perm a s))
       (Step prof ⟨eR+y,codeR.halfwords⟩ ((Sig32.spec fnR.sig T).perm a (s.setPc eR)))
       (InD (dom (eL+x) codeL.halfwords)) (InD (dom (eR+y) codeR.halfwords))
-      ((obsOf cert).Eq s) (shiftPc x s) (shiftPc y (s.setPc eR)) := by
+      ((obsOf cert).Eq s) (shiftPc x s) (shiftPc y (s.setPc eR)) ∧
+    ((⟨eL+x,codeL.halfwords⟩ : ISA.Armv7EM.Code).Loaded s.mem →
+     (⟨eR+y,codeR.halfwords⟩ : ISA.Armv7EM.Code).Loaded s.mem →
+     Core.TotalRefine (HwStep prof) (HwStep prof)
+       (InD (dom (eL+x) codeL.halfwords)) (InD (dom (eR+y) codeR.halfwords))
+       ((obsOf cert).Eq s) (shiftPc x s) (shiftPc y (s.setPc eR))) := by
   refine ⟨by nocompiler_kernel, by nocompiler_kernel, ?_⟩
-  obtain ⟨l,r,rl,rr,agree⟩ := (total_equiv_left T a s left right hp hl hr).2.2
+  obtain ⟨l,r,rl,rr,agree⟩ := (total_equiv_left T a s left right hp hl hr).2.2.2
   have il : InD (dom eL codeL.halfwords) s :=
     ⟨by rw [left.pc]; decide +kernel, left.live⟩
   have ir : InD (dom eR codeR.halfwords) (s.setPc eR) :=
@@ -27,5 +32,6 @@ theorem placed_refinement (T : TokEnv32) (a : Logic.Val × TokFp32) (s : State)
   have runR := returningRunAt (prof := prof) (base := eR) (hs := codeR.halfwords)
     rfl (by decide +kernel) hy (by nocompiler_kernel) ir right.itClear right.lrThumb
     right.lrNotExc right.retOutside oright rr
+  refine ⟨?_, fun ll lr => hardwareRefinement _protectL _protectR ll lr ⟨_,_,runL,runR,agree⟩⟩
   exact Core.TotalRefine.of_matched_runs (fun _ _ _ _ => Step.det)
     (fun _ _ _ _ => Step.det) runL runR agree

@@ -90,7 +90,7 @@ private theorem moveOk (prof : Profile) (d : Addr32) (s : State) {i : Instr}
   | _ => simpa [InstrOk, access, shiftPc, State.setPc, State.inITBlock,
       State.lastInITBlock, State.currentCond, State.reg] using h
 
-def checkedFrame (hs : Array Halfword) : Bool :=
+def checkedMovable (hs : Array Halfword) : Bool :=
   (instructionStarts hs).all fun p =>
     ((⟨0, hs⟩ : ISA.Armv7EM.Code).instr p).any fun i => (movable i).isSome
 
@@ -114,7 +114,7 @@ private theorem moveFrame {base d : Addr32} {hs : Array Halfword} (s : State)
 
 theorem moveCall {prof : Profile} {F : Nat} {base d link : Addr32} {hs : Array Halfword}
     (aligned : (-base).getLsbD 0 = false) (even : d.getLsbD 0 = false)
-    (checked : checkedFrame hs = true)
+    (checked : checkedMovable hs = true)
     (exitSrc : ¬ (dom base hs).mem link) (exitDst : ¬ (dom (base+d) hs).mem link)
     {s t : State} (active : InD (dom base hs) s)
     (run : Core.Run (callStep prof F ⟨base,hs⟩ link) (InD (dom base hs)) s t) :
@@ -158,7 +158,7 @@ theorem moveCall {prof : Profile} {F : Nat} {base d link : Addr32} {hs : Array H
 theorem placedCalls {prof : Profile} {F : Nat} {l r : Addr32} {wl wr : Array Halfword}
     {pre : State → Prop} {obs : Obs}
     (pair : PartialEquivF prof F ⟨l,wl⟩ (dom l wl) l ⟨r,wr⟩ (dom r wr) r pre obs)
-    (cl : checkedFrame wl = true) (cr : checkedFrame wr = true)
+    (cl : checkedMovable wl = true) (cr : checkedMovable wr = true)
     (x y : Addr32) (al : (-x).getLsbD 0 = false) (ar : (-y).getLsbD 0 = false)
     (el : (l-x).getLsbD 0 = false) (er : (r-y).getLsbD 0 = false)
     (s a b : State) (hp : pre (s.setPc l))

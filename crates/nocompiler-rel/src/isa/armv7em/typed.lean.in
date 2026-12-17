@@ -9,9 +9,15 @@ theorem total_equiv_left (T : TokEnv32) (a : Logic.Val × TokFp32) (s : State)
       (Step prof codeR ((Sig32.spec fnR.sig T).perm a (s.setPc eR)))
       (InD DL) (InD DR) ((obsOf cert).Eq s) s (s.setPc eR) ∧
     (∀ p ∈ fnL.sig.outRegs, regOfTyped p.1 ∈ (obsOf cert).outs) ∧
+    (codeL.Loaded s.mem → codeR.Loaded s.mem →
+      Core.TotalRefine (HwStep prof) (HwStep prof) (InD DL) (InD DR)
+        ((obsOf cert).Eq s) s (s.setPc eR)) ∧
     (∃ l r, Core.Run (Step prof codeL ((Sig32.spec fnL.sig T).perm a s)) (InD DL) s l ∧
       Core.Run (Step prof codeR ((Sig32.spec fnR.sig T).perm a (s.setPc eR))) (InD DR) (s.setPc eR) r ∧ (obsOf cert).Eq s l r) := by
-  apply typedRefinement (fL := fnL) (fR := fnR) (X := cert) (prof := prof)
+  have pair := typedRefinement (fL := fnL) (fR := fnR) (X := cert) (prof := prof)
     (by nocompiler_kernel) (by nocompiler_kernel) rfl rfl rfl
-    partial_equiv (by unfold cert; rfl) (by unfold cert; decide +kernel)
+    @COVERAGE@ (by unfold cert; rfl) (by unfold cert; decide +kernel)
     (by decide +kernel) (by unfold cert; decide +kernel) T a s left right hp hl hr
+  refine ⟨pair.1, pair.2.1, ?_, pair.2.2⟩
+  intro ll lr
+  exact hardwareRefinement hl hr ll lr pair.2.2

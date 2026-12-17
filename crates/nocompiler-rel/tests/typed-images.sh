@@ -86,6 +86,21 @@ clang --target=thumbv7em-none-eabi -c "$mac" -o "$tmp/mac.o"
 ld.lld -e wide_mac "$tmp/mac.o" -o "$tmp/mac.elf"
 "${NOCOMPILER_TYPED:-target/release/nocompiler-typed}" check "$mac" --image "$tmp/mac.elf" \
     --export-lean "$tmp/mac.lean" --prove
+# Require a specific typed diagnostic, not just a failing exit status.
+reject_mac() {
+    local insn=$1 diagnostic=$2
+    sed "/pop/i\    $insn" "$mac" > "$tmp/mutant.s"
+    if "${NOCOMPILER_TYPED:-target/release/nocompiler-typed}" check "$tmp/mutant.s" > "$tmp/reason" 2>&1; then
+        echo "accepted $insn" >&2
+        exit 1
+    fi
+    grep -Fq "$diagnostic" "$tmp/reason"
+}
+reject_mac 'str r0, [sp, #4]' 'popped pc does not hold the return address'
+reject_mac 'str r0, [sp]' 'r4 does not hold its entry value'
+reject_mac 'bx lr' 'lr does not hold the return address'
+reject_mac 'movs r5, #0' 'r5 does not hold its entry value'
+reject_mac '.Lspin: b .Lspin' 'expected one invariant per Thumb loop head'
 slot=tests/corpus/typed/thumb/restore_slot.s
 sed 's/movs r0, #0/movs r0, #1/' "$slot" > "$tmp/slot.s"
 printf 'outs r0\nzone 4\nframe 4\n' > "$tmp/slot.rel"
@@ -103,6 +118,14 @@ rc=0
 [[ $rc == 1 ]]
 jq -e '.verdict == "not-proved" and (.error | contains("evaluated that the proposition"))
     and (.frame_condition_verified != true)' "$tmp/frame-rejected"
+# With a real frame, derive separation for the store through r0 from
+# the borrowed destination and the point type of sp.
+sed -e 's/stack 0/stack 8/' -e '/^copy_word:/a\    sub sp, #8' \
+    -e '/bx lr/i\    add sp, #8' "$copy" > "$tmp/borrow.s"
+sed -e '/str r2/a\    movs r2, #0' -e '/add sp/i\    nop' "$tmp/borrow.s" > "$tmp/borrow-r.s"
+printf 'outs r0\nzone 8\nframe 8\n' > "$tmp/borrow.rel"
+typed_pair thumbv7em copy_word "$tmp/borrow.s" "$tmp/borrow-r.s" total-left --cert "$tmp/borrow.rel"
+jq -e '.frame_condition_verified and (.assumptions // [] | length == 0)' "$tmp/o.json"
 sed 's/a2, a3, a2/a2, a2, a3/' "$ex/sum.s" > "$tmp/commute.s"
 typed_pair riscv64 sum "$ex/sum.s" "$tmp/commute.s" total --strategy path
 typed_pair aarch64 sum "$ex/a64/sum.s" "$ex/a64/sum_idx.s" total-left --strategy path

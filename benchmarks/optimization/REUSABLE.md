@@ -65,14 +65,11 @@ The linked proofs and emulator tests have separate scopes.
 
 Run `NOCOMPILER=path/to/nocompiler bash benchmarks/optimization/test_thumb_relinked.sh OUT_DIR`
 to extract the original and patched members for `arm_dot_prod_q15`,
-`arm_power_q15` and `arm_s8_to_s16_unordered_with_offset`. Each pair is linked
-at the firmware function address and at `0x40000`. The same symbol-relative
-certificate is checked afresh at both addresses, including its stack frame.
-These six L2 checks apply to isolated linked images.
-
-The script compiles the second proof once per function. For each of the
-three functions the standalone object and the archive member import the
-same `Stage2.olean`. Lean checks section bytes and relocation fields,
+`arm_power_q15` and `arm_s8_to_s16_unordered_with_offset`. Each pair uses one
+symbol-relative framed certificate. The checker runs once at a reference
+address of `0x40000` and saves its audited native proof in `Stage2.olean`.
+For each function the standalone object and the archive member import that
+same module. Lean checks section bytes and relocation fields,
 derives `Code.Loaded` under section placement and checks executable
 bytes in two fresh ELF images. The original uses the firmware function
 address and the candidate uses that address plus 64 KiB. Rust selects
@@ -85,15 +82,22 @@ result compares the original certificate's observations on completed
 calls. It requires both source and destination entry conditions. Each
 step must follow a decoded boundary, non-return steps must stay in the
 function, and the first taken POP must return to the entry link.
-Stores covered by the frame rule must miss the private frame. The theorem
-does not establish these trace conditions, termination, or safety under
-the linked memory map. The direct ET_REL count above is unchanged.
+Stores covered by the frame rule must miss the private frame.
+
+The final theorem uses a shared initial memory containing both executable
+images at disjoint addresses. Given the above completed traces, steps
+permitted by the supplied permissions and protection of each code region,
+it derives hardware-fetch runs and the certificate observations. A negative
+check verifies that substituting the original bytes at the candidate entry
+fails the ELF binding. Separate firmware data maps, trace validity, safety
+and termination remain unproved for these kernels. The direct ET_REL count above is unchanged.
 
 For example, `arm_dot_prod_q15` saves LR, uses it as the high accumulator,
 writes the result through r3 and returns via POP. `stepF_of_borrow` derives
 the frame condition from typed borrow coverage and active stack bounds.
-Automatic extraction of this evidence for each store, restoration of
-the entry link and a typed bound for the shifted loop count remain open.
+For annotated functions, `coversBorrowedFrame` obtains these facts from
+reachable typed states. The CMSIS replay still lacks a checked typed
+invariant for the shifted loop count and a proof of link restoration.
 
 CI runs `test_thumb_relinked.sh --dot-only` with the disassembled CMSIS-DSP
 baseline and the scheduled candidate. It checks the baseline text digest

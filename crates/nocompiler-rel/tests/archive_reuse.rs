@@ -50,6 +50,7 @@ theorem loaded{side} (p : Nat) (m : Addr32 → Machine.Byte)
   ThumbObject.loaded bound{side}.1 bound{side}.2.1 placed rfl
 
 def linked{side} : ISA.Armv7EM.Code := ⟨{entry}, code{side}.halfwords⟩
+def addr{side} : Nat := {entry}
 def image{side} := Deployment.ELF.Image.parse (elf_file {elf:?})
 theorem link{side} :
     (image{side}.any fun img => thumbBind img {entry} linked{side}) = true := by native_decide
@@ -58,7 +59,7 @@ theorem executable{side} (img : Deployment.ELF.Image.Image) (m : Addr32 → Mach
   have h := link{side}
   rw [parsed] at h
   exact (thumbBind_loaded (img := img) (L := {entry}) (c := linked{side}) h holds rfl).1
-theorem checked{side} : checkedFrame code{side}.halfwords = true := by native_decide
+theorem checked{side} : checkedMovable code{side}.halfwords = true := by native_decide
 "#
         )
         .unwrap();
@@ -66,17 +67,48 @@ theorem checked{side} : checkedFrame code{side}.halfwords = true := by native_de
     writeln!(
         module,
         r#"
-def calls := placedCalls (prof := prof) (F := {frame}) (l := eL) (r := eR)
-  (wl := codeL.halfwords) (wr := codeR.halfwords)
-  (pre := ISA.Armv7EM.Rel.Pre prof cert) (obs := ISA.Armv7EM.Rel.obsOf cert)
-  RelCheck.partial_equiv checkedL checkedR
-def bundle := And.intro (And.intro boundL boundR)
-  (And.intro (And.intro loadedL loadedR)
-    (And.intro (And.intro linkL linkR)
-      (And.intro (And.intro executableL executableR)
-        (And.intro calls (calls linkedL.base linkedR.base
-          (by decide) (by decide) (by decide) (by decide))))))
-theorem archive_at_link : type_of% bundle := bundle
+open ISA.Armv7EM.Rel
+-- Keep the declared address and permissions but substitute the old text.
+-- Require a parsed image and an explicit failed binding check.
+theorem wrongCode :
+    (imageR.any fun img => !thumbBind img addrR
+      ⟨linkedR.base, codeL.halfwords⟩) = true := by native_decide
+
+theorem archive_at_link :
+    matchesL ∧ matchesR ∧
+    (∀ p m, ThumbObject.Holds secL p m →
+      (⟨BitVec.ofNat 32 (p + offsetL), codeL.halfwords⟩ : ISA.Armv7EM.Code).Loaded m) ∧
+    (∀ p m, ThumbObject.Holds secR p m →
+      (⟨BitVec.ofNat 32 (p + offsetR), codeR.halfwords⟩ : ISA.Armv7EM.Code).Loaded m) ∧
+    (imageL.any fun img => thumbBind img addrL linkedL) = true ∧
+    (imageR.any fun img => thumbBind img addrR linkedR) = true ∧
+    (imageR.any fun img => !thumbBind img addrR ⟨linkedR.base, codeL.halfwords⟩) = true ∧
+    ∀ imgL imgR (s a b : State) (P Q : Perm32),
+      imageL = some imgL → imageR = some imgR →
+      Holds imgL 0 s.mem → Holds imgR 0 s.mem →
+      Protected linkedL P → Protected linkedR Q →
+      ISA.Armv7EM.Rel.Pre prof cert (s.setPc eL) →
+      RelEntry DL DR (obsOf cert).zone (s.setPc eL) →
+      RelEntry (dom linkedL.base linkedL.halfwords) (dom linkedR.base linkedR.halfwords)
+        (obsOf cert).zone s →
+      Core.Run (fun u v => callStep prof {frame} linkedL (returnPc (s.reg Reg4.lr)) u v ∧
+        Step prof linkedL P u v) (InD (dom linkedL.base linkedL.halfwords)) (s.setPc linkedL.base) a →
+      Core.Run (fun u v => callStep prof {frame} linkedR (returnPc (s.reg Reg4.lr)) u v ∧
+        Step prof linkedR Q u v) (InD (dom linkedR.base linkedR.halfwords)) (s.setPc linkedR.base) b →
+      Core.Run (HwStep prof) (InD (dom linkedL.base linkedL.halfwords)) (s.setPc linkedL.base) a ∧
+      Core.Run (HwStep prof) (InD (dom linkedR.base linkedR.halfwords)) (s.setPc linkedR.base) b ∧
+      (obsOf cert).Eq s a b := by
+  refine ⟨boundL, boundR, loadedL, loadedR, linkL, linkR, wrongCode, ?_⟩
+  intro imgL imgR s a b P Q parsedL parsedR holdsL holdsR protectL protectR pre src dst l r
+  refine ⟨loadedRun protectL (executableL imgL s.mem parsedL holdsL) (l.liftStep (fun h => h.2)),
+          loadedRun protectR (executableR imgR s.mem parsedR holdsR) (r.liftStep (fun h => h.2)), ?_⟩
+  exact placedCalls (prof := prof) (F := {frame}) (l := eL) (r := eR)
+    (wl := codeL.halfwords) (wr := codeR.halfwords)
+    (pre := ISA.Armv7EM.Rel.Pre prof cert) (obs := obsOf cert)
+    RelCheck.partial_equiv checkedL checkedR linkedL.base linkedR.base
+    (by decide) (by decide) (by decide) (by decide)
+    s a b pre src dst (by decide) (by decide)
+    (l.liftStep (fun h => h.1)) (r.liftStep (fun h => h.1))
 "#
     )
     .unwrap();

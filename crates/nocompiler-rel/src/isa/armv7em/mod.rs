@@ -240,15 +240,15 @@ fn prove_cert(
             &format!("{prefix}\nnamespace RelCheck"),
             1,
         );
-        if frame.is_some() {
-            thms += "
-theorem partial_equiv : ISA.Armv7EM.Rel.PartialEquiv prof codeL DL eL codeR DR eR
-    (ISA.Armv7EM.Rel.Pre prof cert) (ISA.Armv7EM.Rel.obsOf cert) :=
-  ISA.Armv7EM.Rel.partial_of_stack_frame framed_equiv
-    (by nocompiler_kernel) (by nocompiler_kernel)
-";
-        }
-        thms += include_str!("typed.lean.in");
+        let coverage = if frame.is_some() {
+            head = format!("import NoCompiler.ISA.Armv7EM.Rel.BorrowFrame\n{head}");
+            "framed_equiv
+    (coversBorrowedFrame (by nocompiler_kernel) rfl (by nocompiler_kernel))
+    (coversBorrowedFrame (by nocompiler_kernel) rfl (by nocompiler_kernel))"
+        } else {
+            "partial_equiv (fun _ _ _ _ _ _ _ run => run) (fun _ _ _ _ _ _ _ run => run)"
+        };
+        thms += &include_str!("typed.lean.in").replace("@COVERAGE@", coverage);
     }
     let base = if typed {
         crate::equivalence::TOTAL_EQUIV_LEFT
@@ -269,7 +269,7 @@ theorem partial_equiv : ISA.Armv7EM.Rel.PartialEquiv prof codeL DL eL codeR DR e
         policy: crate::equivalence::relational_policy(o.kernel),
     };
     std::fs::write(&f2, evidence.module(&module)).map_err(|e| e.to_string())?;
-    let lr = crate::equivalence::run_lean(&f2, !o.kernel, None);
+    let lr = crate::equivalence::run_stage2(&f2, !o.kernel, false);
     res.insert("kernel_seconds".into(), json!(lr.secs));
     let errs = crate::equivalence::errors(&lr.out);
     let axs = evidence.report(&lr).filter(|a| !a.is_empty());

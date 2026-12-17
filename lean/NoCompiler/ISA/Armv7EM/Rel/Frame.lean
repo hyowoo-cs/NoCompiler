@@ -254,40 +254,4 @@ theorem checkHF_sound {prof : Profile} {F : Nat} {cL cR : Code} {DL DR : Dom32}
   exact partialEquivF_of_withEntry h.1
     (checkWithF_sound (decH_sound hh (refutesT_sound _ _)) h.2)
 
-
-/-- A framed certificate has a side condition for each store through a
-non-SP base. Check the decoded domain before erasing this condition. -/
-def stackStoresOnly (c : Code) (entry : Addr32) (size : Nat) : Bool :=
-  (List.range size).all fun n =>
-    match c.instr (entry + BitVec.ofNat 32 n) with
-    | some (.str _ _ rn _ _) | some (.strd _ _ rn _) => rn == NoCompiler.ISA.Armv7EM.Reg4.sp
-    | _ => true
-
-private theorem framedRun {prof : Profile} {F : Nat} {c : Code} {entry : Addr32}
-    {size : Nat} {s t : State} (ok : stackStoresOnly c entry size = true)
-    (run : Run prof c [(entry,size)] s t) :
-    Core.Run (StepF prof F c) (InD [(entry,size)]) s t := by
-  induction run with
-  | done h => exact .done h
-  | @step s u t active step _ ih =>
-    refine .step active ⟨step, ?_⟩ ih
-    intro a w written
-    have bound : (s.pc - entry).toNat < size := by
-      simpa [NoCompiler.Machine.Dom.mem, -BitVec.toNat_sub] using active.1
-    unfold stackStoresOnly at ok
-    have check := List.all_eq_true.mp ok _ (List.mem_range.mpr bound)
-    rw [BitVec.ofNat_toNat, BitVec.setWidth_eq,
-      show entry + (s.pc - entry) = s.pc by bv_omega] at check
-    unfold frameWr at written
-    cases h : c.instr s.pc with
-    | none => simp [h] at written
-    | some i => cases i <;> simp [h] at check written <;> simp_all
-
-theorem partial_of_stack_frame {prof : Profile} {F : Nat} {cL cR : Code}
-    {eL eR : Addr32} {nL nR : Nat} {pre : State → Prop} {o : Obs}
-    (framed : PartialEquivF prof F cL [(eL,nL)] eL cR [(eR,nR)] eR pre o)
-    (l : stackStoresOnly cL eL nL = true) (r : stackStoresOnly cR eR nR = true) :
-    PartialEquiv prof cL [(eL,nL)] eL cR [(eR,nR)] eR pre o :=
-  fun s x y hp hl hr => framed s x y hp (framedRun l hl) (framedRun r hr)
-
 end NoCompiler.ISA.Armv7EM.Rel

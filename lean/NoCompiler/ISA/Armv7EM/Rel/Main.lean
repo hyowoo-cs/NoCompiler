@@ -1,3 +1,4 @@
+import NoCompiler.ISA.Armv7EM.Model.Adequacy
 import NoCompiler.Core.Refine
 import NoCompiler.Rel.Checker.TypedPointView
 import NoCompiler.Rel.Checker.TypeGuided
@@ -252,14 +253,28 @@ theorem equiv_of_meets {prof : Profile} {cL cR : Code} {DL DR : Dom32} {eL eR : 
       by simpa [State.setPc, State.reg] using heR.retOutside, hsp⟩
   exact equiv_of_exec hpe s xL xR heL.pc hent hpre
 
+/-- The execution relation used by a certificate must cover every run
+from a valid typed entry. No additional caller assumptions are allowed. -/
+def CoversTypedRuns (prof : Profile) (f : Fn) (c : Code) (step : State → State → Prop) : Prop :=
+  ∀ (T : TokEnv32) (a : Logic.Val × TokFp32) (s t : State),
+    Entry [(f.entry,f.byteSize)] f.entry s →
+    (Sig32.spec f.sig T).pre a s →
+    Protected c ((Sig32.spec f.sig T).perm a s) →
+    Run prof c [(f.entry,f.byteSize)] s t →
+    Core.Run step (InD [(f.entry,f.byteSize)]) s t
+
 /-- Reuse the relational check under the original Thumb signature. No
 certificate entry assumptions or enlarged private stack are allowed. -/
 theorem typedRefinement {prof : Profile} {cL cR : Code} {fL fR : Fn} {X : Cert}
     (hL : fL.check prof cL = true) (hR : fR.check prof cR = true)
     (hnL : fL.callees = []) (hnR : fR.callees = [])
     (hs : fL.sig = fR.sig)
-    (hpe : PartialEquiv prof cL [(fL.entry, fL.byteSize)] fL.entry
-      cR [(fR.entry, fR.byteSize)] fR.entry (Pre prof X) (obsOf X))
+    {stepL stepR : State → State → Prop}
+    (hpe : Core.PartialEquiv stepL (InD [(fL.entry,fL.byteSize)])
+      stepR (InD [(fR.entry,fR.byteSize)]) (fun s => s) (fun s => s.setPc fR.entry)
+      (fun s => s.pc = fL.entry ∧ RelEntry [(fL.entry,fL.byteSize)] [(fR.entry,fR.byteSize)]
+        (obsOf X).zone s ∧ Pre prof X s) (obsOf X).Eq)
+    (coverL : CoversTypedRuns prof fL cL stepL) (coverR : CoversTypedRuns prof fR cR stepR)
     (hempty : X.pre = [])
     (hz : (obsOf X).zone ≤ fL.sig.stack)
     (hin : ∀ p ∈ fL.sig.inRegs, regOfTyped p.1 ≠ Reg4.pc)
@@ -285,8 +300,14 @@ theorem typedRefinement {prof : Profile} {cL cR : Code} {fL fR : Fn} {X : Cert}
   have left := fL.check_sound cL T hL hnL
   have right := fR.check_sound cR T hR hnR
   have hpre : Pre prof X s := fun _ hm => by rw [hempty] at hm; cases hm
-  have pair := equiv_of_meets left right hpe s a a heL hp hkL heR hpR hkR
-    (Nat.le_trans hz hp.2.2.2.2.2) hpre
+  have partialAt : PartialEquiv prof cL [(fL.entry,fL.byteSize)] fL.entry
+      cR [(fR.entry,fR.byteSize)] fR.entry (fun u => u = s) (obsOf X) := by
+    rintro u l r ⟨pc, entry, eq⟩ rl rr
+    subst u
+    exact hpe s l r ⟨pc,entry,hpre⟩ (coverL T a s l heL hp hkL rl)
+      (coverR T a _ r heR hpR hkR rr)
+  have pair := equiv_of_meets left right partialAt s a a heL hp hkL heR hpR hkR
+    (Nat.le_trans hz hp.2.2.2.2.2) rfl
   have agree := pair.2.2.2
   obtain ⟨l,rl,_⟩ := Core.Exec.run_exists (fun _ _ h => h) (left a s heL hp hkL)
   obtain ⟨r,rr,_⟩ := Core.Exec.run_exists (fun _ _ h => h) (right a _ heR hpR hkR)
@@ -755,5 +776,44 @@ theorem uniFrom_of_closed_program {prof : Profile} {fL fR : Fn} {cL cR : Code}
     (points_of_closed_program checkedL memL heL hpL hkL coversL disjointL)
     (points_of_closed_program checkedR memR heR hpR hkR coversR disjointR)
     hu
+
+end NoCompiler.ISA.Armv7EM.Rel
+
+namespace NoCompiler.ISA.Armv7EM.Rel
+
+theorem loadedRun {prof : Profile} {c : Code} {P : Perm32} {D : Dom32} {s t : State}
+    (protectedCode : Protected c P) (loaded : c.Loaded s.mem)
+    (trace : Core.Run (Step prof c P) (InD D) s t) :
+    Core.Run (HwStep prof) (InD D) s t := by
+  induction trace with
+  | done out => exact .done out
+  | step inside step _ ih =>
+    exact .step inside (Step.toHw loaded step) (ih (Loaded.of_step loaded protectedCode step))
+
+private theorem hardwareDet {prof : Profile} {s a b : State}
+    (l : HwStep prof s a) (r : HwStep prof s b) : a = b := by
+  cases l with
+  | exec _ fetch decode act =>
+    cases r with
+    | exec _ fetch' decode' act' =>
+      rw [fetch] at fetch'
+      cases fetch'
+      rw [decode] at decode'
+      cases decode'
+      rw [act] at act'
+      cases act'
+      rfl
+
+/-- The same observations on actual instruction fetches, using the checked
+    permission at each step to keep the executable image intact. -/
+theorem hardwareRefinement {prof : Profile} {cl cr : Code} {pl pr : Perm32}
+    {dl dr : Dom32} {s u : State} {obs : State → State → Prop}
+    (hl : Protected cl pl) (hr : Protected cr pr) (ll : cl.Loaded s.mem) (lr : cr.Loaded u.mem)
+    (runs : ∃ a b, Core.Run (Step prof cl pl) (InD dl) s a ∧
+      Core.Run (Step prof cr pr) (InD dr) u b ∧ obs a b) :
+    Core.TotalRefine (HwStep prof) (HwStep prof) (InD dl) (InD dr) obs s u := by
+  obtain ⟨a,b,left,right,equal⟩ := runs
+  exact Core.TotalRefine.of_matched_runs (fun _ _ _ _ => hardwareDet)
+    (fun _ _ _ _ => hardwareDet) (loadedRun hl ll left) (loadedRun hr lr right) equal
 
 end NoCompiler.ISA.Armv7EM.Rel

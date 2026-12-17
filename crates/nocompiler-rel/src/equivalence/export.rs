@@ -218,7 +218,32 @@ pub(crate) fn prove_module(
 /// A native run of the module `path` whose imports are also looked up under `root` (the
 /// modules of a split proof), its `.olean` written to `out` if given.
 pub(crate) fn run_lean_in(path: &Path, root: &Path, out: Option<&Path>) -> Run {
-    let memory = env_or("REL_MEM", "8G");
+    compile_module(path, root, out, true, false)
+}
+
+/// Emit the importable proof in the same native invocation as the axiom audit.
+/// A standalone proof directory is output only, never an additional import path.
+pub(crate) fn run_stage2(path: &Path, native: bool, replacement: bool) -> Run {
+    if !native {
+        return run_lean_with_mem(path, false, None, replacement);
+    }
+    compile_module(
+        path,
+        path.parent().expect("proof workspace"),
+        Some(&path.with_extension("olean")),
+        false,
+        replacement,
+    )
+}
+
+fn compile_module(
+    path: &Path,
+    root: &Path,
+    out: Option<&Path>,
+    split: bool,
+    replacement: bool,
+) -> Run {
+    let memory = env_or("REL_MEM", if replacement { "4G" } else { "8G" });
     let wall: u64 = env_or("REL_TIMEOUT", "3600").parse().unwrap_or(3600);
     let mut root_arg = std::ffi::OsString::from("--root=");
     root_arg.push(root);
@@ -239,7 +264,7 @@ pub(crate) fn run_lean_in(path: &Path, root: &Path, out: Option<&Path>) -> Run {
         },
         &lean_runtime::Extra {
             lean_args,
-            lean_path: Some(root.to_owned()),
+            lean_path: split.then(|| root.to_owned()),
         },
     )
 }
@@ -365,8 +390,8 @@ pub(crate) fn prove_module_at(
     let evidence = Evidence { theorem, policy };
     std::fs::write(&f2, evidence.module(module)).map_err(|e| e.to_string())?;
     let run = match root {
-        Some(root) => run_lean_in(&f2, root, None),
-        None => run_lean(&f2, !kernel, None),
+        Some(root) => run_lean_in(&f2, root, Some(&f2.with_extension("olean"))),
+        None => run_stage2(&f2, !kernel, false),
     };
     res.insert("kernel_seconds".into(), json!(run.secs));
     let errs = errors(&run.out);

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Check the existing framed certificates on two concrete links of each member.
+# Transport each framed proof to independently linked images.
 set -euo pipefail
 archive=${1:?supply the output directory of build_thumb_archives.sh}
 tool=${NOCOMPILER:-nocompiler}
@@ -27,27 +27,20 @@ replay() {
     export REUSE_ELF_L="$tmp/original.elf" REUSE_ELF_R="$tmp/relinked.elf"
     ld.lld -Ttext="$(printf '0x%x' "$REUSE_ENTRY_L")" -e "$fn" "$tmp/input.o" -o "$REUSE_ELF_L"
     ld.lld -Ttext="$(printf '0x%x' "$REUSE_ENTRY_R")" -e "$fn" "$tmp/input-patched.o" -o "$REUSE_ELF_R"
-    printf -v address "0x%x" "$address"
-    for address in "$address" 0x40000; do
-        for suffix in '' -patched; do
-            ld.lld -Ttext="$address" -e "$fn" "$tmp/input$suffix.o" -o "$tmp/out$suffix.elf"
-        done
-        proof="$tmp/$fn-$address"
-        "$tool" equiv prove "$tmp/out.elf:$fn" "$tmp/out-patched.elf:$fn" \
-            --keep "$proof" --in-place --cert "$here/$cert.rel" > "$tmp/report.json" || {
-                jq -c '.error // .status' "$tmp/report.json" >&2
-                exit 1
-            }
-        jq -e --arg f "$fn" --arg addr "$address" 'select(.status == "proved" and .level == "L2") |
-            {function:$f,address:$addr,status}' "$tmp/report.json"
+    # One certificate proof. Import its audited module at both deployments.
+    address=0x40000
+    for suffix in '' -patched; do
+        ld.lld -Ttext="$address" -e "$fn" "$tmp/input$suffix.o" -o "$tmp/out$suffix.elf"
     done
-
-    # Compile the certificate once for the last link. Each importer checks
-    # the file but uses the very same RelCheck.partial_equiv constant.
-    (cd "$root/lean" && lake lean "$proof/Stage2.lean" -- --root="$proof" -o "$proof/Stage2.olean") > "$tmp/build.log" 2>&1 || {
-        tail -20 "$tmp/build.log" >&2
-        exit 1
-    }
+    proof="$tmp/$fn-$address"
+    "$tool" equiv prove "$tmp/out.elf:$fn" "$tmp/out-patched.elf:$fn" \
+        --keep "$proof" --in-place --cert "$here/$cert.rel" > "$tmp/report.json" || {
+            jq -c '.error // .status' "$tmp/report.json" >&2
+            exit 1
+        }
+    jq -e --arg f "$fn" --arg addr "$address" 'select(.status == "proved" and .level == "L2") |
+        {function:$f,address:$addr,status}' "$tmp/report.json"
+    test -s "$proof/Stage2.olean"
     (
         export LEAN_PATH="$proof" REUSE_MEMBER="$member" REUSE_FUNCTION="$fn"
         REUSE_FRAME=$(awk '$1 == "frame" {print $2}' "$here/$cert.rel")

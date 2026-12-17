@@ -261,9 +261,15 @@ still selects symbols and archive member boundaries. No runtime loader
 or independent memory maps are certified by these checks.
 
 A Thumb `frame` certificate can be used for an annotated comparison if
-Lean establishes the frame condition. The current check accepts functions
-where every store covered by the frame rule uses SP as its base. Other
-bases require a disjointness proof that this check cannot yet supply.
+Lean establishes the frame condition. For stores through a non-SP base, Lean uses
+the reachable instruction's typed borrow capability and stack offset to
+check that the write misses the active frame. Unsupported addressing modes
+or insufficient capability and stack information fail this check.
+
+Native relational proofs saved with `--keep DIR` include `Stage2.olean`
+beside the generated Lean source. Import the module only from a trusted
+build and audit the resulting theorem when applying it to another image.
+The module alone provides no guarantee about that image's layout.
 
 #### Fixed FP contracts
 

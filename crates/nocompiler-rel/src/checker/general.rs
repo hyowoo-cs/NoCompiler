@@ -550,7 +550,7 @@ theorem uni_ok : cert.uniOkWith fnL fnR = true := (and5 all_ok).2.2.2.2
             },
         };
         write(&f2, &evidence.module(&module))?;
-        let lr = run_lean_with_mem(&f2, !o.kernel, None, o.replacement);
+        let lr = run_stage2(&f2, !o.kernel, o.replacement);
         res.insert("kernel_seconds".into(), json!(lr.secs));
         if let Some(c) = rel_cert(&lr.out) {
             match crate::certificate::format_certificate(

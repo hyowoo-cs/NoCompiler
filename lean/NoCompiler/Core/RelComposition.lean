@@ -217,6 +217,20 @@ def RegionRefines (stepL stepR : σ → σ → Prop) (inL inR : σ → Prop) (c 
         (fun _ => c.Rout s t) ∧
       TermPres stepL stepR inL inR s t
 
+/-- Use a cutpoint simulation as a checked region in a larger composition.
+The candidate's determinism identifies every finished candidate run with
+the one produced by the simulation. -/
+theorem RelSim.regionRefines {stepL stepR : σ → σ → Prop} {inL inR : σ → Prop}
+    {c : RegionContract σ}
+    (sim : ∀ s t, RelSim stepL stepR inL inR c.Rin (c.Rout s t))
+    (detR : Det stepR inR) :
+    RegionRefines stepL stepR inL inR c := by
+  intro s t related
+  refine ⟨?_, (sim s t).condTotalRefine detR related |>.termPres⟩
+  intro _ l r _ left right
+  obtain ⟨matched, run, observed⟩ := (sim s t).match_finished_run related left
+  rwa [Run.det detR right run]
+
 /-- A region theorem gives the matching required by `RelSim.seg`, for a left run that is total in
     the region (the original's typed totality). -/
 theorem RegionRefines.matchRun {stepL stepR : σ → σ → Prop} {inL inR : σ → Prop}

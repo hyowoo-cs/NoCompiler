@@ -68,25 +68,37 @@ to extract the original and patched members for `arm_dot_prod_q15`,
 `arm_power_q15` and `arm_s8_to_s16_unordered_with_offset`. Each pair is linked
 at the firmware function address and at `0x40000`. The same symbol-relative
 certificate is checked afresh at both addresses, including its stack frame.
-These six L2 checks apply to the isolated linked images. They leave the
-direct archive count above unchanged and give no guarantee for other links.
+These six L2 checks apply to isolated linked images.
 
-At the second address the script also compiles each framed proof to a
-single `Stage2.olean`. The `archive_reuse` integration test imports that
-same module for the standalone objects and again for the archive members.
-Lean parses the selected sections, checks the code bytes and relocation
-fields, and derives `Code.Loaded` under the section placement hypothesis.
-The test reuses `RelCheck.partial_equiv` and audits the resulting theorem.
-Rust selects the member and symbol. This is still `PartialEquivF` at
-`0x40000`. Each non-SP store covered by the frame rule must miss the
-private frame.
+The script compiles the second proof once per function. For each of the
+three functions the standalone object and the archive member import the
+same `Stage2.olean`. Lean checks section bytes and relocation fields,
+derives `Code.Loaded` under section placement and checks executable
+bytes in two fresh ELF images. The original uses the firmware function
+address and the candidate uses that address plus 64 KiB. Rust selects
+the member and symbol.
+
+`ThumbCanonical.placedCalls` uses the compiled `RelCheck.partial_equiv`
+for independent even addresses. It shifts internal PCs while preserving
+the actual target of a taken POP, including conditional returns. The
+result compares the original certificate's observations on completed
+calls. It requires both source and destination entry conditions. Each
+step must follow a decoded boundary, non-return steps must stay in the
+function, and the first taken POP must return to the entry link.
+Stores covered by the frame rule must miss the private frame. The theorem
+does not establish these trace conditions, termination, or safety under
+the linked memory map. The direct ET_REL count above is unchanged.
 
 For example, `arm_dot_prod_q15` saves LR, uses it as the high accumulator,
-writes the result through r3 and returns via pop. Its typed proof still
-needs a bound relating the shifted group count to the input lengths,
-a proof of output/frame separation and placement support for the saved
-return address. The typed DSP regression checks the arithmetic and
-save/restore sequence separately. It contributes no archive success.
+writes the result through r3 and returns via POP. `stepF_of_borrow` derives
+the frame condition from typed borrow coverage and active stack bounds.
+Automatic extraction of this evidence for each store, restoration of
+the entry link and a typed bound for the shifted loop count remain open.
+
+CI runs `test_thumb_relinked.sh --dot-only` with the disassembled CMSIS-DSP
+baseline and the scheduled candidate. It checks the baseline text digest
+before building single-member test archives. The full run above uses the
+actual CMSIS-DSP and CMSIS-NN archives.
 
 ### cmsis-nn
 

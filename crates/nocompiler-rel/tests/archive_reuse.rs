@@ -1,5 +1,5 @@
 //! Invoked by benchmarks/optimization/test_thumb_relinked.sh on a fresh Stage2.olean.
-//! Only the binding is new. Keep the original entry, observations and frame hypothesis.
+//! Reuse the checked entry, observations and frame on completed calls at new placements.
 use nocompiler_format::{archive, relocatable};
 use nocompiler_proof::{axioms, lean_dir};
 use std::{env, fmt::Write, fs};
@@ -11,8 +11,8 @@ fn reuse_framed_proof() {
     let member = env::var("REUSE_MEMBER").unwrap();
     let frame: usize = env::var("REUSE_FRAME").unwrap().parse().unwrap();
     let mut module = String::from(
-        "import Stage2\nimport NoCompiler.Deployment.Binding.ThumbObject\nimport NoCompiler.Deployment.ELF.FilePath\n\
-        open NoCompiler NoCompiler.Deployment.Binding NoCompiler.ISA.Armv7EM RelCheck\n\
+        "import Stage2\nimport NoCompiler.Deployment.Binding.ThumbFramed\nimport NoCompiler.Deployment.Binding.ThumbObject\nimport NoCompiler.Deployment.ELF.FilePath\n\
+        open NoCompiler NoCompiler.Deployment.Binding NoCompiler.Deployment.Binding.ThumbCanonical NoCompiler.ISA.Armv7EM RelCheck\n\
         set_option maxRecDepth 200000\nset_option maxHeartbeats 0\n",
     );
     for side in ["L", "R"] {
@@ -27,6 +27,11 @@ fn reuse_framed_proof() {
         let off = f.offset;
         let index = f.section;
         let len = f.bytes.len();
+        let elf = fs::canonicalize(env::var(format!("REUSE_ELF_{side}")).unwrap()).unwrap();
+        let entry: u32 = env::var(format!("REUSE_ENTRY_{side}"))
+            .unwrap()
+            .parse()
+            .unwrap();
         writeln!(
             module,
             r#"
@@ -41,20 +46,39 @@ def matches{side} : Prop :=
 theorem bound{side} : matches{side} := by unfold matches{side}; native_decide
 theorem loaded{side} (p : Nat) (m : Addr32 → Machine.Byte)
     (placed : ThumbObject.Holds sec{side} p m)
-    (base : code{side}.base = BitVec.ofNat 32 (p + {off})) :
-    code{side}.Loaded m :=
-  ThumbObject.loaded bound{side}.1 bound{side}.2.1 placed base
+    : (⟨BitVec.ofNat 32 (p + {off}), code{side}.halfwords⟩ : ISA.Armv7EM.Code).Loaded m :=
+  ThumbObject.loaded bound{side}.1 bound{side}.2.1 placed rfl
+
+def linked{side} : ISA.Armv7EM.Code := ⟨{entry}, code{side}.halfwords⟩
+def image{side} := Deployment.ELF.Image.parse (elf_file {elf:?})
+theorem link{side} :
+    (image{side}.any fun img => thumbBind img {entry} linked{side}) = true := by native_decide
+theorem executable{side} (img : Deployment.ELF.Image.Image) (m : Addr32 → Machine.Byte)
+    (parsed : image{side} = some img) (holds : Holds img 0 m) : linked{side}.Loaded m := by
+  have h := link{side}
+  rw [parsed] at h
+  exact (thumbBind_loaded (img := img) (L := {entry}) (c := linked{side}) h holds rfl).1
+theorem checked{side} : checkedFrame code{side}.halfwords = true := by native_decide
 "#
         )
         .unwrap();
     }
-    writeln!(module,r#"
-theorem archive_at_link :
-    matchesL ∧ matchesR ∧
-    (∀ p m, ThumbObject.Holds secL p m → codeL.base = BitVec.ofNat 32 (p + offsetL) → codeL.Loaded m) ∧
-    (∀ p m, ThumbObject.Holds secR p m → codeR.base = BitVec.ofNat 32 (p + offsetR) → codeR.Loaded m) ∧
-    ISA.Armv7EM.Rel.PartialEquivF prof {frame} codeL DL eL codeR DR eR (ISA.Armv7EM.Rel.Pre prof cert) (ISA.Armv7EM.Rel.obsOf cert) :=
-  ⟨boundL, boundR, loadedL, loadedR, RelCheck.partial_equiv⟩
-"#).unwrap();
+    writeln!(
+        module,
+        r#"
+def calls := placedCalls (prof := prof) (F := {frame}) (l := eL) (r := eR)
+  (wl := codeL.halfwords) (wr := codeR.halfwords)
+  (pre := ISA.Armv7EM.Rel.Pre prof cert) (obs := ISA.Armv7EM.Rel.obsOf cert)
+  RelCheck.partial_equiv checkedL checkedR
+def bundle := And.intro (And.intro boundL boundR)
+  (And.intro (And.intro loadedL loadedR)
+    (And.intro (And.intro linkL linkR)
+      (And.intro (And.intro executableL executableR)
+        (And.intro calls (calls linkedL.base linkedR.base
+          (by decide) (by decide) (by decide) (by decide))))))
+theorem archive_at_link : type_of% bundle := bundle
+"#
+    )
+    .unwrap();
     axioms::run_lean(&lean_dir::default_lean_dir(), &module, "archive_at_link").unwrap();
 }

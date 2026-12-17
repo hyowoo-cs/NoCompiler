@@ -1101,7 +1101,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--spot); outline-
     await holdFrame(id);
     sign(4, 'no', '✗'); row(4).classList.remove('chg'); row(4).classList.add('bad');
     stage.classList.add('alarm'); codeMode.textContent = 'REJECTED';
-    showPhase('rejected', 'NoCompiler rejects the edit because it changes behavior.');
+    showPhase('rejected', 'NoCompiler rejects an edit if it changes behavior.');
     await wait(2700, id);
   }
 

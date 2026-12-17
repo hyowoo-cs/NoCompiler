@@ -112,10 +112,27 @@ def constantWord : IExpr → Option Word32
 def knownTypedReg (S : Typed.Ty) (scratch : Option IExpr) (r : Reg) : Option Word32 :=
   (typedOperand S scratch r).bind constantWord
 
+def foldKnown (reg : Reg → Option Word32) (pc : Addr32) (e : Machine.VExp 32 Reg) :
+    Machine.VExp 32 Reg :=
+  match NoCompiler.Machine.Known.eval reg pc (fun _ => none) e with
+  | some w => .lit w
+  | none => e
+
+/-- Fold known operands before the second affine attempt. This includes a constant shifted
+    operand of an otherwise symbolic binary expression. -/
+def foldOperands (reg : Reg → Option Word32) (pc : Addr32) :
+    Machine.VExp 32 Reg → Machine.VExp 32 Reg
+  | .bin op a b => .bin op (foldKnown reg pc (foldOperands reg pc a))
+      (foldKnown reg pc (foldOperands reg pc b))
+  | e => e
+
 def affine (S : Typed.Ty) (pc : Addr32) (e : Machine.VExp 32 Reg) (scratch : Option IExpr := none) : Option IExpr :=
-  match NoCompiler.Machine.Known.eval (knownTypedReg S scratch) pc (fun _ => none) e with
+  let reg := knownTypedReg S scratch
+  let affineEval := NoCompiler.Typed.Affine.eval (fun x : Word32 => .lit x.toInt)
+    (typedOperand S scratch) (.lit (Int.ofNat pc.toNat))
+  match NoCompiler.Machine.Known.eval reg pc (fun _ => none) e with
   | some x => some (.lit (Int.ofNat x.toNat))
-  | none => NoCompiler.Typed.Affine.eval (fun x => .lit x.toInt) (typedOperand S scratch) (.lit (Int.ofNat pc.toNat)) e
+  | none => (affineEval e).orElse fun _ => affineEval (foldOperands reg pc e)
 
 end NoCompiler.ISA.Armv7EM.Lowering
 
@@ -516,6 +533,9 @@ def storeTransfer (f : Fn) (S : Ty) (pc : Addr32) (acc : Machine.Access)
 
 /-! ## Condition facts from `Flags32` -/
 
+def isNonnegS32 (H : List Constr) (n : IExpr) : Bool :=
+  ent H (.le (.lit 0) n) && ent H (.lt n (.lit (2 ^ 31)))
+
 /-- Exact arithmetic fact implied when `cond` holds (or fails) on `Flags32`.
     Returns `some φ` only when `φ` is proved sound for 32-bit `AddWithCarry`. -/
 def condFact (H : List Constr) (fl : Flags32) (cond : Cond) (taken : Bool) : Option Constr :=
@@ -536,6 +556,10 @@ def condFact (H : List Constr) (fl : Flags32) (cond : Cond) (taken : Bool) : Opt
       if u32a && u32b then some (.lt fl.b fl.a) else none
     | 0x9 => -- LS: a ≤_u b
       if u32a && u32b then some (.le fl.a fl.b) else none
+    | 0xa => -- GE: a ≥_s b
+      if isNonnegS32 H fl.a && isNonnegS32 H fl.b then some (.le fl.b fl.a) else none
+    | 0xb => -- LT: a <_s b
+      if isNonnegS32 H fl.a && isNonnegS32 H fl.b then some (.lt fl.a fl.b) else none
     | _ => none
   else if fl.b == .lit 0 then
     let eq0 := if ent H (.le (.lit 0) fl.a) && ent H (.lt fl.a (.lit (2 ^ 32)))
@@ -675,36 +699,54 @@ def evalShiftExpr (e : IExpr) (sh : ShiftType) (amt : Nat) : Option IExpr :=
 def transferFresh (f : Fn) (S : Ty) (reserve : Nat) : Var :=
   max (max f.fresh (S.maxVar + 1)) (reserve + 1)
 
-/-- Affine constraints for a word quotient or low-bit remainder. -/
+/-- Arithmetic views of word shifts and low-bit masks. -/
 inductive UnsignedOp where
   | quotient (k : Nat)
+  | signedQuotient (k : Nat)
   | remainder (k : Nat)
+  | clearLow (k : Nat)
   deriving DecidableEq
 
 def UnsignedOp.facts (op : UnsignedOp) (n q : IExpr) : List Constr :=
   match op with
-  | .quotient k =>
+  | .quotient k | .signedQuotient k =>
     let d : Int := Int.ofNat (2 ^ k)
     let base := q.smul d
     [.le base n, .lt n (base.add (.lit d))]
   | .remainder k =>
     [.lt q (.lit (Int.ofNat (2 ^ k))), .dvd (2 ^ k) (n.sub q)]
+  | .clearLow k =>
+    [.dvd (2 ^ k) q, .le q n, .lt n (q.add (.lit (Int.ofNat (2 ^ k))))]
+
+def lowMaskBits (m : Word32) : Option Nat :=
+  let k := (m.toNat + 1).log2
+  if m.toNat = 2 ^ k - 1 then some k else none
 
 def unsignedShape : Machine.VExp 32 Lowering.Reg → Option (UnsignedOp × Machine.VExp 32 Lowering.Reg)
   | .bin .lshr n (.lit k) => if k.toNat ≤ 32 then some (.quotient k.toNat, n) else none
-  | .bin .and n (.lit m) =>
-    let k := (m.toNat + 1).log2
-    if m.toNat = 2 ^ k - 1 then some (.remainder k, n) else none
+  | .bin .ashr n (.lit k) => if k.toNat ≤ 32 then some (.signedQuotient k.toNat, n) else none
+  | .bin .and n (.lit m) => (lowMaskBits m).map fun k => (.remainder k, n)
+  | .bin .and n (.not (.lit m)) => (lowMaskBits m).map fun k => (.clearLow k, n)
   | _ => none
 
 def isU32 (H : List Constr) (n : IExpr) : Bool :=
   ent H (.le (.lit 0) n) && ent H (.lt n (.lit (2 ^ 32)))
 
+def UnsignedOp.inputOk (op : UnsignedOp) (H : List Constr) (n : IExpr) : Bool :=
+  match op with
+  | .signedQuotient _ => isNonnegS32 H n
+  | _ => isU32 H n
+
+def UnsignedOp.isZero (op : UnsignedOp) : Bool :=
+  match op with
+  | .signedQuotient k => 31 ≤ k
+  | _ => false
+
 def unsignedInput (f : Fn) (S : Ty) (pc : Addr32) (value : Machine.VExp 32 Lowering.Reg)
     (scratch : Option IExpr) (reserve : Nat) : Option (UnsignedOp × IExpr) := do
   let (op, input) ← unsignedShape value
   let n ← NoCompiler.ISA.Armv7EM.Lowering.affine S pc input scratch
-  if n.maxVar < f.transferFresh S reserve && isU32 (f.hypsOf S) n then some (op, n) else none
+  if n.maxVar < f.transferFresh S reserve && op.inputOk (f.hypsOf S) n then some (op, n) else none
 
 /-- Reuse a previously established result when its range and defining facts still hold. -/
 def unsignedResult (f : Fn) (S : Ty) (op : UnsignedOp) (n : IExpr) : Option IExpr := do
@@ -720,6 +762,7 @@ def assignUnsigned (f : Fn) (S : Ty) (pc : Addr32) (dest : Reg4)
   match f.unsignedInput S pc value scratch reserve with
   | none => fresh
   | some (op, n) =>
+    if op.isZero then S.setReg dest (.lit 0) else
     match f.unsignedResult S op n with
     | some q => S.setReg dest q
     | none => fresh.addFacts (op.facts n (.var x))
@@ -836,6 +879,7 @@ def setFlagsTy (f : Fn) (q : ValueFlow) (fe : Machine.FlagExp 32 Lowering.Reg) :
     match f.unsignedInput q.ty q.pc value (some q.scratch) q.reserve with
     | none => { q.ty with flags := none }
     | some (op, n) =>
+      if op.isZero then { q.ty with flags := some ⟨false, .lit 0, .lit 0⟩ } else
       let x := IExpr.var (f.transferFresh q.ty q.reserve)
       { q.ty.addFacts ([.le (.lit 0) x, .lt x (.lit (2 ^ 32))] ++ op.facts n x) with
         flags := some ⟨false, x, .lit 0⟩ }

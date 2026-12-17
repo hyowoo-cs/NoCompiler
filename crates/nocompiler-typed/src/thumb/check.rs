@@ -91,6 +91,18 @@ fn condition(state: &Ty, base: &[Formula], cond: Cond) -> Option<(Formula, Formu
                 cond == Cond::Eq,
             ))
         }
+        Cond::Lt | Cond::Ge
+            if bounded
+                && [a, b].into_iter().all(|x| {
+                    Formula::lt(x, &Lin::konst(WORD / 2)).is_some_and(|f| entails(state, base, &f))
+                }) =>
+        {
+            Some(if cond == Cond::Lt {
+                (Formula::lt(a, b)?, Formula::le(b, a)?)
+            } else {
+                (Formula::le(b, a)?, Formula::lt(a, b)?)
+            })
+        }
         Cond::Cs | Cond::Cc if bounded => Some(if cond == Cond::Cs {
             (Formula::le(b, a)?, Formula::lt(a, b)?)
         } else {
@@ -124,6 +136,11 @@ fn check_it_blocks(func: &Func, successors: &[Vec<usize>]) -> Result<(), CheckEr
             (Instr::Predicated { cond, instr }, Some((_, slot))) => {
                 if cond != slot {
                     return bad("predicated instruction does not match its IT condition");
+                }
+                if matches!(**instr, Instr::Pop { pop_pc: true, .. })
+                    && !slots.contains_key(&(index + 1))
+                {
+                    continue;
                 }
                 if !matches!(
                     **instr,
@@ -481,7 +498,7 @@ fn stack_block(
     Some(target)
 }
 
-fn effect(instr: &Instr) -> Option<(u8, AddSub<u8>)> {
+fn effect(instr: &Instr, state: &Ty, base: &[Formula]) -> Option<(u8, AddSub<u8>)> {
     use Operand::{Immediate, Register, ScaledRegister};
     let (rd, lhs, rhs, subtract) = match *instr {
         Instr::MovImm { rd, imm, .. } => (
@@ -516,6 +533,14 @@ fn effect(instr: &Instr) -> Option<(u8, AddSub<u8>)> {
                 None => Register(rm),
                 Some((super::parse::ShiftKind::Lsl, amount)) if *amount < 32 => {
                     ScaledRegister(rm, 1i128 << amount)
+                }
+                Some((super::parse::ShiftKind::Lsr, _))
+                    if state
+                        .regs
+                        .get(&rm)
+                        .is_some_and(|x| equivalent(state, base, x, &Lin::konst(0))) =>
+                {
+                    Immediate(0)
                 }
                 _ => return None,
             };
@@ -1453,7 +1478,22 @@ pub(super) fn function(
                     }
                     Ok(())
                 };
-                match &p.instr {
+                // POP to PC in the final IT slot has two successors. Check
+                // the taken return normally and propagate the skipped state.
+                let (operation, skipped) = match &p.instr {
+                    Instr::Predicated { cond, instr }
+                        if matches!(**instr, Instr::Pop { pop_pc: true, .. }) =>
+                    {
+                        let mut skipped = state.clone();
+                        if let Some((yes, no)) = condition(&state, &base, *cond) {
+                            state.facts.insert(0, yes);
+                            skipped.facts.insert(0, no);
+                        }
+                        (&**instr, Some(skipped))
+                    }
+                    other => (other, None),
+                };
+                match operation {
                     Instr::Bx { rm: LR, cond: None } => {
                         if !state
                             .regs
@@ -1524,7 +1564,10 @@ pub(super) fn function(
                                     "popped pc does not hold the return address",
                                 ));
                             }
-                            return Ok(Step::Return(state));
+                            return Ok(match skipped {
+                                Some(next) => Step::ConditionalReturn(state, index + 1, next),
+                                None => Step::Return(state),
+                            });
                         }
                     }
                     Instr::B { target } => {
@@ -1756,7 +1799,12 @@ pub(super) fn function(
                     Instr::PureOp {
                         rd,
                         set_flags,
-                        shift_imm: Some((super::parse::ShiftKind::Lsr, rn, bits)),
+                        shift_imm:
+                            Some((
+                                super::parse::ShiftKind::Lsr | super::parse::ShiftKind::Asr,
+                                rn,
+                                bits,
+                            )),
                         ..
                     }
                     | Instr::PureOp {
@@ -1766,13 +1814,30 @@ pub(super) fn function(
                         ..
                     } if (*rd < SP || *rd == LR)
                         && *rn < SP
-                        && state
-                            .regs
-                            .get(rn)
-                            .is_some_and(|v| in_word(&state, &base, v)) =>
+                        && state.regs.get(rn).is_some_and(|v| {
+                            in_word(&state, &base, v)
+                                && (!matches!(
+                                    p.instr,
+                                    Instr::PureOp {
+                                        shift_imm: Some((super::parse::ShiftKind::Asr, ..)),
+                                        ..
+                                    }
+                                ) || Formula::lt(v, &Lin::konst(WORD / 2))
+                                    .is_some_and(|f| entails(&state, &base, &f)))
+                        }) =>
                     {
                         let n = state.regs[rn].clone();
-                        let q = Lin::var(names.fresh("bits"));
+                        let q = if matches!(
+                            p.instr,
+                            Instr::PureOp {
+                                shift_imm: Some((super::parse::ShiftKind::Asr, _, 31..)),
+                                ..
+                            }
+                        ) {
+                            Lin::konst(0)
+                        } else {
+                            Lin::var(names.fresh("bits"))
+                        };
                         let d = 1i128 << *bits;
                         let mut facts = Formula::unsigned_bounds(&q, WORD).unwrap().to_vec();
                         let overflow = || error(Rule::Syntax, p.line, "overflow in bit slice");
@@ -1787,6 +1852,31 @@ pub(super) fn function(
                             facts.push(Formula::le(&low, &n).ok_or_else(overflow)?);
                             facts.push(
                                 Formula::lt(&n, &low.add_const(d).ok_or_else(overflow)?)
+                                    .ok_or_else(overflow)?,
+                            );
+                            if matches!(
+                                p.instr,
+                                Instr::PureOp {
+                                    shift_imm: Some((super::parse::ShiftKind::Asr, ..)),
+                                    ..
+                                }
+                            ) {
+                                facts.push(
+                                    Formula::lt(&low, &Lin::konst(WORD / 2))
+                                        .ok_or_else(overflow)?,
+                                );
+                            }
+                        } else if matches!(
+                            p.instr,
+                            Instr::PureOp {
+                                clear_mask: true,
+                                ..
+                            }
+                        ) {
+                            facts.push(Formula::Dvd(d, q.clone()));
+                            facts.push(Formula::le(&q, &n).ok_or_else(overflow)?);
+                            facts.push(
+                                Formula::lt(&n, &q.add(&Lin::konst(d)).ok_or_else(overflow)?)
                                     .ok_or_else(overflow)?,
                             );
                         } else {
@@ -1836,7 +1926,6 @@ pub(super) fn function(
                     Instr::PureOp {
                         rd,
                         set_flags,
-                        dsp: false,
                         divide: false,
                         ..
                     } if *rd < SP || *rd == LR => {
@@ -1851,7 +1940,7 @@ pub(super) fn function(
                         state.regs.insert(*rd, value);
                     }
                     instr => {
-                        let (dest, lowered) = effect(instr).ok_or_else(|| {
+                        let (dest, lowered) = effect(instr, &state, &base).ok_or_else(|| {
                             error(
                                 Rule::Profile,
                                 p.line,

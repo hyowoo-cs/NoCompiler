@@ -101,6 +101,31 @@ theorem addWithCarry_c (x y : Word32) (c : Bool) :
   rw [NoCompiler.ISA.Arm.awc_c]
   cases c <;> simp [addWithCarry]
 
+theorem isNonnegS32_sound {H : List Constr} {ι : Val} {n : IExpr}
+    (hh : ∀ p ∈ H, p.holds ι) (h : Fn.isNonnegS32 H n = true) :
+    0 ≤ n.eval ι ∧ n.eval ι < 2 ^ 31 := by
+  simp only [Fn.isNonnegS32, Bool.and_eq_true] at h
+  have lo := ent_sound h.1 ι hh
+  have hi := ent_sound h.2 ι hh
+  simp [Constr.holds, Constr.eval, Constr.lt] at lo hi
+  exact ⟨lo, by omega⟩
+
+theorem nonnegS32_word {ι : Val} {n : IExpr} {v : Word32}
+    (hv : HasInt32 ι v n) (hn : 0 ≤ n.eval ι ∧ n.eval ι < 2 ^ 31) :
+    v.toInt = n.eval ι := by
+  have he := hasInt32_toNat_eq hv hn.1 (by omega)
+  rw [BitVec.toInt_eq_toNat_of_lt (by omega), he]
+
+private theorem sub_nv (x y : Word32) :
+    ((addWithCarry x (~~~y) true).1.msb != (addWithCarry x (~~~y) true).2.2) =
+      decide (x.toInt < y.toInt) := by
+  have hv := NoCompiler.ISA.Arm.awc_v 32 (by decide) x (~~~y) true
+  have hnv := NoCompiler.ISA.Arm.sub_nv 32 (by decide) x y
+  change ((NoCompiler.ISA.Arm.awc 32 x (~~~y) true).1.msb != _) = _ at hnv
+  rw [← addWithCarry_res] at hv hnv
+  rw [hv] at hnv
+  exact hnv
+
 private theorem condHolds_xor1 (c : Cond) (hc : c.toNat < 14) (n z cv v : Bool) :
     condHolds (c ^^^ 1#4) n z cv v = !condHolds c n z cv v := by
   revert c hc n z cv v; decide
@@ -300,7 +325,35 @@ theorem condFact_sound {H : List Constr} {fl : Flags32} {cond : Cond} {taken : B
           have ea := hU hu.1; have eb := hUb hu.2
           simp [Constr.holds, Constr.eval]; omega
         · cases hcf
-      | 3, hcn | 4, hcn | 5, hcn | 6, hcn | 9, hcn | 10, hcn | 11, hcn | 12, hcn | 13, hcn | 14, hcn | _ + 15, hcn =>
+      | 9, hcn =>
+        simp only [hcn] at hcf
+        split at hcf
+        · rename_i hu; cases hcf
+          rw [Bool.and_eq_true] at hu
+          have ea := nonnegS32_word hva (isNonnegS32_sound hH hu.1)
+          have eb := nonnegS32_word hvb (isNonnegS32_sound hH hu.2)
+          have hnv := sub_nv va vb
+          rw [← hN, ← hV, ea, eb] at hnv
+          have hge : (s.flagN != s.flagV) = false := by
+            simpa [condHolds, hcn] using hcondC (by omega)
+          rw [hnv, decide_eq_false_iff_not] at hge
+          simpa [Constr.holds, Constr.eval] using hge
+        · cases hcf
+      | 10, hcn =>
+        simp only [hcn] at hcf
+        split at hcf
+        · rename_i hu; cases hcf
+          rw [Bool.and_eq_true] at hu
+          have ea := nonnegS32_word hva (isNonnegS32_sound hH hu.1)
+          have eb := nonnegS32_word hvb (isNonnegS32_sound hH hu.2)
+          have hnv := sub_nv va vb
+          rw [← hN, ← hV, ea, eb] at hnv
+          have hlt : (s.flagN != s.flagV) = true := by
+            simpa [condHolds, hcn] using hcondC (by omega)
+          rw [hnv, decide_eq_true_eq] at hlt
+          simp [Constr.holds, Constr.eval, Constr.lt]; omega
+        · cases hcf
+      | 3, hcn | 4, hcn | 5, hcn | 6, hcn | 11, hcn | 12, hcn | 13, hcn | 14, hcn | _ + 15, hcn =>
         simp only [hcn] at hcf; cases hcf
 
 /-! ## Runtime invariant (`Holds`) and structural unpacking -/

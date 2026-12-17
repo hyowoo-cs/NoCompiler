@@ -31,30 +31,50 @@ theorem constantWord_sound {ι : Val} {e : IExpr} {word v : Word32}
   subst v
   exact HasIntW.word_eq (e := .lit c) he (HasIntW.ofInt c)
 
+private theorem foldOperands_sound {m : MState 32 Reg Aux} {reg : Reg → Option Word32}
+    {pc : Addr32} (hr : ∀ r v, reg r = some v → m.reg r = v) (hp : m.pc = pc)
+    (e : VExp 32 Reg) : (foldOperands reg pc e).eval m = e.eval m := by
+  have fold (a : VExp 32 Reg) : (foldKnown reg pc a).eval m = a.eval m := by
+    unfold foldKnown
+    split
+    · rename_i h
+      exact (Machine.Known.eval_sound hr hp (by simp) h).symm
+    · rfl
+  induction e <;> simp_all [foldOperands, VExp.eval, fold]
+
 theorem affineWith_sound {f : Fn} {E : Env32} {S : Typed.Ty} {ι : Val} {pc : Addr32}
     {m : MState 32 Reg Aux} {e : VExp 32 Reg} {v : IExpr} {scratch : Option IExpr}
     (h : Holds f E S (unview m) ι) (hpc : m.pc = pc) (hev : affine S pc e scratch = some v)
     (hs : ∀ x, scratch = some x → HasInt32 ι (m.reg none) x) :
     HasInt32 ι (e.eval m) v := by
   have hr := typedOperand_sound h hs
-  cases hknown : NoCompiler.Machine.Known.eval (knownTypedReg S scratch) pc (fun _ => none) e with
+  have hk : ∀ r v, knownTypedReg S scratch r = some v → m.reg r = v := by
+    intro r v hv
+    cases hx : typedOperand S scratch r with
+    | none => simp [knownTypedReg, hx] at hv
+    | some x =>
+      simp [knownTypedReg, hx] at hv
+      exact constantWord_sound (hr r x hx) hv
+  have hpc' : HasInt32 ι m.pc (.lit (Int.ofNat pc.toNat)) := by
+    rw [hpc]; exact HasIntW.lit_toNat pc
+  cases hknown : Machine.Known.eval (knownTypedReg S scratch) pc (fun _ => none) e with
   | some word =>
     simp [affine, hknown] at hev
     subst v
-    have hk : ∀ r v, knownTypedReg S scratch r = some v → m.reg r = v := by
-      intro r v hv
-      cases hx : typedOperand S scratch r with
-      | none => simp [knownTypedReg, hx] at hv
-      | some x =>
-        simp [knownTypedReg, hx] at hv
-        exact constantWord_sound (hr r x hx) hv
-    rw [NoCompiler.Machine.Known.eval_sound (s := m) hk hpc (by simp) hknown]
+    rw [Machine.Known.eval_sound (s := m) hk hpc (by simp) hknown]
     exact HasIntW.lit_toNat word
   | none =>
-    simp [affine, hknown] at hev
-    apply NoCompiler.Typed.Affine.eval_sound NoCompiler.Typed.Affine.signedLiteral_sound hr _ hev
-    rw [hpc]
-    exact HasIntW.lit_toNat pc
+    simp only [affine, hknown] at hev
+    cases ha : NoCompiler.Typed.Affine.eval (fun x : Word32 => .lit x.toInt)
+        (typedOperand S scratch) (.lit (Int.ofNat pc.toNat)) e with
+    | none =>
+      simp only [ha, Option.orElse_none, Option.orElse_some, Option.some.injEq] at hev
+      rw [← foldOperands_sound hk hpc e]
+      exact NoCompiler.Typed.Affine.eval_sound NoCompiler.Typed.Affine.signedLiteral_sound hr hpc' hev
+    | some u =>
+      simp only [ha, Option.orElse_none, Option.orElse_some, Option.some.injEq] at hev
+      subst v
+      exact NoCompiler.Typed.Affine.eval_sound NoCompiler.Typed.Affine.signedLiteral_sound hr hpc' ha
 
 theorem affine_sound {f : Fn} {E : Env32} {S : Typed.Ty} {ι : Val} {pc : Addr32}
     {m : MState 32 Reg Aux} {e : VExp 32 Reg} {v : IExpr}
@@ -73,24 +93,71 @@ private theorem isU32_sound {H : List Constr} {n : IExpr} {ι : Val}
 
 private def Fn.UnsignedOp.result (op : Fn.UnsignedOp) (n : Int) : Int :=
   match op with
-  | .quotient k => n / (↑(2 ^ k : Nat) : Int)
+  | .quotient k | .signedQuotient k => n / (↑(2 ^ k : Nat) : Int)
   | .remainder k => n % (↑(2 ^ k : Nat) : Int)
+  | .clearLow k => n - n % (↑(2 ^ k : Nat) : Int)
+
+private theorem lowMaskBits_eq {m : Word32} {k : Nat} (h : Fn.lowMaskBits m = some k) :
+    m.toNat = 2 ^ k - 1 := by
+  simp only [Fn.lowMaskBits] at h
+  split at h
+  · cases h; assumption
+  · contradiction
+
+private theorem clearLow_toNat (v m : Word32) {k : Nat} (hm : m.toNat = 2 ^ k - 1) :
+    (v &&& ~~~m).toNat = (v.toNat >>> k) <<< k := by
+  rw [BitVec.toNat_and]
+  apply Nat.eq_of_testBit_eq
+  intro i
+  rw [Nat.testBit_and, BitVec.testBit_toNat (~~~m), BitVec.getLsbD_not,
+    ← BitVec.testBit_toNat m, hm, Nat.testBit_two_pow_sub_one,
+    Nat.testBit_shiftLeft, Nat.testBit_shiftRight]
+  by_cases hi : i < k
+  · simp [hi, show ¬k ≤ i by omega]
+  · have he : k + (i - k) = i := by omega
+    by_cases hw : i < 32
+    · simp [hi, hw, show k ≤ i by omega, he]
+    · have hz : v.toNat.testBit i = false := by
+        rw [BitVec.testBit_toNat]; exact BitVec.getLsbD_of_ge v i (by omega)
+      simp [hi, hw, show k ≤ i by omega, he, hz]
 
 private theorem unsignedShape_eval {m : MState 32 Reg Aux} {e input : VExp 32 Reg}
-    {op : Fn.UnsignedOp} (h : Fn.unsignedShape e = some (op, input)) :
+    {op : Fn.UnsignedOp} (h : Fn.unsignedShape e = some (op, input))
+    (hsign : ∀ k, op = .signedQuotient k → (input.eval m).msb = false) :
     (Int.ofNat (e.eval m).toNat) = Fn.UnsignedOp.result op (Int.ofNat (input.eval m).toNat) := by
   cases e <;> simp [Fn.unsignedShape] at h
   rename_i bin l r
-  cases bin <;> cases r <;> simp [Fn.unsignedShape] at h
+  cases bin <;> cases r <;> try simp [Fn.unsignedShape] at h
   case and.lit mask =>
-    obtain ⟨hm, rfl, rfl⟩ := h
-    have hmask := congrArg (fun x : Nat => Int.ofNat ((l.eval m).toNat &&& x)) hm
+    cases hm : Fn.lowMaskBits mask <;> simp [hm] at h
+    obtain ⟨rfl, rfl⟩ := h
+    have hmask := congrArg (fun x : Nat => Int.ofNat ((l.eval m).toNat &&& x)) (lowMaskBits_eq hm)
     simpa [VExp.eval, BinOp.eval, BitVec.toNat_and, Fn.UnsignedOp.result,
       Nat.and_two_pow_sub_one_eq_mod] using hmask
+  case and.not a =>
+    cases a <;> try simp [Fn.unsignedShape] at h
+    rename_i mask
+    cases hm : Fn.lowMaskBits mask with
+    | none => simp [hm] at h
+    | some k =>
+      simp [hm] at h
+      obtain ⟨rfl, rfl⟩ := h
+      simp only [VExp.eval, BinOp.eval, Fn.UnsignedOp.result]
+      rw [clearLow_toNat _ _ (lowMaskBits_eq hm), Nat.shiftLeft_eq, Nat.shiftRight_eq_div_pow]
+      let n := (l.eval m).toNat
+      let d := 2 ^ k
+      change (↑(n / d * d) : Int) = (↑n : Int) - (↑n : Int) % ↑d
+      rw [Int.natCast_mul, Int.natCast_ediv]
+      have he := Int.ediv_mul_add_emod (↑n : Int) (↑d : Int)
+      omega
   case lshr.lit k =>
     obtain ⟨_, rfl, rfl⟩ := h
     simp [VExp.eval, BinOp.eval, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow,
       Fn.UnsignedOp.result]
+  case ashr.lit k =>
+    obtain ⟨_, rfl, rfl⟩ := h
+    simp [VExp.eval, BinOp.eval, BitVec.toNat_sshiftRight_of_msb_false (hsign _ rfl),
+      Nat.shiftRight_eq_div_pow, Fn.UnsignedOp.result]
 
 private theorem unsignedInput_sound {f : Fn} {E : Env32} {S : Ty} {ι : Val}
     {m : MState 32 Reg Aux} {pc : Addr32} {value : VExp 32 Reg}
@@ -99,23 +166,51 @@ private theorem unsignedInput_sound {f : Fn} {E : Env32} {S : Ty} {ι : Val}
     (hs : ∀ x, scratch = some x → HasInt32 ι (m.reg none) x)
     (hi : f.unsignedInput S pc value scratch reserve = some (op, n)) :
     n.maxVar < f.transferFresh S reserve ∧
-      (Int.ofNat (value.eval m).toNat) = Fn.UnsignedOp.result op (n.eval ι) := by
+      (Int.ofNat (value.eval m).toNat) = Fn.UnsignedOp.result op (n.eval ι) ∧
+      (op.isZero = true → value.eval m = 0#32) := by
   unfold Fn.unsignedInput at hi
   cases shape : Fn.unsignedShape value with
   | none => simp [shape] at hi
   | some p =>
     rcases p with ⟨o, input⟩
     cases ha : affine S pc input scratch <;> simp [shape, ha] at hi
+    rename_i val
     obtain ⟨hu, rfl, rfl⟩ := hi
-    have hn := isU32_sound hh hu.2
+    have signed (k : Nat) (hk : o = .signedQuotient k) : 0 ≤ val.eval ι ∧ val.eval ι < 2 ^ 31 := by
+      subst o
+      exact isNonnegS32_sound hh hu.2
+    have hn : 0 ≤ val.eval ι ∧ val.eval ι < (2 ^ 32 : Int) := by
+      cases o with
+      | signedQuotient k =>
+        have hb := isNonnegS32_sound hh hu.2
+        exact ⟨hb.1, by omega⟩
+      | quotient _ | remainder _ | clearLow _ => exact isU32_sound hh hu.2
     have hv := hasInt32_toNat_eq (affineWith_sound h hpc ha hs) hn.1 hn.2
-    exact ⟨hu.1, by rw [unsignedShape_eval shape]; exact congrArg _ hv⟩
+    have he := unsignedShape_eval (m := m) shape (fun k hk => by
+      have hb := signed k hk
+      rw [BitVec.msb_eq_decide, decide_eq_false_iff_not]
+      omega)
+    have he' : Int.ofNat (value.eval m).toNat = Fn.UnsignedOp.result o (val.eval ι) :=
+      he.trans (congrArg _ hv)
+    refine ⟨hu.1, he', ?_⟩
+    intro hz
+    cases o <;> simp [Fn.UnsignedOp.isZero] at hz
+    rename_i k
+    have hb := isNonnegS32_sound hh hu.2
+    have pow : (2 ^ 31 : Nat) ≤ 2 ^ k := Nat.pow_le_pow_right (by decide) hz
+    apply BitVec.eq_of_toNat_eq
+    have hzero : Fn.UnsignedOp.result (.signedQuotient k) (val.eval ι) = 0 := by
+      exact ((Int.ediv_emod_unique (r := val.eval ι) (q := 0)
+        (Int.ofNat_lt.mpr (Nat.two_pow_pos k))).mpr
+        ⟨by simp, hb.1, by omega⟩).1
+    rw [hzero] at he'
+    simpa using he'
 
 private theorem unsignedFacts_value {op : Fn.UnsignedOp} {n q : IExpr} {ι : Val}
     (hq : q.eval ι = Fn.UnsignedOp.result op (n.eval ι)) :
     ∀ p ∈ op.facts n q, p.holds ι := by
   cases op with
-  | quotient k =>
+  | quotient k | signedQuotient k =>
     let d : Int := ↑(2 ^ k : Nat)
     have hd : 0 < d := Int.ofNat_lt.mpr (Nat.two_pow_pos k)
     have hm := Int.mul_ediv_add_emod (n.eval ι) d
@@ -150,11 +245,29 @@ private theorem unsignedFacts_value {op : Fn.UnsignedOp} {n q : IExpr} {ι : Val
       exact Int.emod_eq_emod_iff_emod_sub_eq_zero.mp
         (Int.emod_eq_of_lt (Int.emod_nonneg _ (Int.ne_of_gt hd)) (Int.emod_lt_of_pos _ hd)).symm
 
+  | clearLow k =>
+    let d : Int := ↑(2 ^ k : Nat)
+    have hd : 0 < d := Int.ofNat_lt.mpr (Nat.two_pow_pos k)
+    change q.eval ι = n.eval ι - n.eval ι % d at hq
+    have hm := Int.mul_ediv_add_emod (n.eval ι) d
+    have hlo := Int.emod_nonneg (n.eval ι) (Int.ne_of_gt hd)
+    have hhi := Int.emod_lt_of_pos (n.eval ι) hd
+    intro p hp
+    simp only [Fn.UnsignedOp.facts, List.mem_cons, List.not_mem_nil, or_false] at hp
+    rcases hp with rfl | rfl | rfl <;>
+      simp only [Constr.holds, Constr.eval, Constr.lt, IExpr.eval_add, IExpr.eval_lit,
+        decide_eq_true_eq]
+    · change q.eval ι % d = 0
+      rw [show q.eval ι = d * (n.eval ι / d) by omega, Int.mul_emod_right]
+    · omega
+    · change n.eval ι + 1 ≤ q.eval ι + d
+      omega
+
 private theorem unsignedFacts_unique {op : Fn.UnsignedOp} {n q : IExpr} {ι : Val}
     (hlo : 0 ≤ q.eval ι) (hf : ∀ p ∈ op.facts n q, p.holds ι) :
     q.eval ι = Fn.UnsignedOp.result op (n.eval ι) := by
   cases op with
-  | quotient k =>
+  | quotient k | signedQuotient k =>
     let d : Int := ↑(2 ^ k : Nat)
     have hd : 0 < d := Int.ofNat_lt.mpr (Nat.two_pow_pos k)
     have h₁ := hf (.le (q.smul d) n) (by simp [Fn.UnsignedOp.facts, d])
@@ -172,6 +285,20 @@ private theorem unsignedFacts_unique {op : Fn.UnsignedOp} {n q : IExpr} {ι : Va
     change q.eval ι = n.eval ι % (Int.ofNat (2 ^ k))
     exact (Int.emod_eq_of_lt hlo (Int.lt_of_add_one_le h₁)).symm.trans
       (Int.emod_eq_emod_iff_emod_sub_eq_zero.mpr h₂).symm
+
+  | clearLow k =>
+    let d : Int := ↑(2 ^ k : Nat)
+    have hd : 0 < d := Int.ofNat_lt.mpr (Nat.two_pow_pos k)
+    have h₁ := hf (.dvd (2 ^ k) q) (by simp [Fn.UnsignedOp.facts])
+    have h₂ := hf (.le q n) (by simp [Fn.UnsignedOp.facts])
+    have h₃ := hf (.lt n (q.add (.lit d))) (by simp [Fn.UnsignedOp.facts, d])
+    simp only [Constr.holds, Constr.eval, Constr.lt, IExpr.eval_add,
+      IExpr.eval_lit, decide_eq_true_eq] at h₁ h₂ h₃
+    have hm : d * (q.eval ι / d) = q.eval ι := Int.mul_ediv_cancel_of_emod_eq_zero h₁
+    have hrem := ((Int.ediv_emod_unique (a := n.eval ι) (q := q.eval ι / d)
+      (r := n.eval ι - q.eval ι) hd).mpr ⟨by omega, by omega, by omega⟩).2
+    change q.eval ι = n.eval ι - n.eval ι % d
+    omega
 
 theorem assignTransfer_sound {f : Fn} {E : Env32} {S S' : Typed.Ty} {ι : Val}
     {m : MState 32 Reg Aux} {pc : Addr32} {dest : Reg4} {reserve : Nat} {scratch : Option IExpr} {value : VExp 32 Reg}
@@ -200,7 +327,15 @@ theorem assignTransfer_sound {f : Fn} {E : Env32} {S S' : Typed.Ty} {ι : Val}
       exact ⟨m', ι', rfl, hm'.symm ▸ (by simpa only [Fn.assignUnsigned, hi] using hnext), hlow⟩
     | some p =>
       rcases p with ⟨op, n⟩
-      have ⟨hmax, heval⟩ := unsignedInput_sound hh h hpc hs hi
+      have ⟨hmax, heval, hz⟩ := unsignedInput_sound hh h hpc hs hi
+      by_cases hzero : op.isZero = true
+      · have hw : HasInt32 ι word (.lit 0) := by
+          have hv : word = 0#32 := hz hzero
+          rw [hv]; exact HasIntW.ofInt 0
+        exact ⟨m', ι, rfl, hm'.symm ▸ (by
+          simpa only [Fn.assignUnsigned, hi, hzero, ↓reduceIte] using h.setReg_expr hd hw),
+          fun _ _ => rfl⟩
+      simp only [Fn.assignUnsigned, hi, hzero, Bool.false_eq_true, ↓reduceIte]
       cases hr : f.unsignedResult S op n with
       | none =>
         have hcongr : n.eval ι' = n.eval ι := by
@@ -211,7 +346,7 @@ theorem assignTransfer_sound {f : Fn} {E : Env32} {S S' : Typed.Ty} {ι : Val}
           rw [hcongr, ← heval]
           simp [ι', IExpr.eval_var, word])
         exact ⟨m', ι', rfl,
-          hm'.symm ▸ (by simpa only [Fn.assignUnsigned, hi, hr] using hnext.withFacts hf), hlow⟩
+          hm'.symm ▸ (by simpa only [hr] using hnext.withFacts hf), hlow⟩
       | some q =>
         have hr' := hr
         unfold Fn.unsignedResult at hr'
@@ -226,7 +361,7 @@ theorem assignTransfer_sound {f : Fn} {E : Env32} {S S' : Typed.Ty} {ι : Val}
             apply HasIntW.of_eq (HasIntW.lit_toNat (ι := ι) word)
             simpa [IExpr.eval_lit, word, hq] using heval
           exact ⟨m', ι, rfl, hm'.symm ▸ (by
-            simpa only [Fn.assignUnsigned, hi, hr] using h.setReg_expr hd hw), fun _ _ => rfl⟩
+            simpa only [hr] using h.setReg_expr hd hw), fun _ _ => rfl⟩
   | some x =>
     simp [NoCompiler.ISA.Armv7EM.Typed.Fn.assignTransfer, hd, hv] at hc
     subst S'
@@ -466,6 +601,9 @@ private theorem lower_skipsInIT {i : Instr} {ops : List Op} {s : State}
   case shiftReg st rd rn rm sf sup width =>
     cases hl
     cases st <;> simp [registerShift, writeWithCarry, skipsInIT, linearBody, withIT, fallthrough, Instr.width]
+  case adcImm =>
+    cases hl
+    simp [immediateCarry, arithmeticImmediate, skipsInIT, linearBody, withIT, fallthrough, Instr.width]
   case adcReg | sbcReg =>
     cases hl
     simp [shiftedCarry, arithmeticImmediate, skipsInIT, linearBody, withIT, fallthrough, Instr.width]
@@ -612,7 +750,9 @@ private theorem assign_noPc {f : Fn} {S S' : Ty} {pc : Addr32} {dest : Reg4}
     · exact Ty.writeFresh_noPc hn hd
     · split
       · exact Ty.setReg_noPc hn hd
-      · exact Ty.writeFresh_noPc (b := wordBound e) hn hd
+      · split
+        · exact Ty.setReg_noPc hn hd
+        · exact Ty.writeFresh_noPc (b := wordBound e) hn hd
   · exact Ty.setReg_noPc hn hd
 
 private theorem assignFreshWord {f : Fn} {E : Env32} {entryVal : Val} {q : ValueFlow}
@@ -1007,6 +1147,17 @@ theorem sound {f : Fn} {E : Env32} {D : Dom32} {entryVal : Val}
         | some p =>
           rcases p with ⟨op, n⟩
           simp only [hi]
+          have ⟨hmax, heval, hz⟩ := NoCompiler.ISA.Armv7EM.Lowering.unsignedInput_sound
+            hh h hpc (scratch_arg hs) hi
+          split
+          · rename_i hzero
+            refine ⟨{ m with flags := (FlagExp.nzc value carry).eval m }, [], rfl,
+              ⟨by simpa [hactive] using hpc, hn, hsMax, ι, ?_, hs, hl⟩, by simp⟩
+            refine ⟨h.live, h.it, h.prot, h.regs, h.facts, ?_, h.slots4, h.frame, h.fld⟩
+            intro fl hfl
+            cases hfl
+            exact ⟨0#32, 0#32, HasIntW.ofInt 0, HasIntW.ofInt 0, by simp,
+              by simp [Lowering.unview, FlagExp.eval, addWithCarry, hz hzero], by simp, by simp⟩
           let x := f.transferFresh q.ty q.reserve
           let v := value.eval m
           let ι' : Val := fun y => if y == x then Int.ofNat v.toNat else ι y
@@ -1015,8 +1166,6 @@ theorem sound {f : Fn} {E : Env32} {D : Dom32} {entryVal : Val}
             have hne : y ≠ x := Nat.ne_of_lt hy
             simp [ι', hne]
           have h' := h.reval sf (fun y hy => hlow y (Nat.lt_of_lt_of_le hy (Nat.le_max_left ..)))
-          have ⟨hmax, heval⟩ := NoCompiler.ISA.Armv7EM.Lowering.unsignedInput_sound
-            hh h hpc (scratch_arg hs) hi
           have hcongr : n.eval ι' = n.eval ι := by
             apply IExpr.eval_congr_vars
             intro y hy

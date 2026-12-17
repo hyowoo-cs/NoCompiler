@@ -174,6 +174,7 @@ pub enum Instr {
         /// `udiv`/`sdiv`: the model faults on a zero divisor, so these need a divisor proof.
         divide: bool,
         /// `Some((rn, mask_bits))` for `and rd, rn, #(2^k - 1)` / `uxtb` / `uxth`.
+        clear_mask: bool,
         zero_mask: Option<(u8, u8)>,
     },
     /// Flag-setting test without writing a register (`tst`).
@@ -618,12 +619,15 @@ fn parse_instr(mn_raw: &str, rest: &str) -> Result<Instr, String> {
     }
     if let Some(cond) = mn
         .strip_prefix("mov")
+        .or_else(|| mn.strip_prefix("pop"))
         .filter(|suffix| suffix.len() == 2)
         .and_then(Cond::parse)
         .filter(|&cond| cond != Cond::Al)
     {
-        return match parse_instr("mov", rest)? {
-            instr @ (Instr::MovImm { .. } | Instr::MovReg { .. }) => Ok(Instr::Predicated {
+        return match parse_instr(&mn[..3], rest)? {
+            instr @ (Instr::MovImm { .. }
+            | Instr::MovReg { .. }
+            | Instr::Pop { pop_pc: true, .. }) => Ok(Instr::Predicated {
                 cond,
                 instr: Box::new(instr),
             }),
@@ -804,6 +808,10 @@ fn parse_instr(mn_raw: &str, rest: &str) -> Result<Instr, String> {
             | "mvns"
             | "mul"
             | "muls"
+            | "adc"
+            | "pkhbt"
+            | "sxtab16"
+            | "ror"
             | "mla"
             | "mls"
             | "uxtb"
@@ -831,7 +839,16 @@ fn parse_instr(mn_raw: &str, rest: &str) -> Result<Instr, String> {
         );
         let dsp = matches!(
             mn,
-            "qadd" | "qsub" | "qdadd" | "qdsub" | "smlabb" | "smlabt" | "smlatb" | "smlatt"
+            "pkhbt"
+                | "sxtab16"
+                | "qadd"
+                | "qsub"
+                | "qdadd"
+                | "qdsub"
+                | "smlabb"
+                | "smlabt"
+                | "smlatb"
+                | "smlatt"
         );
         let shift_kind = match mn {
             "lsl" | "lsls" => Some(ShiftKind::Lsl),
@@ -853,7 +870,7 @@ fn parse_instr(mn_raw: &str, rest: &str) -> Result<Instr, String> {
             ok.then_some((kind, rn, amount))
         });
         let zero_mask = match mn {
-            "and" | "ands" if ops.len() == 3 => parse_reg(ops[1]).zip(
+            "and" | "ands" | "bic" | "bics" if ops.len() == 3 => parse_reg(ops[1]).zip(
                 parse_imm(ops[2])
                     .and_then(|n| u32::try_from(n).ok())
                     .and_then(|n| n.checked_add(1))
@@ -871,6 +888,7 @@ fn parse_instr(mn_raw: &str, rest: &str) -> Result<Instr, String> {
             dsp,
             shift_imm,
             divide: matches!(mn, "udiv" | "sdiv"),
+            clear_mask: matches!(mn, "bic" | "bics"),
             zero_mask,
         });
     }

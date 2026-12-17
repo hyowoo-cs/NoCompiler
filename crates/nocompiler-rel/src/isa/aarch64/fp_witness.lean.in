@@ -10,7 +10,7 @@ def Satisfiable : Prop := ∃ s : Arm64.State, s.pc = eL ∧ RelEntry DL DR s �
 theorem pre_satisfiable : Satisfiable := by
   refine ⟨witness, rfl, ⟨rfl, ?_, ?_, ?_⟩, ?_, ?_⟩
   all_goals try decide +kernel
-  all_goals simp [originalPre, spec, ASpec.Pre, RangesOk, ProxOk, ALoopSpec.Pre]
+  all_goals simp [originalPre, spec, ASpec.Pre, RangesOk, ProxOk, ALoopSpec.Pre, or_imp, forall_and]
   all_goals repeat' apply And.intro
   all_goals first
     | rfl

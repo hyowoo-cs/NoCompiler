@@ -64,3 +64,15 @@ jq '.original_sha256 = "bad"' "$contract" > "$tmp/bad"
 reject 'does not match' --contract "$tmp/bad"
 jq '.function = "cand"' "$contract" > "$tmp/wrong"
 reject 'does not match' --contract "$tmp/wrong"
+
+# Two input arrays produce two distinct membership cases in the witness.
+neon=$(dirname "$0")/../../../benchmarks/equivalence/a64/neon
+for side in l r; do
+    clang --target=aarch64-none-elf -c "$neon/fp_vmap32_$side.s" -o "$tmp/$side.o"
+done
+ld.lld -e adds "$tmp/l.o" "$tmp/r.o" -o "$tmp/add.elf"
+jq -n --arg sha "$(sha256sum "$tmp/add.elf" | cut -c1-64)" '{original_sha256:$sha,
+    function:"adds", options:"--fp32 --approx 0 --fp-aout x2 --fp-trip x3:1000 --fp-array x0:1 --fp-array x1:1 --fp-trip-multiple 2"}' > "$tmp/add.contract"
+"$tool" equiv prove "$tmp/add.elf:adds" "$tmp/add.elf:addd" --contract "$tmp/add.contract" \
+    --fp-lanes 1:2 > "$tmp/add.report"
+jq -e '.verdict == "accept" and .pre_satisfiability_verified' "$tmp/add.report"

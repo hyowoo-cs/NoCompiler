@@ -10,7 +10,7 @@ cargo build --locked --release -p nocompiler-rel
 bash "$dir/build.sh" "$CMSIS_DSP" "$CMSIS_CORE_INCLUDE" "$SYSROOT" "$WORK/objects"
 python3 "$dir/run.py" target/release/nocompiler-rel "$WORK/objects" "$SYSROOT" "$WORK/fixed.jsonl" --eps 1e-6
 python3 -B "$dir/table.py" "$WORK/fixed.jsonl" --eps 1e-6 \
-    --reference-dir "$WORK/objects" --replay-with target/release/nocompiler-rel
+    --sysroot "$SYSROOT" --reference-dir "$WORK/objects" --replay-with target/release/nocompiler-rel
 python3 -B "$dir/test_reporting.py"
 ```
 
@@ -37,8 +37,8 @@ of arbitrary subsequent links.
   The table groups counts by trip limit, required multiple and tolerance.
   Older records without a domain appear in a separate group. Check the
   per-row assumptions for further restrictions.
-- The test uses 2,000 trials, bounded inputs and disjoint buffers. Unroll and
-  NEON cases use multiples of four. Single-input statistics use positive lengths.
+- The test uses 2,000 trials, bounded inputs and disjoint buffers. Every variant uses the same trip domain,
+  including lengths with a remainder. Single-input statistics use positive lengths.
   Either side producing NaN or infinity fails the test. Positive and negative
   zeros agree numerically and sign differences are counted. A nonzero result
   against a zero reference makes the relative maximum undefined. Every nonzero
@@ -58,14 +58,14 @@ checks both symbol hashes, the ELF, contract and proof digests, the effective
 specification, recorded axioms and measured absolute error. Missing or
 inconsistent evidence cannot count as a pass.
 
-For an independent check, keep the reference objects and checker outside
+For an independent check, keep the object directory, toolchain, sysroot, harness and checker outside
 the candidate editor's writable workspace. Set the tolerance in the job
-that runs the table. The table compares the linked reference symbol with
-the matching `arm_*_f32` symbol in that trusted object, regenerates the
-contract and replays the proof in a fresh directory. It requires a positive
-trip witness, the same theorem, assumptions, effective specification and
-axioms. A relocated reference whose instruction bytes differ is excluded.
-Without the three replay arguments the table reports consistency only.
-The table never executes commands from the JSONL or runs the candidate.
-The differential measurements still require a trusted QEMU run.
+that runs the table. The evaluator checks the full reference object hash,
+relinks the selected objects with a fresh harness and checks the ELF digest.
+It runs QEMU again and requires matching measurements. It also regenerates
+the fixed contract and replays the proof in a fresh directory, comparing the
+positive trip witness verdict, theorem, assumptions, effective specification
+and axioms. Run this evaluation in an isolated environment suitable for
+executing candidate code. Without all four replay arguments the table
+reports consistency only.
 Performance is unmeasured and deployment remains unverified for every row.

@@ -25,10 +25,10 @@ class Reporting(unittest.TestCase):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             table.table(dict(func="add", cand=v, verdict="reject", eps="1e-6",
-                             trip_max=run.N, trip_multiple=run.trip_multiple(v))
+                             trip_max=run.N, trip_multiple=1)
                         for v in ("ref", "neon", "unroll"))
-        self.assertIn("n % 4 = 0, ε = 1e-6\n- rejected: 2", out.getvalue())
-        self.assertIn("n % 1 = 0, ε = 1e-6\n- rejected: 1", out.getvalue())
+        self.assertNotIn("n % 4", out.getvalue())
+        self.assertIn("n % 1 = 0, ε = 1e-6\n- rejected: 3", out.getvalue())
 
     def test_duplicate(self):
         row = dict(func='add', cand='fma', verdict='reject')
@@ -38,7 +38,7 @@ class Reporting(unittest.TestCase):
     def test_fixed_tolerance_and_controls(self):
         args = SimpleNamespace(eps='1e-6', explore_bound=False, timeout=5, bin='rel')
         digest = run.hashlib.sha256(b'fixture').hexdigest()
-        contract = run.contract_bytes(digest, 'add', 'fma', args.eps)
+        contract = run.contract_bytes(digest, 'add', args.eps)
         artifact = 'def spec : ISA.AArch64.Rel.Approx.ASpec := example\nentry\ntheorem pre_satisfiable : Satisfiable := by\ntheorem bound_approx (m : Nat)\nSatisfiable ∧ ISA.AArch64.Rel.Approx.ApproxEquiv\n'.encode()
         spec = dict(left='ref', right='cand', eps=args.eps, rel=None, fp32=True,
                     inputs=[], outputs=[], arrays=['x0:1','x1:1'], near=[], trip='x3:1000',
@@ -52,6 +52,8 @@ class Reporting(unittest.TestCase):
                       assumptions=['array x0:1'], infer_seconds=2, kernel_seconds=1)
         hashes = {'ref': 'a', 'cand': 'b'}
         with tempfile.TemporaryDirectory() as tmp, patch.object(table, 'code_hashes', return_value=hashes):
+            args.sdir = args.sysroot = Path(tmp)
+            (args.sdir / 'add.ref.o').write_bytes(b'reference')
             elf = Path(tmp) / 'test.elf'
             elf.write_bytes(b'fixture')
             proof = elf.parent / 'proof' / 'Stage2.lean'
@@ -74,16 +76,21 @@ class Reporting(unittest.TestCase):
             passed = 'variant passed proof and test'
             self.assertEqual(table.classification(row), 'consistent record, no independent replay')
             args.reference_dir = Path(tmp)
-            with patch.object(table, 'code_hashes', side_effect=lambda path, names=None: {'arm_add_f32':'a'} if names else hashes), \
+            with patch.object(table, 'build', return_value=elf), \
+                    patch.object(table, 'difftest', return_value={'observed_abs': 0}) as test, \
                     patch.object(table, 'prove', return_value=row['attempts'][-1]) as verify:
                 self.assertEqual(table.classification(row, args), passed)
                 self.assertEqual(verify.call_count, 1)
+                test.return_value = {'observed_abs': 1.0}
+                self.assertNotEqual(table.classification(row, args), passed)
+                test.return_value = {'observed_abs': 0}
                 args.eps = '1'
                 self.assertNotEqual(table.classification(row, args), passed)
                 args.eps = '1e-6'
                 verify.return_value = row['attempts'][0]
                 self.assertNotEqual(table.classification(row, args), passed)
-            with patch.object(table, 'code_hashes', return_value=dict(hashes, arm_add_f32='wrong')):
+                verify.return_value = row['attempts'][-1]
+                (args.sdir / 'add.ref.o').write_bytes(b'changed data')
                 self.assertFalse(table.replay(row, args))
             missing = copy.deepcopy(row)
             del missing['attempts'][-1]['report']['pre_satisfiability_verified']

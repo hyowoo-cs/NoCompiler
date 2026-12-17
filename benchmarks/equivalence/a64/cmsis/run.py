@@ -23,16 +23,10 @@ FLAGS = {
     'map1s': f'--fp-aout x1 --fp-trip x2:{N} --fp-array x0:1 --fp-in s0:1',
     'map1': f'--fp-aout x1 --fp-trip x2:{N} --fp-array x0:1',
 }
-CANDS = ['ref', 'fma', 'unroll', 'o3', 'o3fast', 'neon', 'vec2', 'vec2fast', 'vec4fast']
+VARIANTS = ['ref', 'fma', 'unroll', 'o3', 'o3fast', 'neon', 'vec2', 'vec2fast', 'vec4fast']
+CANDS = VARIANTS
 if os.environ.get('CANDS'):
     CANDS = os.environ['CANDS'].split(',')
-# per candidate: the unrolled loop (ARM_MATH_LOOPUNROLL) pairs with the plain one when the trip
-# count is a multiple of 4 (an assumption of the theorem, listed in the report; with a typed
-# signature `where 4 | n` it is entailed)
-def trip_multiple(variant):
-    return 4 if variant in ('unroll', 'neon') else 1
-
-
 HARNESS = r'''
 #include <stdio.h>
 #include <stdint.h>
@@ -51,7 +45,6 @@ int main(void) {
     for (int i = 0; i < %(N)d + 8; i++) { a[i] = rnd(); b[i] = rnd(); }
     f32 k = rnd();
     memset(o1, 0, sizeof o1); memset(o2, 0, sizeof o2);
-    %(domain)s
     %(call)s
     for (uint32_t i = 0; i < %(m)s; i++) {
       if (!isfinite(o1[i]) || !isfinite(o2[i])) {
@@ -92,8 +85,7 @@ def build(args, f, v):
     d = Path(f'{args.out}.d') / f'{f}.{v}'
     d.mkdir(parents=True, exist_ok=True)
     decl, call, m = CALL[KIND[f]]
-    domain = 'n -= n % 4; if (!n) n = 4;' if trip_multiple(v) == 4 else ''
-    (d / 'h.c').write_text(HARNESS % dict(decl=decl, call=call, m=m, N=N, domain=domain))
+    (d / 'h.c').write_text(HARNESS % dict(decl=decl, call=call, m=m, N=N))
     for side, var in (('ref', 'ref'), ('cand', v)):
         subprocess.run(['llvm-objcopy', f'--redefine-sym=arm_{f}_f32={side}',
                         args.sdir / f'{f}.{var}.o', d / f'{side}.o'], check=True, capture_output=True)
@@ -140,8 +132,8 @@ def diagnostic(exc):
     return (msg.decode(errors='replace') if isinstance(msg, bytes) else msg)[-500:]
 
 
-def contract_bytes(digest, f, v, eps):
-    flags = f'--approx {eps} --fp32 {FLAGS[KIND[f]]} --fp-trip-multiple {trip_multiple(v)}'
+def contract_bytes(digest, f, eps):
+    flags = f'--approx {eps} --fp32 --outs none {FLAGS[KIND[f]]}'
     return json.dumps(dict(original_sha256=digest, function='ref', options=flags),
                       sort_keys=True, separators=(',', ':')).encode()
 
@@ -193,12 +185,14 @@ def accepted(attempt, digest):
 
 def evaluate(args, f, v):
     started = time.monotonic()
-    row = dict(func=f, cand=v, eps=args.eps, trip_max=N, trip_multiple=trip_multiple(v), attempts=[], verdict='error',
+    row = dict(func=f, cand=v, eps=args.eps, trip_max=N, trip_multiple=1, attempts=[], verdict='error',
                mode='exploration' if args.explore_bound else 'fixed')
     try:
+        reference = args.sdir / f'{f}.ref.o'
+        row['reference_sha256'] = hashlib.sha256(reference.read_bytes()).hexdigest()
         elf = build(args, f, v)
         digest = hashlib.sha256(elf.read_bytes()).hexdigest()
-        contract = contract_bytes(digest, f, v, args.eps)
+        contract = contract_bytes(digest, f, args.eps)
         elf.with_suffix('.contract').write_bytes(contract)
         row.update(contract_sha256=hashlib.sha256(contract).hexdigest(),
                    performance='unmeasured', deployment_verified=False, optimization_verified=False)
@@ -262,7 +256,7 @@ def main():
     except InvalidOperation:
         parser.error('invalid tolerance')
     if set(args.functions) - KIND.keys() or not CANDS or len(set(CANDS)) != len(CANDS) or any(
-            not v.isalnum() for v in CANDS):
+            v not in VARIANTS for v in CANDS):
         parser.error('unknown function, duplicate or invalid candidate')
     if Path(f'{args.out}.d').exists():
         parser.error('artifact directory already exists, choose a fresh output path')

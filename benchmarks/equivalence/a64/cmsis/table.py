@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Summarize CMSIS JSONL. Keep proof, differential test and baseline counts separate."""
 import argparse
+from types import SimpleNamespace
 import collections
 import tempfile
 import json
@@ -9,7 +10,7 @@ import math
 import subprocess
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from run import N, KIND, FLAGS, accepted, contract_bytes, command_for, trip_multiple, code_hashes, prove
+from run import N, KIND, FLAGS, accepted, contract_bytes, command_for, code_hashes, prove, build, difftest, VARIANTS
 
 
 def matches_record(row):
@@ -18,7 +19,7 @@ def matches_record(row):
         f, v, eps = row['func'], row['cand'], row['eps']
         if not isinstance(eps, str) or not Decimal(eps).is_finite() or Decimal(eps) < 0:
             return False
-        if row['trip_max'] != N or row['trip_multiple'] != trip_multiple(v):
+        if row['trip_max'] != N or row['trip_multiple'] != 1:
             return False
         attempt = row['attempts'][-1]
         elf, digest = Path(row['elf']), row['sha256']
@@ -35,11 +36,11 @@ def matches_record(row):
         expected = dict(left='ref', right='cand', eps=eps, rel=None, fp32=True,
                         inputs=values('--fp-in'), outputs=values('--fp-out'), near=[],
                         arrays=values('--fp-array'), aout=next(iter(values('--fp-aout')), None),
-                        trip=values('--fp-trip')[0], multiple=trip_multiple(v), gpr=[], zone=0)
+                        trip=values('--fp-trip')[0], multiple=1, gpr=[], zone=0)
         spec = j['fp_spec']
         if any(spec[key] != value for key, value in expected.items()):
             return False
-        contract = contract_bytes(digest, f, v, eps)
+        contract = contract_bytes(digest, f, eps)
         if (not digest or hashlib.sha256(elf.read_bytes()).hexdigest() != digest
                 or elf.with_suffix('.contract').read_bytes() != contract
                 or not hashlib.sha256(contract).hexdigest() == row['contract_sha256'] == j['contract_sha256']):
@@ -71,21 +72,27 @@ def matches_record(row):
 def replay(row, policy):
     """Recompute the proof using trusted settings. Never run a command from JSON."""
     f, v = row['func'], row['cand']
-    if f not in KIND or row['eps'] != policy.eps:
+    if f not in KIND or v not in VARIANTS or row['eps'] != policy.eps:
         return False
-    symbol = f'arm_{f}_f32'
     try:
-        reference = code_hashes(policy.reference_dir / f'{f}.ref.o', [symbol])[symbol]
-        if reference != row['code_sha256']['ref']:
+        reference = policy.reference_dir / f'{f}.ref.o'
+        if hashlib.sha256(reference.read_bytes()).hexdigest() != row['reference_sha256']:
             return False
         with tempfile.TemporaryDirectory() as tmp:
-            elf = Path(tmp) / 'test.elf'
-            data = Path(row['elf']).read_bytes()
-            digest = hashlib.sha256(data).hexdigest()
-            if digest != row['sha256']:
+            # Link only from an evaluator-controlled object set and sysroot.
+            # The recorded executable and any shell command in the record are untrusted.
+            args = SimpleNamespace(out=Path(tmp) / 'fresh', sdir=policy.reference_dir,
+                                   sysroot=policy.sysroot)
+            elf = build(args, f, v)
+            digest = hashlib.sha256(elf.read_bytes()).hexdigest()
+            if digest != row['sha256'] or code_hashes(elf) != row['code_sha256']:
                 return False
-            elf.write_bytes(data)
-            elf.with_suffix('.contract').write_bytes(contract_bytes(digest, f, v, policy.eps))
+            elf.with_suffix('.contract').write_bytes(contract_bytes(digest, f, policy.eps))
+            observed = difftest(elf)
+            absolute = observed['observed_abs']
+            if (not 0 <= absolute < math.inf or Decimal.from_float(absolute) > Decimal(policy.eps)
+                    or any(row[k] != value for k, value in observed.items())):
+                return False
             lanes = row['lanes']
             if lanes not in (None, '1:2', '1:4', '1:8'):
                 return False
@@ -162,12 +169,13 @@ if __name__ == '__main__':
     parser.add_argument('records', type=Path)
     parser.add_argument('--replay-with', dest='bin', help='trusted nocompiler-rel binary')
     parser.add_argument('--reference-dir', type=Path, help='trusted reference object directory')
+    parser.add_argument('--sysroot', type=Path, help='trusted sysroot for the independent link')
     parser.add_argument('--eps', help='preselected tolerance for independent replay')
     parser.add_argument('--timeout', type=int, default=120)
     parser.set_defaults(explore_bound=False)
     args = parser.parse_args()
-    supplied = [args.bin, args.reference_dir, args.eps]
+    supplied = [args.bin, args.reference_dir, args.sysroot, args.eps]
     if any(supplied) and not all(supplied):
-        parser.error('replay needs --replay-with, --reference-dir and --eps together')
+        parser.error('replay needs --replay-with, --reference-dir, --sysroot and --eps together')
     with args.records.open() as source:
         table((json.loads(line) for line in source), args if args.bin else None)

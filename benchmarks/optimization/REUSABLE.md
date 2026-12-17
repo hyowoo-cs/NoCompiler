@@ -71,6 +71,23 @@ certificate is checked afresh at both addresses, including its stack frame.
 These six L2 checks apply to the isolated linked images. They leave the
 direct archive count above unchanged and give no guarantee for other links.
 
+At the second address the script also compiles each framed proof to a
+single `Stage2.olean`. The `archive_reuse` integration test imports that
+same module for the standalone objects and again for the archive members.
+Lean parses the selected sections, checks the code bytes and relocation
+fields, and derives `Code.Loaded` under the section placement hypothesis.
+The test reuses `RelCheck.partial_equiv` and audits the resulting theorem.
+Rust selects the member and symbol. This is still `PartialEquivF` at
+`0x40000`. Each non-SP store covered by the frame rule must miss the
+private frame.
+
+For example, `arm_dot_prod_q15` saves LR, uses it as the high accumulator,
+writes the result through r3 and returns via pop. Its typed proof still
+needs a bound relating the shifted group count to the input lengths,
+a proof of output/frame separation and placement support for the saved
+return address. The typed DSP regression checks the arithmetic and
+save/restore sequence separately. It contributes no archive success.
+
 ### cmsis-nn
 
 | Function | Member | Object file offset | Bytes | Scope |

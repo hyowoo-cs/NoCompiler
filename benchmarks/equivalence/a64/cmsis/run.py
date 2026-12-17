@@ -140,15 +140,26 @@ def diagnostic(exc):
     return (msg.decode(errors='replace') if isinstance(msg, bytes) else msg)[-500:]
 
 
-def prove(args, elf, f, v, lanes):
-    command = [args.bin, 'prove', f'{elf}:ref', f'{elf}:cand', '--target', 'aarch64',
-               '--outs', '', '--approx', args.eps, '--fp32', *FLAGS[KIND[f]].split(), '--fp-trip-multiple', str(trip_multiple(v))]
+def contract_bytes(digest, f, v, eps):
+    flags = f'--approx {eps} --fp32 {FLAGS[KIND[f]]} --fp-trip-multiple {trip_multiple(v)}'
+    return json.dumps(dict(original_sha256=digest, function='ref', options=flags),
+                      sort_keys=True, separators=(',', ':')).encode()
+
+
+def command_for(binary, elf, v, lanes, explore):
+    command = [binary, 'prove', f'{elf}:ref', f'{elf}:cand', '--target', 'aarch64',
+               '--contract', str(elf.with_suffix('.contract')), '--keep', str(elf.parent / 'proof')]
     if v == 'unroll':
         command += ['--fp-unroll', '4']
     if lanes:
         command += ['--fp-lanes', lanes]
-    if args.explore_bound:
+    if explore:
         command.append('--approx-bound')
+    return command
+
+
+def prove(args, elf, v, lanes):
+    command = command_for(args.bin, elf, v, lanes, args.explore_bound)
     start = time.monotonic()
     try:
         p = subprocess.run(command, capture_output=True, text=True, timeout=args.timeout + 30,
@@ -172,7 +183,9 @@ def accepted(attempt, digest):
             and report.get('status') == 'proved'
             and digest is not None and report.get('theorem') == 'RelCheck.bound_approx'
             and report.get('elf_binding') == {'left': digest, 'right': digest}
-            and report.get('proof') in ('approx-partial', 'approx-total')
+            and report.get('proof') == 'approx-partial'
+            and report.get('contract_source') == 'elf-contract'
+            and report.get('fixed_contract_verified') is True
             and isinstance(report.get('assumptions'), list))
 
 
@@ -183,6 +196,10 @@ def evaluate(args, f, v):
     try:
         elf = build(args, f, v)
         digest = hashlib.sha256(elf.read_bytes()).hexdigest()
+        contract = contract_bytes(digest, f, v, args.eps)
+        elf.with_suffix('.contract').write_bytes(contract)
+        row.update(contract_sha256=hashlib.sha256(contract).hexdigest(),
+                   performance='unmeasured', deployment_verified=False, optimization_verified=False)
         hashes = code_hashes(elf)
         row.update(elf=str(elf), sha256=digest, code_sha256=hashes,
                    identical_code=hashes['ref'] == hashes['cand'])
@@ -194,13 +211,14 @@ def evaluate(args, f, v):
             row.update(test='error', observed_error=diagnostic(exc))
         first = '1:2' if v.startswith('vec2') else None if v in ('ref', 'fma') else '1:4'
         for lanes in dict.fromkeys([first, None, '1:2', '1:4', '1:8']):
-            attempt = prove(args, elf, f, v, lanes)
+            attempt = prove(args, elf, v, lanes)
             row['attempts'].append(attempt)
             j = attempt['report']
             row.update(lanes=lanes, assumptions=j.get('assumptions'), proof=j.get('proof'),
                        bound=j.get('bound'), exit_code=attempt['exit_code'])
             if accepted(attempt, digest):
-                row.update(verdict='accept', final_attempt_seconds=attempt['seconds'])
+                row.update(verdict='accept', final_attempt_seconds=attempt['seconds'],
+                           proof_sha256=j.get('proof_sha256'), axioms=j.get('axioms'))
                 row.pop('why', None)
                 break
             row['verdict'] = 'reject' if j.get('verdict') == 'reject' else 'error'

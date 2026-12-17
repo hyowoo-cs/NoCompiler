@@ -49,3 +49,12 @@ of arbitrary subsequent links.
   the CLI does not isolate the bound search. Missing phase times are unknown.
 - The [historical table](results.md) used a different protocol and cannot
   establish a fixed-tolerance success rate.
+
+Keep the output directory next to the JSONL and run the table command from
+the same working directory. Each pair retains its ELF, fixed contract and
+audited Lean module. The table reconstructs the expected command and domain,
+checks both symbol hashes, the ELF, contract and proof digests, the effective
+specification, recorded axioms and measured absolute error. Missing or
+inconsistent evidence cannot count as a pass. This checks consistency of a
+trusted run. It does not authenticate a hostile report or rerun Lean.
+Performance is unmeasured and deployment remains unverified for every row.

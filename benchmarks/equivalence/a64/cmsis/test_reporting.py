@@ -1,4 +1,5 @@
 """Run with python3 -B test_reporting.py. The harness tests use the host C compiler."""
+import copy
 import contextlib
 import io
 from pathlib import Path
@@ -37,33 +38,57 @@ class Reporting(unittest.TestCase):
     def test_fixed_tolerance_and_controls(self):
         args = SimpleNamespace(eps='1e-6', explore_bound=False, timeout=5, bin='rel')
         digest = run.hashlib.sha256(b'fixture').hexdigest()
+        contract = run.contract_bytes(digest, 'add', 'fma', args.eps)
+        artifact = b'def spec : ISA.AArch64.Rel.Approx.ASpec := example\nentry\ntheorem bound_approx (m : Nat)\n'
+        spec = dict(left='ref', right='cand', eps=args.eps, rel=None, fp32=True,
+                    inputs=[], outputs=[], arrays=['x0:1','x1:1'], near=[], trip='x3:1000',
+                    aout='x2', multiple=1, gpr=[], zone=0, lean_spec='example',
+                    lean_entry_and_observation='entry')
         report = dict(theorem='RelCheck.bound_approx', elf_binding=dict(left=digest, right=digest),
-                      verdict='accept', status='proved', proof='approx-partial',
+                      verdict='accept', status='proved', proof='approx-partial', fp_spec=spec,
+                      contract_source='elf-contract', fixed_contract_verified=True, axioms=['propext'],
+                      proof_sha256=run.hashlib.sha256(artifact).hexdigest(),
+                      contract_sha256=run.hashlib.sha256(contract).hexdigest(),
                       assumptions=['array x0:1'], infer_seconds=2, kernel_seconds=1)
-        with tempfile.TemporaryDirectory() as tmp:
+        hashes = {'ref': 'a', 'cand': 'b'}
+        with tempfile.TemporaryDirectory() as tmp, patch.object(table, 'code_hashes', return_value=hashes):
             elf = Path(tmp) / 'test.elf'
             elf.write_bytes(b'fixture')
+            proof = elf.parent / 'proof' / 'Stage2.lean'
+            proof.parent.mkdir()
+            proof.write_bytes(artifact)
             with patch.object(run, 'build', return_value=elf), \
-                    patch.object(run, 'code_hashes', return_value={'ref': 'a', 'cand': 'b'}), \
+                    patch.object(run, 'code_hashes', return_value=hashes), \
                     patch.object(run, 'difftest', return_value={'observed_abs': 0}), \
                     patch.object(run.subprocess, 'run', side_effect=[
                         subprocess.CompletedProcess([], 1, '{"verdict":"reject"}', ''),
                         subprocess.CompletedProcess([], 0, run.json.dumps(report), '')]):
                 row = run.evaluate(args, 'add', 'fma')
-        self.assertEqual(len(row['attempts']), 2)
-        for attempt in row['attempts']:
-            cmd = attempt['command']
-            self.assertEqual(cmd[cmd.index('--approx') + 1], '1e-6')
-            self.assertNotIn('--approx-bound', cmd)
-            self.assertEqual(cmd[2:4], [f'{elf}:ref', f'{elf}:cand'])
-        self.assertEqual(row['failed_seconds'], row['attempts'][0]['seconds'])
-        self.assertEqual(row['assumptions'], report['assumptions'])
-        self.assertEqual(table.classification(row), 'variant passed proof and test')
-        for fields in (dict(cand='ref'), dict(identical_code=True), dict(mode='exploration'), dict(test='error'),
-                       dict(observed_error='crash'), dict(test='exceeds tolerance')):
-            self.assertNotEqual(table.classification(dict(row, **fields)), 'variant passed proof and test')
-        self.assertEqual(table.classification(dict(row, sha256='mismatched')), 'unverified record')
-        row['attempts'][-1]['exit_code'] = 1
+            self.assertEqual(len(row['attempts']), 2)
+            for attempt in row['attempts']:
+                cmd = attempt['command']
+                self.assertEqual(Path(cmd[cmd.index('--contract') + 1]).read_bytes(), contract)
+                self.assertNotIn('--approx-bound', cmd)
+                self.assertEqual(cmd[2:4], [f'{elf}:ref', f'{elf}:cand'])
+            self.assertEqual(row['failed_seconds'], row['attempts'][0]['seconds'])
+            passed = 'variant passed proof and test'
+            self.assertEqual(table.classification(row), passed)
+            for fields in (dict(cand='ref'), dict(identical_code=True), dict(mode='exploration'),
+                           dict(test='error'), dict(observed_error='crash'), dict(test='exceeds tolerance'),
+                           dict(eps='0'), dict(trip_max=4), dict(trip_multiple=4), dict(observed_abs=1),
+                           dict(observed_abs=float('nan')), dict(observed_abs=-1), dict(assumptions=[]),
+                           dict(sha256='bad'), dict(proof_sha256='bad'), dict(axioms=['sorryAx'])):
+                self.assertNotEqual(table.classification(dict(row, **fields)), passed, fields)
+            for fields in (dict(eps='1'), dict(trip='x3:4'), dict(aout='x4'), dict(left='cand')):
+                changed = copy.deepcopy(row)
+                changed['attempts'][-1]['report']['fp_spec'].update(fields)
+                self.assertEqual(table.classification(changed), 'unverified record')
+            for fields in (dict(exit_code=1), dict(command=['rel','prove','--approx','1','--fp-trip','x3:4'])):
+                changed = copy.deepcopy(row)
+                changed['attempts'][-1].update(fields)
+                self.assertEqual(table.classification(changed), 'unverified record')
+            proof.write_bytes(b'changed')
+            self.assertEqual(table.classification(row), 'unverified record')
         self.assertEqual(table.classification(row), 'unverified record')
 
     def test_metrics(self):

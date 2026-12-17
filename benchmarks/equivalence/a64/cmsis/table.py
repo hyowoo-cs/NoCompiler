@@ -3,7 +3,66 @@
 import collections
 import json
 import sys
-from run import accepted
+import hashlib
+import math
+import subprocess
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from run import N, KIND, FLAGS, accepted, contract_bytes, command_for, trip_multiple, code_hashes
+
+
+def matches_record(row):
+    """Require the exact command, fixed contract and retained proof inputs."""
+    try:
+        f, v, eps = row['func'], row['cand'], row['eps']
+        if not isinstance(eps, str) or not Decimal(eps).is_finite() or Decimal(eps) < 0:
+            return False
+        if row['trip_max'] != N or row['trip_multiple'] != trip_multiple(v):
+            return False
+        attempt = row['attempts'][-1]
+        elf, digest = Path(row['elf']), row['sha256']
+        j = attempt['report']
+        cmd = attempt['command']
+        if (not accepted(attempt, digest) or row['exit_code'] != 0
+                or cmd != command_for(cmd[0], elf, v, attempt['lanes'], False)
+                or row['lanes'] != attempt['lanes'] or row['proof'] != j['proof']
+                or row['assumptions'] != j['assumptions']):
+            return False
+        flags = FLAGS[KIND[f]].split()
+        def values(flag):
+            return [value for key, value in zip(flags[::2], flags[1::2]) if key == flag]
+        expected = dict(left='ref', right='cand', eps=eps, rel=None, fp32=True,
+                        inputs=values('--fp-in'), outputs=values('--fp-out'), near=[],
+                        arrays=values('--fp-array'), aout=next(iter(values('--fp-aout')), None),
+                        trip=values('--fp-trip')[0], multiple=trip_multiple(v), gpr=[], zone=0)
+        spec = j['fp_spec']
+        if any(spec[key] != value for key, value in expected.items()):
+            return False
+        contract = contract_bytes(digest, f, v, eps)
+        if (not digest or hashlib.sha256(elf.read_bytes()).hexdigest() != digest
+                or elf.with_suffix('.contract').read_bytes() != contract
+                or not hashlib.sha256(contract).hexdigest() == row['contract_sha256'] == j['contract_sha256']):
+            return False
+        hashes = code_hashes(elf)
+        if hashes != row['code_sha256'] or row['identical_code'] is not (hashes['ref'] == hashes['cand']):
+            return False
+        proof = (elf.parent / 'proof' / 'Stage2.lean').read_bytes()
+        if not hashlib.sha256(proof).hexdigest() == row['proof_sha256'] == j['proof_sha256']:
+            return False
+        source = proof.decode().splitlines()
+        if (f"def spec : ISA.AArch64.Rel.Approx.ASpec := {spec['lean_spec']}" not in source
+                or not all(line in source for line in spec['lean_entry_and_observation'].splitlines())
+                or not any(line.startswith('theorem bound_approx ') for line in source)):
+            return False
+        axioms = j['axioms']
+        allowed = {'propext', 'Classical.choice', 'Quot.sound'}
+        allowed.update(f'RelCheck.{name}._native.native_decide.ax_1_1'
+                       for name in ('parsedL', 'parsedR', 'boundL', 'boundR', 'rel_ok'))
+        return (isinstance(axioms, list) and bool(axioms) and row['axioms'] == axioms
+                and set(axioms) <= allowed)
+    except (KeyError, IndexError, TypeError, ValueError, InvalidOperation, AttributeError,
+            OSError, subprocess.SubprocessError):
+        return False
 
 
 def classification(row):
@@ -11,15 +70,16 @@ def classification(row):
         return 'rejected' if row.get('verdict') == 'reject' else 'error or missing'
     if row.get('mode') == 'exploration':
         return 'bound exploration'
-    attempts = row.get('attempts')
-    if (row.get('mode') != 'fixed' or not attempts or not accepted(attempts[-1], row.get('sha256'))
-            or not row.get('sha256') or not row.get('eps')):
+    if row.get('mode') != 'fixed' or not matches_record(row):
         return 'unverified record'
     if row['cand'] == 'ref':
         return 'reference check'
     if row.get('identical_code') is not False:
         return 'identical or unverified code'
-    if row.get('test') != 'pass' or row.get('observed_error'):
+    absolute = row.get('observed_abs')
+    if (row.get('test') != 'pass' or row.get('observed_error')
+            or type(absolute) not in (int, float) or not 0 <= absolute < math.inf
+            or Decimal.from_float(absolute) > Decimal(row['eps'])):
         return 'proof accepted, test failed or missing'
     return 'variant passed proof and test'
 

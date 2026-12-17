@@ -228,15 +228,13 @@ body > section { position: relative; padding: 72px var(--gut); border-bottom: 1p
 .hero-facts a:hover { color: var(--ink); }
 .hero-facts b { font-weight: 500; color: var(--ink); }
 
-/* ── The stage: an editor pane and a shell, under one tmux bar ── */
+/* ── The stage: an editor pane and animated captions, under one tmux bar ── */
 .stage { margin: 36px 0 0; border: 1px solid var(--line2); background: #0b0b0a; font-family: var(--mono); font-size: 11.5px; line-height: 1.22; }
 .stage-panes { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); height: 210px; }
 .pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.pane-sh { border-left: 1px solid var(--line2); }
 .pane-buf { flex: 1; min-height: 0; padding: 10px 0; overflow: hidden; }
+.pane-code { position: relative; }
 .pane-code .pane-buf { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 14px); mask-image: linear-gradient(to bottom, transparent, #000 14px); }
-.pane-sh .pane-buf { padding: 10px 16px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); display: flex; flex-direction: column; justify-content: flex-end; }
-.pane-sh .pane-buf > div { min-height: 1.22em; }
 .pane-st {
   order: -1; display: flex; align-items: stretch; height: 24px; line-height: 24px; flex: none; overflow: hidden; white-space: nowrap;
   background: var(--panel2); border-bottom: 1px solid var(--line2); font-size: 11px; color: var(--dim);
@@ -244,7 +242,6 @@ body > section { position: relative; padding: 72px var(--gut); border-bottom: 1p
 .pane-st span { padding: 0 10px; overflow: hidden; text-overflow: ellipsis; }
 .pane-st .r { margin-left: auto; padding: 0 10px; font-style: normal; color: var(--faint); }
 .pane-mode { padding: 0 9px; background: var(--ink); color: var(--bg); font-weight: 500; letter-spacing: .1em; transition: background-color .2s, color .2s; }
-.pane-mode.dim { background: var(--line2); color: var(--dim); }
 .stage.alarm .pane-code .pane-mode { background: var(--spot-solid); color: #fff; }
 .stage.pass .pane-code .pane-mode { background: var(--green); color: #07150d; }
 
@@ -274,15 +271,30 @@ body > section { position: relative; padding: 72px var(--gut); border-bottom: 1p
 .mut { background: var(--spot-solid); color: #fff; }
 .mut.y { background: color-mix(in srgb, var(--yellow) 30%, transparent); color: var(--ink); }
 
-/* shell runs: the command is full ink, the rest fades */
-.tp { color: var(--spot); }
-.tc { color: var(--ink); font-weight: 500; }
-.to { color: color-mix(in srgb, var(--ink) 64%, transparent); }
-.tm { color: color-mix(in srgb, var(--ink) 38%, transparent); }
-.tr { color: var(--spot); }
-.tg { color: var(--green); }
-.stage .cur { display: inline-block; width: .62em; height: 1.2em; margin-left: 1px; vertical-align: -.22em; background: var(--spot); animation: caret 1.1s steps(1) infinite; }
-.stage.typing .cur { animation: none; }
+.pane-caption {
+  display: grid; align-content: center; padding: 20px clamp(16px, 2.5vw, 34px); border-left: 1px solid var(--line2);
+  background: repeating-linear-gradient(0deg, transparent 0 23px, #ffffff05 23px 24px);
+}
+.stage-copy {
+  max-width: 36ch; padding-left: 14px; border-left: 2px solid var(--line2);
+  font: 500 clamp(17px, 1.65vw, 24px)/1.4 var(--mono); color: var(--ink);
+}
+.stage[data-phase="editing"] .stage-copy, .stage[data-phase="checking"] .stage-copy, .stage[data-phase="rejected"] .stage-copy { border-left-color: var(--spot); }
+.stage[data-phase="verified"] .stage-copy { border-left-color: var(--green); }
+.verifier-overlay { position: absolute; inset: 24px 0 0; pointer-events: none; overflow: hidden; z-index: 1; color: var(--spot); opacity: 0; transition: opacity .3s; }
+.stage[data-phase="checking"] .verifier-overlay, .stage[data-phase="verified"] .verifier-overlay, .stage[data-phase="rejected"] .verifier-overlay { opacity: 1; }
+.stage[data-phase="verified"] .verifier-overlay { color: var(--green); }
+.verifier-mark { position: absolute; right: clamp(12px, 4vw, 56px); top: 50%; transform: translateY(-50%); width: clamp(54px, 8vw, 104px); }
+.verifier-beam { position: absolute; inset: 0; width: 100%; height: 100%; }
+.verifier-beam path { fill: none; stroke: currentColor; stroke-width: 1.25; }
+.verifier-beam circle { fill: currentColor; }
+.verifier-frame { fill: var(--panel); stroke: currentColor; }
+.verifier-trace { fill: none; stroke: currentColor; stroke-dasharray: 5 4; opacity: .55; }
+.verifier-mark text { fill: currentColor; font: 600 28px var(--mono); }
+.verifier-scan { stroke: currentColor; opacity: 0; }
+.stage[data-phase="checking"] .verifier-scan { animation: verifier-sweep .85s ease-in-out infinite alternate; }
+.stage.paused .verifier-scan { animation-play-state: paused; }
+@keyframes verifier-sweep { from { opacity: .1; transform: translateY(-23px); } to { opacity: .85; transform: translateY(23px); } }
 
 .tmux { display: flex; align-items: stretch; height: 28px; border-top: 1px solid var(--line2); background: var(--panel); font-size: 11px; line-height: 28px; white-space: nowrap; overflow: hidden; }
 .tmux-sess { padding: 0 11px; background: var(--spot-solid); color: #fff; font-weight: 500; }
@@ -290,8 +302,8 @@ body > section { position: relative; padding: 72px var(--gut); border-bottom: 1p
 .tmux-win:hover { color: var(--ink); }
 .tmux-win.on { color: var(--ink); background: var(--panel2); }
 .tmux-win.on::after { content: '*'; color: var(--spot); }
-.tmux-info { margin-left: auto; padding: 0 12px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; }
-.tmux-pause { padding: 0 14px; border: 0; border-left: 1px solid var(--line2); background: none; cursor: pointer; font: inherit; letter-spacing: .16em; text-transform: uppercase; color: var(--dim); }
+
+.tmux-pause { margin-left: auto; padding: 0 14px; border: 0; border-left: 1px solid var(--line2); background: none; cursor: pointer; font: inherit; letter-spacing: .16em; text-transform: uppercase; color: var(--dim); }
 .tmux-pause:hover { color: var(--ink); background: var(--panel2); }
 .stage.paused .tmux-sess { background: var(--line2); color: var(--dim); }
 
@@ -300,7 +312,7 @@ body > section { position: relative; padding: 72px var(--gut); border-bottom: 1p
 .pw { background: color-mix(in srgb, var(--yellow) 18%, transparent); color: var(--ink); }
 
 /* the eye: a line drawing over the binary. It reads, it writes (an ink ray to
-   the row it patches), and it locks red where a checker refuses its edit. */
+   the row it patches), and then gives way to the verifier. */
 .stage-panes { position: relative; }
 .eye-svg { position: absolute; left: 0; width: 100%; overflow: visible; pointer-events: none; z-index: 2; opacity: 0; transition: opacity .35s; }
 .eye-svg.open { opacity: 1; }
@@ -313,14 +325,11 @@ body > section { position: relative; padding: 72px var(--gut); border-bottom: 1p
 .eye-lid-text.eye-up { font-weight: 500; }
 .eye-lid-text.eye-lo { opacity: .7; }
 .eye-stop { stop-color: var(--ink); transition: stop-color .3s; }
-.eye-svg.lock .eye-stop { stop-color: var(--spot); }
 .eye-iris-text { font-family: var(--mono); font-size: 7.5px; letter-spacing: .08em; fill: var(--ink); fill-opacity: .7; transition: fill .3s; }
-.eye-svg.lock .eye-iris-text { fill: var(--spot); fill-opacity: 1; }
 .eye-iris { transition: transform .32s var(--ease); }
 .eye-lens { transition: transform .45s var(--ease); }
 .eye-lens text { font-family: var(--mono); font-size: 12.5px; white-space: pre; fill: var(--ink); fill-opacity: .26; transition: fill .3s, fill-opacity .3s; }
 .eye-lens text.cur { fill-opacity: 1; font-weight: 500; }
-.eye-svg.lock .eye-lens text.cur { fill: var(--spot); }
 .eye-disc { fill: #0b0b0a; fill-opacity: .45; }
 .eye-ticks { animation: eye-turn 40s linear infinite; }
 .eye-svg.write .eye-ticks { animation-duration: 10s; }
@@ -328,22 +337,15 @@ body > section { position: relative; padding: 72px var(--gut); border-bottom: 1p
 .eye-ring.inner { stroke-opacity: .35; }
 .eye-pupil { fill: var(--spot); transform-box: fill-box; transform-origin: center; transition: transform .3s var(--ease); }
 .eye-glint { fill: var(--ink); }
-.eye-pulse { fill: none; stroke: var(--spot); stroke-width: 1.2; opacity: 0; transform-box: fill-box; transform-origin: center; }
 @keyframes eye-turn { to { transform: rotate(360deg); } }
-@keyframes eye-pulse { from { opacity: 1; transform: scale(.5); } to { opacity: 0; transform: scale(2.4); } }
-.eye-svg.lock .eye-ticks { animation-duration: 6s; }
-.eye-svg.lock .eye-ring { stroke: var(--spot); }
-.eye-svg.lock .eye-pupil { transform: scale(1.55); }
-.eye-svg.lock .eye-pulse { animation: eye-pulse .9s var(--ease) 2; }
 .eye-ray { fill: none; stroke: var(--spot); stroke-width: 1; stroke-dasharray: 1; stroke-dashoffset: 1; opacity: 0; }
 .eye-svg.write .eye-ray { stroke: var(--ink); stroke-opacity: .7; }
-.eye-svg.write .eye-ray, .eye-svg.lock .eye-ray { opacity: 1; stroke-dashoffset: 0; transition: stroke-dashoffset .45s var(--ease) .1s; }
 .eye-tag {
   font-family: var(--mono); font-size: 10px; text-anchor: middle; fill: var(--spot); opacity: 0;
   paint-order: stroke; stroke: #0b0b0a; stroke-width: 4px; stroke-linejoin: round;
 }
-.eye-svg.write .eye-tag { fill: var(--ink); }
-.eye-svg.write .eye-tag, .eye-svg.lock .eye-tag { opacity: 1; transition: opacity .3s .3s; }
+.eye-svg.write .eye-ray { opacity: 1; stroke-dashoffset: 0; transition: stroke-dashoffset .45s var(--ease) .1s; }
+.eye-svg.write .eye-tag { opacity: 1; transition: opacity .3s .3s; fill: var(--ink); }
 .stage.paused .eye-ticks { animation-play-state: paused; }
 
 /* ── Three points under a section head ── */
@@ -444,9 +446,8 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--spot); outline-
 }
 @media (max-width: 860px) {
   .stage-panes { grid-template-columns: minmax(0, 1fr); height: auto; }
+  .pane-caption { border-left: 0; border-top: 1px solid var(--line2); }
   .pane-code .pane-buf { height: 170px; flex: none; }
-  .pane-sh { border-left: 0; border-top: 1px solid var(--line2); }
-  .pane-sh .pane-buf { height: 180px; flex: none; }
 }
 @media (max-width: 620px) {
   .optimization-flow { gap: 8px; }
@@ -455,8 +456,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--spot); outline-
   .support-table { font-size: 12px; }
   .support-table th, .support-table td { padding: 8px 5px; }
   .stage { font-size: 10px; }
-  .pane-sh .pane-buf { white-space: pre; overflow-wrap: normal; font-size: 10px; padding: 10px 12px; }
-  .tmux-info { display: none; }
+
   .tmux-win { padding: 0 8px; }
   .footer-legal { margin-left: 0; }
   .copy-btn { display: none; }
@@ -527,22 +527,34 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--spot); outline-
     </div>
   </div>
 
-  <figure class="stage" data-act="equiv" aria-labelledby="stage-cap">
+  <figure class="stage" data-act="equiv" data-phase="verified" aria-labelledby="stage-cap">
     <div class="stage-panes" aria-hidden="true">
       <div class="pane pane-code">
         <div class="pane-buf" id="code-buf"></div>
         <div class="pane-st"><b class="pane-mode" id="code-mode">NORMAL</b><span id="code-file">objdump · &lt;sum&gt;</span><em class="r" id="code-pos">.text · 0x24 bytes</em></div>
+        <div class="verifier-overlay" aria-hidden="true">
+          <svg class="verifier-beam">
+            <path/>
+            <circle r="2.5" visibility="hidden"/>
+          </svg>
+          <svg class="verifier-mark" viewBox="0 0 96 96" aria-hidden="true">
+            <path class="verifier-trace" d="M25 5h46l20 20v46L71 91H25L5 71V25z"/>
+            <path class="verifier-frame" d="M32 14h32l18 18v32L64 82H32L14 64V32z"/>
+            <path class="verifier-trace" d="M5 48h9m68 0h9M48 5v9m0 68v9"/>
+            <text x="48" y="57" text-anchor="middle">#:</text>
+            <path class="verifier-scan" d="M22 48h52"/>
+          </svg>
+        </div>
       </div>
-      <div class="pane pane-sh">
-        <div class="pane-buf" id="sh-buf"><div><span class="tp">$ </span><span class="cur"></span></div></div>
-        <div class="pane-st"><b class="pane-mode dim">ZSH</b><span>agent@box: ~/NoCompiler</span><em class="r">rv64 · lean 4</em></div>
+      <div class="pane-caption">
+        <p class="stage-copy" id="stage-copy">NoCompiler proves the optimized binary preserves behavior.</p>
       </div>
     </div>
     <div class="tmux">
       <span class="tmux-sess">[nc]</span>
       <button class="tmux-win on" type="button" data-act="equiv">0:optimize</button>
       <button class="tmux-win" type="button" data-act="safe">1:memory safety</button>
-      <span class="tmux-info" id="tmux-info">AI patches the binary · Lean proves it</span>
+
       <button class="tmux-pause" type="button" aria-pressed="false">Pause</button>
     </div>
     <figcaption id="stage-cap" class="sr-only">Two scenes over the disassembly of a compiled summation loop. First, an AI, drawn as an eye, patches the loop's bytes in place into an end-pointer version; the relational checker proves the patched function equivalent to the original, and a second patch that steps by 16 bytes is rejected. Second, the original function is type-checked and proved memory safe; the eye patches a load to read 8 bytes further, and the type checker rejects it.</figcaption>
@@ -778,9 +790,10 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--spot); outline-
    * patches the bytes in place; the shell then proves the patch, or refuses it.
    * Every byte shown is what llvm-mc emits for the files the shell names.
    */
-  var stage = document.querySelector('.stage'), codeBuf = document.getElementById('code-buf'), shBuf = document.getElementById('sh-buf');
+  var stage = document.querySelector('.stage'), codeBuf = document.getElementById('code-buf');
   var codeFile = document.getElementById('code-file'), codePos = document.getElementById('code-pos'), codeMode = document.getElementById('code-mode');
-  var tmuxInfo = document.getElementById('tmux-info'), pauseBtn = document.querySelector('.tmux-pause');
+  var stageCopy = document.getElementById('stage-copy');
+  var pauseBtn = document.querySelector('.tmux-pause');
 
   // clang's sum, as objdump prints it: address, bytes, instruction
   var SUM = [
@@ -840,20 +853,16 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--spot); outline-
   function sign(k, cls, ch) { var b = row(k).firstChild; b.className = 'ss ' + cls; b.textContent = ch; }
   function clearSigns() { insns.forEach(function (_, k) { sign(k, '', ''); row(k).classList.remove('chg', 'bad', 'scan'); }); }
 
-  function shClear() { shBuf.innerHTML = ''; }
-  function shLine(html) {
-    var cur = shBuf.querySelector('.cur'); if (cur) cur.parentNode.remove();
-    var d = document.createElement('div'); d.innerHTML = html; shBuf.appendChild(d);
-    while (shBuf.children.length > 40) shBuf.firstChild.remove();
+  function showPhase(phase, caption) {
+    stage.dataset.phase = phase;
+    stageCopy.textContent = caption;
   }
-  function prompt() { shLine('<span class="tp">$ </span><span class="cur"></span>'); }
-  function out(html) { shLine(html); }
 
   /* a cancellable clock that stops while paused, off screen, or in a hidden tab */
   var run = 0, paused = false, visible = false;
   function wait(ms, id) {
     return new Promise(function (res, rej) {
-      var left = ms, last = performance.now();
+      var left = ms * 1.35, last = performance.now();
       (function tick() {
         if (id !== run) return rej('cancel');
         var now = performance.now();
@@ -863,18 +872,6 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--spot); outline-
       })();
     });
   }
-  async function type(cmd, id) {
-    var cur = shBuf.querySelector('.cur');
-    if (!cur) { prompt(); cur = shBuf.querySelector('.cur'); }
-    var span = document.createElement('span'); span.className = 'tc';
-    cur.parentNode.insertBefore(span, cur);
-    stage.classList.add('typing');
-    for (var i = 0; i < cmd.length; i++) { span.textContent += cmd[i]; await wait(cmd[i] === ' ' ? 30 : 16 + Math.random() * 18, id); }
-    stage.classList.remove('typing');
-    await wait(240, id);
-    cur.remove();
-  }
-
   /* ── the eye ── (the h5i eye, taught to write) */
   var eye = (function () {
     var NS = 'http://www.w3.org/2000/svg', host = stage.querySelector('.pane-code'), buf = codeBuf;
@@ -915,7 +912,6 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--spot); outline-
     var ticks = el('g', { class: 'eye-ticks' }, iris);
     var ringText = el('textPath', { href: '#eye-iris-path' }, el('text', { class: 'eye-iris-text' }, ticks));
     el('circle', { class: 'eye-ring', r: RI }, iris);
-    el('circle', { class: 'eye-pulse', r: RI }, iris);
     el('circle', { class: 'eye-ring inner', r: 11 }, iris);
     el('circle', { class: 'eye-pupil', r: 8 }, iris);
     el('circle', { class: 'eye-glint', r: 2, cx: -11, cy: -12 }, iris);
@@ -963,7 +959,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--spot); outline-
     function glance() {
       clearTimeout(timer);
       if (!on) return;
-      if (!target && !svg.classList.contains('lock') && !paused && visible && !document.hidden) {
+      if (!target && !paused && visible && !document.hidden) {
         var r = buf.children[Math.floor(Math.random() * buf.children.length)];
         if (r && Math.random() < 0.7) { gaze(rowPoint(r)); read(idx(r)); }
         else gaze([cx + (Math.random() * 2 - 1) * 200, cy + (Math.random() * 2 - 1) * 90]);
@@ -983,29 +979,21 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--spot); outline-
       show: function (ring) {
         if (off || host.clientWidth < 520) return;
         place(); on = true; target = null;
-        svg.classList.remove('lock', 'write'); svg.classList.add('open');
+        svg.classList.remove('write'); svg.classList.add('open');
         fill(); gaze(null); glance();
         var src = [].map.call(buf.querySelectorAll('.sx'), function (x) { return x.textContent.trim(); }).join('  ');
         lidText.forEach(function (t, k) { t.textContent = (src + '  ' + src).slice(k * 53, k * 53 + 70); });
         ringText.textContent = ring || '';
       },
-      ring: function (s) { ringText.textContent = s; },
       refresh: function () { if (on) fill(); },
       // an ink ray to the row being patched
       write: function (r, text) {
         if (!on) return;
-        target = r; svg.classList.remove('lock', 'write'); aim(r, text);
+        target = r; svg.classList.remove('write'); aim(r, text);
         void svg.getBBox(); svg.classList.add('write');
       },
       done: function () { if (!on) return; svg.classList.remove('write'); target = null; glance(); },
-      // red: a checker refused this row
-      lock: function (r, text) {
-        if (!on) return;
-        target = r; svg.classList.remove('lock', 'write'); aim(r, text);
-        void svg.getBBox(); svg.classList.add('lock');
-      },
-      unlock: function () { svg.classList.remove('lock', 'write'); target = null; glance(); },
-      reset: function () { on = false; clearTimeout(timer); svg.classList.remove('open', 'lock', 'write', 'blink'); }
+      reset: function () { on = false; clearTimeout(timer); svg.classList.remove('open', 'write', 'blink'); }
     };
   })();
 
@@ -1030,80 +1018,96 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--spot); outline-
     await wait(260, id);
   }
 
+  var verifierMark = stage.querySelector('.verifier-mark');
+  var verifierBeam = stage.querySelector('.verifier-beam');
+  var verifierPath = verifierBeam.querySelector('path');
+  var verifierPoint = verifierBeam.querySelector('circle');
+
+  function pointVerifier(instruction) {
+    var bounds = verifierBeam.getBoundingClientRect();
+    var mark = verifierMark.getBoundingClientRect();
+    var text = document.createRange();
+    text.selectNodeContents(instruction.querySelector('.sx'));
+    var target = text.getBoundingClientRect();
+    var startX = mark.left - bounds.left + mark.width * .16;
+    var startY = mark.top - bounds.top + mark.height / 2;
+    var endX = Math.min(startX - 24, target.right - bounds.left + 6);
+    var endY = (target.top + target.bottom) / 2 - bounds.top;
+    var bend = (startX + endX) / 2;
+    verifierPath.setAttribute('d', 'M' + startX + ' ' + startY + ' H' + bend + ' L' + (bend - 12) + ' ' + endY + ' H' + endX);
+    verifierPoint.setAttribute('cx', endX);
+    verifierPoint.setAttribute('cy', endY);
+    verifierPoint.removeAttribute('visibility');
+  }
+
+  async function scanInstruction(index, duration, id) {
+    var instruction = row(index);
+    pointVerifier(instruction);
+    instruction.classList.add('scan');
+    await wait(duration, id);
+    instruction.classList.remove('scan');
+  }
+
+  function beginVerification(caption) {
+    eye.reset();
+    verifierPath.removeAttribute('d');
+    verifierPoint.setAttribute('visibility', 'hidden');
+    showPhase('checking', caption);
+    codeMode.textContent = 'VERIFYING';
+  }
+
   var ACTS = {
-    // the AI optimizes the shipped bytes; the relational checker proves the patch
     equiv: async function (id) {
-      tmuxInfo.textContent = 'AI patches the binary · Lean proves it';
-      setCode('sum'); shClear(); prompt(); eye.reset();
+
+      setCode('sum'); eye.reset();
       codePos.textContent = '.text · 0x24 bytes';
+      showPhase('editing', 'AI directly edits and optimizes the binary.');
       eye.show('sum · clang -O2 · optimize · ');
       await wait(1800, id);
       codeMode.textContent = 'PATCH';
       for (var k = 2; k <= 6; k++) await patch(k, ENDPTR[k], id);
-      codeMode.textContent = 'PATCHED';
-      out('<span class="tm"># same 36 bytes, one instruction fewer in the loop: examples/equivalence/sum_endptr.s</span>');
-      prompt();
-      await type('nocompiler equiv prove examples/equivalence/sum.s examples/equivalence/sum_endptr.s', id);
-      for (var s = 0; s < insns.length; s++) { row(s).classList.add('scan'); await wait(90, id); row(s).classList.remove('scan'); }
-      out('<span class="to">{"verdict": </span><span class="tg">"accept"</span><span class="to">, "proof": </span><span class="tg">"total"</span><span class="to">, ...}</span>');
-      out('<span class="tm"># total_equiv: both terminate, stay memory safe, same results, same memory</span>');
+      beginVerification('NoCompiler checks the rewrite’s equivalence in Lean\u00a04.');
+      for (var s = 0; s < insns.length; s++) { await scanInstruction(s, 125, id); }
       insns.forEach(function (_, k) { if (row(k).classList.contains('chg')) { sign(k, 'ok', '✓'); row(k).classList.remove('chg'); } });
-      stage.classList.add('pass'); codeMode.textContent = 'EQUIVALENT'; eye.ring('sum ≡ sum_endptr · total_equiv · ');
-      prompt();
+      stage.classList.add('pass'); codeMode.textContent = 'EQUIVALENT';
+      showPhase('verified', 'NoCompiler proves the optimized binary preserves behavior.');
       await wait(2600, id);
 
-      stage.classList.remove('pass'); codeMode.textContent = 'PATCH'; eye.ring('sum · optimize · ');
+      stage.classList.remove('pass'); codeMode.textContent = 'PATCH';
+      showPhase('editing', 'AI makes another edit to the binary.');
+      eye.show('sum · optimize · ');
       await patch(4, WRONG[4], id, 'step by 16?');
-      codeMode.textContent = 'PATCHED';
-      await type('nocompiler equiv prove examples/equivalence/sum.s examples/equivalence/sum_wrong.s', id);
-      await wait(700, id);
-      out('<span class="to">{"verdict": </span><span class="tr">"reject"</span><span class="to">, "why": ["... both return;</span>');
-      out('<span class="to">  differing result registers [10] ..."]}</span>');
+      beginVerification('NoCompiler checks whether the new patch preserves behavior.');
+      await scanInstruction(4, 1800, id);
       sign(4, 'no', '✗'); row(4).classList.remove('chg'); row(4).classList.add('bad');
       stage.classList.add('alarm'); codeMode.textContent = 'REJECTED';
-      eye.lock(row(4), 'a0 differs');
-      prompt();
+      showPhase('rejected', 'NoCompiler rejects the edit because it changes behavior.');
       await wait(4200, id);
     },
-    // the shipped function is proved safe; an unsafe patch is refused
     safe: async function (id) {
-      tmuxInfo.textContent = 'clang -O2 output · typed';
-      setCode('sum'); shClear(); prompt(); eye.reset();
+
+      setCode('sum');
       codePos.textContent = '.text · 0x24 bytes';
-      eye.show('sum · borrow ρ ↦ bytes[8n] · ');
-      await wait(900, id);
-      await type('nocompiler safe check examples/typed/sum.s', id);
-      for (var i = 0; i < insns.length; i++) { row(i).classList.add('scan'); await wait(110, id); row(i).classList.remove('scan'); sign(i, 'ok', '✓'); }
-      out('<span class="to">sum: </span><span class="tg">checked</span><span class="to"> (9 queries, 439 µs)</span>');
-      stage.classList.add('pass'); codeMode.textContent = 'CHECKED';
-      prompt();
-      await type('nocompiler safe prove examples/typed/sum.s', id);
-      await wait(1300, id);
-      out('<span class="to">{"function": "sum", "result": </span><span class="tg">"proved"</span><span class="to">, "seconds": 9.5,</span>');
-      out('<span class="to"> "axioms": ["propext", "Classical.choice", "Quot.sound"]}</span>');
-      codeMode.textContent = 'PROVED';
-      prompt();
-      await wait(2000, id);
+      beginVerification('NoCompiler checks memory safety in Lean\u00a04.');
+      for (var i = 0; i < insns.length; i++) { await scanInstruction(i, 125, id); sign(i, 'ok', '✓'); }
+      stage.classList.add('pass'); codeMode.textContent = 'PROVED';
+      showPhase('verified', 'NoCompiler proves the original code is memory safe.');
+      await wait(2600, id);
 
       stage.classList.remove('pass'); clearSigns(); codeMode.textContent = 'PATCH';
+      showPhase('editing', 'AI makes an unsafe edit to the binary.');
+      eye.show('sum · borrow ρ ↦ bytes[8n] · ');
       await patch(2, UNSAFE[2], id, 'load at +8?');
-      codeMode.textContent = 'PATCHED';
-      await type('nocompiler safe check sum_patched.s', id);
-      for (var j = 0; j <= 2; j++) { row(j).classList.add('scan'); await wait(110, id); row(j).classList.remove('scan'); if (j < 2) sign(j, 'ok', '✓'); }
+      beginVerification('NoCompiler checks the modified binary for memory safety.');
+      for (var j = 0; j <= 2; j++) { await scanInstruction(j, 200, id); if (j < 2) sign(j, 'ok', '✓'); }
+      await scanInstruction(2, 1200, id);
       sign(2, 'no', '✗'); row(2).classList.remove('chg'); row(2).classList.add('bad');
       stage.classList.add('alarm'); codeMode.textContent = 'REJECTED';
-      out(REJECT_HTML);
-      eye.lock(row(2), 'past ρ + 8n');
-      prompt();
+      showPhase('rejected', 'NoCompiler rejects the unsafe edit.');
       await wait(4200, id);
     }
   };
   var ORDER = ['equiv', 'safe'];
-  // the checker's own words for this patch (the state dump is cut)
-  var REJECT_HTML = '<span class="to">sum: </span><span class="tr">REJECTED [mem-bounds]</span><span class="to"> no capability provably covers</span>' +
-    '</div><div><span class="to">  the 8-byte access at ρ + 8*n - 8*k + 8</span></div>' +
-    '<div><span class="tm">  caps: #1 ρ |-&gt; bytes[8*n] ro;</span></div>' +
-    '<div><span class="tm">  failed goal: (8*n - 8*k + 8 &gt;= 0 &amp;&amp; 8*k - 16 &gt;= 0) (Refuted)</span>';
 
   var wins = document.querySelectorAll('.tmux-win');
   function mark(name) {
@@ -1128,10 +1132,6 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--spot); outline-
     row(k).querySelector('.sx').innerHTML = insnHTML(t[0], t[1], t[2], null, true); sign(k, 'ok', '✓');
   });
   stage.classList.add('pass'); codeMode.textContent = 'EQUIVALENT';
-  shClear();
-  out('<span class="tp">$ </span><span class="tc">nocompiler equiv prove examples/equivalence/sum.s examples/equivalence/sum_endptr.s</span>');
-  out('<span class="to">{"verdict": </span><span class="tg">"accept"</span><span class="to">, "proof": </span><span class="tg">"total"</span><span class="to">, ...}</span>');
-  prompt();
   mark('equiv');
 
   if (!reduce && 'IntersectionObserver' in window) {

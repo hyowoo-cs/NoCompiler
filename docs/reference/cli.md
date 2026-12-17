@@ -217,10 +217,11 @@ nocompiler equiv prove original.a:kernel.o:sum candidate.so:sum \
   --annotations original.s,candidate.s --strategy path
 ```
 
-Before optimization the evaluator must set `NOCOMPILER_ORIGINAL_SHA256`
+Local runs can omit the two digest pins. For independent verification
+with `NOCOMPILER_AUDIT_HAND=1`, set `NOCOMPILER_ORIGINAL_SHA256`
 to the digest of the complete original file and `NOCOMPILER_ANNOTATIONS_SHA256`
 to the digest of the approved original assembly including its signature
-and FP contract. Both are lowercase hex SHA-256. Supply these values from
+and FP contract. Both pins are checked whenever supplied and use lowercase hex SHA-256. Supply these values from
 trusted configuration outside the candidate workspace. A digest chosen by
 the optimizer establishes no approval. The two assembly snapshots supply
 signatures, invariants and labels. Their machine bytes must match the

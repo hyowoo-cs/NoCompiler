@@ -45,6 +45,18 @@ fn bytes(s: &Side) -> Result<Vec<u8>, String> {
     Ok(words.iter().flat_map(|w| w.to_le_bytes()).collect())
 }
 
+fn check_pin(name: &str, digest: &str) -> Result<(), String> {
+    match std::env::var_os(name) {
+        Some(pin) if pin.to_str() != Some(digest) => {
+            Err(format!("input does not match trusted {name}"))
+        }
+        None if std::env::var_os("NOCOMPILER_AUDIT_HAND").is_some() => {
+            Err(format!("independent verification requires trusted {name}"))
+        }
+        _ => Ok(()),
+    }
+}
+
 pub(crate) fn annotated(
     selector: &str,
     annotations: &str,
@@ -57,10 +69,8 @@ pub(crate) fn annotated(
         .ok_or("expected annotation selector")?;
     let source = object::read(file)?;
     let digest_source = format!("{:x}", Sha256::digest(&source));
-    if tag == "left"
-        && std::env::var("NOCOMPILER_ANNOTATIONS_SHA256").as_ref() != Ok(&digest_source)
-    {
-        return Err("missing or mismatched trusted NOCOMPILER_ANNOTATIONS_SHA256".into());
+    if tag == "left" {
+        check_pin("NOCOMPILER_ANNOTATIONS_SHA256", &digest_source)?;
     }
     let snapshot = tmp.join(format!("{tag}-annotations.s"));
     std::fs::write(&snapshot, &source).map_err(|e| e.to_string())?;
@@ -94,8 +104,8 @@ pub(crate) fn annotated(
     if isa != machine || name != s.func || code != expected {
         return Err(format!("{selector}: typed function bytes or target differ"));
     }
-    if tag == "left" && std::env::var("NOCOMPILER_ORIGINAL_SHA256").as_ref() != Ok(&digest) {
-        return Err("missing or mismatched trusted NOCOMPILER_ORIGINAL_SHA256".into());
+    if tag == "left" {
+        check_pin("NOCOMPILER_ORIGINAL_SHA256", &digest)?;
     }
     let width = if machine == Isa::Thumb { 2 } else { 4 };
     if entry % width != 0

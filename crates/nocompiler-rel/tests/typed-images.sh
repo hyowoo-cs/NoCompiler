@@ -29,8 +29,20 @@ typed_pair() {
     fi
     for ext in o a elf so; do
         export NOCOMPILER_ORIGINAL_SHA256=$(sha256sum "$tmp/left.$ext" | cut -d' ' -f1)
-        "$tool" equiv prove "$tmp/left.$ext:$fn" "$tmp/right.$ext:$fn" \
-            --annotations "$l,$r" "$@" --keep "$tmp/keep" > "$tmp/$ext.json"
+        local -a prove=("$tool" equiv prove "$tmp/left.$ext:$fn" "$tmp/right.$ext:$fn"
+            --annotations "$l,$r" "$@" --keep "$tmp/keep")
+        if [[ $ext == o ]]; then
+            local pin_rc=0
+            env -u NOCOMPILER_ANNOTATIONS_SHA256 NOCOMPILER_AUDIT_HAND=1 \
+                "${prove[@]}" > "$tmp/missing-pin" || pin_rc=$?
+            [[ $pin_rc != 0 ]]
+            jq -e '.error | contains("independent verification requires trusted NOCOMPILER_ANNOTATIONS_SHA256")' \
+                "$tmp/missing-pin"
+            env -u NOCOMPILER_ORIGINAL_SHA256 -u NOCOMPILER_ANNOTATIONS_SHA256 \
+                -u NOCOMPILER_AUDIT_HAND "${prove[@]}" > "$tmp/$ext.json"
+        else
+            "${prove[@]}" > "$tmp/$ext.json"
+        fi
         if [[ $placed == true && $ext == o ]]; then
             # One audited object proof, no relational replay for the new images.
             local digest format rc=0

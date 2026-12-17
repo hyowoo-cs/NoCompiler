@@ -369,6 +369,52 @@ pub(crate) fn contains_range(spec: &str) -> bool {
         })
 }
 
+/// Resolve a patch to one sized STT_FUNC. Never infer a larger proof domain
+/// from the end of .text or from a nearby label. Check the same bytes are
+/// being used for the input window, the symbol and the enclosing code.
+pub(crate) fn enclosing_function(window: &Side) -> Result<Side, String> {
+    use nocompiler_format::elf64::{Elf, SHF_EXECINSTR};
+    let bytes = std::fs::read(&window.elf).map_err(|e| e.to_string())?;
+    if format!("{:x}", Sha256::digest(&bytes)) != window.elf_sha256 {
+        return Err("ELF changed during function lookup".into());
+    }
+    let elf = Elf::parse(&bytes).map_err(|e| e.to_string())?;
+    let end = window
+        .entry
+        .checked_add(window.size)
+        .ok_or("window overflow")?;
+    let mut functions = elf.symbols.iter().filter(|s| {
+        s.kind == 2
+            && s.shndx != 0
+            && s.size != 0
+            && s.value < end
+            && s.value
+                .checked_add(s.size)
+                .is_some_and(|hi| window.entry < hi)
+            && elf
+                .sections
+                .get(usize::from(s.shndx))
+                .is_some_and(|sec| sec.name == ".text" && sec.flags & SHF_EXECINSTR != 0)
+    });
+    let sym = functions
+        .next()
+        .ok_or("no sized function covers the patch window")?;
+    let limit = sym.value + sym.size;
+    if sym.name.is_empty() || sym.value > window.entry || limit < end || functions.next().is_some()
+    {
+        return Err("patch must lie inside one unambiguous function".into());
+    }
+    let mut side = read_side(
+        &format!("{}:{}:{}", window.elf, sym.value, limit),
+        &window.elf,
+    )?;
+    if side.elf_sha256 != window.elf_sha256 {
+        return Err("ELF changed while reading enclosing function".into());
+    }
+    side.func = sym.name.clone();
+    Ok(side)
+}
+
 /// A Thumb ELF spec containing only explicit numeric ranges.
 pub(crate) fn are_thumb_ranges(spec: &str) -> bool {
     let Some(path) = elf_path(spec) else {
@@ -476,8 +522,12 @@ fn read_side(spec: &str, path: &str) -> Result<Side, String> {
             ));
         }
     };
-    let end = text.addr + 4 * words.len() as u64;
-    if entry % 4 != 0 || size % 4 != 0 || entry < text.addr || entry + size > end {
+    let end = text
+        .addr
+        .checked_add(text.size)
+        .ok_or("text range overflow")?;
+    let limit = entry.checked_add(size).ok_or("function range overflow")?;
+    if entry % 4 != 0 || size % 4 != 0 || entry < text.addr || limit > end {
         return Err(format!(
             "{spec}: the region [{entry:#x}, {:#x}) is not aligned words inside .text [{:#x}, {end:#x})",
             entry + size,

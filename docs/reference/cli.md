@@ -68,6 +68,8 @@ Usage errors exit **2**; `--help` exits **0**.
 **`equiv check`**: the checker's verdict on two functions, without a Lean theorem (`checker-accepted` at best). `equiv check --sides` reports the linked images and labels only. **`equiv cert infer --json`** reports a sampled divergence when it sees one; without `--json` it prints certificate text.
 
 **`equiv prove`**: one versioned JSON object.
+- Explicit ELF ranges give `region-proved` for a successful slice proof. This is conditional evidence at the selected entry, with no guarantee about the continuation.
+- For two matching linked AArch64 ranges, `--scope function` replays the enclosing function under the fixed register, SIMD, NZCV and memory observation contract. It requires one matching sized function symbol on each side. Lean checks the loaded code and agreement of the images outside the original range. Only a successful replay gives `function-proved`. The theorem compares finished runs from the function entry. It does not establish termination, memory safety or whole-program correctness.
 - Read `status` first: `proved` means a Lean theorem; `checker-accepted` means checker evidence only (that is `equiv check`).
 - `scope` (`function`, `region`, `program`, `deployment`) and `property` (`equivalence`, `refinement`) say what the theorem is about ([scopes](#9-equivalence-scopes)); the proof class (`partial`, `total`, `total-left`) and the `mode` (`native` or `kernel`) say how. With `--kernel-only` a theorem not in kernel mode is `proof-mode-mismatch`.
 - If the checker accepts but Lean does not establish the theorem, `checker_verdict: accept` and `verdict: not-proved` distinguish the two stages, and `proof_failure` names the stage and reason.

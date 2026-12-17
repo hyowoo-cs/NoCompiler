@@ -532,6 +532,13 @@ accept_json = { status = "proved", scope = "function" }
 timeout = 900
 
 [[case]]
+id = "a64-contextual-region"
+label = "positive"
+what = "whole-function replay and mandatory rejection of wrong entry facts, changed live outputs and edits outside the window"
+run = ["bash", "crates/nocompiler-rel/tests/region-context.sh", "{bin}/nocompiler"]
+timeout = 300
+
+[[case]]
 id = "l2-a64-pie-stripped-region"
 label = "positive"
 what = "the same, the right file stripped and given by region"

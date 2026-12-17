@@ -446,6 +446,21 @@ impl EquivArgs {
                 "--object-offset and --object-size require a relocatable object or archive".into(),
             );
         }
+        // A function claim about a patch requires replay from the enclosing
+        // symbol, including its continuation. Do not silently downgrade it.
+        if self.scope == Some(Scope::Function) && self.has_range() {
+            if self.function.is_some()
+                || !crate::deployment::image::contains_range(&self.orig)
+                || !crate::deployment::image::contains_range(&self.cand)
+                || self.replacement.given().any(|arg| arg != "--in-place")
+            {
+                return Err(
+                    "--scope function on ranges needs two matching linked AArch64 ELF windows"
+                        .into(),
+                );
+            }
+            return Ok(Route::Functions);
+        }
         let program = self.function.is_some()
             || self.scope.is_some_and(|s| s > Scope::Function)
             || whole_elf(&self.orig)
@@ -571,6 +586,11 @@ impl EquivArgs {
         }
     }
 
+    fn has_range(&self) -> bool {
+        crate::deployment::image::contains_range(&self.orig)
+            || crate::deployment::image::contains_range(&self.cand)
+    }
+
     fn run_functions(self, mode: VerificationMode) -> ExitCode {
         if mode == VerificationMode::Export {
             return usage("two functions have no modules to export: use `equiv prove`");
@@ -586,6 +606,8 @@ impl EquivArgs {
                  refinement theorem); omit --property or give --property equivalence",
             );
         }
+        let range = self.has_range();
+        let contextual_region = range && self.scope == Some(Scope::Function);
         let f = self.functions;
         // the floating-point options only mean something under --approx: never ignore them
         if f.approx.is_none() {
@@ -625,7 +647,8 @@ impl EquivArgs {
             sides: d.sides,
             target: f.target.map(|t| t.as_str().to_owned()),
             replacement: false,
-            full_observations: f.full_observations,
+            full_observations: f.full_observations || contextual_region,
+            contextual_region,
             approx: f.approx.map(|eps| crate::isa::aarch64::approx::ApproxArgs {
                 eps,
                 outs: f.fp_out,
@@ -654,9 +677,30 @@ impl EquivArgs {
             report.insert("requested_mode".into(), json!("kernel"));
         }
         report.insert("schema_version".into(), json!(1));
+        let mut scope = Scope::Function;
+        let mut status = status;
+        if range {
+            let contextual = contextual_region
+                && status == "proved"
+                && report.get("theorem").and_then(Value::as_str)
+                    == Some("RelCheck.contextual_equiv");
+            report.insert("optimization_verified".into(), json!(false));
+            report.insert("entry_and_live_out_verified".into(), json!(contextual));
+            report.insert("total_function_equivalence".into(), json!(false));
+            report.insert("redistribution_verified".into(), json!(false));
+            if !contextual {
+                scope = Scope::Region;
+            }
+            if status == "proved" {
+                status = if contextual {
+                    "function-proved"
+                } else {
+                    "region-proved"
+                };
+            }
+        }
         report.insert("status".into(), json!(status));
-        // What the statement is about (docs/reference/cli.md, "Equivalence scopes").
-        report.insert("scope".into(), json!(Scope::Function.as_str()));
+        report.insert("scope".into(), json!(scope.as_str()));
         report
             .entry("property")
             .or_insert_with(|| json!(Property::Equivalence.as_str()));

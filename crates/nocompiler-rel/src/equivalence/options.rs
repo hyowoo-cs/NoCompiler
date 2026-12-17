@@ -91,6 +91,8 @@ pub struct Opts {
     /// `--approx EPS`: error-bounded equivalence of the declared floating-point outputs (AArch64).
     pub approx: Option<crate::isa::aarch64::approx::ApproxArgs>,
     pub(crate) full_observations: bool,
+    /// Prove the enclosing function with an in-place change limited to the supplied window.
+    pub(crate) contextual_region: bool,
 }
 
 impl Opts {
@@ -131,6 +133,7 @@ impl Default for Opts {
             require_typed: false,
             approx: None,
             full_observations: false,
+            contextual_region: false,
         }
     }
 }

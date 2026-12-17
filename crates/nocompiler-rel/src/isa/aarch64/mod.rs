@@ -836,6 +836,33 @@ fn prove_full_observations(
         );
         return Ok(2);
     }
+    // Replay the entire function, not a second slice theorem. This checks
+    // the actual prefix and all continuations under one fixed entry predicate.
+    let context = if o.contextual_region {
+        let resolve = || {
+            if l.entry != r.entry || l.size != r.size || l.size == 0 {
+                return Err("in-place windows must have identical nonempty bounds".to_owned());
+            }
+            let left = crate::deployment::image::enclosing_function(l)?;
+            let right = crate::deployment::image::enclosing_function(r)?;
+            if left.func != right.func || left.entry != right.entry || left.size != right.size {
+                return Err("enclosing function symbols or bounds differ".to_owned());
+            }
+            Ok((left, right))
+        };
+        match resolve() {
+            Ok(pair) => Some(pair),
+            Err(error) => {
+                res.insert("verdict".into(), json!("cert-error"));
+                res.insert("error".into(), json!(error));
+                return Ok(2);
+            }
+        }
+    } else {
+        None
+    };
+    let window = (l.entry, l.entry + l.size);
+    let (l, r) = context.as_ref().map_or((l, r), |(a, b)| (a, b));
     let given = o
         .cert
         .as_ref()
@@ -883,7 +910,7 @@ fn prove_full_observations(
         return Ok(1);
     }
     let header = format!(
-        "import NoCompiler.ISA.AArch64.Rel.ExactVec\nimport NoCompiler.Deployment.Replacement.InPlace.L2\n{}",
+        "import NoCompiler.ISA.AArch64.Rel.ExactVec\nimport NoCompiler.Deployment.ELF.ImageZones\nimport NoCompiler.Deployment.Replacement.InPlace.L2\n{}",
         header(l, r)
     );
     let (header, check, hand_arg, sound) = if goals.is_empty() {
@@ -907,7 +934,24 @@ fn prove_full_observations(
         "native_decide"
     };
     let linked = crate::deployment::image::is_elf_pair(&o.left, &o.right);
-    let proof_statement = if linked {
+    let proof_statement = if o.contextual_region {
+        if !linked {
+            return Err("contextual proof requires two ELF images".into());
+        }
+        let (lo, hi) = window;
+        let claim = format!(
+            "ISA.AArch64.Rel.ExactVec.FixedEquivalence codeL DL eL codeR DR eR ∧
+      imgL.entry = imgR.entry ∧ imgL.phdrs = imgR.phdrs ∧
+      ∀ a, ELF.Image.inZ [({lo}, {hi})] a = false →
+        imgL.byte a = imgR.byte a ∧ imgL.readable a = imgR.readable a ∧
+        imgL.writable a = imgR.writable a ∧ imgL.executable a = imgR.executable a"
+        );
+        let proof = format!(
+            "⟨ISA.AArch64.Rel.ExactVec.{sound},
+      ELF.Image.Image.sameOutsideZ_inPlace (Z := [({lo}, {hi})]) (by {tactic})⟩"
+        );
+        bound_statement(l, r, tactic, "contextual_equiv", &claim, &proof)?
+    } else if linked {
         bound_statement(
             l,
             r,
@@ -933,7 +977,11 @@ theorem full_observations_ok :
 {proof_statement}
 end RelCheck\n"
     );
-    let theorem = "RelCheck.full_observations";
+    let theorem = if o.contextual_region {
+        "RelCheck.contextual_equiv"
+    } else {
+        "RelCheck.full_observations"
+    };
     let policy = if goals.is_empty() {
         crate::equivalence::relational_policy(o.kernel)
     } else if o.kernel {
@@ -949,6 +997,18 @@ end RelCheck\n"
             res.insert(
                 "elf_binding".into(),
                 json!({"left": l.elf_sha256, "right": r.elf_sha256}),
+            );
+        }
+        if o.contextual_region {
+            res.insert(
+                "context".into(),
+                json!({
+                    "method":"whole-function-replay", "symbol":l.func,
+                    "function":[l.entry,l.entry+l.size], "window":[window.0,window.1],
+                    "outside_window":"elf-image-agreement", "termination_verified":false,
+                    "symbol_bounds":"elf-symbol-table",
+                    "observation_point":"function-exit"
+                }),
             );
         }
         let code_changed = l.words != r.words;

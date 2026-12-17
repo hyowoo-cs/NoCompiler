@@ -71,12 +71,19 @@ pub fn contract(a: &mut ApproxArgs, src: &str, func: &str) -> Result<Vec<String>
             toks.extend(it.map(str::to_owned));
         }
     }
-    let fp32 = a.fp32
-        || toks.iter().any(|t| {
-            t == "--fp32"
-                || t.split_once(':')
-                    .is_some_and(|(_, ty)| ty.starts_with("f32["))
-        });
+    if toks.is_empty() {
+        output_tolerances(&a.outs, a.fp32)?;
+        return Ok(toks);
+    }
+    // Parse the source in isolation. A CLI argument may repeat a declaration
+    // but must never add a conjunct to the original input predicate.
+    let cli = a.clone();
+    let mut declared = ApproxArgs::default();
+    let fp32 = toks.iter().any(|t| {
+        t == "--fp32"
+            || t.split_once(':')
+                .is_some_and(|(_, ty)| ty.starts_with("f32["))
+    });
     let cli_outs = output_tolerances(&a.outs, fp32)?;
     let mut contract_outs = std::collections::HashSet::new();
     let mut missing_outs = Vec::new();
@@ -136,26 +143,14 @@ pub fn contract(a: &mut ApproxArgs, src: &str, func: &str) -> Result<Vec<String>
                     None => missing_outs.push(v),
                 }
             }
-            "--fp-in" | "--fp-array" | "--fp-near" => {
-                let xs = match k {
-                    "--fp-in" => &mut a.ins,
-                    "--fp-near" => &mut a.near,
-                    _ => &mut a.arrays,
-                };
-                // the same term with another value conflicts; a term the command line leaves out
-                // is added
-                let key = |x: &str| x.rsplit_once(':').map_or(x.to_owned(), |p| p.0.to_owned());
-                match xs.iter().find(|x| key(x) == key(&v)) {
-                    Some(x) if *x != v => return Err(conflict(k, x, &v)),
-                    Some(_) => {}
-                    None => xs.push(v),
-                }
-            }
+            "--fp-in" => declared.ins.push(v),
+            "--fp-array" => declared.arrays.push(v),
+            "--fp-near" => declared.near.push(v),
             "--fp-elem" | "--fp-aout" | "--fp-trip" => {
                 let slot = match k {
-                    "--fp-elem" => &mut a.elem,
-                    "--fp-aout" => &mut a.aout,
-                    _ => &mut a.trip,
+                    "--fp-elem" => &mut declared.elem,
+                    "--fp-aout" => &mut declared.aout,
+                    _ => &mut declared.trip,
                 };
                 match slot {
                     Some(x) if *x != v => return Err(conflict(k, x, &v)),
@@ -167,6 +162,60 @@ pub fn contract(a: &mut ApproxArgs, src: &str, func: &str) -> Result<Vec<String>
         }
         i += 2;
     }
+    if cli.fp32 && !fp32 || cli.trip_mul.is_some_and(|m| m != 1) {
+        return Err(format!(
+            "precision or trip multiple conflicts with #~ fp {func}"
+        ));
+    }
+    for (k, given, fixed) in [
+        ("--fp-elem", &cli.elem, &declared.elem),
+        ("--fp-trip", &cli.trip, &declared.trip),
+        ("--fp-aout", &cli.aout, &declared.aout),
+    ] {
+        if let Some(v) = given
+            && given != fixed
+        {
+            return Err(conflict(k, v, fixed.as_deref().unwrap_or("<absent>")));
+        }
+    }
+    for (k, given, fixed) in [
+        ("--fp-in", &cli.ins, &declared.ins),
+        ("--fp-array", &cli.arrays, &declared.arrays),
+        ("--fp-near", &cli.near, &declared.near),
+    ] {
+        let keys = |args: &[String]| {
+            let mut map = std::collections::HashMap::new();
+            for arg in args {
+                let (name, value) = arg
+                    .rsplit_once(':')
+                    .ok_or(format!("{k} {arg}: missing bound"))?;
+                let key = match k {
+                    "--fp-array" => (OutputOperand::Lane(xreg(name)?, 0), None),
+                    "--fp-near" => {
+                        let (l, r) = name.split_once(':').ok_or("--fp-near needs two inputs")?;
+                        (input_key(l, fp32)?, Some(input_key(r, fp32)?))
+                    }
+                    _ => (input_key(name, fp32)?, None),
+                };
+                if map.insert(key, value.to_owned()).is_some() {
+                    return Err(format!("{k} {arg}: duplicate input"));
+                }
+            }
+            Ok::<_, String>(map)
+        };
+        let expected = keys(fixed)?;
+        for (key, value) in keys(given)? {
+            if expected.get(&key) != Some(&value) {
+                return Err(conflict(k, &given.join(" "), &fixed.join(" ")));
+            }
+        }
+    }
+    a.ins = declared.ins;
+    a.near = declared.near;
+    a.arrays = declared.arrays;
+    a.elem = declared.elem;
+    a.trip = declared.trip;
+    a.aout = declared.aout;
     if !contract_outs.is_empty() {
         for (operand, (text, _)) in cli_outs {
             if !contract_outs.contains(&operand) {
@@ -419,6 +468,91 @@ fn rational_value(text: &str) -> Result<ExactRat, String> {
     scale(integer(&format!("{ip}{fp}"))?, 10, exponent)
 }
 
+// Signed magnitude encodings ordered by value, with both zeros mapped to 0.
+// Decode directly to rationals so even subnormal endpoints never round.
+fn finite_limit(fp32: bool) -> i64 {
+    if fp32 { 0x7f7fffff } else { 0x7fefffffffffffff }
+}
+
+fn finite_value(bits: i64, fp32: bool) -> ExactRat {
+    use num_bigint::BigInt;
+    let (width, bias) = if fp32 { (23u32, 127) } else { (52, 1023) };
+    let magnitude = bits.abs();
+    let exponent = (magnitude >> width) as i32;
+    let hidden = 1i64 << width;
+    let mantissa = (magnitude & (hidden - 1)) + if exponent == 0 { 0 } else { hidden };
+    let scale = exponent.max(1) - bias - width as i32;
+    (
+        BigInt::from(bits.signum() * mantissa) << scale.max(0) as usize,
+        BigInt::from(1) << (-scale).max(0) as usize,
+    )
+}
+
+fn least_finite(lo: &ExactRat, hi: &ExactRat, fp32: bool) -> Result<ExactRat, String> {
+    let mut right = finite_limit(fp32);
+    let mut left = -right;
+    while left < right {
+        let mid = left + ((right as i128 - left as i128) / 2) as i64;
+        if compare_rationals(&finite_value(mid, fp32), lo).is_lt() {
+            left = mid + 1;
+        } else {
+            right = mid;
+        }
+    }
+    let value = finite_value(left, fp32);
+    if compare_rationals(&value, lo).is_lt() || compare_rationals(&value, hi).is_gt() {
+        return Err(format!(
+            "no finite binary{} value satisfies the input constraints",
+            if fp32 { 32 } else { 64 }
+        ));
+    }
+    Ok(value)
+}
+
+type Domains = std::collections::HashMap<OutputOperand, (ExactRat, ExactRat)>;
+
+// Each gap gives two lower bounds x >= y - delta. Start at the smallest
+// possible values and propagate along simple paths. Since delta >= 0 and
+// each source is representable, traversing a cycle cannot raise a bound.
+fn validate_gaps(
+    mut domains: Domains,
+    gaps: &[(OutputOperand, OutputOperand, ExactRat)],
+    fp32: bool,
+) -> Result<(), String> {
+    if gaps.is_empty() {
+        return Ok(());
+    }
+    for (x, y, _) in gaps {
+        for key in [x, y] {
+            domains.entry(key.clone()).or_insert_with(|| {
+                let limit = finite_limit(fp32);
+                (finite_value(-limit, fp32), finite_value(limit, fp32))
+            });
+        }
+    }
+    for (lo, hi) in domains.values_mut() {
+        *lo = least_finite(lo, hi, fp32)?;
+    }
+    for _ in 0..domains.len() {
+        let mut changed = false;
+        for (x, y, (n, d)) in gaps {
+            for (src, dst) in [(x, y), (y, x)] {
+                let (a, b) = &domains[src].0;
+                let bound = (a * d - n * b, b * d);
+                let (lo, hi) = domains.get_mut(dst).unwrap();
+                if compare_rationals(lo, &bound).is_lt() {
+                    *lo = least_finite(&bound, hi, fp32).map_err(|e| format!("--fp-near: {e}"))?;
+                    changed = true;
+                }
+            }
+        }
+        if !changed {
+            return Ok(());
+        }
+    }
+    Err("could not establish consistent FP input gaps".into())
+}
+
 /// An input's range as a Lean `Range`: `BOUND` (`[-BOUND, BOUND]`) or `LO..HI`.
 pub fn range(text: &str) -> Result<String, String> {
     match text.split_once("..") {
@@ -427,6 +561,7 @@ pub fn range(text: &str) -> Result<String, String> {
             if compare_rationals(&rational_value(lo)?, &rational_value(hi)?).is_gt() {
                 return Err(format!("{text}: an empty range (LO > HI)"));
             }
+            least_finite(&rational_value(lo)?, &rational_value(hi)?, false)?;
             Ok(format!("⟨{l}, {h}⟩"))
         }
         None => {
@@ -437,12 +572,13 @@ pub fn range(text: &str) -> Result<String, String> {
 }
 
 /// Reject an empty intersection of the declared ranges for one operand.
-fn add_range<K: Ord>(
-    ranges: &mut std::collections::BTreeMap<K, (ExactRat, ExactRat)>,
+fn add_range<K: Eq + std::hash::Hash>(
+    ranges: &mut std::collections::HashMap<K, (ExactRat, ExactRat)>,
+    fp32: bool,
     operand: K,
     text: &str,
 ) -> Result<(), String> {
-    use std::collections::btree_map::Entry;
+    use std::collections::hash_map::Entry;
 
     let (lo, hi) = if let Some((lo, hi)) = text.split_once("..") {
         (rational_value(lo)?, rational_value(hi)?)
@@ -452,6 +588,7 @@ fn add_range<K: Ord>(
     };
     match ranges.entry(operand) {
         Entry::Vacant(entry) => {
+            least_finite(&lo, &hi, fp32)?;
             entry.insert((lo, hi));
         }
         Entry::Occupied(mut entry) => {
@@ -462,7 +599,7 @@ fn add_range<K: Ord>(
             if compare_rationals(&hi, upper).is_lt() {
                 *upper = hi;
             }
-            if compare_rationals(lower, upper).is_gt() {
+            if least_finite(lower, upper, fp32).is_err() {
                 return Err(format!(
                     "{text}: contradictory ranges for one floating-point input"
                 ));
@@ -550,6 +687,16 @@ enum OutputOperand {
     Memory(crate::symbolic::term::P),
 }
 
+fn input_key(text: &str, fp32: bool) -> Result<OutputOperand, String> {
+    input(text, fp32)?;
+    let t = text.trim();
+    let name = t
+        .strip_prefix('[')
+        .and_then(|r| r.strip_suffix(']'))
+        .unwrap_or(t);
+    Ok(output_tolerance(name, fp32)?.0)
+}
+
 fn output_tolerance(text: &str, fp32: bool) -> Result<(OutputOperand, Option<TolText>), String> {
     let (operand, tol) = out_tol(text)?;
     let operand = match vreg_out(operand, fp32) {
@@ -612,7 +759,7 @@ pub fn loop_spec(a: &ApproxArgs) -> Result<Option<String>, String> {
         .trim()
         .parse()
         .map_err(|_| format!("--fp-trip {t}: N a natural number"))?;
-    let mut ranges = std::collections::BTreeMap::new();
+    let mut ranges = std::collections::HashMap::new();
     let arrs = a
         .arrays
         .iter()
@@ -622,7 +769,7 @@ pub fn loop_spec(a: &ApproxArgs) -> Result<Option<String>, String> {
                 .split_once(':')
                 .ok_or(format!("--fp-array {x}: xR:BOUND or xR:LO..HI expected"))?;
             let (reg, term) = (xreg(b)?, range(bound)?);
-            add_range(&mut ranges, reg, bound)?;
+            add_range(&mut ranges, a.fp32, reg, bound)?;
             Ok(format!("(Tm.var {reg}, {term})"))
         })
         .collect::<Result<Vec<_>, String>>()?;
@@ -662,7 +809,7 @@ pub fn spec(a: &ApproxArgs) -> Result<String, String> {
     if a.outs.is_empty() && a.aout.is_none() {
         return Err("--approx: give the outputs with --fp-out ADDR (or --fp-aout xR)".into());
     }
-    let mut ranges = std::collections::BTreeMap::new();
+    let mut ranges = std::collections::HashMap::new();
     let rng = a
         .ins
         .iter()
@@ -671,26 +818,36 @@ pub fn spec(a: &ApproxArgs) -> Result<String, String> {
                 .rsplit_once(':')
                 .ok_or(format!("--fp-in {x}: TERM:BOUND or TERM:LO..HI expected"))?;
             let (operand, term) = (input(t, a.fp32)?, range(b)?);
-            add_range(&mut ranges, operand.clone(), b)?;
+            add_range(&mut ranges, a.fp32, input_key(t, a.fp32)?, b)?;
             Ok(format!("({operand}, {term})"))
         })
         .collect::<Result<Vec<_>, String>>()?;
+    let mut gaps = Vec::new();
     let prox = a
         .near
         .iter()
         .map(|x| {
             let p: Vec<&str> = x.split(':').collect();
             match p.as_slice() {
-                [l, r, d] => Ok(format!(
-                    "({}, {}, {})",
-                    input(l, a.fp32)?,
-                    input(r, a.fp32)?,
-                    rat(d).map_err(|e| format!("--fp-near {e}"))?
-                )),
+                [l, r, d] => {
+                    rat(d)?;
+                    gaps.push((
+                        input_key(l, a.fp32)?,
+                        input_key(r, a.fp32)?,
+                        rational_value(d)?,
+                    ));
+                    Ok(format!(
+                        "({}, {}, {})",
+                        input(l, a.fp32)?,
+                        input(r, a.fp32)?,
+                        rat(d).map_err(|e| format!("--fp-near {e}"))?
+                    ))
+                }
                 _ => Err(format!("--fp-near {x}: A:B:DELTA expected")),
             }
         })
         .collect::<Result<Vec<_>, String>>()?;
+    validate_gaps(ranges, &gaps, a.fp32)?;
     let prox = if prox.is_empty() {
         String::new()
     } else {
@@ -1202,6 +1359,64 @@ mod tests {
     use super::rat;
 
     #[test]
+    fn fixed_input_contract() {
+        use super::{ApproxArgs, contract};
+        let source = "#~ fp f --fp-in d0:1 --fp-in [x1+8]:2 --fp-out d0@0.000001";
+        let args = |v: &str| ApproxArgs {
+            ins: vec![v.into()],
+            ..Default::default()
+        };
+        for v in ["v0.0:0..0", "d1:1", "[8+x1]:1"] {
+            assert!(contract(&mut args(v), source, "f").is_err());
+        }
+        for v in ["v0.0:1", "[8+x1]:2"] {
+            let mut a = args(v);
+            contract(&mut a, source, "f").unwrap();
+            assert_eq!(a.ins, ["d0:1", "[x1+8]:2"]);
+        }
+        for mut a in [
+            ApproxArgs {
+                near: vec!["d0:d1:0".into()],
+                ..Default::default()
+            },
+            ApproxArgs {
+                trip_mul: Some(4),
+                ..Default::default()
+            },
+            ApproxArgs {
+                arrays: vec!["x0:1".into()],
+                ..Default::default()
+            },
+        ] {
+            assert!(contract(&mut a, source, "f").is_err());
+        }
+    }
+
+    #[test]
+    fn representable_intersections_and_gap_chains() {
+        use super::{ApproxArgs, spec};
+        let mut a = ApproxArgs {
+            eps: "0".into(),
+            outs: vec!["s0".into()],
+            fp32: true,
+            ..Default::default()
+        };
+        for v in ["2^-150..2^-150", "16777217..16777217", "2^128..2^129"] {
+            a.ins = vec![format!("s0:{v}")];
+            assert!(spec(&a).is_err());
+        }
+        a.ins = vec!["s0:2^-149..2^-149".into()];
+        spec(&a).unwrap();
+        a.ins = vec!["[x1+8]:0..0.1".into(), "[8+x1]:0.1..1".into()];
+        assert!(spec(&a).is_err());
+        a.ins = vec!["s0:1..1".into(), "s2:0..0".into()];
+        a.near = vec!["s1:s2:0.4".into(), "s1:s0:0.6".into()];
+        assert!(spec(&a).is_err()); // 0.4 is not representable.
+        a.near = vec!["s1:s2:0.5".into(), "s1:s0:0.5".into()];
+        spec(&a).unwrap();
+    }
+
+    #[test]
     fn output_contract_matches_canonical_operands() {
         use super::{ApproxArgs, contract, spec};
 
@@ -1308,7 +1523,18 @@ mod tests {
         assert!(range("2^-1100..0").is_err());
         assert!(range("-1e-1000..-2e-1000").is_err());
         assert!(range("1/3..0.33333333333333333333").is_err());
-        assert!(range("2^-1100..2^-1099").is_ok());
+        assert!(range("2^-1100..2^-1099").is_err());
+        for iv in ["0.1..0.1", "-0.1..-0.1", "2^1024..2^1025"] {
+            assert!(range(iv).is_err());
+        }
+        for iv in [
+            "2^-1074..2^-1074",
+            "-2^-1074..-2^-1074",
+            "-2^-1100..0",
+            "1..1",
+        ] {
+            assert!(range(iv).is_ok());
+        }
         assert!(range("x..1").is_err());
         let args = super::ApproxArgs {
             eps: "1".into(),

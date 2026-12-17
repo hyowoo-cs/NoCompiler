@@ -461,6 +461,11 @@ run approx-total fp_typed_t.s:dotf fp_typed_r.s:dotf --outs "" --approx 1e-2
 run cert-error fp_typed_t.s:dotf fp_typed_r.s:dotf --outs "" --approx 1e-2 --fp-array x0:2
 # x / d against x · (1 / d) with the contract's refinement types x: f32[-1,1], d: f32[0.5,1]
 # (recipCongr: bound 3.6e-7); below the bound, and with d: f32[-1,1] (0 in range), rejected
+# Source contracts are closed to additional CLI constraints, even for a new operand.
+run cert-error fp_recip_l.s:recip fp_recip_r.s:recip --target aarch64 --outs "" --approx 1e-6 --fp-in s2:0
+for empty in 0.1..0.1 2^-1100..2^-1099; do
+    run cert-error fp_lip_l.s:g fp_lip_r.s:g --target aarch64 --outs "" --approx 1 --fp-out d0 --fp-in "d0:$empty"
+done
 run approx-total fp_recip_l.s:recip fp_recip_r.s:recip --target aarch64 --outs "" --approx 1e-6
 run reject fp_recip_l.s:recip fp_recip_r.s:recip --target aarch64 --outs "" --approx 3e-7
 run reject fp_recip_z.s:recip fp_recip_r.s:recip --target aarch64 --outs "" --approx 1

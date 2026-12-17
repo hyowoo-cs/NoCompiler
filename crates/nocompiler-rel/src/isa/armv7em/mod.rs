@@ -146,32 +146,11 @@ fn prove_cert(
     } else {
         "set_option nocompiler.native true\n".to_string()
     };
-    if !o.kernel && (frame.is_some() || hand.is_some()) {
-        // a private frame (`frame F`): `checkF`, the theorem `PartialEquivF F`; goals proved by
-        // hand: `checkH`/`checkHF` with `hand`, `hand_ok`
-        let (chk, snd, equiv) = match (frame, hand.is_some()) {
-            (Some(f), false) => (
-                format!("checkF prof {f}"),
-                "checkF_sound rel_ok",
-                format!("PartialEquivF prof {f}"),
-            ),
-            (Some(f), true) => (
-                format!("checkHF prof {f}"),
-                "checkHF_sound rel_ok hand_ok",
-                format!("PartialEquivF prof {f}"),
-            ),
-            (None, _) => (
-                "checkH prof".into(),
-                "checkH_sound rel_ok hand_ok",
-                "PartialEquiv prof".into(),
-            ),
-        };
-        let harg = if hand.is_some() { " hand" } else { "" };
-        thms += &format!(
-            "@[irreducible] def cert : Cert := {cert}\n\n\
-             theorem rel_ok : ISA.Armv7EM.Rel.{chk} codeL DL eL codeR DR eR cert{harg} = true := by nocompiler_kernel\n\
-             theorem partial_equiv : ISA.Armv7EM.Rel.{equiv} codeL DL eL codeR DR eR (ISA.Armv7EM.Rel.Pre prof cert)\n    \
-             (ISA.Armv7EM.Rel.obsOf cert) := ISA.Armv7EM.Rel.{snd}\n"
+    if !o.kernel && frame.is_none() {
+        thms += &format!("@[irreducible] def cert : Cert := {cert}\n\n");
+        thms += &crate::equivalence::path::Path::linked(
+            crate::certificate::Target::Thumb,
+            hand.is_some(),
         );
     } else if o.kernel {
         let (main, ents) = crate::equivalence::split_table(cert)?;
@@ -183,12 +162,17 @@ fn prove_cert(
              theorem rel_ok : ISA.Armv7EM.Rel.checkV prof codeL DL eL codeR DR eR cert = true := by nocompiler_kernel\n\
              theorem partial_equiv : ISA.Armv7EM.Rel.PartialEquiv prof codeL DL eL codeR DR eR (ISA.Armv7EM.Rel.Pre prof cert)\n    \
              (ISA.Armv7EM.Rel.obsOf cert) := ISA.Armv7EM.Rel.checkV_sound rel_ok tab_ok\n";
-    } else {
+    } else if let Some(f) = frame {
+        let (chk, snd, harg) = if hand.is_some() {
+            ("checkHF", "checkHF_sound rel_ok hand_ok", " hand")
+        } else {
+            ("checkF", "checkF_sound rel_ok", "")
+        };
         thms += &format!(
             "@[irreducible] def cert : Cert := {cert}\n\n\
-             theorem rel_ok : ISA.Armv7EM.Rel.check prof codeL DL eL codeR DR eR cert = true := by nocompiler_kernel\n\
-             theorem partial_equiv : ISA.Armv7EM.Rel.PartialEquiv prof codeL DL eL codeR DR eR (ISA.Armv7EM.Rel.Pre prof cert)\n    \
-             (ISA.Armv7EM.Rel.obsOf cert) := ISA.Armv7EM.Rel.check_sound rel_ok\n"
+             theorem rel_ok : ISA.Armv7EM.Rel.{chk} prof {f} codeL DL eL codeR DR eR cert{harg} = true := by nocompiler_kernel\n\
+             theorem partial_equiv : ISA.Armv7EM.Rel.PartialEquivF prof {f} codeL DL eL codeR DR eR (ISA.Armv7EM.Rel.Pre prof cert)\n    \
+             (ISA.Armv7EM.Rel.obsOf cert) := ISA.Armv7EM.Rel.{snd}\n"
         );
     }
     let module = format!(

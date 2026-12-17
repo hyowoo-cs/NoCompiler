@@ -681,28 +681,30 @@ private theorem returningRun {prof : Profile} {base : Addr32} {hs : Array Halfwo
 
 theorem placedReturns {wl wr : Array Halfword} {pre : State → Prop} {obs : Obs}
     (prof : Profile) (base : Addr32) (even : (-base).getLsbD 0 = false)
+    (dest : Addr32) (evenR : (-dest).getLsbD 0 = false)
     (okL : checkedReturns wl = true) (okR : checkedReturns wr = true)
     (nonemptyL : 0 < wl.size) (nonemptyR : 0 < wr.size)
     (canonical : PartialEquiv prof ⟨0, wl⟩ (dom 0 wl) 0 ⟨0, wr⟩ (dom 0 wr) 0 pre obs)
     (s l r : State) (entry : s.pc = base)
     (relEntry : RelEntry (dom 0 wl) (dom 0 wr) obs.zone (shiftPc (-base) s))
     (retL : ¬ (dom base wl).mem (returnPc (s.reg Reg4.lr)))
-    (retR : ¬ (dom base wr).mem (returnPc (s.reg Reg4.lr)))
+    (retR : ¬ (dom dest wr).mem (returnPc (s.reg Reg4.lr)))
     (hp : pre (shiftPc (-base) s))
     (left : Run prof ⟨base, wl⟩ (dom base wl) s l)
-    (right : Run prof ⟨base, wr⟩ (dom base wr) s r) : obs.Eq s l r := by
+    (right : Run prof ⟨dest, wr⟩ (dom dest wr) (s.setPc dest) r) : obs.Eq s l r := by
   have zero : base + -base = 0 := by bv_omega
   have pc0 : (shiftPc (-base) s).pc = 0 := by simp [shiftPc, State.setPc, entry, zero]
-  have rightEntry : (shiftPc (-base) s).setPc 0 = shiftPc (-base) s := by
-    simp [shiftPc, State.setPc, entry, zero]
+  have rightEntry : shiftPc (-dest) (s.setPc dest) = (shiftPc (-base) s).setPc 0 := by
+    simp [shiftPc, State.setPc, show dest + -dest = 0 by bv_omega]
   have insideL : (dom base wl).mem s.pc := by
     simp [dom, NoCompiler.Machine.Dom.mem, entry, nonemptyL, -BitVec.toNat_sub]
-  have insideR : (dom base wr).mem s.pc := by
-    simp [dom, NoCompiler.Machine.Dom.mem, entry, nonemptyR, -BitVec.toNat_sub]
+  have insideR : (dom dest wr).mem dest := by
+    simp [dom, NoCompiler.Machine.Dom.mem, nonemptyR, -BitVec.toNat_sub]
   have l0 := returningRun even okL ⟨insideL, relEntry.live⟩ relEntry.itClear
     relEntry.lrThumb relEntry.lrNotExc retL relEntry.retL left
-  have r0 := returningRun even okR ⟨insideR, relEntry.live⟩ relEntry.itClear
+  have r0 := returningRun (s := s.setPc dest) evenR okR ⟨insideR, relEntry.live⟩ relEntry.itClear
     relEntry.lrThumb relEntry.lrNotExc retR relEntry.retR right
-  exact canonical (shiftPc (-base) s) l r ⟨pc0, relEntry, hp⟩ l0 (rightEntry.symm ▸ r0)
+  rw [rightEntry] at r0
+  exact canonical (shiftPc (-base) s) l r ⟨pc0, relEntry, hp⟩ l0 r0
 
 end NoCompiler.Deployment.Binding.ThumbCanonical

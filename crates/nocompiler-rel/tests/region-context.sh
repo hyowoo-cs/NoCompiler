@@ -37,7 +37,7 @@ pair original valid --scope function --in-place | jq -e '
 for cases in 'other unsound' 'original changed' 'original outside'; do
     read -r left right <<< "$cases"
     rc=0
-    pair "$left" "$right" --scope function > "$tmp/result" || rc=$?
+    pair "$left" "$right" --scope function --in-place > "$tmp/result" || rc=$?
     test "$rc" = 1
     jq -e '.verdict == "not-proved" and .checker_verdict != "accept" and .entry_and_live_out_verified == false and
         (.error | contains("evaluated that the proposition"))' "$tmp/result" >/dev/null
@@ -106,3 +106,64 @@ pair original spinning --scope function --property refinement > "$tmp/spin" || r
 test "$rc" = 1
 jq -e '.verdict == "not-proved" and .original_run_implies_candidate_run == false and
     .optimization_verified == false and .total_function_equivalence == false' "$tmp/spin" >/dev/null
+
+# Replay one canonical function proof, then check the linker kept the
+# certified bytes at two independent addresses. This is a link smoke test.
+object_pair library.a good refined.a --property refinement --keep "$tmp" | jq -e '
+    .status == "function-proved" and .independent_placements and
+    .original_run_implies_candidate_run and .candidate_return_verified and
+    .redistribution_verified == false' >/dev/null
+llvm-objcopy --dump-section .text="$tmp/expected.bin" "$tmp/valid.o"
+for base in 10000 20000; do
+    ld.lld -z max-page-size=256 -e sample -u sample -Ttext="0x$base" "$tmp/refined.a" -o "$tmp/link-$base"
+    llvm-nm "$tmp/link-$base" | grep -Eq "^0*$base T sample$"
+    llvm-objcopy --dump-section .text="$tmp/linked.bin" "$tmp/link-$base"
+    cmp "$tmp/expected.bin" "$tmp/linked.bin"
+done
+ld.lld -e sample -Ttext=0x30000 -z max-page-size=256 "$tmp/original.o" -o "$tmp/source"
+ld.lld -shared -u sample -Ttext=0x40000 -z max-page-size=256 "$tmp/refined.a" -o "$tmp/link-40000"
+# Compile the audited module once. All three link checks import the same declaration.
+(
+    cd "$(dirname "$0")/../../../lean"
+    lake env lean --root="$tmp" -o "$tmp/ObjectProof.olean" "$tmp/ObjectProof.lean"
+    for base in 10000 20000 40000; do
+        cat > "$tmp/Linked.lean" <<LEAN
+import ObjectProof
+import NoCompiler.Deployment.ELF.FilePath
+open NoCompiler NoCompiler.Deployment NoCompiler.Deployment.Binding
+open AArch64Canonical ObjectProof
+set_option maxHeartbeats 4000000
+set_option maxRecDepth 4096
+def linkedL := ELF.Image.parse (elf_file "source")
+def linkedR := ELF.Image.parse (elf_file "link-$base")
+theorem linked (lbL lbR : Nat) (mL mR : Arm64.Memory)
+    (hL : Binding.Holds (linkedL.getD (ELF.Image.decode ByteArray.empty)) lbL (ISA.AArch64.Rel.view mL))
+    (xL : HoldsExec (linkedL.getD (ELF.Image.decode ByteArray.empty)) lbL mL)
+    (hR : Binding.Holds (linkedR.getD (ELF.Image.decode ByteArray.empty)) lbR (ISA.AArch64.Rel.view mR))
+    (xR : HoldsExec (linkedR.getD (ELF.Image.decode ByteArray.empty)) lbR mR)
+    (aL : aligned (BitVec.ofNat 64 (lbL + 0x30000)) 4)
+    (aR : aligned (BitVec.ofNat 64 (lbR + 0x$base)) 4) :
+    linkedL.isSome ∧ linkedR.isSome ∧
+    Code.LoadedA ⟨BitVec.ofNat 64 (lbL + 0x30000), canonicalL.words⟩ mL ∧
+    Code.LoadedA ⟨BitVec.ofNat 64 (lbR + 0x$base), canonicalR.words⟩ mR ∧
+    PlacedRefinement canonicalL.words canonicalR.words
+      (BitVec.ofNat 64 (lbL + 0x30000)) (BitVec.ofNat 64 (lbR + 0x$base)) :=
+  ⟨by decide +kernel, by decide +kernel,
+    linkRefinement wordsL wordsR (by decide) (by decide) canonical
+      (vaL := 0x30000) (vaR := 0x$base) (by decide +kernel) (by decide +kernel)
+      hL xL hR xR aL aR⟩
+LEAN
+        LEAN_PATH="$tmp:${LEAN_PATH:-}" lake env lean "$tmp/Linked.lean"
+    done
+)
+
+# Compare complete symbols of unequal sizes, including vector structure
+# transfers with explicit and implicit base updates.
+assemble vecL 'ld4 {v0.8b,v1.8b,v2.8b,v3.8b},[x0],#32' 'st3 {v0.8b,v1.8b,v2.8b},[x1],#24'
+assemble vecR 'ld4 {v0.8b,v1.8b,v2.8b,v3.8b},[x0]' 'add x0,x0,#32' 'st3 {v0.8b,v1.8b,v2.8b},[x1]' 'add x1,x1,#24'
+"$tool" equiv prove "$tmp/vecL.elf:sample" "$tmp/vecR.elf:sample" --scope function | jq -e '.status == "function-proved" and .verdict == "accept"' >/dev/null
+assemble vecBad 'ld4 {v0.8b,v1.8b,v2.8b,v3.8b},[x0],#32' 'st3 {v1.8b,v2.8b,v3.8b},[x1],#24'
+rc=0
+"$tool" equiv prove "$tmp/vecL.elf:sample" "$tmp/vecBad.elf:sample" --scope function > "$tmp/bad-store" || rc=$?
+[[ $rc == 1 ]]
+jq -e '.verdict == "not-proved" and (.error | contains("evaluated that the proposition"))' "$tmp/bad-store" >/dev/null

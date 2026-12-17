@@ -723,6 +723,7 @@ pub(crate) fn prove_result(
                 | "total"
                 | "total-left"
                 | "approx-partial"
+                | "approx-refinement"
                 | "approx-total"
                 | "approx-perturbation-partial"
                 | "approx-perturbation-total",

@@ -94,6 +94,7 @@ pub struct Opts {
     /// Prove the enclosing function with an in-place change limited to the supplied window.
     pub(crate) contextual_region: bool,
     pub(crate) require_refinement: bool,
+    pub(crate) bind_window: bool,
 }
 
 impl Opts {
@@ -136,6 +137,7 @@ impl Default for Opts {
             full_observations: false,
             contextual_region: false,
             require_refinement: false,
+            bind_window: false,
         }
     }
 }

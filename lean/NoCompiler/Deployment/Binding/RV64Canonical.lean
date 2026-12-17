@@ -269,24 +269,25 @@ private theorem returningRun {base : Word} {ws : Array (BitVec 32)} {s t : State
     stays at the caller's absolute return address during transport. -/
 theorem placedReturns {wl wr : Array (BitVec 32)} {pre : State → Prop} {obs : Obs}
     (base : Word) (align : aligned (-base) 4)
+    (dest : Word) (alignR : aligned (-dest) 4)
     (okL : checkedReturns wl = true) (okR : checkedReturns wr = true)
     (nonemptyL : 0 < wl.size) (nonemptyR : 0 < wr.size)
     (canonical : PartialEquiv ⟨0, wl⟩ (dom 0 wl) 0 ⟨0, wr⟩ (dom 0 wr) 0 pre obs)
     (s l r : State) (entry : s.pc = base)
     (relEntry : RelEntry (dom 0 wl) (dom 0 wr) (shiftPc (-base) s))
-    (retL : ¬ (dom base wl).mem (s.reg Reg.ra)) (retR : ¬ (dom base wr).mem (s.reg Reg.ra))
+    (retL : ¬ (dom base wl).mem (s.reg Reg.ra)) (retR : ¬ (dom dest wr).mem (s.reg Reg.ra))
     (hp : pre (shiftPc (-base) s)) (left : Run ⟨base, wl⟩ (dom base wl) s l)
-    (right : Run ⟨base, wr⟩ (dom base wr) s r) : obs.Eq s l r := by
+    (right : Run ⟨dest, wr⟩ (dom dest wr) (s.setPc dest) r) : obs.Eq s l r := by
   have zero : base + -base = 0 := by bv_omega
   have pc0 : (shiftPc (-base) s).pc = 0 := by simp [shiftPc, State.setPc, entry, zero]
-  have rightEntry : (shiftPc (-base) s).setPc 0 = shiftPc (-base) s := by
-    simp [shiftPc, State.setPc, entry, zero]
+  have rightEntry : shiftPc (-dest) (s.setPc dest) = (shiftPc (-base) s).setPc 0 := by
+    simp [shiftPc, State.setPc, show dest + -dest = 0 by bv_omega]
   have insideL : (dom base wl).mem s.pc := by
     simp [entry, dom, NoCompiler.Machine.Dom.mem, nonemptyL, -BitVec.toNat_sub]
-  have insideR : (dom base wr).mem s.pc := by
-    simp [entry, dom, NoCompiler.Machine.Dom.mem, nonemptyR, -BitVec.toNat_sub]
+  have insideR : (dom dest wr).mem dest := by
+    simp [dom, NoCompiler.Machine.Dom.mem, nonemptyR, -BitVec.toNat_sub]
   have l0 := returningRun align okL retL relEntry.retL relEntry.retAligned insideL relEntry.live left
-  have r0 := returningRun align okR retR relEntry.retR relEntry.retAligned insideR relEntry.live right
-  exact canonical (shiftPc (-base) s) l r pc0 relEntry hp l0 (rightEntry.symm ▸ r0)
+  have r0 := returningRun (s := s.setPc dest) alignR okR retR relEntry.retR relEntry.retAligned insideR relEntry.live right
+  exact canonical (shiftPc (-base) s) l r pc0 relEntry hp l0 (rightEntry ▸ r0)
 
 end NoCompiler.Deployment.Binding.RV64Canonical

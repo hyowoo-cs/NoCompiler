@@ -432,7 +432,12 @@ impl EquivArgs {
                 .or_else(|| {
                     [
                         ("--scope", self.scope.is_some_and(|s| s != Scope::Function)),
-                        ("--property", self.property.is_some()),
+                        (
+                            "--property",
+                            self.property.is_some()
+                                && !(self.property == Some(Property::Refinement)
+                                    && self.scope == Some(Scope::Function)),
+                        ),
                         ("--function", self.function.is_some()),
                         ("--infer", self.infer.is_some()),
                         ("--log", self.log.is_some()),
@@ -532,6 +537,7 @@ impl EquivArgs {
                 }
                 super::object::ObjectProof {
                     function_scope: self.scope == Some(Scope::Function),
+                    refinement: self.property == Some(Property::Refinement),
                     original: self.orig,
                     candidate: self.cand,
                     offset: self.object_offset.unwrap_or(0),
@@ -644,14 +650,17 @@ impl EquivArgs {
         let range = self.has_range();
         let contextual_region = self.contextual();
         let require_refinement = self.property == Some(Property::Refinement);
+        let fp_refinement = require_refinement
+            && self.functions.contract.is_some()
+            && self.scope == Some(Scope::Function)
+            && !range;
         if require_refinement
-            && (!contextual_region
+            && (!contextual_region && !fp_refinement
                 || mode != VerificationMode::Prove
-                || self.functions.approx.is_some()
-                || self.functions.contract.is_some())
+                || (!fp_refinement && self.functions.approx.is_some()))
         {
             return usage(
-                "--property refinement on two functions requires equiv prove --scope function on linked AArch64 exact leaf functions",
+                "--property refinement on two functions requires equiv prove --scope function on linked AArch64 functions with a fixed exact or ELF FP contract",
             );
         }
         let f = self.functions;
@@ -696,12 +705,14 @@ impl EquivArgs {
             full_observations: f.full_observations || contextual_region,
             contextual_region,
             require_refinement,
+            bind_window: self.replacement.in_place,
             approx: f
                 .approx
                 .or_else(|| f.contract.as_ref().map(|_| String::new()))
                 .map(|eps| crate::isa::aarch64::approx::ApproxArgs {
                     contract_file: f.contract,
                     witness: None,
+                    exact_outputs: None,
                     eps,
                     outs: f.fp_out,
                     ins: f.fp_in,
@@ -717,7 +728,7 @@ impl EquivArgs {
                     bound: f.approx_bound,
                     rel: f.approx_rel,
                     unroll: f.fp_unroll,
-                    require_same_inputs: self.property == Some(Property::Equivalence),
+                    require_same_inputs: self.property.is_some(),
                     ctr_r: None,
                     two_entry: false,
                     ctr_l: None,
@@ -733,6 +744,16 @@ impl EquivArgs {
         let mut status = status;
         let mut code = code;
         report.insert("optimization_verified".into(), json!(false));
+        if fp_refinement {
+            report.insert("property".into(), json!(Property::Refinement.as_str()));
+            if code == 0
+                && (report.get("theorem").and_then(Value::as_str)
+                    != Some("RelCheck.bound_fp_refinement")
+                    || report.get("original_run_implies_candidate_run") != Some(&Value::Bool(true)))
+            {
+                return usage("missing ELF FP refinement proof");
+            }
+        }
         if range || contextual_region {
             let theorem = if require_refinement {
                 "RelCheck.contextual_refinement"

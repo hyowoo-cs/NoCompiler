@@ -82,7 +82,7 @@ fn has_thumb_dsp(halfwords: &[u16], lo: usize, hi: usize) -> bool {
     false
 }
 
-/// Read a Thumb-2 (`EM_ARM` ELF32 `ET_EXEC`) side by symbol name or explicit `START:END` range.
+/// Read Thumb-2 code from firmware or a named, sized Thumb function in a shared image.
 pub(crate) fn read_thumb_side(
     spec: &str,
     elf_path: &str,
@@ -94,9 +94,9 @@ pub(crate) fn read_thumb_side(
         return Err(format!("{elf_path}: not a little-endian ELF32 file"));
     }
     let kind = u16_le(bytes, 0x10).ok_or("truncated ELF32")?;
-    if kind != 2 {
+    if !matches!(kind, 2 | 3) {
         return Err(format!(
-            "{elf_path}: expected a linked ET_EXEC ARM/Thumb executable (ELF type {kind})"
+            "{elf_path}: expected a linked ET_EXEC or ET_DYN ARM/Thumb image (ELF type {kind})"
         ));
     }
     let machine = u16_le(bytes, 0x12).ok_or("truncated ELF32")?;
@@ -150,8 +150,16 @@ pub(crate) fn read_thumb_side(
         .chunks_exact(2)
         .map(|c| u16::from_le_bytes([c[0], c[1]]))
         .collect();
+    // EM_ARM alone cannot distinguish ARM from Thumb. For shared images
+    // require the Thumb function marker and reject unresolved relocation tables.
+    if kind == 3 && (rest.len() != 1 || secs.iter().any(|s| matches!(s.1, 4 | 9 | 19) && s.4 != 0))
+    {
+        return Err(format!(
+            "{elf_path}: select a named Thumb function in an image without relocations"
+        ));
+    }
     let mut syms = Vec::new();
-    for s in secs.iter().filter(|s| s.1 == 2) {
+    for s in secs.iter().filter(|s| s.1 == 2 || (kind == 3 && s.1 == 11)) {
         let sym_str = secs.get(s.5).map(|t| t.3).unwrap_or(0);
         for k in 0..s.4 / 16 {
             let e = s.3 + k * 16;
@@ -167,6 +175,13 @@ pub(crate) fn read_thumb_side(
             let name = cstr(bytes, sym_str + n as usize).unwrap_or_default();
             let mut addr = u64::from(v);
             let is_func = (info & 0xf) == 2;
+            if kind == 3
+                && name == rest[0]
+                && sh != 0
+                && (!is_func || sh != text_idx || addr & 1 == 0 || sz == 0)
+            {
+                return Err(format!("{spec}: expected a sized Thumb function in .text"));
+            }
             if is_func || (sh == text_idx && addr % 2 == 1) {
                 addr &= !1;
             }
@@ -179,6 +194,13 @@ pub(crate) fn read_thumb_side(
             let s = syms.iter().find(|s| s.0 == *f && s.1 != 0).ok_or_else(|| {
                 format!("{f}: not a symbol of {elf_path} (stripped? give START:END)")
             })?;
+            if kind == 3
+                && syms
+                    .iter()
+                    .any(|other| other.0 == *f && other.1 != 0 && other != s)
+            {
+                return Err(format!("{spec}: conflicting Thumb symbol definitions"));
+            }
             let size = if s.3 != 0 {
                 s.3
             } else {

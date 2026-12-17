@@ -19,6 +19,20 @@ cand:
 fmadd d0,d0,d1,d2
 ret
 .size cand,.-cand
+.globl status0
+.type status0,%function
+status0:
+str s0,[x1]
+mov w0,#0
+ret
+.size status0,.-status0
+.globl status1
+.type status1,%function
+status1:
+str s0,[x1]
+mov w0,#1
+ret
+.size status1,.-status1
 ASM
 elf=$tmp/sample.elf
 clang --target=aarch64-none-elf -c "$tmp/sample.s" -o "$tmp/sample.o"
@@ -58,7 +72,7 @@ reject '--pre' --contract "$contract" --pre 'x0 == 0'
 reject 'conflicts' --contract "$contract" --approx 1
 reject 'conflicts' --contract "$contract" --approx-rel 1
 reject 'overlapping' --fp32 --approx 0 --fp-in '[x0]:1..1' --fp-in '[x0+1]:0..0' --fp-out s0
-jq '.options = "--fp32 --approx 0 --fp-aout x2 --fp-trip x1:16"' "$contract" > "$tmp/array"
+jq '.options = "--fp32 --outs none --approx 0 --fp-aout x2 --fp-trip x1:16"' "$contract" > "$tmp/array"
 reject 'not declared' --contract "$tmp/array" --fp-out x4
 jq '.original_sha256 = "bad"' "$contract" > "$tmp/bad"
 reject 'does not match' --contract "$tmp/bad"
@@ -72,7 +86,7 @@ for side in l r; do
 done
 ld.lld -e adds "$tmp/l.o" "$tmp/r.o" -o "$tmp/add.elf"
 jq -n --arg sha "$(sha256sum "$tmp/add.elf" | cut -c1-64)" '{original_sha256:$sha,
-    function:"adds", options:"--fp32 --approx 0 --fp-aout x2 --fp-trip x3:1000 --fp-array x0:1 --fp-array x1:1 --fp-trip-multiple 2"}' > "$tmp/add.contract"
+    function:"adds", options:"--fp32 --outs none --approx 0 --fp-aout x2 --fp-trip x3:1000 --fp-array x0:1 --fp-array x1:1 --fp-trip-multiple 2"}' > "$tmp/add.contract"
 "$tool" equiv prove "$tmp/add.elf:adds" "$tmp/add.elf:addd" --contract "$tmp/add.contract" \
     --fp-lanes 1:2 > "$tmp/add.report"
 jq -e '.verdict == "accept" and .pre_satisfiability_verified and .positive_trip_verified' "$tmp/add.report"
@@ -83,3 +97,22 @@ rc=0
     --fp-lanes 1:2 > "$tmp/zero.report" || rc=$?
 [[ $rc == 1 ]]
 jq -e '.verdict == "not-proved" and .positive_trip_verified != true' "$tmp/zero.report"
+
+prove --contract "$contract" --scope function --property refinement > "$tmp/refinement"
+jq -e '.proof == "approx-refinement" and .property == "refinement" and .status == "proved"
+    and .theorem == "RelCheck.bound_fp_refinement" and .original_run_implies_candidate_run
+    and .candidate_return_verified and .termination_verified == false' "$tmp/refinement"
+jq '.function="status0" | .options="--fp32 --outs x0 --fp-in s0:1 --fp-out x1 --approx 0"' "$contract" > "$tmp/status"
+status_pair() {
+    "$tool" equiv prove "$elf:status0" "$elf:$1" --contract "$tmp/status" "${@:2}"
+}
+status_pair status0 > "$tmp/statusok"
+jq -e '.fp_spec.gpr == [0] and .verdict == "accept"' "$tmp/statusok"
+rc=0
+status_pair status1 > "$tmp/statusbad" || rc=$?
+[[ $rc == 1 ]]
+jq -e '.verdict == "reject" and .fp_spec.gpr == [0]' "$tmp/statusbad"
+rc=0
+status_pair status1 --outs "" > "$tmp/drop" || rc=$?
+[[ $rc == 3 ]]
+jq -e '.error | contains("matching GPR outputs")' "$tmp/drop"

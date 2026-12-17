@@ -689,3 +689,45 @@ printf '%s\n' $'mov r3, r4\nbic r0, r1, #1' > "$out/thumb-logic-imm-right.s"
 assemble thumbv7em-none-eabi "$out/thumb-logic-imm" -mcpu=cortex-m7
 "$tool" equiv prove "$out/thumb-logic-imm.o:sample" "$out/thumb-logic-imm-right.s" \
     --in-place --patched "$out/thumb-logic-imm-patched.o"
+
+# The same instruction pair and certificate must survive the
+# relocatable and linked path checks on RV64, AArch64 and Thumb. Only the deployment obligations differ.
+function_pair() {
+    local arch=$1 left=$2 right=$3 side body
+    shift 3
+    local prefix="$out/$arch-pair"
+    for side in l r; do
+        body=$left
+        [[ $side == l ]] || body=$right
+        asm_source "$arch" "$body" > "$prefix-$side.s"
+        assemble "$arch" "$prefix-$side" "$@"
+        ld.lld -e sample "$prefix-$side.o" -o "$prefix-$side.elf"
+        ld.lld -shared "$prefix-$side.o" -o "$prefix-$side.so"
+    done
+    : > "$prefix.rel"
+    "$tool" equiv prove "$prefix-l.o:sample" "$prefix-r.o:sample" \
+        --cert "$prefix.rel" --scope function --in-place |
+        jq -e '.status == "function-proved" and .independent_placements and
+            .redistribution_verified == false' >/dev/null
+    llvm-ar rcsD "$prefix.a" "$prefix-l.o"
+    "$tool" equiv prove "$prefix.a:sample" "$prefix-r.o:sample" --patched "$prefix-edited.a" \
+        --cert "$prefix.rel" --scope function --in-place |
+        jq -e '.status == "function-proved" and .independent_placements and
+            .redistribution_verified == false' >/dev/null
+    for ext in elf so; do
+        "$tool" equiv prove "$prefix-l.$ext:sample" "$prefix-r.$ext:sample" --cert "$prefix.rel" |
+            jq -e '.verdict == "accept"' >/dev/null
+    done
+}
+function_pair riscv64-unknown-elf $'addi a0,a0,1\naddi a1,a1,2\nret' \
+    $'addi a1,a1,2\naddi a0,a0,1\nret' -march=rv64g -mno-relax
+function_pair aarch64-none-elf $'add x0,x0,#1\nadd x1,x1,#2\nret' \
+    $'add x1,x1,#2\nadd x0,x0,#1\nret'
+function_pair thumbv7em-none-eabi $'movs r0,#1\nmovs r1,#2\nbx lr' \
+    $'movs r1,#2\nmovs r0,#1\nbx lr' -mcpu=cortex-m7
+
+# An ARM-mode function in an ELF32 shared object must not enter Thumb decoding.
+asm_source armv7a-none-eabi $'mov r0,#1\nbx lr' > "$out/arm.s"
+assemble armv7a-none-eabi "$out/arm" -marm
+ld.lld -shared "$out/arm.o" -o "$out/arm.so"
+reject 'expected a sized Thumb function' "$tool" equiv prove "$out/arm.so:sample" "$out/arm.so:sample"

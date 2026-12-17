@@ -371,21 +371,13 @@ impl Gen<'_> {
             );
         } else {
             thms += &format!("\n    @[irreducible] def cert : Cert := {cert}\n\n    ");
-            if !typed && self.goals {
-                thms +=
-                    "theorem rel_ok : checkH codeL DL eL codeR DR eR cert hand = true := by nocompiler_kernel
-    theorem rel_equiv : PartialEquiv codeL DL eL codeR DR eR
-        (fun s => cert.Pre s ∧ cert.Uni codeL DL codeR DR eR s) cert.obs := checkH_soundU rel_ok hand_ok
-    ";
-            } else if !typed {
-                thms +=
-                    "theorem rel_ok : check codeL DL eL codeR DR eR cert = true := by nocompiler_kernel
-    theorem rel_equiv : PartialEquiv codeL DL eL codeR DR eR
-        (fun s => cert.Pre s ∧ cert.Uni codeL DL codeR DR eR s) cert.obs := check_soundU rel_ok
-    ";
-            }
         }
-        if !typed {
+        if !typed && !o.kernel {
+            thms += &crate::equivalence::path::Path::linked(
+                crate::certificate::Target::Riscv64,
+                self.goals,
+            );
+        } else if !typed {
             thms += &format!(
                 "theorem partial_equiv : PartialEquiv codeL DL eL codeR DR eR cert.Pre cert.obs :=
       rel_equiv.noUni (by {dec})

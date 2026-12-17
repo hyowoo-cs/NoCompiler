@@ -505,6 +505,9 @@ fn prove_cert(
              theorem partial_equiv : ISA.AArch64.Rel.PartialEquiv codeL DL eL codeR DR eR {pre_t}\n    \
              (ISA.AArch64.Rel.obsOf cert) := ISA.AArch64.Rel.checkB_sound_nolinks rel_ok links_ok\n"
         );
+    } else if frame.is_none() && !uni {
+        thms += &format!("@[irreducible] def cert : Cert := {cert}\n\n");
+        thms += &crate::equivalence::path::Path::linked(crate::certificate::Target::Aarch64, hand);
     } else {
         thms += &format!(
             "@[irreducible] def cert : Cert := {cert}\n\n\
@@ -840,12 +843,14 @@ fn prove_full_observations(
     // the actual prefix and all continuations under one fixed entry predicate.
     let context = if o.contextual_region {
         let resolve = || {
-            if l.entry != r.entry || l.size != r.size || l.size == 0 {
+            if o.bind_window && (l.entry != r.entry || l.size != r.size || l.size == 0) {
                 return Err("in-place windows must have identical nonempty bounds".to_owned());
             }
             let left = crate::deployment::image::enclosing_function(l)?;
             let right = crate::deployment::image::enclosing_function(r)?;
-            if left.func != right.func || left.entry != right.entry || left.size != right.size {
+            if o.bind_window
+                && (left.func != right.func || left.entry != right.entry || left.size != right.size)
+            {
                 return Err("enclosing function symbols or bounds differ".to_owned());
             }
             Ok((left, right))
@@ -869,34 +874,16 @@ fn prove_full_observations(
         .map(std::fs::read_to_string)
         .transpose()
         .map_err(|e| e.to_string())?;
-    let certificate = crate::certificate::parse_certificate(
+    let certificate = match crate::equivalence::path::certificate(
         given.as_deref().unwrap_or_default(),
         crate::certificate::Target::Aarch64,
-        Some((0..32).collect()),
-        Some(0),
-        Some(&l.labels),
-        Some(&r.labels),
-    );
-    let certificate = match certificate {
-        Ok(cert)
-            if cert.frame.is_none()
-                && cert.reorders.is_empty()
-                && cert.sums.is_empty()
-                && cert.raw.calls.is_empty()
-                && cert.raw.contracts.is_empty()
-                && same_addrs(&cert.cert).is_empty()
-                && self_addrs(&cert.cert).is_empty() =>
-        {
-            cert.cert
-        }
-        other => {
+        true,
+        Some((&l.labels, &r.labels)),
+    ) {
+        Ok(cert) => cert,
+        Err(error) => {
             res.insert("verdict".into(), json!("cert-error"));
-            res.insert(
-                "error".into(),
-                json!(other.err().unwrap_or_else(|| {
-                    "the fixed observation checker requires an ordinary path certificate".into()
-                })),
-            );
+            res.insert("error".into(), json!(error));
             return Ok(2);
         }
     };
@@ -913,20 +900,10 @@ fn prove_full_observations(
         "import NoCompiler.ISA.AArch64.Rel.Leaf\nimport NoCompiler.Deployment.ELF.ImageZones\nimport NoCompiler.Deployment.Replacement.InPlace.L2\n{}",
         header(l, r)
     );
-    let (header, check, hand_arg, sound) = if goals.is_empty() {
-        (
-            header,
-            "checkFixed",
-            "",
-            "checkFixed_sound full_observations_ok",
-        )
+    let header = if goals.is_empty() {
+        header
     } else {
-        (
-            crate::checker::general::goals_head(&header, &goals)?,
-            "checkFixedH",
-            " hand",
-            "checkFixedH_sound full_observations_ok hand_ok",
-        )
+        crate::checker::general::goals_head(&header, &goals)?
     };
     let tactic = if o.kernel {
         "decide +kernel"
@@ -934,83 +911,55 @@ fn prove_full_observations(
         "native_decide"
     };
     let linked = crate::deployment::image::is_elf_pair(&o.left, &o.right);
+    let crate::equivalence::fixed::FixedProof {
+        declarations,
+        claim: relation,
+        term: checked,
+    } = crate::equivalence::fixed::prove(
+        "codeL DL eL codeR DR eR",
+        "cert",
+        !goals.is_empty(),
+        o.require_refinement,
+        tactic,
+    );
     let proof_statement = if o.contextual_region {
         if !linked {
             return Err("contextual proof requires two ELF images".into());
         }
         let (lo, hi) = window;
-        let (relation, checked, evidence, name) = if o.require_refinement {
-            let mut evidence = String::new();
-            for (side, image) in [("L", l), ("R", r)] {
-                // Every step is checked against the decoded, ELF-bound instruction
-                // with a universally quantified state. No certificate decides the PC.
-                let steps = image.words.len().checked_sub(1).ok_or("empty function")?;
-                evidence += &format!(
-                    "theorem returns{side} : ISA.AArch64.Rel.ExactVec.Leaf code{side} D{side} e{side} := by
-  iterate {steps}
-    apply ISA.AArch64.Rel.ExactVec.next
-    · decide +kernel
-    · rfl
-    · rfl
-    · intro e; cases e
-    · intro s
-      refine ⟨?_, rfl, rfl, rfl, rfl⟩
-      first | exact True.intro | exact Machine.Perm.top_canRead _ _ | exact Machine.Perm.top_canWrite _ _
-  exact ISA.AArch64.Rel.ExactVec.ret (by decide +kernel) rfl rfl
-"
-                );
-            }
-            (
-                "FixedRefinement",
-                format!(
-                    "ISA.AArch64.Rel.ExactVec.refineFixed (ISA.AArch64.Rel.ExactVec.{sound}) returnsL returnsR"
-                ),
-                evidence,
-                "contextual_refinement",
-            )
+        let name = if o.require_refinement {
+            "contextual_refinement"
         } else {
-            (
-                "FixedEquivalence",
-                format!("ISA.AArch64.Rel.ExactVec.{sound}"),
-                String::new(),
-                "contextual_equiv",
-            )
+            "contextual_equiv"
         };
-        let claim = format!(
-            "ISA.AArch64.Rel.ExactVec.{relation} codeL DL eL codeR DR eR ∧
+        let (claim, derivation) = if o.bind_window {
+            (
+                format!(
+                    "{relation} ∧
       imgL.entry = imgR.entry ∧ imgL.phdrs = imgR.phdrs ∧
       ∀ a, ELF.Image.inZ [({lo}, {hi})] a = false →
         imgL.byte a = imgR.byte a ∧ imgL.readable a = imgR.readable a ∧
         imgL.writable a = imgR.writable a ∧ imgL.executable a = imgR.executable a"
-        );
-        let derivation = format!(
-            "⟨{checked},
+                ),
+                format!(
+                    "⟨{checked},
       ELF.Image.Image.sameOutsideZ_inPlace (Z := [({lo}, {hi})]) (by {tactic})⟩"
-        );
-        evidence + &bound_statement(l, r, tactic, name, &claim, &derivation)?
+                ),
+            )
+        } else {
+            (relation, checked)
+        };
+        bound_statement(l, r, tactic, name, &claim, &derivation)?
     } else if linked {
-        bound_statement(
-            l,
-            r,
-            tactic,
-            "full_observations",
-            "ISA.AArch64.Rel.ExactVec.FixedEquivalence codeL DL eL codeR DR eR",
-            &format!("ISA.AArch64.Rel.ExactVec.{sound}"),
-        )?
+        bound_statement(l, r, tactic, "full_observations", &relation, &checked)?
     } else {
-        format!(
-            "theorem full_observations :
-    ISA.AArch64.Rel.ExactVec.FixedEquivalence codeL DL eL codeR DR eR :=
-  ISA.AArch64.Rel.ExactVec.{sound}
-"
-        )
+        format!("theorem full_observations : {relation} := {checked}\n")
     };
     let module = format!(
         "{header}
 open NoCompiler.Deployment
 def cert : Cert := {certificate}
-theorem full_observations_ok :
-    ISA.AArch64.Rel.ExactVec.{check} codeL DL eL codeR DR eR cert{hand_arg} = true := by {tactic}
+{declarations}
 {proof_statement}
 end RelCheck\n"
     );
@@ -1044,7 +993,8 @@ end RelCheck\n"
                 json!({
                     "method":"whole-function-replay", "symbol":l.func,
                     "function":[l.entry,l.entry+l.size], "window":[window.0,window.1],
-                    "outside_window":"elf-image-agreement", "termination_verified":o.require_refinement,
+                    "candidate_symbol":r.func,"candidate_function":[r.entry,r.entry+r.size],
+                    "outside_window":if o.bind_window {"elf-image-agreement"} else {"unconstrained"}, "termination_verified":o.require_refinement,
                     "symbol_bounds":"elf-symbol-table",
                     "observation_point":"function-exit"
                 }),
@@ -1052,10 +1002,7 @@ end RelCheck\n"
         }
         let code_changed = l.words != r.words;
         res.insert("code_changed".into(), json!(code_changed));
-        res.insert(
-            "fixed_contract_verified".into(),
-            json!(linked && code_changed),
-        );
+        res.insert("fixed_contract_verified".into(), json!(linked));
         res.insert(
             "proof".into(),
             json!(if o.require_refinement {

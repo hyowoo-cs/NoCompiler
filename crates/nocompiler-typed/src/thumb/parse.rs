@@ -170,6 +170,10 @@ pub enum Instr {
         rn: u8,
         rm: u8,
     },
+    /// SSAT/USAT can set sticky Q, but leave NZCV unchanged.
+    Saturate {
+        rd: u8,
+    },
     /// Bitwise / shift / mul / extend / DSP producing an opaque (or shifted) 32-bit value.
     PureOp {
         rd: u8,
@@ -310,7 +314,7 @@ impl Instr {
             | Instr::Strd { .. }
             | Instr::Bl { .. }
             | Instr::MulLong { .. } => 4,
-            Instr::PureOp { dsp: Some(_), .. } => 4,
+            Instr::PureOp { dsp: Some(_), .. } | Instr::Saturate { .. } => 4,
             Instr::Load {
                 mode: AddrMode::PreIndex { .. } | AddrMode::PostIndex { .. },
                 ..
@@ -541,7 +545,7 @@ fn encode_it_state(mn: &str, cond: Cond) -> Option<u8> {
 fn dsp_operands(mn: &str, ops: &[&str]) -> Result<Option<DspEffect>, String> {
     use DspEffect::*;
     let (effect, regs) = match mn {
-        "pkhbt" | "sxtab16" => (Packed, 3),
+        "pkhbt" | "sxtab16" | "smulbb" | "smulbt" | "smultb" | "smultt" => (Packed, 3),
         "qadd" | "qsub" | "qdadd" | "qdsub" => (StickyQ, 3),
         "smlabb" | "smlabt" | "smlatb" | "smlatt" => (StickyQ, 4),
         _ => return Ok(None),
@@ -835,6 +839,30 @@ fn parse_instr(mn_raw: &str, rest: &str) -> Result<Instr, String> {
             Instr::Strd { rt, rt2, mode }
         });
     }
+    if matches!(mn, "ssat" | "usat") {
+        let invalid = || format!("invalid operands for {mn}");
+        let [dest, bits, src, rest @ ..] = ops.as_slice() else {
+            return Err(invalid());
+        };
+        let data_reg = |r| parse_reg(r).filter(|&n| matches!(n, 0..=12 | 14));
+        let rd = data_reg(dest).ok_or_else(invalid)?;
+        data_reg(src).ok_or_else(invalid)?;
+        let widths = if mn == "ssat" { 1..=32 } else { 0..=31 };
+        if !parse_imm(bits).is_some_and(|n| widths.contains(&n)) {
+            return Err(invalid());
+        }
+        match rest {
+            [] => (),
+            [shift]
+                if shift.split_whitespace().count() == 2
+                    && matches!(
+                        parse_shift(shift)?,
+                        (ShiftKind::Lsl, _) | (ShiftKind::Asr, 1..=31)
+                    ) => {}
+            _ => return Err(invalid()),
+        }
+        return Ok(Instr::Saturate { rd });
+    }
     let dsp = dsp_operands(mn, &ops)?;
     if dsp.is_some()
         || matches!(
@@ -1078,10 +1106,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn saturation_operands() {
+        for (mn, ops) in [("ssat", "r0, #16, r1, asr #15"), ("usat", "r0, #0, lr")] {
+            assert!(matches!(
+                parse_instr(mn, ops),
+                Ok(Instr::Saturate { rd: 0 })
+            ));
+        }
+        for (mn, ops) in [
+            ("ssat", "r0, #0, r1"),
+            ("usat", "r0, #32, r2"),
+            ("ssat", "r0, #16, r1, asr #0"),
+            ("ssat", "sp, #8, r2"),
+            ("ssat", "r0, #16, r1, lsr #1"),
+        ] {
+            assert!(parse_instr(mn, ops).is_err());
+        }
+    }
+
+    #[test]
     fn dsp_shapes_and_flags() {
         for (mn, operands, effect) in [
             ("pkhbt", "r12, r3, r3, lsl #16", DspEffect::Packed),
             ("sxtab16", "r4, r12, r4, ror #8", DspEffect::Packed),
+            ("smultt", "r4, r5, r6", DspEffect::Packed),
             ("qadd", "r0, r0, r1", DspEffect::StickyQ),
             ("smlabb", "r1, r2, r3, lr", DspEffect::StickyQ),
         ] {
@@ -1090,6 +1138,7 @@ mod tests {
             assert!(matches!(ins, Instr::PureOp { dsp: Some(e), .. } if e == effect));
         }
         for (mn, operands) in [
+            ("smulbb", "r2, r3, r4, lsl #8"),
             ("qadd", "r0, r1"),
             ("qsub", "r0, r1, #3"),
             ("smlatt", "r0, r1, r2"),

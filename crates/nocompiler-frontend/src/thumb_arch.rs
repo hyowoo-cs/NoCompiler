@@ -300,6 +300,7 @@ impl ThumbState {
                     .and_then(|v| Lin::konst(i128::from(*imm)).sub(&v));
                 self.set(*rd, out);
             }
+            Instr::Saturate { rd } => self.set(*rd, None),
             Instr::PureOp { rd, shift_imm, .. } => {
                 let out = match *shift_imm {
                     Some((ShiftKind::Lsl, rn, sh)) => {

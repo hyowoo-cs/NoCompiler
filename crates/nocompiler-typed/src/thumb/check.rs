@@ -1923,6 +1923,11 @@ pub(super) fn function(
                         }
                         state.regs.insert(*rd, value);
                     }
+                    Instr::Saturate { rd } => {
+                        // Q cannot affect an IT/branch condition. The lowered Lean
+                        // transfer checks both clamp branches and the in-range case.
+                        state.regs.insert(*rd, Lin::var(names.fresh("sat")));
+                    }
                     Instr::PureOp {
                         rd,
                         set_flags,

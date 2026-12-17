@@ -1479,6 +1479,13 @@ fn lower_thumb(
         T::CmnImm { .. } | T::CmnReg { .. } | T::TestFlags => {
             (MachineOp::Nop, Some(CmpUpdate::Clear))
         }
+        T::Saturate { rd } => (
+            MachineOp::Clobber {
+                clobbers: vec![Reg(*rd)],
+                writeback: None,
+            },
+            None,
+        ),
         T::PureOp {
             rd,
             set_flags,

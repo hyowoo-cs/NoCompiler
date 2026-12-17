@@ -246,6 +246,7 @@ impl ThumbState {
 
     fn step(&mut self, instr: &Instr) {
         match instr {
+            Instr::Udf => self.regs.clear(),
             Instr::MovImm { rd, imm, .. } => {
                 self.set(*rd, Some(Lin::konst(i128::from(*imm))));
             }

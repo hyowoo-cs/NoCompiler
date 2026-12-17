@@ -26,8 +26,7 @@ Not trusted: `Sound.lean` proves `Fn.check_sound` and `Prog.check_sound`.
 namespace NoCompiler.ISA.Armv7EM.Typed
 open NoCompiler.Typed NoCompiler.Logic
 
-/-- 32-bit NZCV relation: the flags of `a - b` (`sub = true`, from `subs`/`cmp`) or `a + b`
-    (`sub = false`, from `adds`/`cmn`) in 32-bit arithmetic. -/
+/-- NZCV for subtraction, or Z for the 32-bit sum `a + b`. Logical results use `b = 0`. -/
 structure Flags32 where
   sub : Bool
   a : IExpr
@@ -538,6 +537,13 @@ def condFact (H : List Constr) (fl : Flags32) (cond : Cond) (taken : Bool) : Opt
     | 0x9 => -- LS: a ≤_u b
       if u32a && u32b then some (.le fl.a fl.b) else none
     | _ => none
+  else if fl.b == .lit 0 then
+    let eq0 := if ent H (.le (.lit 0) fl.a) && ent H (.lt fl.a (.lit (2 ^ 32)))
+      then Constr.eq fl.a (.lit 0) else eqMod32 fl.a (.lit 0)
+    match c.toNat with
+    | 0 => some eq0
+    | 1 => some (.not eq0)
+    | _ => none
   else none
 
 /-! ## Return and call checking -/
@@ -669,13 +675,62 @@ def evalShiftExpr (e : IExpr) (sh : ShiftType) (amt : Nat) : Option IExpr :=
 def transferFresh (f : Fn) (S : Ty) (reserve : Nat) : Var :=
   max (max f.fresh (S.maxVar + 1)) (reserve + 1)
 
+/-- Affine constraints for a word quotient or low-bit remainder. -/
+inductive UnsignedOp where
+  | quotient (k : Nat)
+  | remainder (k : Nat)
+  deriving DecidableEq
+
+def UnsignedOp.facts (op : UnsignedOp) (n q : IExpr) : List Constr :=
+  match op with
+  | .quotient k =>
+    let d : Int := Int.ofNat (2 ^ k)
+    let base := q.smul d
+    [.le base n, .lt n (base.add (.lit d))]
+  | .remainder k =>
+    [.lt q (.lit (Int.ofNat (2 ^ k))), .dvd (2 ^ k) (n.sub q)]
+
+def unsignedShape : Machine.VExp 32 Lowering.Reg → Option (UnsignedOp × Machine.VExp 32 Lowering.Reg)
+  | .bin .lshr n (.lit k) => if k.toNat ≤ 32 then some (.quotient k.toNat, n) else none
+  | .bin .and n (.lit m) =>
+    let k := (m.toNat + 1).log2
+    if m.toNat = 2 ^ k - 1 then some (.remainder k, n) else none
+  | _ => none
+
+def isU32 (H : List Constr) (n : IExpr) : Bool :=
+  ent H (.le (.lit 0) n) && ent H (.lt n (.lit (2 ^ 32)))
+
+def unsignedInput (f : Fn) (S : Ty) (pc : Addr32) (value : Machine.VExp 32 Lowering.Reg)
+    (scratch : Option IExpr) (reserve : Nat) : Option (UnsignedOp × IExpr) := do
+  let (op, input) ← unsignedShape value
+  let n ← NoCompiler.ISA.Armv7EM.Lowering.affine S pc input scratch
+  if n.maxVar < f.transferFresh S reserve && isU32 (f.hypsOf S) n then some (op, n) else none
+
+/-- Reuse a previously established result when its range and defining facts still hold. -/
+def unsignedResult (f : Fn) (S : Ty) (op : UnsignedOp) (n : IExpr) : Option IExpr := do
+  let fl ← S.flags
+  let H := f.hypsOf S
+  if !fl.sub && fl.b == .lit 0 && isU32 H fl.a && (op.facts n fl.a).all (ent H)
+    then some fl.a else none
+
+def assignUnsigned (f : Fn) (S : Ty) (pc : Addr32) (dest : Reg4)
+    (value : Machine.VExp 32 Lowering.Reg) (scratch : Option IExpr) (reserve : Nat) : Ty :=
+  let x := f.transferFresh S reserve
+  let fresh := writeFresh S dest x (NoCompiler.Machine.wordBound value)
+  match f.unsignedInput S pc value scratch reserve with
+  | none => fresh
+  | some (op, n) =>
+    match f.unsignedResult S op n with
+    | some q => S.setReg dest q
+    | none => fresh.addFacts (op.facts n (.var x))
+
 /-- Transfer a register write using an affine value when available and a fresh word otherwise. -/
 def assignTransfer (f : Fn) (S : Ty) (pc : Addr32) (dest : Reg4)
     (value : Machine.VExp 32 Lowering.Reg) (scratch : Option IExpr := none) (reserve : Nat := 0) : Option Ty :=
   if dest = NoCompiler.ISA.Armv7EM.Reg4.pc then none
   else some (match NoCompiler.ISA.Armv7EM.Lowering.affine S pc value scratch with
     | some x => S.setReg dest x
-    | none => NoCompiler.ISA.Armv7EM.Typed.Fn.writeFresh S dest (f.transferFresh S reserve) (NoCompiler.Machine.wordBound value))
+    | none => f.assignUnsigned S pc dest value scratch reserve)
 
 theorem assignTransfer_lit (f : Fn) (S : Ty) (pc : Addr32) (dest : Reg4) (word : Word32) :
     f.assignTransfer S pc dest (.lit word) =
@@ -770,7 +825,21 @@ def flagsTransfer (q : ValueFlow) : Machine.FlagExp 32 Lowering.Reg → Option F
     let x ← NoCompiler.ISA.Armv7EM.Lowering.affine q.ty q.pc a (some q.scratch)
     let y ← NoCompiler.ISA.Armv7EM.Lowering.affine q.ty q.pc b (some q.scratch)
     some ⟨false, x, y⟩
+  | .nzc a _ => do
+    let x ← NoCompiler.ISA.Armv7EM.Lowering.affine q.ty q.pc a (some q.scratch)
+    some ⟨false, x, .lit 0⟩
   | _ => none
+
+def setFlagsTy (f : Fn) (q : ValueFlow) (fe : Machine.FlagExp 32 Lowering.Reg) : Ty :=
+  match q.flagsTransfer fe, fe with
+  | none, .nzc value _ =>
+    match f.unsignedInput q.ty q.pc value (some q.scratch) q.reserve with
+    | none => { q.ty with flags := none }
+    | some (op, n) =>
+      let x := IExpr.var (f.transferFresh q.ty q.reserve)
+      { q.ty.addFacts ([.le (.lit 0) x, .lt x (.lit (2 ^ 32))] ++ op.facts n x) with
+        flags := some ⟨false, x, .lit 0⟩ }
+  | fl, _ => { q.ty with flags := fl }
 
 def returnsToLink (f : Fn) (q : ValueFlow) (target : Machine.VExp 32 Lowering.Reg) : Bool :=
   (f.lrExpr.bind fun lr =>
@@ -825,7 +894,7 @@ def stepLocal (f : Fn) (q : ValueFlow) : Lowering.Op → Option ValueFlow
   | .setPc e =>
     if returnTarget f q e then some { q with returning := true }
     else (knownTarget f q e).map fun pc => { q with pc }
-  | .setFlags fe => some { q with ty := { q.ty with flags := q.flagsTransfer fe } }
+  | .setFlags fe => some { q with ty := setFlagsTy f q fe }
   | .guard c => if checkGuard f q c || returnGuard f q c || calleeGuard f q c then some q else none
   | .store acc addr value =>
     if 0 < acc.bytes && 0 < acc.align then
@@ -987,6 +1056,9 @@ def stepExecuted (f : Fn) (k : Nat) (S : Ty) (i : Instr) : Bool :=
 /-- Check instruction `k` of `f` against the decoded code image `c` under profile `prof`. -/
 def instrOk (prof : Profile) (f : Fn) (c : Code) (k : Nat) : Bool :=
   match f.tyAt k, c.instr (f.pcOf k) with
+  -- Entry and checked edges require a type at their target.
+  -- An untyped instruction can therefore only be unreachable padding.
+  | none, some i => f.offOf (k + 1) == f.offOf k + i.width
   | some S, some i =>
     if (NoCompiler.ISA.Armv7EM.Lowering.lowerFor prof i).isNone then false
     else if f.offOf (k + 1) != f.offOf k + i.width then false

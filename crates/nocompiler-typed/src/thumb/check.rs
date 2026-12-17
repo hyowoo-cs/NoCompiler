@@ -33,6 +33,7 @@ pub(super) type Ty =
 /// The operands of the last comparison, at their 32-bit width.
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct Compare {
+    pub(super) zero_only: bool,
     pub(super) left: Lin,
     pub(super) right: Lin,
 }
@@ -73,6 +74,9 @@ fn in_word(state: &Ty, base: &[Formula], value: &Lin) -> bool {
 
 fn condition(state: &Ty, base: &[Formula], cond: Cond) -> Option<(Formula, Formula)> {
     let cmp = state.extra.as_ref()?;
+    if cmp.zero_only && !matches!(cond, Cond::Eq | Cond::Ne) {
+        return None;
+    }
     let (a, b) = (&cmp.left, &cmp.right);
     let bounded = in_word(state, base, a) && in_word(state, base, b);
     match cond {
@@ -1062,6 +1066,11 @@ pub(super) fn function(
     for (index, p) in func.instrs.iter().enumerate() {
         let annotation = match (layout.bodies.get(&index), p.annots.as_slice()) {
             (None, []) => continue,
+            (None, [(_, crate::language::syntax::Annot::Inv(inv))])
+                if !inv.is_loop && inv.decreases.is_none() =>
+            {
+                inv
+            }
             (Some(_), [(_, crate::language::syntax::Annot::Inv(inv))]) if inv.is_loop => inv,
             _ => {
                 return Err(error(
@@ -1077,10 +1086,15 @@ pub(super) fn function(
             .filter(|(var, _)| sig.params.contains(var))
             .map(|(&var, name)| (name.clone(), var))
             .collect::<crate::language::sig::Scope>();
+        for &(reg, var) in &kept {
+            scope
+                .entry(format!("entry_{}", Target::Thumb.reg_name(Reg(reg))))
+                .or_insert(var);
+        }
         let vars = crate::language::sig::bind_point_variables(&annotation.vars, &mut scope, names);
         let (mut facts, measure) = crate::language::sig::point_constraints(annotation, &scope)
             .map_err(|msg| CheckError::new(Rule::LoopInv, p.line, msg))?;
-        if measure.is_none() && !sig.partial {
+        if annotation.is_loop && measure.is_none() && !sig.partial {
             return Err(error(
                 Rule::LoopDecreases,
                 p.line,
@@ -1128,6 +1142,15 @@ pub(super) fn function(
                     )
                 })?;
             wide.insert(offset, binding(slot_binding, &mut facts)?);
+        }
+        // A spilled incoming value remains available in its stack slot.
+        for &(reg, var) in &kept {
+            if reg != SP
+                && wide.values().any(|v| *v == Lin::var(var))
+                && !annotation.regs.iter().any(|r| r.reg.0 == reg)
+            {
+                regs.remove(&reg);
+            }
         }
         let explicit_owned = annotation
             .owns
@@ -1591,6 +1614,7 @@ pub(super) fn function(
                     }
                     Instr::CmpImm { rn, imm } => {
                         state.extra = state.regs.get(rn).map(|left| Compare {
+                            zero_only: false,
                             left: left.clone(),
                             right: Lin::konst((*imm as i128).rem_euclid(WORD)),
                         });
@@ -1602,6 +1626,7 @@ pub(super) fn function(
                                 .get(rn)
                                 .zip(state.regs.get(rm))
                                 .map(|(left, right)| Compare {
+                                    zero_only: false,
                                     left: left.clone(),
                                     right: right.clone(),
                                 });
@@ -1731,6 +1756,56 @@ pub(super) fn function(
                     Instr::PureOp {
                         rd,
                         set_flags,
+                        shift_imm: Some((super::parse::ShiftKind::Lsr, rn, bits)),
+                        ..
+                    }
+                    | Instr::PureOp {
+                        rd,
+                        set_flags,
+                        zero_mask: Some((rn, bits)),
+                        ..
+                    } if (*rd < SP || *rd == LR)
+                        && *rn < SP
+                        && state
+                            .regs
+                            .get(rn)
+                            .is_some_and(|v| in_word(&state, &base, v)) =>
+                    {
+                        let n = state.regs[rn].clone();
+                        let q = Lin::var(names.fresh("bits"));
+                        let d = 1i128 << *bits;
+                        let mut facts = Formula::unsigned_bounds(&q, WORD).unwrap().to_vec();
+                        let overflow = || error(Rule::Syntax, p.line, "overflow in bit slice");
+                        if matches!(
+                            p.instr,
+                            Instr::PureOp {
+                                shift_imm: Some(_),
+                                ..
+                            }
+                        ) {
+                            let low = q.scale(d).ok_or_else(overflow)?;
+                            facts.push(Formula::le(&low, &n).ok_or_else(overflow)?);
+                            facts.push(
+                                Formula::lt(&n, &low.add_const(d).ok_or_else(overflow)?)
+                                    .ok_or_else(overflow)?,
+                            );
+                        } else {
+                            facts.push(Formula::lt(&q, &Lin::konst(d)).ok_or_else(overflow)?);
+                            facts.push(Formula::Dvd(d, n.sub(&q).ok_or_else(overflow)?));
+                        }
+                        state.facts.splice(0..0, facts);
+                        if *set_flags {
+                            state.extra = Some(Compare {
+                                zero_only: true,
+                                left: q.clone(),
+                                right: Lin::konst(0),
+                            });
+                        }
+                        state.regs.insert(*rd, q);
+                    }
+                    Instr::PureOp {
+                        rd,
+                        set_flags,
                         dsp: false,
                         shift_imm: Some((kind, rn, amount)),
                         ..
@@ -1801,6 +1876,18 @@ pub(super) fn function(
                             ));
                         }
                         match instr {
+                            Instr::SubImm {
+                                rn,
+                                imm,
+                                set_flags: true,
+                                ..
+                            } => {
+                                state.extra = state.regs.get(rn).map(|left| Compare {
+                                    zero_only: false,
+                                    left: left.clone(),
+                                    right: Lin::konst((*imm as i128).rem_euclid(WORD)),
+                                });
+                            }
                             Instr::MovImm {
                                 set_flags: true, ..
                             }
@@ -1808,9 +1895,6 @@ pub(super) fn function(
                                 set_flags: true, ..
                             }
                             | Instr::AddImm {
-                                set_flags: true, ..
-                            }
-                            | Instr::SubImm {
                                 set_flags: true, ..
                             }
                             | Instr::AddReg {

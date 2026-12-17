@@ -53,8 +53,8 @@ fn has_thumb_dsp(halfwords: &[u16], lo: usize, hi: usize) -> bool {
                 if (0xFB10..=0xFB4F).contains(&hw) {
                     return true;
                 }
-                // SMLALBB/BT/TB/TT, SMLALD{X} (0xFBC0..0xFBCF, hw2[7:6] == 0b10)
-                if (0xFBC0..=0xFBCF).contains(&hw) && (hw2 & 0x00C0) == 0x0080 {
+                // SMLALBB/BT/TB/TT, SMLALD{X} (0xFBC0..0xFBCF, hw2[7:4] in 8..=13)
+                if (0xFBC0..=0xFBCF).contains(&hw) && (8..=13).contains(&((hw2 >> 4) & 15)) {
                     return true;
                 }
                 // parallel addition and subtraction (0xFA80..0xFAFF, hw2 1111 xxxx 0xxx xxxx)
@@ -1603,6 +1603,8 @@ mod tests {
             (0xfa11, 0xf082),
             (0xfa91, 0xf002),
             (0xfa81, 0xf042),
+            (0xfbc0, 0xcec1), // smlald
+            (0xfbc0, 0xced1), // smlaldx
         ] {
             assert!(dsp(h0, h1), "{h0:04x} {h1:04x}");
         }
@@ -1613,6 +1615,7 @@ mod tests {
             (0xea01, 0x0002),
             (0xea41, 0x4002),
             (0xfa01, 0xf002),
+            (0xfbc0, 0xce01), // smlal
         ] {
             assert!(!dsp(h0, h1), "{h0:04x} {h1:04x}");
         }

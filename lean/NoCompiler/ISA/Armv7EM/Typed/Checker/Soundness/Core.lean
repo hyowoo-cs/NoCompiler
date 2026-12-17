@@ -86,7 +86,8 @@ theorem hasInt32_of_toNat {ι : Val} {w : Word32} {x : Var} (h : ι x = Int.ofNa
 def FlagsHold (fl : Flags32) (s : State) (ι : Val) : Prop :=
   ∃ va vb : Word32, HasInt32 ι va fl.a ∧ HasInt32 ι vb fl.b ∧
     let r := if fl.sub then addWithCarry va (~~~vb) true else addWithCarry va vb false
-    s.flagN = r.1.msb ∧ s.flagZ = (r.1 == 0#32) ∧ s.flagC = r.2.1 ∧ s.flagV = r.2.2
+    (fl.sub = true → s.flagN = r.1.msb) ∧ s.flagZ = (r.1 == 0#32) ∧
+      (fl.sub = true → s.flagC = r.2.1) ∧ (fl.sub = true → s.flagV = r.2.2)
 
 /-- ARMv7E-M's `addWithCarry` has `AddWithCarry`'s result and carry (`NoCompiler.ISA.Arm.awc` at 32 bits). -/
 theorem addWithCarry_res (x y : Word32) (c : Bool) :
@@ -114,9 +115,64 @@ theorem condFact_sound {H : List Constr} {fl : Flags32} {cond : Cond} {taken : B
   obtain ⟨va, vb, hva, hvb, hN, hZ, hC, hV⟩ := hfl
   unfold NoCompiler.ISA.Armv7EM.Typed.Fn.condFact at hcf
   cases hsub : fl.sub with
-  | false => simp [hsub] at hcf
+  | false =>
+    by_cases hb : fl.b = .lit 0 <;> simp only [hsub, Bool.false_eq_true, ↓reduceIte, beq_iff_eq, hb] at hcf
+    · have hvb0 : vb = 0#32 := HasIntW.word_eq (hb ▸ hvb) (HasIntW.ofInt 0)
+      have hz0 : s.flagZ = (va == 0#32) := by
+        simpa [hsub, hvb0, addWithCarry] using hZ
+      have hholds : ∀ c : Cond, c.toNat < 2 →
+          (if taken then cond else cond ^^^ 1#4) = c →
+          condHolds c s.flagN s.flagZ s.flagC s.flagV = true := by
+        intro c hy he
+        subst c
+        cases taken
+        · simp only [Bool.false_eq_true, ↓reduceIte] at hy ⊢
+          have hd : cond.toNat < 14 :=
+            (show ∀ c : Cond, (c ^^^ 1#4).toNat < 2 → c.toNat < 14 by decide) cond hy
+          rw [condHolds_xor1 cond hd, hc]; rfl
+        · simpa using hc
+      generalize he : (if taken then cond else cond ^^^ 1#4) = c at hcf
+      by_cases h0 : c.toNat = 0
+      · simp only [h0, Option.some.injEq] at hcf
+        subst φ
+        have hz : s.flagZ = true := by simpa [condHolds, h0] using hholds c (by omega) he
+        have heq : va = 0#32 := by simpa [hz0] using hz
+        subst va
+        split
+        · rename_i hu
+          simp only [Bool.and_eq_true] at hu
+          have h1 := ent_sound hu.1 ι hH
+          have h2 := ent_sound hu.2 ι hH
+          simp [Constr.holds, Constr.eval, Constr.lt] at h1 h2
+          have hx := hasInt32_toNat_eq hva h1 (by omega)
+          simpa [Constr.holds, Constr.eval] using hx.symm
+        · rw [hasInt32_iff] at hva
+          simpa [eqMod32, Constr.holds, Constr.eval, IExpr.eval_sub] using hva.symm
+      · by_cases h1 : c.toNat = 1
+        · simp only [h1, Option.some.injEq] at hcf
+          subst φ
+          have hz : s.flagZ = false := by simpa [condHolds, h1] using hholds c (by omega) he
+          have hne : va ≠ 0#32 := by simpa [hz0] using hz
+          split
+          · rename_i hu
+            simp only [Bool.and_eq_true] at hu
+            have h1 := ent_sound hu.1 ι hH
+            have h2 := ent_sound hu.2 ι hH
+            simp [Constr.holds, Constr.eval, Constr.lt] at h1 h2
+            have hx := hasInt32_toNat_eq hva h1 (by omega)
+            simp [Constr.holds, Constr.eval]
+            intro heq
+            exact hne (BitVec.eq_of_toNat_eq (by simp; omega))
+          · rw [hasInt32_iff] at hva
+            simp [eqMod32, Constr.holds, Constr.eval, IExpr.eval_sub]
+            intro heq
+            exact hne (BitVec.eq_of_toNat_eq (by simp; omega))
+        · cases hn : c.toNat with
+          | zero => omega
+          | succ k => cases k <;> simp_all
+    · contradiction
   | true =>
-    simp only [hsub, ↓reduceIte] at hcf hN hZ hC hV
+    simp only [hsub, ↓reduceIte, true_implies] at hcf hN hZ hC hV
     have hres : (addWithCarry va (~~~vb) true).1 = va - vb := by
       rw [addWithCarry_res]; exact NoCompiler.ISA.Arm.awc_sub 32 va vb
     have hcout : (addWithCarry va (~~~vb) true).2.1 = decide (vb.toNat ≤ va.toNat) := by

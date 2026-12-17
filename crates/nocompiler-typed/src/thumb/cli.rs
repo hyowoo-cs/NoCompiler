@@ -259,7 +259,8 @@ pub(crate) fn check_sources<'a>(
                         || "none".into(),
                         |cmp| {
                             format!(
-                                "some {{ sub := true, a := {}, b := {} }}",
+                                "some {{ sub := {}, a := {}, b := {} }}",
+                                !cmp.zero_only,
                                 lean_lin(&cmp.left),
                                 lean_lin(&cmp.right)
                             )

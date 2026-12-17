@@ -96,6 +96,7 @@ pub enum ShiftKind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Instr {
     Nop,
+    Udf,
     MovImm {
         rd: u8,
         imm: i64,
@@ -534,6 +535,9 @@ fn parse_instr(mn_raw: &str, rest: &str) -> Result<Instr, String> {
         .or_else(|| mn_raw.strip_suffix(".n"))
         .unwrap_or(mn_raw);
     let ops = split_ops(rest);
+    if mn == "udf" && ops.len() == 1 && parse_imm(ops[0]).is_some_and(|v| (0..=255).contains(&v)) {
+        return Ok(Instr::Udf);
+    }
     if mn == "nop" {
         return Ok(Instr::Nop);
     }
@@ -849,6 +853,14 @@ fn parse_instr(mn_raw: &str, rest: &str) -> Result<Instr, String> {
             ok.then_some((kind, rn, amount))
         });
         let zero_mask = match mn {
+            "and" | "ands" if ops.len() == 3 => parse_reg(ops[1]).zip(
+                parse_imm(ops[2])
+                    .and_then(|n| u32::try_from(n).ok())
+                    .and_then(|n| n.checked_add(1))
+                    .filter(|d| d.is_power_of_two())
+                    .map(|d| d.trailing_zeros() as u8),
+            ),
+
             "uxtb" if ops.len() == 2 => parse_reg(ops[1]).map(|rn| (rn, 8)),
             "uxth" if ops.len() == 2 => parse_reg(ops[1]).map(|rn| (rn, 16)),
             _ => None,

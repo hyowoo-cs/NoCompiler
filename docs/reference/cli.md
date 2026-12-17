@@ -461,3 +461,13 @@ The JSON report has:
 - `status`: `proved`, `generated` (`proof export --modules`), or a failure status (`invalid-input`, `not-established`, `unsupported`, …).
 
 On the `typed-replacement` route (two typed RV64 functions with total signatures) the theorem `RelCheck.verified_replacement` assumes only the original's entry condition and gives: the candidate's precondition holds; both runs finish and all finished runs agree; the candidate runs under the original's permissions and meets the original's postcondition. The proof is about the decoded words of the selected symbols; the CLI hashes those bytes and re-checks them before reporting success. Relinking, deployment and the loader are out of scope.
+
+### Check against a verifier-owned Lean statement
+
+Run `nocompiler proof check Proof.lean --theorem NAME --expect Approved.lean`
+when the verifier supplies the final specification directly. Put any Lean
+imports at the top of `Approved.lean` and define `approvedStatement : Prop`
+after them. The checker compiles the specification separately, then compares
+the submitted theorem's type against it and audits the theorem's dependencies.
+The specification must define the desired contract and bind it to the desired
+artifacts. The verifier owns this file and its imports.

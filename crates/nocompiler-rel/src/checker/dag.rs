@@ -177,7 +177,7 @@ pub(crate) fn rule_infos(lemmas: &[rules::Lemma]) -> Result<Vec<RuleInfo>, Strin
 }
 
 /// Try each tactic of AUTO_TACTICS on a lemma (REL_LEMMA_SECS seconds each, default 300): the
-/// theorem's text and the tactic, or the reasons.
+/// compiled module import and the tactic, or the reasons.
 pub(crate) fn auto_lemma(
     name: &str,
     prop: &str,
@@ -191,6 +191,7 @@ pub(crate) fn auto_lemma(
         AxiomPolicy::Native(&["bv_decide"]),
         &format!("lemma_{name}"),
         tmp,
+        true,
     )
 }
 
@@ -205,7 +206,7 @@ pub(crate) const GOAL_TACTICS: [(&str, &str); 2] = [
 ];
 
 /// Try each tactic on `theorem : prop` (REL_LEMMA_SECS seconds each, default 300): the
-/// theorem's text and the tactic, or the reasons.
+/// compiled module import and the tactic, or the reasons.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn auto_prove(
     theorem: &str,
@@ -215,6 +216,7 @@ pub(crate) fn auto_prove(
     policy: AxiomPolicy<'static>,
     stem: &str,
     tmp: &Path,
+    compiled: bool,
 ) -> Result<Result<(String, String), Vec<String>>, String> {
     let secs: u64 = env_or("REL_LEMMA_SECS", "300").parse().unwrap_or(300);
     let mut why = Vec::new();
@@ -233,7 +235,23 @@ pub(crate) fn auto_prove(
             &f,
             &evidence.module(&format!("{}\n{opens}\n\n{thm}", imports.join("\n"))),
         )?;
-        let lr = run_lean(&f, false, Some(secs));
+        let lr = if compiled {
+            let object = f.with_extension("olean");
+            let mut root = std::ffi::OsString::from("--root=");
+            root.push(tmp);
+            run_lean_with_extra(
+                &f,
+                false,
+                Some(secs),
+                false,
+                lean_runtime::Extra {
+                    lean_args: vec![root, "-o".into(), object.into_os_string()],
+                    lean_path: None,
+                },
+            )
+        } else {
+            run_lean(&f, false, Some(secs))
+        };
         let errs: Vec<&str> = lr
             .out
             .lines()
@@ -245,7 +263,12 @@ pub(crate) fn auto_prove(
             .map(|a| evidence.policy.unexpected(a))
             .unwrap_or_default();
         if evidence.accepts(&lr, axs.as_deref()) && errs.is_empty() && !lr.out.contains("sorry") {
-            return Ok(Ok((thm, tname.to_string())));
+            let proof = if compiled {
+                format!("import {stem}_{tname}")
+            } else {
+                thm
+            };
+            return Ok(Ok((proof, tname.to_string())));
         }
         let reason =
             if lr.completion == Completion::Timeout || lr.rc == 143 && lr.secs >= secs as f64 {
@@ -256,7 +279,7 @@ pub(crate) fn auto_prove(
             } else if !bad.is_empty() {
                 format!("axioms {bad:?}")
             } else {
-                format!("exit {}", lr.rc)
+                lr.diagnostic().chars().take(160).collect()
             };
         why.push(format!("{tname}: {reason}"));
     }
@@ -414,20 +437,12 @@ pub(crate) fn check_dagn(
         if theorem && !rs.is_empty() {
             // the lemmas' proofs go before RelCheck's namespace; their imports at the top
             let mut imps: Vec<String> = Vec::new();
-            for i in proofs.0.iter().cloned().chain(if auto.is_empty() {
-                vec![]
-            } else {
-                LEMMA_IMPORTS.map(String::from).to_vec()
-            }) {
-                if !imps.contains(&i) && !head.contains(&i) {
+            for i in proofs.0.iter().cloned().chain(auto.iter().cloned()) {
+                if !imps.contains(&i) && !head.lines().any(|line| line == i) {
                     imps.push(i);
                 }
             }
-            let text = format!(
-                "{}\n\nopen NoCompiler NoCompiler.ISA.RV64\n\n{}",
-                proofs.1,
-                auto.join("\n")
-            );
+            let text = &proofs.1;
             head = imps.join("\n")
                 + "\n"
                 + &head.replacen(
@@ -478,7 +493,16 @@ theorem partial_equiv : PartialEquiv codeL DL eL codeR DR eR (PreN C) ⟨C.outs,
             policy: AxiomPolicy::Native(&["native_decide", "bv_decide"]),
         };
         write(&f, &evidence.module(&body))?;
-        let lr = run_lean(&f, true, Some(safe_secs()));
+        let lr = run_lean_with_extra(
+            &f,
+            true,
+            Some(safe_secs()),
+            false,
+            lean_runtime::Extra {
+                lean_path: Some(tmp.to_owned()),
+                ..Default::default()
+            },
+        );
         let errs = errors(&lr.out);
         res.insert("safe_seconds".into(), json!(lr.secs));
         let axs = evidence.report(&lr);
@@ -517,7 +541,16 @@ theorem partial_equiv : PartialEquiv codeL DL eL codeR DR eR (PreN C) ⟨C.outs,
     }
     let f = tmp.join("DagN.lean");
     write(&f, &body)?;
-    let lr = run_lean(&f, true, None);
+    let lr = run_lean_with_extra(
+        &f,
+        true,
+        None,
+        false,
+        lean_runtime::Extra {
+            lean_path: Some(tmp.to_owned()),
+            ..Default::default()
+        },
+    );
     let errs = errors(&lr.out);
     res.insert("dagn_seconds".into(), json!(lr.secs));
     res.insert("dagn_inputs".into(), json!(ins.len()));
@@ -576,4 +609,28 @@ theorem partial_equiv : PartialEquiv codeL DL eL codeR DR eR (PreN C) ⟨C.outs,
         return Ok(Some("accepted"));
     }
     Ok(None)
+}
+
+#[cfg(test)]
+mod compiled_lemma_tests {
+    use super::*;
+
+    #[test]
+    fn successful_auto_lemma_is_importable() {
+        if std::env::var_os("NOCOMPILER_LEAN_TESTS").as_deref() != Some("1".as_ref()) {
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let (import, _) = auto_lemma("commute", "∀ x y : BitVec 8, x + y = y + x", tmp.path())
+            .unwrap()
+            .unwrap();
+        let consumer = tmp.path().join("Consumer.lean");
+        write(
+            &consumer,
+            &format!("{import}\nexample := RelLemma.commute\n"),
+        )
+        .unwrap();
+        let run = run_lean_in(&consumer, tmp.path(), None);
+        assert!(run.success(), "{}", run.diagnostic());
+    }
 }

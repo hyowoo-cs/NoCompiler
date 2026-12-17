@@ -91,6 +91,25 @@ pub(crate) fn run_lean_with_mem(
     secs: Option<u64>,
     replacement: bool,
 ) -> Run {
+    run_lean_with_extra(
+        path,
+        native,
+        secs,
+        replacement,
+        lean_runtime::Extra {
+            lean_args: vec![],
+            lean_path: path.parent().and_then(hand_path),
+        },
+    )
+}
+
+pub(crate) fn run_lean_with_extra(
+    path: &Path,
+    native: bool,
+    secs: Option<u64>,
+    replacement: bool,
+    extra: lean_runtime::Extra,
+) -> Run {
     let memory = env_or("REL_MEM", if replacement { "4G" } else { "8G" });
     let wall = secs.map_or_else(
         || env_or("REL_TIMEOUT", "3600").parse().unwrap_or(3600),
@@ -106,10 +125,7 @@ pub(crate) fn run_lean_with_mem(
             memory: Some(&memory),
             ..Limits::default()
         },
-        &lean_runtime::Extra {
-            lean_args: vec![],
-            lean_path: path.parent().and_then(hand_path),
-        },
+        &extra,
     )
 }
 

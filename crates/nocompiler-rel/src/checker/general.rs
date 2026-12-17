@@ -140,6 +140,7 @@ pub(crate) fn auto_goal(
             policy,
             &format!("goal_{name}"),
             tmp,
+            false,
         )? {
             Ok((thm, tac)) => GoalProof::Auto(thm, tac),
             Err(why) => GoalProof::Open(why),

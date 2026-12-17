@@ -536,7 +536,7 @@ id = "l2-a64-pie-stripped-region"
 label = "positive"
 what = "the same, the right file stripped and given by region"
 run = ["{bin}/nocompiler", "equiv", "prove", "examples/deployment/a64-pie-sum.elf:sum", "examples/deployment/a64-pie-sum_idx-stripped.elf:0x1258:0x1288", "--scope", "region"]
-accept_json = { status = "proved", scope = "function" }
+accept_json = { status = "region-proved", scope = "region" }
 timeout = 900
 
 [[case]]

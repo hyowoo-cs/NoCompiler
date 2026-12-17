@@ -991,8 +991,34 @@ pub(crate) fn general(
             // the point types asked about the undecided goals first (`uniAsk`), then every
             // unary candidate (`uniFor`); `REL_UNI_ASK=0`: only the latter (the ablation)
             let ask = sty && nocompiler_typed::toolchain::env_or("REL_UNI_ASK", "1") != "0";
+            // Lean elaborates both branches of an if. Untyped pairs have no
+            // fnL/fnR exports, so omit the signature-dependent code entirely.
+            let ask_stage = if ask {
+                r#"  let ask : Cert → IO (Cert × Bool) := fun (Y0 : Cert) => do
+    let mut Y := prep false Y0
+    let mut ok := false
+    for _ in [0:8] do
+      log.last.set none
+      if chk Y then
+        ok := true
+        break
+      match ← log.last.get with
+      | some ((c, _) :: P) =>
+        -- the undecided condition and the path's conditions (a branch the type refutes)
+        let Z := P.foldl (fun (Z : Cert) (q : Tm × Bool) => uniAsk fnL fnR Z q.1) (uniAsk fnL fnR Y c)
+        if Z.cuts.map (fun (C : Cut) => C.uniL.length + C.uniR.length) == Y.cuts.map (fun (C : Cut) => C.uniL.length + C.uniR.length) then
+          IO.println s!"REL unasked {tmLean c}"
+          break
+        Y := Z
+      | _ => break
+    pure (Y, ok)
+  let r ← if r0.2 then pure r0 else cands.foldlM (fun (acc : Cert × Bool) (Y0 : Cert) => if acc.2 then pure acc else ask Y0) r0
+"#
+            } else {
+                "  let r := r0\n"
+            };
             format!(
-                "let A := {pre}\n  let U := {uni}\n  let cands : List Cert := [{}]\n  let prep := fun (u : Bool) (X0 : Cert) => houdini {{ X0 with pre := X0.pre ++ A, cuts := X0.cuts.map fun (C : Cut) => {{ C with facts := A ++ C.facts, uniL := if u then U false C.pcL else [], uniR := if u then U true C.pcR else [] }} }} codeL DL eL codeR DR eR 8\n  let first := fun (u : Bool) => cands.foldl (fun (acc : Cert × Bool) (Y0 : Cert) => if acc.2 then acc else let Y := prep u Y0; (Y, chk Y)) ({base}, false)\n  let r0 := first false\n  let ask : Cert → IO (Cert × Bool) := fun (Y0 : Cert) => do\n    let mut Y := prep false Y0\n    let mut ok := false\n    for _ in [0:8] do\n      log.last.set none\n      if chk Y then\n        ok := true\n        break\n      match ← log.last.get with\n      | some ((c, _) :: P) =>\n        -- the undecided condition and the path's conditions (a branch the type refutes)\n        let Z := P.foldl (fun (Z : Cert) (q : Tm × Bool) => uniAsk fnL fnR Z q.1) (uniAsk fnL fnR Y c)\n        if Z.cuts.map (fun (C : Cut) => C.uniL.length + C.uniR.length) == Y.cuts.map (fun (C : Cut) => C.uniL.length + C.uniR.length) then\n          IO.println s!\"REL unasked {{tmLean c}}\"\n          break\n        Y := Z\n      | _ => break\n    pure (Y, ok)\n  let r ← if r0.2 || !{ask} then pure r0 else cands.foldlM (fun (acc : Cert × Bool) (Y0 : Cert) => if acc.2 then pure acc else ask Y0) r0\n  IO.println s!\"REL uniask {{if r0.2 then \"plain\" else if r.2 then \"asked\" else \"eager\"}}\"\n  let (X, ok) := if r.2 || !{sty} then r else first true\n{}",
+                "let A := {pre}\n  let U := {uni}\n  let cands : List Cert := [{}]\n  let prep := fun (u : Bool) (X0 : Cert) => houdini {{ X0 with pre := X0.pre ++ A, cuts := X0.cuts.map fun (C : Cut) => {{ C with facts := A ++ C.facts, uniL := if u then U false C.pcL else [], uniR := if u then U true C.pcR else [] }} }} codeL DL eL codeR DR eR 8\n  let first := fun (u : Bool) => cands.foldl (fun (acc : Cert × Bool) (Y0 : Cert) => if acc.2 then acc else let Y := prep u Y0; (Y, chk Y)) ({base}, false)\n  let r0 := first false\n{ask_stage}  IO.println s!\"REL uniask {{if r0.2 then \"plain\" else if r.2 then \"asked\" else \"eager\"}}\"\n  let (X, ok) := if r.2 || !{sty} then r else first true\n{}",
                 cands.join(", "),
                 if o.kernel {
                     "  let X := if ok then withTableH hand codeL DL eL codeR DR eR X else X"

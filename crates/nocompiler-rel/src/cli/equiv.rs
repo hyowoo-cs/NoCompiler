@@ -213,7 +213,7 @@ pub struct FunctionOptions {
     /// Select the architecture of the assembly pair.
     #[arg(long, value_parser = proof_target)]
     target: Option<Target>,
-    /// AArch64 exact proof of all GPRs, all SIMD bits and all memory bytes at exit,
+    /// AArch64 exact proof of all GPRs, NZCV, all SIMD bits and all memory bytes at exit,
     /// with the common entry conditions and no certificate input restrictions.
     #[arg(long)]
     full_observations: bool,

@@ -962,7 +962,7 @@ end RelCheck\n"
         res.insert(
             "observations".into(),
             json!({
-                "general_registers": "all", "simd_register_bits": "all", "memory_bytes": "all",
+                "general_registers": "all", "simd_register_bits": "all", "nzcv": "all", "memory_bytes": "all",
             }),
         );
         res.insert("input_contract".into(), json!("common-entry"));

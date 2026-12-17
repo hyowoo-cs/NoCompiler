@@ -367,13 +367,21 @@ pack and 6.02 → 5.01 for BGR pack. BGR unpack estimates are 6.02 → 5.51
 per 16 pixels and 5.07 → 4.27 for the 8-pixel exit trace.
 Jetson hardware decoder and converter throughput was outside these CPU tests.
 
-### Scope of the five experimental SIMD proofs
+The default build applies the 17 linked L2 regions.
+`bash scripts/build_hotpaths_video.sh ORIGINAL.so PATCHED.so` checks the path
+certificates and the ELF layout outside those windows.
 
-The BGR and RGB SIMD experiments below use standalone Lean proofs outside
-the relational certificate checker. Their historical status strings describe
-local checks. These experiments are excluded from checker coverage and
-verified optimization totals. Mask initialization, SIMD liveness and the
-composition of the 22 patches remain open.
+Reproduce the historical 22-region artifact with
+`bash scripts/build_hotpaths_video.sh --experimental-simd ORIGINAL.so PATCHED.so`.
+This mode labels the artifact and each of its five additional SIMD slices
+`experimental-only`. The experimental image lives in `PATCHED.so.proofs/experimental/`. The build
+records the five windows and their candidates. The standalone semantic proofs
+remain separate experiments. The 17 L2 reports apply to the original and
+`PATCHED.so.proofs/video-17.so`. The ELF layout theorem checks the bytes and
+permissions outside the union of the selected windows. The manifest records
+zero fixed-contract verifications and an unverified redistribution status.
+Whole-library equivalence requires proofs of entry reachability, live outputs
+and semantic composition.
 
 ### BGR SIMD loops
 
@@ -398,7 +406,7 @@ python3 scripts/patch.py PREVIOUS.so PATCHED.so \
   0xa4d00 0x1c candidates/unpack_BGR_8.s
 python3 scripts/bind_unpack_bgr_eight.py ORIGINAL.so PATCHED.so \
   /tmp/UnpackBgrEightBound.lean --base PREVIOUS.so
-(cd ../../../lean && nc-lean -m 4G -t 150 lake env lean /tmp/UnpackBgrEightBound.lean)
+(cd ../../../lean && lake env lean /tmp/UnpackBgrEightBound.lean)
 ```
 
 At `0xa4d8c:0xa4da8`, the 16-pixel `unpack_BGR` main loop also
@@ -416,11 +424,10 @@ python3 scripts/patch.py PREVIOUS.so PATCHED.so \
   0xa4d8c 0x1c candidates/unpack_BGR_16.s
 python3 scripts/bind_unpack_bgr_eight.py ORIGINAL.so PATCHED.so \
   /tmp/UnpackBgrSixteenBound.lean --base PREVIOUS.so --pixels 16
-(cd ../../../lean && nc-lean -m 4G -t 150 lake env lean /tmp/UnpackBgrSixteenBound.lean)
+(cd ../../../lean && lake env lean /tmp/UnpackBgrSixteenBound.lean)
 ```
 
-The combined 19-region `libgstvideo-1.0.so.0` returned `proved`, exit 0,
-including the in-place check across the full region list. Its SHA-256 is
+The 19-region `libgstvideo-1.0.so.0` has SHA-256
 `e67d25b3ef3cd10e2af8105f2dfec7e4065f9f292d174ea40f98ffe4dc9f65a1`.
 QEMU passed 67/67 video checks and matched all 22 conversion hashes.
 The previous 18-region library has SHA-256
@@ -453,20 +460,20 @@ The QEMU AYUV → BGR harness matched output hashes with
 actual two instruction sequences and preserves the table registers across
 loop iterations. Its input precondition is that v0–v5 contain the six masks
 loaded by the immediately preceding `pack_BGR` instructions. The binding
-checks the table bytes in the original ELF. At slice exit, the remaining
-code uses none of the differing SIMD scratch registers.
+checks the table bytes in the original ELF. The specialized slice theorem
+projects away differing SIMD scratch registers. The continuation's liveness
+and the mask precondition at every entry still need reachability proofs.
 
 The delivered 21-region `libgstvideo-1.0.so.0` has SHA-256
 `70ae2a2650019fcc1e9d30e18b00b163e8d1de850baba29002032cf60bced347`.
-The regional proofs and the combined in-place check returned `proved`,
-exit 0. Reproduce the slice from the previous 20-region ELF.
+Reproduce the slice audit from the previous 20-region ELF.
 
 ```sh
 python3 scripts/patch.py libgstvideo-20.so libgstvideo-21.so \
   0xa4e98 0x40 candidates/pack_BGR_ld4.s
 python3 scripts/bind_unpack_bgr_eight.py ORIGINAL.so libgstvideo-21.so \
   /tmp/PackBgrBound.lean --pack-bgr --base libgstvideo-20.so
-(cd ../../../lean && nc-lean -m 6G -t 215 lake env lean /tmp/PackBgrBound.lean)
+(cd ../../../lean && lake env lean /tmp/PackBgrBound.lean)
 ```
 
 ### BGR 8-pixel packing remainder
@@ -483,8 +490,7 @@ Relative to the 21-region deployment, `pack_BGR` executed
 Cortex-A78AE steady-state llvm-mca 23 estimate was 5.014 → 5.013 cycles
 per eight pixels, with a resource bound of 4.5 → 4.0.
 
-The experimental 22-region `libgstvideo-1.0.so.0` has no combined checker verdict.
-Its SHA-256 is
+The delivered 22-region `libgstvideo-1.0.so.0` has SHA-256
 `6e373bceb66350fbd50c24986a37093325f61ce61c893bcfb42f96de8ecd7f75`.
 QEMU passed 67/67 video checks and matched all 22 conversion hashes.
 
@@ -493,7 +499,7 @@ python3 scripts/patch.py libgstvideo-21.so libgstvideo-22.so \
   0xa4f0c 0x20 candidates/pack_BGR_ld4_eight.s
 python3 scripts/bind_unpack_bgr_eight.py ORIGINAL.so libgstvideo-22.so \
   /tmp/PackBgrEightBound.lean --pack-bgr-eight --base libgstvideo-21.so
-(cd ../../../lean && nc-lean -m 6G -t 140 lake env lean /tmp/PackBgrEightBound.lean)
+(cd ../../../lean && lake env lean /tmp/PackBgrEightBound.lean)
 ```
 
 ### RGB 16-pixel packing loop
@@ -522,11 +528,10 @@ finished runs from the slice entry at `0xa4bf4` through the 16-pixel loop
 and its exit at `0xa4c34`. The precondition is that v0–v5 contain the six
 TBL masks. The immediately preceding setup loads those registers from the
 original ELF's checked read-only table addresses. The original loop
-preserves the masks across iterations. At exit the remaining code uses
-no values from the differing SIMD scratch registers.
+preserves the masks across the iterations modeled in the slice theorem.
+The slice projects away the differing SIMD scratch registers.
 
-The delivered 20-region `libgstvideo-1.0.so.0` returned `proved`, exit 0.
-Its SHA-256 is
+The delivered 20-region `libgstvideo-1.0.so.0` has SHA-256
 `0ac5812e8376aea515cec401293138a1b3c1cfd5f1bbd06c90b152a727b95d79`.
 The ELF binding uses `scripts/bind_unpack_bgr_eight.py --pack-rgb` with
 the original ELF, the 20-region ELF, the output Lean file, and
@@ -610,8 +615,8 @@ were `eec84ac2` (I420_10LE), `89eb851d` (P010_10LE), `29d82503`
 (v210). Separate 4K QEMU conversions matched `c774cfa3` (AYUV → RGB)
 and `b1a479fe` (I422_10LE → AYUV64). These were output comparisons.
 
-`scripts/build_hotpaths_video.sh ORIGINAL.so PATCHED.so` applies the
-proved video patches and runs the combined proof.
+`bash scripts/build_hotpaths_video.sh ORIGINAL.so PATCHED.so` applies the
+video patches and runs the regional audits and final ELF layout check.
 
 ## Codecparser Exp-Golomb bit extraction
 

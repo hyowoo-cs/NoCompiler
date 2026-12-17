@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>NoCompiler: Let AI Write and Optimize Typed Assembly.</title>
-  <meta name="description" content="NoCompiler is a typed assembly framework. Prove memory safety and verify that optimized binaries preserve the behavior of the original code, powered by Lean 4.">
+  <meta name="description" content="NoCompiler enables AI agents to directly edit and optimize binaries, with formal verification of their correctness in Lean 4.">
   <meta name="author" content="nocompiler-dev">
   <meta name="theme-color" content="#D21C1C">
   <meta name="color-scheme" content="dark">
@@ -16,7 +16,7 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="NoCompiler">
   <meta property="og:title" content="NoCompiler: Let AI Write and Optimize Typed Assembly.">
-  <meta property="og:description" content="A typed assembly framework: prove memory safety, and prove that optimized binaries preserve the original behavior, in Lean 4.">
+  <meta property="og:description" content="NoCompiler enables AI agents to directly edit and optimize binaries, with formal verification of their correctness in Lean 4.">
   <meta property="og:locale" content="en_US">
   <meta property="og:url" content="https://nocompiler.dev/">
   <meta property="og:image" content="https://nocompiler.dev/og.png">
@@ -26,14 +26,14 @@
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:image" content="https://nocompiler.dev/og.png">
   <meta name="twitter:title" content="NoCompiler: Let AI Write and Optimize Typed Assembly.">
-  <meta name="twitter:description" content="A typed assembly framework: prove memory safety, and prove that optimized binaries preserve the original behavior, in Lean 4.">
+  <meta name="twitter:description" content="NoCompiler enables AI agents to directly edit and optimize binaries, with formal verification of their correctness in Lean 4.">
 
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
     "@type": "SoftwareSourceCode",
     "name": "NoCompiler",
-    "description": "A typed assembly framework with a formally verified type checker in Lean 4.",
+    "description": "NoCompiler enables AI agents to directly edit and optimize binaries, with formal verification of their correctness in Lean 4.",
     "codeRepository": "https://github.com/nocompiler-dev/NoCompiler",
     "programmingLanguage": ["Rust", "Lean", "RISC-V assembly"],
     "license": "https://www.apache.org/licenses/LICENSE-2.0"
@@ -173,25 +173,15 @@ body > nav {
 .nav-sheet a:last-child { border-bottom: 0; }
 
 /* ── Bands ── */
-body > section { position: relative; padding: 44px var(--gut) 50px; border-bottom: 1px solid var(--line2); }
-.section-tag {
-  display: flex; align-items: center; gap: 10px;
-  font-family: var(--mono); font-size: 11px; font-weight: 500; letter-spacing: 0.24em; text-transform: uppercase; color: var(--spot);
-}
-.section-tag .pre {
-  padding: 1px 7px; border: 1px solid var(--spot); letter-spacing: .14em; font-size: 9.5px;
-}
+body > section { position: relative; padding: 72px var(--gut); border-bottom: 1px solid var(--line2); }
 .section-title {
   font-family: var(--disp); font-weight: 700; font-size: clamp(28px, 3.2vw, 46px);
-  letter-spacing: -0.03em; line-height: 1.02; margin: 18px 0 0; max-width: 24ch; color: var(--ink);
+  letter-spacing: -0.03em; line-height: 1.02; max-width: 24ch; color: var(--ink);
 }
 .section-title em { font-style: normal; color: var(--spot); }
 .section-sub { margin: 20px 0 0; color: var(--dim); font-size: 15.5px; line-height: 1.7; max-width: 72ch; }
 .section-sub a { color: var(--spot); }
-.section-sub strong { color: var(--ink); font-weight: 500; }
-.section-sub code, .framework-points code, .verbs code, .faq-answer code, .trust-col code, .fig-note code {
-  font-size: .86em; color: var(--ink); background: var(--panel); border: 1px solid var(--line2); padding: 1px 5px;
-}
+.section-sub strong { color: var(--ink); font-weight: 700; }
 
 /* ── Buttons ── */
 .btn {
@@ -226,18 +216,10 @@ body > section { position: relative; padding: 44px var(--gut) 50px; border-botto
 @keyframes caret { 50% { opacity: 0; } }
 .hero-title {
   font-family: var(--disp); font-weight: 700; font-size: clamp(36px, 4.6vw, 64px);
-  letter-spacing: -.035em; line-height: .98; margin: 24px 0 0; color: var(--ink);
+  letter-spacing: -.035em; line-height: .98; margin-top: 24px; color: var(--ink);
 }
 .hero-title em { font-style: normal; color: var(--spot); }
 .hero-sub { margin-top: 22px; max-width: 62ch; color: var(--dim); font-size: 16px; line-height: 1.7; }
-.hero-sub strong { color: var(--ink); font-weight: 400; }
-.act-line {
-  padding-bottom: 2px;
-  background: linear-gradient(var(--spot-solid), var(--spot-solid)) no-repeat right bottom / 0 2px;
-  transition: background-size .7s var(--ease), color .3s;
-}
-.act-line.on { background-position: left bottom; background-size: 100% 2px; }
-.act-line:hover { color: var(--spot); }
 .hero-facts {
   display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 18px 0 0; padding: 0; list-style: none;
   font-family: var(--mono); font-size: 11.5px; color: var(--faint);
@@ -367,24 +349,38 @@ body > section { position: relative; padding: 44px var(--gut) 50px; border-botto
 /* ── Three points under a section head ── */
 .framework-points { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px; list-style: none; margin: 34px 0 0; padding: 0; }
 .framework-points li { border-top: 1px solid var(--line2); padding-top: 18px; }
-.framework-points b { display: block; font-family: var(--disp); font-size: 18px; font-weight: 600; color: var(--ink); }
+.framework-points h3 { display: block; font-family: var(--disp); font-size: 18px; font-weight: 600; color: var(--ink); }
 .framework-points p { margin: 8px 0 0; color: var(--dim); font-size: 14.5px; line-height: 1.65; }
 
 /* ── Close ── */
-#cta { padding: 90px var(--gut) 100px; }
-#cta .cta-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 48px; align-items: start; }
-/* a long command scrolls inside its box rather than widening the column */
-.cta-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px; margin-bottom: 32px; }
-.cta-head .section-title { margin: 0; }
-.cta-paths { display: grid; }
-.cta-path { padding: 16px 0; }
+.cta-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 48px; margin-top: 26px; }
+.cta-path { min-width: 0; padding: 16px 0; }
 .cta-path + .cta-path { border-top: 1px solid var(--line2); }
-.cta-path h4, .paper h3 { font-family: var(--disp); font-size: 20px; font-weight: 600; color: var(--ink); }
-.cta-path h4, .paper h3 { display: flex; align-items: baseline; gap: 8px; }
-.cta-path h4::before, .paper h3::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--spot); align-self: start; margin-top: .55em; }
-.cta-path p { margin-top: 4px; font-size: 14px; color: var(--dim); }
+.cta-path h3 { font-family: var(--disp); font-size: 20px; font-weight: 600; color: var(--ink); }
 .cta-path .hero-install { margin-top: 12px; }
-.cta-path .hero-install code { font-size: 12px; }
+.support-table { width: 100%; margin-top: 12px; border-collapse: collapse; background: var(--panel); font-size: 13px; line-height: 1.4; }
+.support-table th, .support-table td { padding: 9px 8px; border: 1px solid var(--line2); text-align: center; }
+.support-table th { color: var(--ink); font-weight: 600; }
+.support-table th:first-child { text-align: left; }
+.support-table td { color: var(--dim); }
+.support-table abbr { color: var(--green); font-size: 15px; text-decoration: none; }
+.support-table small { display: block; color: var(--dim); font-size: inherit; font-weight: 400; }
+.support-details { margin-top: 12px; }
+
+.optimization-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 36px; align-items: start; margin-top: 24px; }
+.optimization-flow { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.flow-lane { display: grid; grid-template-rows: subgrid; grid-row: span 6; gap: 10px; min-width: 0; }
+.flow-lane h3 { padding-bottom: 8px; border-bottom: 1px solid var(--line2); font-size: clamp(16px, 1.45vw, 21px); line-height: 1.25; color: var(--ink); }
+.flow-lane small { display: inline-block; font-size: .82em; font-weight: 400; color: var(--dim); }
+.flow-symbols { position: absolute; width: 0; height: 0; overflow: hidden; }
+.flow-node { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 5px 9px; padding: 8px; border: 1px solid var(--line2); border-radius: 4px; background: var(--panel); color: var(--ink); text-align: center; font-size: 16px; line-height: 1.25; }
+.flow-node svg { width: 24px; height: 24px; flex: none; color: var(--dim); }
+.flow-action { display: grid; grid-template-columns: minmax(0, 1fr) 12px minmax(0, 1fr); align-items: center; column-gap: 4px; color: var(--dim); font-size: 16px; line-height: 1.25; }
+.flow-arrow { grid-column: 2; text-align: center; font-size: 22px; line-height: 1; }
+.flow-agent svg { width: 26px; height: 24px; margin-right: 4px; vertical-align: middle; }
+.flow-lane-current h3, .flow-agent { color: var(--spot); }
+.flow-output { border-color: var(--spot); font-weight: 700; }
+.flow-output svg { color: var(--spot); }
 /* the demo film, drawn as a browser window around a YouTube embed */
 .browser-win { display: flex; flex-direction: column; min-width: 0; margin: 0; border: 1px solid var(--line2); border-radius: 8px; overflow: hidden; background: var(--panel); box-shadow: 0 24px 60px -30px rgba(0, 0, 0, 0.8); }
 .win-bar { display: flex; align-items: flex-end; gap: 4px; padding: 8px 10px 0; height: 38px; background: var(--bg); border-bottom: 1px solid var(--line2); font-family: var(--disp); font-size: 11.5px; color: var(--dim); }
@@ -405,21 +401,6 @@ body > section { position: relative; padding: 44px var(--gut) 50px; border-botto
 .film-expand { font-size: 13px; }
 .film-screen { position: relative; aspect-ratio: 16 / 9; background: #060608; }
 .film-screen iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; }
-.papers { display: grid; }
-.paper { padding: 16px 0; }
-.paper + .paper { border-top: 1px solid var(--line2); }
-.paper:hover, .paper.cited { background: color-mix(in srgb, var(--spot-solid) 5%, transparent); }
-.paper-top { align-items: stretch; margin-top: 12px; color: var(--dim); }
-.paper-top > a:first-child { flex: 1; min-width: 0; padding: 12px 14px; }
-.paper-top a:hover { color: var(--spot); }
-.paper-heading { display: flex; align-items: center; gap: 10px; }
-.paper-pdf { flex: none; padding: 3px 8px; border: 1px solid var(--line2); font: 500 10px var(--mono); }
-.paper-pdf:hover { color: var(--spot); border-color: var(--spot); }
-.paper-top .bib-btn { flex: none; margin: 0; padding: 0 12px; border-width: 0 0 0 1px; background: none; }
-.bib-btn { position: relative; z-index: 1; margin-left: auto; padding: 3px 8px; border: 1px solid var(--line2); background: var(--bg); cursor: pointer; font-family: var(--mono); font-size: 10px; letter-spacing: .14em; text-transform: uppercase; color: var(--faint); transition: color .15s, border-color .15s; }
-.bib-btn:hover, .bib-btn[aria-expanded="true"] { color: var(--ink); border-color: var(--ink); }
-.cite { padding: 0; }
-
 /* ── Footer ── */
 body > footer { padding: 22px var(--gut); }
 .footer-inner { display: flex; align-items: center; flex-wrap: wrap; gap: 22px; font-family: var(--mono); font-size: 11.5px; color: var(--faint); }
@@ -431,163 +412,8 @@ body > footer { padding: 22px var(--gut); }
 .footer-links a:hover { color: var(--ink); }
 .footer-legal { margin-left: auto; }
 
-/* ── Landing sections: more air, fewer rules ── */
-body > section { padding: 84px var(--gut) 92px; }
-body > section#hero { padding: 60px var(--gut) 52px; }
-.more { display: inline-block; margin-top: 30px; font-family: var(--mono); font-size: 12px; letter-spacing: .04em; color: var(--spot); }
+.more { display: inline-block; margin-top: 22px; font-family: var(--mono); font-size: 12px; letter-spacing: .04em; color: var(--spot); }
 .more:hover { text-decoration: underline; text-underline-offset: 4px; }
-.more-row { display: flex; align-items: baseline; gap: 14px; margin-top: 26px; }
-.more-row .more { margin-top: 0; }
-.tag {
-  display: inline-block; padding: 1px 7px; border: 1px solid var(--line2); font-family: var(--mono); font-style: normal;
-  font-size: 9.5px; letter-spacing: .14em; text-transform: uppercase; color: var(--yellow); vertical-align: 1px;
-}
-
-/* a block inside a section: its own small head */
-
-/* the small red label over a result */
-.card-kicker { display: flex; align-items: baseline; gap: 10px; font-family: var(--mono); font-size: 10.5px; letter-spacing: .2em; text-transform: uppercase; color: var(--spot); }
-
-/* before and after, with the proof between them */
-.pair { display: grid; grid-template-columns: minmax(0, 1fr) 120px minmax(0, 1fr); margin-top: 52px; align-items: stretch; }
-.pair-side { border: 1px solid var(--line2); background: #0b0b0a; min-width: 0; }
-.pair-hd { display: flex; align-items: center; gap: 12px; height: 30px; padding-right: 12px; border-bottom: 1px solid var(--line2); background: var(--panel2); font-family: var(--mono); font-size: 11px; color: var(--faint); }
-.pair-hd b { height: 100%; display: flex; align-items: center; padding: 0 10px; background: var(--ink); color: var(--bg); font-weight: 500; letter-spacing: .1em; font-size: 10.5px; }
-.pair-side + .pair-mid + .pair-side .pair-hd b { background: var(--green); color: #07150d; }
-.pair-hd code { color: var(--dim); }
-.pair pre { padding: 16px 20px 18px; font-family: var(--mono); font-size: 13px; line-height: 1.6; color: color-mix(in srgb, var(--ink) 66%, transparent); overflow-x: auto; }
-.pair-mid { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; position: relative; }
-.pair-mid::before { content: ''; position: absolute; left: 12px; right: 12px; top: 50%; height: 1px; background: var(--line2); z-index: 0; }
-.eq { position: relative; z-index: 1; display: grid; place-items: center; width: 48px; height: 48px; border: 1px solid var(--green); background: var(--bg); color: var(--green); font-size: 24px; line-height: 1; }
-.eq-lbl { position: relative; z-index: 1; padding: 0 6px; background: var(--bg); font-family: var(--mono); font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: var(--green); text-align: center; line-height: 1.5; }
-
-/* results: four cells, the number is the headline */
-code.o3 { font-family: var(--mono); font-size: .82em; letter-spacing: -.04em; color: var(--spot); }
-.results { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 44px; border: 1px solid var(--line2); }
-.result { display: flex; flex-direction: column; padding: 26px 24px 26px; border-right: 1px solid var(--line2); min-width: 0; }
-.result:last-child { border-right: 0; }
-.result h4 { margin-top: 10px; font-family: var(--disp); font-size: 18px; font-weight: 600; color: var(--ink); }
-.big { display: block; margin-top: 18px; font-family: var(--disp); font-weight: 700; font-size: clamp(30px, 3vw, 42px); letter-spacing: -.045em; line-height: .9; color: var(--ink); font-variant-numeric: tabular-nums; }
-.big small { font-size: .45em; color: var(--spot); letter-spacing: -.01em; margin-left: 2px; }
-.big-lbl { margin-top: 10px; font-family: var(--mono); font-size: 11px; color: var(--faint); line-height: 1.5; }
-.big-lbl code { color: var(--dim); }
-
-/* vision: two paths converge into verification, beside the demo film */
-.vision-content { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 40px; align-items: center; margin-top: 32px; }
-.vision-content > * { min-width: 0; }
-.vz { margin: 0; }
-.vzm { display: block; }
-.vzm-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
-.vzm-col { display: flex; flex-direction: column; }
-.vzm-arr.grow { flex: 1; }
-.vzm-col .vzm-node { min-height: 48px; display: flex; flex-direction: column; justify-content: center; }
-.vzm-node { padding: 9px 10px; border: 1px solid var(--line2); background: var(--panel); text-align: center; font-size: 14px; line-height: 1.35; color: var(--text); }
-.vzm-node small { display: block; margin-top: 3px; font-family: var(--mono); font-size: 10.5px; color: var(--faint); }
-.vzm-node.ai { border-color: var(--yellow); background: color-mix(in srgb, var(--yellow) 12%, var(--bg)); color: var(--yellow); font-weight: 600; }
-.vzm-node.nc { padding: 12px 10px; border: 2px solid var(--spot); background: color-mix(in srgb, var(--spot-solid) 16%, var(--bg)); color: var(--ink); font-family: var(--disp); font-size: 20px; font-weight: 700; }
-.vzm-node.nc small { color: var(--spot); font-weight: 400; }
-.vzm-node.ok { border-color: color-mix(in srgb, var(--green) 70%, transparent); background: color-mix(in srgb, var(--green) 10%, var(--bg)); color: var(--green); font-weight: 600; }
-.vzm-arr { position: relative; height: 24px; }
-.vzm-arr::before { content: ''; position: absolute; left: 50%; top: 3px; bottom: 7px; width: 1.5px; transform: translateX(-50%); background: linear-gradient(to bottom, color-mix(in srgb, var(--ink) 75%, transparent) 0 5px, transparent 5px) 0 0 / 100% 24px repeat-y, var(--faint); animation: vzm-flow 1.2s linear infinite; }
-@keyframes vzm-flow { to { background-position: 0 24px, 0 0; } }
-.vzm-arr::after { content: ''; position: absolute; left: 50%; transform: translateX(-50%); bottom: 2px; border: 4.5px solid transparent; border-top: 6px solid var(--faint); border-bottom: 0; }
-/* two stems meet, then one arrow goes down */
-.vzm-join { position: relative; height: 34px; }
-.vzm-join::before { content: ''; position: absolute; left: 25%; right: 25%; top: 0; height: 16px; border: 1.5px solid var(--faint); border-top: 0; }
-.vzm-join::after { content: ''; position: absolute; left: 50%; top: 16px; bottom: 7px; width: 1.5px; transform: translateX(-50%); background: linear-gradient(to bottom, color-mix(in srgb, var(--ink) 75%, transparent) 0 5px, transparent 5px) 0 0 / 100% 24px repeat-y, var(--faint); animation: vzm-flow 1.2s linear infinite; }
-.vzm-join + .vzm-node { position: relative; }
-.vzm-join + .vzm-node::before { content: ''; position: absolute; left: 50%; transform: translateX(-50%); top: -10px; border: 4.5px solid transparent; border-top: 6px solid var(--faint); border-bottom: 0; }
-@media (max-width: 1000px) {
-  .vision-content { grid-template-columns: minmax(0, 1fr); gap: 32px; }
-  .vision-content .vz { max-width: 650px; }
-  .vision-content .browser-win { max-width: 650px; }
-}
-
-
-/* memory safety: the points beside a typed function */
-.ms-grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 56px; margin-top: 44px; align-items: start; }
-.ms-points { list-style: none; }
-.ms-points li { padding: 20px 0 22px; border-top: 1px solid var(--line2); }
-.ms-points li:first-child { padding-top: 18px; }
-.ms-points b { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; font-family: var(--disp); font-size: 18px; font-weight: 600; color: var(--ink); }
-.ms-points p { margin-top: 6px; color: var(--dim); font-size: 14.5px; line-height: 1.65; }
-.ms-grid .more { margin-top: 18px; }
-.code-panel { margin: 0; border: 1px solid var(--line2); background: #0b0b0a; min-width: 0; }
-.code-panel pre { padding: 16px 20px 18px; font-family: var(--mono); font-size: 12.5px; line-height: 1.6; tab-size: 8; color: color-mix(in srgb, var(--ink) 66%, transparent); overflow-x: auto; }
-.code-panel .ann, .pair .ann { color: color-mix(in srgb, var(--ink) 86%, transparent); }
-.code-panel .ann b, .pair .ann b { color: var(--spot); font-weight: 500; }
-.code-cap { padding: 10px 20px; border-top: 1px solid var(--line2); font-size: 13px; color: var(--faint); }
-.code-cap code { font-size: .9em; color: var(--spot); }
-@media (max-width: 1000px) { .ms-grid { grid-template-columns: minmax(0, 1fr); gap: 32px; } }
-
-/* research: papers beside the citation */
-.bib { margin: 0; border: 1px solid var(--line2); background: #0b0b0a; min-width: 0; }
-.bib pre { padding: 16px 20px 18px; font-family: var(--mono); font-size: 12px; line-height: 1.65; color: color-mix(in srgb, var(--ink) 70%, transparent); white-space: pre-wrap; overflow-wrap: anywhere; }
-.bib-copy { margin-left: auto; padding: 0; border: 0; background: none; cursor: pointer; font-family: var(--mono); font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); }
-.bib-copy:hover { color: var(--ink); }
-.bib[hidden], .research .bib[hidden], .bib pre[hidden] { display: none; }
-.bib-close { padding: 0; border: 0; background: none; cursor: pointer; font-family: var(--mono); font-size: 14px; line-height: 1; color: var(--faint); }
-.bib-close:hover { color: var(--ink); }
-.research { display: grid; gap: 16px; }
-@media (min-width: 901px) {
-  #cta .cta-grid { row-gap: 0; }
-  #cta .cta-grid > div { display: grid; grid-row: span 3; grid-template-rows: subgrid; align-self: stretch; }
-  .cta-paths, .research, .research .papers { display: grid; grid-template-rows: subgrid; row-gap: 0; }
-  .cta-paths { grid-row: span 2; }
-  .research .papers { grid-row: span 2; }
-  .research { grid-row: span 3; margin: 0; }
-  .research .bib { margin-top: 16px; }
-}
-
-@media (max-width: 1100px) {
-  .results { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .result:nth-child(2) { border-right: 0; }
-  .result:nth-child(-n + 2) { border-bottom: 1px solid var(--line2); }
-}
-@media (max-width: 900px) {
-  body > section { padding: 56px var(--gut) 60px; }
-  #cta .cta-grid { grid-template-columns: minmax(0, 1fr); gap: 40px; }
-  .pair { grid-template-columns: minmax(0, 1fr); }
-  .pair-mid { flex-direction: row; padding: 16px 0; }
-  .pair-mid::before { display: none; }
-}
-@media (max-width: 620px) {
-  .results { grid-template-columns: minmax(0, 1fr); }
-  .result { padding: 22px 20px; border-right: 0 !important; border-bottom: 1px solid var(--line2); }
-  .result:last-child { border-bottom: 0; }
-}
-
-/* ── FAQ: the heading holds still while the questions scroll past ── */
-.faq-wrap { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: 56px; align-items: start; }
-.faq-wrap .section-head { position: sticky; top: 96px; }
-.faq-list { border-top: 1px solid var(--line2); }
-.faq-item { border-bottom: 1px solid var(--line); }
-.faq-item summary {
-  display: flex; align-items: baseline; gap: 14px; padding: 20px 0; cursor: pointer; list-style: none;
-  font-family: var(--disp); font-weight: 600; font-size: 17px; letter-spacing: -0.01em; color: var(--ink);
-}
-.faq-item summary::-webkit-details-marker { display: none; }
-.faq-item summary::before { content: '+'; flex: 0 0 auto; font-family: var(--mono); font-size: 14px; font-weight: 400; color: var(--spot); }
-.faq-item[open] summary::before { content: '\2212'; }
-.faq-item summary:hover { color: var(--spot); }
-.faq-answer { padding: 0 0 22px 28px; color: var(--dim); font-size: 15px; line-height: 1.75; max-width: 80ch; }
-.faq-answer a { color: var(--spot); }
-.faq-answer strong { color: var(--ink); font-weight: 500; }
-.faq-answer code { font-size: .86em; color: var(--ink); background: var(--panel); border: 1px solid var(--line2); padding: 1px 5px; }
-@media (max-width: 1100px) {
-  .faq-wrap { grid-template-columns: minmax(0, 1fr); gap: 30px; }
-  .faq-wrap .section-head { position: static; }
-}
-
-/* sub-blocks inside a section */
-.sub-block { margin-top: 64px; padding-top: 0; }
-.sub-block .section-sub { margin-top: 0; }
-.sub-block .results { margin-top: 32px; }
-.sub-block .section-sub a { white-space: nowrap; }
-
-
-/* a long command scrolls inside its box rather than widening its column */
-#cta .cta-grid > *, .cta-paths > *, .cta-path, .hero-top > *, .hero-install { min-width: 0; }
 
 /* ── Chrome ── */
 ::-webkit-scrollbar { width: 8px; height: 8px; }
@@ -595,10 +421,11 @@ code.o3 { font-family: var(--mono); font-size: .82em; letter-spacing: -.04em; co
 ::-webkit-scrollbar-thumb { background: var(--line2); }
 ::-webkit-scrollbar-thumb:hover { background: var(--spot-solid); }
 .scroll-progress { position: fixed; top: 0; left: 0; height: 2px; width: 0; z-index: 200; pointer-events: none; background: var(--spot-solid); transition: width .08s linear; }
-a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px solid var(--spot); outline-offset: 3px; }
+a:focus-visible, button:focus-visible { outline: 2px solid var(--spot); outline-offset: 3px; }
 .skip-link { position: fixed; top: -60px; left: 1rem; z-index: 300; background: var(--ink); color: var(--bg); padding: .6rem 1rem; font-weight: 700; font-size: .9rem; transition: top .15s; }
 .skip-link:focus { top: 0; }
 :target { scroll-margin-top: 84px; }
+
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 
 /* ── Responsive ── */
@@ -612,9 +439,8 @@ a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px soli
   .nav-links { display: none; }
   .nav-menu { display: inline-flex; }
   .framework-points { grid-template-columns: minmax(0, 1fr); gap: 18px; }
-  #hero { padding: 48px var(--gut) 40px; }
-  #cta { padding: 60px var(--gut) 68px; }
-  body > section { padding: 56px var(--gut) 60px; }
+  #hero, body > section { padding: 48px var(--gut); }
+  .optimization-grid, .cta-grid { grid-template-columns: minmax(0, 1fr); gap: 28px; }
 }
 @media (max-width: 860px) {
   .stage-panes { grid-template-columns: minmax(0, 1fr); height: auto; }
@@ -623,6 +449,11 @@ a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px soli
   .pane-sh .pane-buf { height: 180px; flex: none; }
 }
 @media (max-width: 620px) {
+  .optimization-flow { gap: 8px; }
+  .flow-action { column-gap: 12px; }
+  .flow-agent svg { display: none; }
+  .support-table { font-size: 12px; }
+  .support-table th, .support-table td { padding: 8px 5px; }
   .stage { font-size: 10px; }
   .pane-sh .pane-buf { white-space: pre; overflow-wrap: normal; font-size: 10px; padding: 10px 12px; }
   .tmux-info { display: none; }
@@ -630,6 +461,10 @@ a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px soli
   .footer-legal { margin-left: 0; }
   .copy-btn { display: none; }
   .hero-install code { padding: 12px 14px; font-size: 11.5px; }
+}
+@media (max-width: 480px) {
+  .optimization-flow { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+  .flow-lane { grid-template-rows: auto; grid-row: auto; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
@@ -650,19 +485,19 @@ a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px soli
     <span class="word">NoCompiler</span>
   </a>
   <ul class="nav-links">
-    <li><a href="#memory-safety">Features</a></li>
-    <li><a href="#research">Docs</a></li>
-    <li><a href="#faq">FAQ</a></li>
-    <li><a href="#results">Benchmarks</a></li>
+    <li><a href="#optimization">Optimization</a></li>
+    <li><a href="#verification">Verification</a></li>
+    <li><a href="#start">Get Started</a></li>
+    <li><a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/docs/README.md">Docs</a></li>
     <li><a href="https://github.com/nocompiler-dev/NoCompiler" class="nav-cta">GitHub &#8599;</a></li>
   </ul>
   <button class="nav-menu" type="button" aria-expanded="false" aria-controls="nav-sheet" aria-label="Menu"><span></span><span></span><span></span></button>
 </nav>
 <div class="nav-sheet" id="nav-sheet">
-  <a href="#memory-safety">Features</a>
-  <a href="#research">Docs</a>
-  <a href="#faq">FAQ</a>
-  <a href="#results">Benchmarks</a>
+  <a href="#optimization">Optimization</a>
+  <a href="#verification">Verification</a>
+  <a href="#start">Get Started</a>
+  <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/docs/README.md">Docs</a>
   <a href="https://github.com/nocompiler-dev/NoCompiler">GitHub &#8599;</a>
 </div>
 
@@ -672,14 +507,12 @@ a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px soli
     <div class="hero-lead">
       <div class="hero-badge">Not only Compiler</div>
       <h1 class="hero-title">Let AI Write and Optimize<br><em>Typed Assembly.</em></h1>
-      <p class="hero-sub">
-        NoCompiler is a typed assembly framework. <strong><a class="act-line" data-act="safe" href="#memory-safety">Prove memory safety</a></strong> and <strong><a class="act-line" data-act="equiv" href="#optimization">prove optimizations correct</a></strong>, even for AI-generated binaries. Powered by Lean&nbsp;4.
-      </p>
+      <p class="hero-sub">NoCompiler enables AI agents to directly edit and optimize binaries, with formal verification of their correctness in Lean&nbsp;4.</p>
     </div>
     <div class="hero-side">
       <div class="hero-install">
         <code><span class="p">$ </span>curl -fsSL https://nocompiler.dev/install.sh | sh</code>
-        <button class="copy-btn" type="button">copy</button>
+        <button class="copy-btn" type="button" aria-label="Copy the CLI install command">copy</button>
       </div>
       <div class="hero-actions">
         <a href="#start" class="btn btn-primary">Get Started</a>
@@ -716,37 +549,48 @@ a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px soli
   </figure>
 </section>
 
-<!-- ── 01 Vision ───────────────────────────────────────────── -->
-<section id="vision">
-  <div class="section-head">
-    <span class="section-tag">01 / Our vision</span>
-    <h2 class="section-title">Not Only Compiler</h2>
-    <p class="section-sub">Why limit AI to writing source code? AI agents can generate machine code directly or further optimize the output of existing compilers, with formal verification providing safety and correctness guarantees.</p>
-  </div>
-
-  <div class="vision-content">
-    <figure class="vz" role="img" aria-label="Prompts go through AI code generation, and source code goes through a compiler and AI code optimization. Both paths converge into NoCompiler formal verification in Lean 4, producing verified machine code.">
-      <div class="vzm" aria-hidden="true">
-        <div class="vzm-cols">
-          <div class="vzm-col">
-            <div class="vzm-node">Prompts</div>
-            <div class="vzm-arr grow"></div>
-            <div class="vzm-node ai">AI Code Generation</div>
-          </div>
-          <div class="vzm-col">
-            <div class="vzm-node">Source code</div>
-            <div class="vzm-arr"></div>
-            <div class="vzm-node">Compiler output <small>LLVM / GCC</small></div>
-            <div class="vzm-arr"></div>
-            <div class="vzm-node ai">AI Code Optimization</div>
-          </div>
+<section id="optimization">
+  <h2 class="section-title">Beyond Compilers</h2>
+  <p class="section-sub">An AI agent achieved a <strong>2.6× speedup</strong> in our benchmarks by editing a binary directly.</p>
+  <div class="optimization-grid">
+    <div>
+      <svg class="flow-symbols" aria-hidden="true">
+        <defs>
+          <symbol id="flow-icon-code" viewBox="0 0 24 24">
+            <path d="m8 6-6 6 6 6m8-12 6 6-6 6m-2-15-4 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+          </symbol>
+          <symbol id="flow-icon-binary" viewBox="0 0 24 24">
+            <rect x="2" y="4" width="20" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/>
+            <path d="M6 9h4v6H6z M14 10l2-1v6m-2 0h4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+          </symbol>
+          <symbol id="flow-icon-ai-agent" viewBox="900 288 90 76">
+            <path d="M945 300V312" fill="none" stroke="#a5a198" stroke-width="2" stroke-linecap="round"/>
+            <circle cx="945" cy="296" r="4" fill="#ff6258"/>
+            <rect x="910" y="312" width="70" height="49" rx="10" fill="#070707" stroke="#ff6258" stroke-width="2"/>
+            <circle cx="933" cy="335" r="4" fill="#ff6258"/>
+            <circle cx="957" cy="335" r="4" fill="#ff6258"/>
+            <path d="M936 346H954 M903 328V345 M987 328V345" fill="none" stroke="#a5a198" stroke-width="3" stroke-linecap="round"/>
+          </symbol>
+        </defs>
+      </svg>
+      <div class="optimization-flow">
+        <div class="flow-lane">
+          <h3>Compilers <small>(since the 1950s)</small></h3>
+          <p class="flow-node"><svg aria-hidden="true" focusable="false"><use href="#flow-icon-code"></use></svg>Source code</p>
+          <p class="flow-action"><span class="flow-arrow" aria-hidden="true">↓</span><span>Compile</span></p>
+          <p class="flow-node"><svg aria-hidden="true" focusable="false"><use href="#flow-icon-binary"></use></svg>Binary</p>
         </div>
-        <div class="vzm-join"></div>
-        <div class="vzm-node nc">NoCompiler <small>Formal Verification · Lean 4</small></div>
-        <div class="vzm-arr"></div>
-        <div class="vzm-node ok">✓ Verified Machine Code</div>
+        <div class="flow-lane flow-lane-current">
+          <h3>NoCompiler</h3>
+          <p class="flow-node"><svg aria-hidden="true" focusable="false"><use href="#flow-icon-code"></use></svg>Source code</p>
+          <p class="flow-action"><span class="flow-arrow" aria-hidden="true">↓</span><span>Compile</span></p>
+          <p class="flow-node"><svg aria-hidden="true" focusable="false"><use href="#flow-icon-binary"></use></svg>Binary</p>
+          <p class="flow-action flow-agent"><span class="flow-arrow" aria-hidden="true">↓</span><span><svg aria-hidden="true" focusable="false"><use href="#flow-icon-ai-agent"></use></svg>AI agent edits</span></p>
+          <p class="flow-node flow-output"><svg aria-hidden="true" focusable="false"><use href="#flow-icon-binary"></use></svg>Optimized binary</p>
+        </div>
       </div>
-    </figure>
+      <a class="more" href="https://github.com/nocompiler-dev/NoCompiler/blob/main/docs/blog/ai-optimize-beyond-o3.md">Evaluation details &rarr;</a>
+    </div>
     <!-- The demo film uses YouTube's own thumbnail and player. -->
     <figure class="vision-film browser-win">
       <div class="win-bar"><span class="win-tab"><i class="fav"></i>NoCompiler &#183; demo film</span><span class="win-plus">+</span><span class="win-ctl"><i></i><i></i><i></i></span></div>
@@ -760,210 +604,70 @@ a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px soli
       </div>
     </figure>
   </div>
-
 </section>
 
-<!-- ── 02 Memory safety ────────────────────────────────────── -->
-<section id="memory-safety">
-  <div class="section-head">
-    <span class="section-tag">02 / Memory safety</span>
-    <h2 class="section-title">Prove Memory Safety at the Machine-Code Level.</h2>
-    <p class="section-sub">Check the instructions that actually run, whether they come from unsafe Rust, an AI, or a compiler for another language.</p>
-  </div>
-  <div class="ms-grid">
-    <div>
-      <ul class="ms-points">
-        <li><b>No Need to Trust the Compiler</b><p>The checker reads the final assembly, so a compiler bug or an unsafe optimization cannot slip past it.</p></li>
-        <li><b>C/C++ and Unsafe Rust Frontends <i class="tag">experimental</i></b><p>Generate typed assembly automatically from compiled C/C++ and Rust functions.</p></li>
-        <li><b>Formally Verified Checker in Lean&nbsp;4</b><p>Soundness proved against formal machine semantics for RISC-V and Arm.</p></li>
-        <li><b>Formally Verified C Standard Library</b><p>79% of the musl libc functions we tried (23 of 29) verified on Clang's output, without changing an instruction.</p></li>
-      </ul>
-      <a class="more" href="https://github.com/nocompiler-dev/NoCompiler/blob/main/docs/reference/syntax.md">Explore the type system &rarr;</a>
-    </div>
-    <figure class="code-panel" aria-label="A typed RISC-V assembly function">
-      <div class="pair-hd"><b>TYPED ASM</b>examples/typed/sum.s</div>
-<pre><span class="ann"><b>#:</b> fn sum [ρ, n]</span>
-<span class="ann"><b>#:</b>   in     a0: int(ρ), a1: int(n)</span>
-<span class="ann"><b>#:</b>   borrow ρ ↦ bytes[8n] ro</span>
-<span class="ann"><b>#:</b>   where  8 ∣ ρ</span>
-<span class="ann"><b>#:</b>   out    a0: int</span>
-<span class="ann"><b>#:</b>   stack  0</span>
-<span class="vn">sum:</span>
-	<span class="vk">li</span>	a2, 0
-	<span class="vk">beqz</span>	a1, .LBB0_2
-<span class="vn">.LBB0_1:</span>
-	<span class="ann"><b>#:</b> inv [k] a0: int(ρ + 8n − 8k), a1: int(k), a2: int where 1 ≤ k ≤ n decreases k</span>
-	<span class="vk">ld</span>	a3, 0(a0)
-	<span class="vk">add</span>	a2, a3, a2
-	<span class="vk">addi</span>	a1, a1, -1
-	<span class="vk">addi</span>	a0, a0, 8
-	<span class="vk">bnez</span>	a1, .LBB0_1
-<span class="vn">.LBB0_2:</span>
-	<span class="vk">mv</span>	a0, a2
-	<span class="vk">ret</span></pre>
-      <figcaption class="code-cap">Signatures and loop invariants are <code>#:</code> comments, so any RISC-V assembler still accepts the file.</figcaption>
-    </figure>
-  </div>
-</section>
-
-<!-- ── 03 Verified optimization ────────────────────────────── -->
-<section id="optimization">
-  <div class="section-head">
-    <span class="section-tag">03 / Verified optimization</span>
-    <h2 class="section-title">Optimize Beyond <code class="o3">-O3</code> with Proven Equivalence.</h2>
-    <p class="section-sub">Optimize compiled functions for performance and resource efficiency. NoCompiler verifies that the optimized code preserves the behavior of the original implementation.</p>
-  </div>
+<section id="verification">
+  <h2 class="section-title">Formally Verified</h2>
+  <p class="section-sub">How do we know the optimizations are correct? NoCompiler uses Lean&nbsp;4 to formally verify the correctness of machine-code transformations.</p>
   <ul class="framework-points">
-    <li><b>Machine-code optimization</b><p>Explore optimizations beyond those produced by conventional compilers.</p></li>
-    <li><b>AI-driven optimization</b><p>Let AI agents generate optimized assembly and use formal verification to validate their changes.</p></li>
-    <li><b>Functional equivalence</b><p>Prove that a rewrite preserves the observable behavior of the original code under its specified contract.</p></li>
+    <li><h3>Functional Equivalence</h3><p>Prove that the optimized code preserves the original function’s behavior under its contract.</p></li>
+    <li><h3>Memory Safety</h3><p>Prove that the resulting code only accesses memory permitted by its contract.</p></li>
+    <li><h3>Typed Assembly</h3><p>Express function signatures, memory permissions, and loop invariants directly in assembly to support proofs.</p></li>
   </ul>
-
-  <figure class="pair" aria-label="The compiler's loop and a rewrite of it, proved equivalent">
-    <div class="pair-side">
-      <div class="pair-hd"><b>BEFORE</b>clang <code>-O2</code> · sum.s</div>
-<pre><span class="vn">.LBB0_1:</span>
-  <span class="ann"><b>#:</b> inv [k] a0: int(ρ + 8n − 8k), a1: int(k),</span>
-  <span class="ann"><b>#:</b>     a2: int where 1 ≤ k ≤ n</span>
-  <span class="ann"><b>#:</b>     decreases k</span>
-  <span class="vk">ld</span>      a3, 0(a0)
-  <span class="vk">add</span>     a2, a3, a2
-  <span class="vk">addi</span>    a1, a1, -1
-  <span class="vk">addi</span>    a0, a0, 8
-  <span class="vk">bnez</span>    a1, .LBB0_1</pre>
-    </div>
-    <div class="pair-mid">
-      <span class="eq">&equiv;</span>
-      <span class="eq-lbl">proved in<br>Lean 4</span>
-    </div>
-    <div class="pair-side">
-      <div class="pair-hd"><b>AFTER</b>rewrite · sum_endptr.s</div>
-<pre>  <span class="vk pw">sh3add</span>  a1, a1, a0
-<span class="vn">.LBB0_1:</span>
-  <span class="ann"><b>#:</b> inv [k] a0: int(ρ + 8n − 8k), <span class="pw">a1: int(ρ + 8n)</span>,</span>
-  <span class="ann"><b>#:</b>     a2: int where 1 ≤ k ≤ n</span>
-  <span class="ann"><b>#:</b>     decreases k</span>
-  <span class="vk">ld</span>      a3, 0(a0)
-  <span class="vk">addi</span>    a0, a0, 8
-  <span class="vk">add</span>     a2, a2, a3
-  <span class="vk pw">bne</span>     a0, a1, .LBB0_1</pre>
-    </div>
-  </figure>
-  <p class="more-row"><span class="tag">experimental</span><a class="more" href="https://github.com/nocompiler-dev/NoCompiler/blob/main/docs/specification/equivalence.md">Explore binary equivalence &rarr;</a></p>
-
-  <div class="sub-block" id="results">
-    <p class="section-sub">Benchmarks on real-world binaries, optimized directly by AI agents after <code>-O3</code> compilation.</p>
-  <div class="results">
-    <div class="result">
-      <span class="card-kicker">Cryptography</span>
-      <h4>Fiat-Crypto</h4>
-      <b class="big">21.2<small>%</small></b>
-      <span class="big-lbl">fewer cycles than the best compiler output</span>
-    </div>
-    <div class="result">
-      <span class="card-kicker">Embedded ML</span>
-      <h4>TensorFlow Lite Micro</h4>
-      <b class="big">45<small>%</small></b>
-      <span class="big-lbl">fewer cycles than Clang <code>-O3</code></span>
-    </div>
-    <div class="result">
-      <span class="card-kicker">Fixed-point arithmetic</span>
-      <h4>libfixmath</h4>
-      <b class="big">66<small>%</small></b>
-      <span class="big-lbl">fewer cycles than Clang <code>-O3</code></span>
-    </div>
-    <div class="result">
-      <span class="card-kicker">Signal processing</span>
-      <h4>ESP-DSP</h4>
-      <b class="big">44<small>%</small></b>
-      <span class="big-lbl">fewer cycles than Clang <code>-O3</code></span>
-    </div>
-  </div>
-  </div>
 </section>
 
-<!-- ── FAQ ────────────────────────────────────────────────── -->
-<section id="faq">
-  <div class="faq-wrap">
-    <div class="section-head">
-      <span class="section-tag">FAQ</span>
-      <h2 class="section-title">Frequently Asked Questions.</h2>
-    </div>
-    <div class="faq-list">
-      <details class="faq-item" open>
-        <summary>What exactly does NoCompiler prove?</summary>
-        <div class="faq-answer"><strong>Memory safety:</strong> a function never faults and touches only the memory its signature grants. <strong>Equivalence:</strong> optimized code behaves exactly like the original.</div>
-      </details>
-      <details class="faq-item">
-        <summary>Do I have to change what the compiler emits?</summary>
-        <div class="faq-answer">No. You add type annotations as <code>#:</code> comments; the instructions stay byte-identical.</div>
-      </details>
-      <details class="faq-item">
-        <summary>What do I have to trust?</summary>
-        <div class="faq-answer">The Lean kernel, the formal RISC-V semantics (tested against QEMU and Sail), the meaning of a signature, any unsafe contracts you assume, and, for now, the Rust checker for functions the Lean checker does not yet prove. Compilers, assemblers, annotation writers, and AI agents are not trusted.</div>
-      </details>
-      <details class="faq-item">
-        <summary>Do I need to trust the AI that optimizes my code?</summary>
-        <div class="faq-answer">No. The AI only proposes a rewrite. NoCompiler proves it equivalent to the original or rejects it with an input that tells the two apart.</div>
-      </details>
-    </div>
-  </div>
-</section>
-
-<!-- ── Close ──────────────────────────────────────────────── -->
-<section id="cta">
-  <div class="cta-head" id="start">
-    <h2 class="section-title">Get started</h2>
-  </div>
+<section id="start">
+  <h2 class="section-title">Get Started</h2>
   <div class="cta-grid">
-    <div>
-      <div class="cta-paths">
-        <div class="cta-path">
-          <h4>Install CLI</h4>
-          <div class="hero-install">
-            <code><span class="p">$ </span>curl -fsSL https://nocompiler.dev/install.sh | sh</code>
-            <button class="copy-btn" type="button">copy</button>
-          </div>
+    <div class="cta-paths">
+      <div class="cta-path">
+        <h3>Install the CLI</h3>
+        <div class="hero-install">
+          <code><span class="p">$ </span>curl -fsSL https://nocompiler.dev/install.sh | sh</code>
+          <button class="copy-btn" type="button" aria-label="Copy the CLI install command">copy</button>
         </div>
-        <div class="cta-path">
-          <h4>Install Skill for Agents</h4>
-          <div class="hero-install">
-            <code><span class="p">$ </span>npx skills add nocompiler-dev/NoCompiler</code>
-            <button class="copy-btn" type="button">copy</button>
-          </div>
+      </div>
+      <div class="cta-path">
+        <h3>Install the Agent Skill</h3>
+        <div class="hero-install">
+          <code><span class="p">$ </span>npx skills add nocompiler-dev/NoCompiler</code>
+          <button class="copy-btn" type="button" aria-label="Copy the agent skill install command">copy</button>
         </div>
       </div>
     </div>
-    <div id="research">
-      <div class="research">
-        <div class="papers">
-          <div class="paper">
-            <div class="paper-heading"><h3 class="lbl">Research paper on memory safety</h3><a class="paper-pdf" href="https://nocompiler.dev/paper/nocompiler-memory-paper.pdf" aria-label="Open the memory safety paper PDF">PDF</a></div>
-            <div class="paper-top hero-install"><a href="https://nocompiler.dev/paper/nocompiler-memory-paper.pdf">Typed RISC-V Assembly with Memory Safety Proved in Lean&nbsp;4</a><button class="bib-btn" type="button" aria-controls="bib-mem" aria-expanded="false">BibTeX</button></div>
-          </div>
-          <div class="paper">
-            <div class="paper-heading"><h3 class="lbl">Research paper on binary equivalence</h3><a class="paper-pdf" href="https://nocompiler.dev/paper/nocompiler-equivalence-paper.pdf" aria-label="Open the binary equivalence paper PDF">PDF</a></div>
-            <div class="paper-top hero-install"><a href="https://nocompiler.dev/paper/nocompiler-equivalence-paper.pdf">Optimizing Machine Code Beyond -O3, with Equivalence Proved in Lean&nbsp;4</a><button class="bib-btn" type="button" aria-controls="bib-eq" aria-expanded="false">BibTeX</button></div>
-          </div>
-        </div>
-        <figure class="bib" aria-label="BibTeX citation" hidden>
-          <div class="pair-hd"><b>BIBTEX</b><span class="bib-which"></span><button class="bib-copy" type="button">copy</button><button class="bib-close" type="button" aria-label="Close BibTeX">×</button></div>
-<pre id="bib-mem" hidden>@misc{takahashi2026nocompiler_memory,
-  title  = {Not Only Compilers: Typed {RISC-V} Assembly with Memory Safety Proved in {Lean 4}},
-  author = {Takahashi, Hideaki},
-  year   = {2026},
-  url    = {https://nocompiler.dev/paper/nocompiler-memory-paper.pdf},
-  note   = {Preprint}
-}</pre>
-<pre id="bib-eq" hidden>@misc{takahashi2026nocompiler_equivalence,
-  title  = {Not Only Compilers, But Also {LLMs}: Optimizing Machine Code Beyond {-O3}, with Equivalence Proved in {Lean 4}},
-  author = {Takahashi, Hideaki},
-  year   = {2026},
-  url    = {https://nocompiler.dev/paper/nocompiler-equivalence-paper.pdf},
-  note   = {Preprint}
-}</pre>
-        </figure>
-      </div>
+    <div class="cta-path">
+      <h3 id="supported-architectures">Supported Architectures</h3>
+      <table class="support-table" aria-labelledby="supported-architectures">
+        <thead>
+          <tr>
+            <th scope="col">Feature</th>
+            <th scope="col">RISC-V <small>RV64</small></th>
+            <th scope="col">AArch64</th>
+            <th scope="col">Thumb-2 <small>Armv7E-M</small></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">Typed assembly</th>
+            <td><abbr title="Supported">✓</abbr></td>
+            <td><abbr title="Supported">✓</abbr></td>
+            <td><abbr title="Supported">✓</abbr></td>
+          </tr>
+          <tr>
+            <th scope="row">Memory safety verification</th>
+            <td><abbr title="Supported">✓</abbr></td>
+            <td><abbr title="Supported">✓</abbr></td>
+            <td><abbr title="Supported">✓</abbr></td>
+          </tr>
+          <tr>
+            <th scope="row">Functional equivalence verification</th>
+            <td><abbr title="Supported">✓</abbr></td>
+            <td><abbr title="Supported">✓</abbr></td>
+            <td>Experimental</td>
+          </tr>
+        </tbody>
+      </table>
+      <a class="more support-details" href="https://github.com/nocompiler-dev/NoCompiler/blob/main/docs/reference/support-matrix.md">Full support matrix &rarr;</a>
     </div>
   </div>
 </section>
@@ -1059,29 +763,6 @@ a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px soli
     a.addEventListener('click', function () { sheet.classList.remove('open'); menu.setAttribute('aria-expanded', 'false'); });
   });
 
-  var bibFig = document.querySelector('.bib'), bibBtns = document.querySelectorAll('.bib-btn');
-  function showBib(id) {
-    bibBtns.forEach(function (u) {
-      var on = u.getAttribute('aria-controls') === id;
-      u.setAttribute('aria-expanded', on);
-      u.closest('.paper').classList.toggle('cited', on);
-      document.getElementById(u.getAttribute('aria-controls')).hidden = !on;
-      if (on) bibFig.querySelector('.bib-which').textContent = u.closest('.paper').querySelector('.lbl').textContent;
-    });
-    bibFig.hidden = !id;
-  }
-  bibBtns.forEach(function (u) {
-    u.addEventListener('click', function () {
-      showBib(u.getAttribute('aria-expanded') === 'true' ? null : u.getAttribute('aria-controls'));
-    });
-  });
-  bibFig.querySelector('.bib-close').addEventListener('click', function () { showBib(null); });
-  var bibBtn = document.querySelector('.bib-copy');
-  if (bibBtn) bibBtn.addEventListener('click', function () {
-    if (navigator.clipboard) navigator.clipboard.writeText(document.querySelector('.bib pre:not([hidden])').textContent).then(function () {
-      bibBtn.textContent = 'copied'; setTimeout(function () { bibBtn.textContent = 'copy'; }, 1400);
-    }, function () {});
-  });
   document.querySelectorAll('.copy-btn').forEach(function (b) {
     b.addEventListener('click', function () {
       var code = b.parentNode.querySelector('code').cloneNode(true);
@@ -1424,11 +1105,10 @@ a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px soli
     '<div><span class="tm">  caps: #1 ρ |-&gt; bytes[8*n] ro;</span></div>' +
     '<div><span class="tm">  failed goal: (8*n - 8*k + 8 &gt;= 0 &amp;&amp; 8*k - 16 &gt;= 0) (Refuted)</span>';
 
-  var actLinks = document.querySelectorAll('.act-line'), wins = document.querySelectorAll('.tmux-win');
+  var wins = document.querySelectorAll('.tmux-win');
   function mark(name) {
     stage.setAttribute('data-act', name);
     wins.forEach(function (w) { w.classList.toggle('on', w.dataset.act === name); });
-    actLinks.forEach(function (a) { a.classList.toggle('on', a.dataset.act === name); });
   }
   async function play(name) {
     var id = ++run;
@@ -1464,9 +1144,6 @@ a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px soli
     }, { threshold: .2 }).observe(stage);
   }
   wins.forEach(function (w) { w.addEventListener('click', function () { paused = false; setPause(); visible = true; play(w.dataset.act); }); });
-  actLinks.forEach(function (a) {
-    a.addEventListener('mouseenter', function () { if (!reduce && stage.getAttribute('data-act') !== a.dataset.act) play(a.dataset.act); });
-  });
   function setPause() {
     stage.classList.toggle('paused', paused);
     pauseBtn.textContent = paused ? 'Play' : 'Pause';

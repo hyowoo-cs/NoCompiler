@@ -163,7 +163,16 @@ nocompiler equiv prove libfoo.a:foo opt.s:foo --in-place --patched libfoo-patche
 ```
 
 Use `--object-offset` and `--object-size` to select a byte range within the
-function. The output preserves all bytes outside the region. The proof binds the
+function. Both ends must be instruction boundaries in the stream decoded
+from the function symbol. Thumb IT blocks must stay intact. For a slice,
+the CLI screens the rest of that function for direct edges into the
+interior, unresolved transfers (including indirect returns), unrecognized
+instructions and unresolved relocations. It conservatively rejects these
+cases. Exported labels and function symbols inside the window also cause
+rejection. This local check cannot establish how arbitrary linked callers
+enter the code, the entry precondition, or liveness after the slice.
+
+The output preserves all bytes outside the region. The proof binds the
 replacement to the ELF section and quantifies over section placements and the
 contents of relocation fields outside the region. For supported regions on ordinary
 RV64, AArch64 and Thumb-2, the existing path checker checks a canonical region at

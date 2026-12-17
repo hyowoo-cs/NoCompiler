@@ -1,4 +1,6 @@
 //! Inspect and patch relocatable ELF objects and ordinary archives.
+mod window;
+
 use std::{
     fs,
     io::Write,
@@ -247,6 +249,7 @@ fn patch(args: &Patch) -> Result<(), String> {
     found
         .object
         .check_patch(&found.function, args.offset, size)?;
+    window::check(&found, args.offset..args.offset + size)?;
     let candidate = padded(
         read_candidate(
             &args.candidate,
@@ -261,6 +264,10 @@ fn patch(args: &Patch) -> Result<(), String> {
     let base = found.member_offset + found.function.file.start + args.offset;
     let member = found.member.clone();
     original[base..base + size].copy_from_slice(&candidate);
+    window::check(
+        &locate(&original, &selector)?,
+        args.offset..args.offset + size,
+    )?;
     write_new(&args.patched, &original)?;
     println!(
         "{}",
@@ -1153,6 +1160,7 @@ impl ObjectProof {
         {
             return Err("object proof range extends beyond the selected function".into());
         }
+        window::check(&left, self.offset..self.offset + size)?;
         let terminal = left
             .object
             .terminal_call(&left.function, self.offset, size)?;
@@ -1209,6 +1217,10 @@ impl ObjectProof {
         {
             return Err("files differ outside the selected region".into());
         }
+        window::check(
+            &locate(&patched, &selected)?,
+            self.offset..self.offset + size,
+        )?;
         let mut old_code = original[window.clone()].to_vec();
         let mut new_code = patched[window.clone()].to_vec();
         for branch in &branches {

@@ -268,6 +268,24 @@ impl<'a> Object<'a> {
         Ok(relocations)
     }
 
+    fn symbol_fields(&self, at: usize) -> Result<(u8, u16, u64, u64), String> {
+        Ok(if self.wide {
+            (
+                self.data[at + 4],
+                u16_at(self.data, at + 6)?,
+                u64_at(self.data, at + 8)?,
+                u64_at(self.data, at + 16)?,
+            )
+        } else {
+            (
+                self.data[at + 12],
+                u16_at(self.data, at + 14)?,
+                u64::from(u32_at(self.data, at + 4)?),
+                u64::from(u32_at(self.data, at + 8)?),
+            )
+        })
+    }
+
     /// Resolve an exact STT_FUNC name (including a named local function).
     pub fn function(&self, name: &str) -> Result<Option<Function<'a>>, String> {
         let mut found = None;
@@ -283,21 +301,7 @@ impl<'a> Object<'a> {
                 return Err("invalid symbol entry size".into());
             }
             for at in table.file.clone().step_by(stride) {
-                let (info, section, offset, length) = if self.wide {
-                    (
-                        self.data[at + 4],
-                        u16_at(self.data, at + 6)?,
-                        u64_at(self.data, at + 8)?,
-                        u64_at(self.data, at + 16)?,
-                    )
-                } else {
-                    (
-                        self.data[at + 12],
-                        u16_at(self.data, at + 14)?,
-                        u64::from(u32_at(self.data, at + 4)?),
-                        u64::from(u32_at(self.data, at + 8)?),
-                    )
-                };
+                let (info, section, offset, length) = self.symbol_fields(at)?;
                 if info & 15 != 2
                     || section == 0
                     || cstr(strings, u32_at(self.data, at)? as usize)? != name
@@ -364,6 +368,78 @@ impl<'a> Object<'a> {
         Ok(found)
     }
 
+    /// Instruction starts in a selected function, plus the end sentinel. Walk from
+    /// the symbol, never from a user-supplied halfword. Check both cuts of IT blocks.
+    pub fn instruction_starts(
+        &self,
+        f: &Function<'_>,
+        window: Range<usize>,
+    ) -> Result<Vec<usize>, String> {
+        let mut pc = 0;
+        let mut it = 0;
+        let mut starts = Vec::new();
+        while pc < f.bytes.len() {
+            starts.push(pc);
+            let h = u16_at(f.bytes, pc)?;
+            let width = match self.isa {
+                Isa::AArch64 => 4,
+                Isa::Rv64 if self.flags & 1 == 0 => 4,
+                Isa::Rv64 if h & 3 != 3 => 2,
+                Isa::Rv64 if h & 31 == 31 => {
+                    return Err("unsupported long RISC-V instruction".into());
+                }
+                Isa::Rv64 => 4,
+                Isa::Thumb => {
+                    if it != 0 {
+                        if pc == window.start || pc == window.end {
+                            return Err("region splits a Thumb IT block".into());
+                        }
+                        it -= 1;
+                    } else if h & 0xff00 == 0xbf00 && h & 15 != 0 {
+                        it = 4 - h.trailing_zeros();
+                    }
+                    if h >= 0xe800 { 4 } else { 2 }
+                }
+            };
+            pc += width;
+        }
+        if pc != f.bytes.len() || it != 0 {
+            return Err("truncated instruction or IT block at function end".into());
+        }
+        starts.push(pc);
+        for cut in [window.start, window.end] {
+            if starts.binary_search(&cut).is_err() {
+                return Err(format!(
+                    "offset {cut:#x} is not an instruction boundary in {}",
+                    f.name
+                ));
+            }
+        }
+        // A second function or exported label can enter without traversing
+        // the selected entry. Local branch labels are checked by the CFG scan.
+        let start = f.offset + window.start as u64;
+        let end = f.offset + window.end as u64;
+        for table in self.sections.iter().filter(|s| s.kind == 2) {
+            let stride = if self.wide { 24 } else { 16 };
+            if table.stride != stride || table.file.len() % stride != 0 {
+                return Err("invalid symbol entry size".into());
+            }
+            for at in table.file.clone().step_by(stride) {
+                let (info, section, mut value, _) = self.symbol_fields(at)?;
+                if usize::from(section) != f.section || (info & 15 != 2 && info >> 4 == 0) {
+                    continue;
+                }
+                if self.isa == Isa::Thumb {
+                    value &= !1;
+                }
+                if start < value && value < end {
+                    return Err("alternate symbol enters the region interior".into());
+                }
+            }
+        }
+        Ok(starts)
+    }
+
     fn checked_window(
         &self,
         f: &Function<'_>,
@@ -377,6 +453,7 @@ impl<'a> Object<'a> {
         if length == 0 || offset % self.isa.alignment() != 0 || end % self.isa.alignment() != 0 {
             return Err("patch must be nonempty and instruction-aligned".into());
         }
+        self.instruction_starts(f, offset..end)?;
         let function = size(f.offset)?;
         Ok(function + offset..function + end)
     }

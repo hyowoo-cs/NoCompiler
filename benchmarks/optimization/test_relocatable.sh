@@ -64,6 +64,39 @@ reject() {
     fi
 }
 
+# Cutting the final halfword of addi a0,a0,0 would change its source to sp.
+asm_source riscv64-unknown-elf '.word 0x00050513' > "$out/split.s"
+assemble riscv64-unknown-elf "$out/split" -march=rv64gc -mno-relax
+printf '.half 0x0001\n' > "$out/nop.s"
+llvm-ar rcsD "$out/split.a" "$out/split.o"
+for file in split.o split.a; do
+    for offset in 0 2; do
+        reject 'instruction boundary' "$tool" equiv prove "$out/$file:sample" "$out/nop.s" \
+            --in-place --object-offset "$offset" --object-size 2 --patched "$out/bad-$file"
+        reject 'instruction boundary' "$tool" equiv object patch "$out/$file:sample" "$out/nop.s" \
+            --offset "$offset" --size 2 --patched "$out/bad-$file"
+        test ! -e "$out/bad-$file"
+    done
+done
+asm_source thumbv7em-none-eabi 'ldr.w r10, [r6, #8]' > "$out/thumb-split.s"
+assemble thumbv7em-none-eabi "$out/thumb-split" -mcpu=cortex-m7
+for offset in 0 2; do
+    reject 'instruction boundary' "$tool" equiv prove "$out/thumb-split.o:sample" "$out/thumb-split.o:sample" \
+        --in-place --object-offset "$offset" --object-size 2
+done
+asm_source thumbv7em-none-eabi $'it eq\nmoveq r0, r1' > "$out/it-split.s"
+assemble thumbv7em-none-eabi "$out/it-split" -mcpu=cortex-m7
+reject 'IT block' "$tool" equiv prove "$out/it-split.o:sample" "$out/it-split.o:sample" \
+    --in-place --object-offset 2 --object-size 2
+for body in $'c.j 1f\nc.nop\n1: c.nop' $'c.nop\n1: c.nop\nc.j 1b'; do
+    asm_source riscv64-unknown-elf "$body" > "$out/side.s"
+    assemble riscv64-unknown-elf "$out/side" -march=rv64gc -mno-relax
+    offset=0
+    if [[ $body == c.j* ]]; then offset=2; fi
+    reject 'enters the region interior' "$tool" equiv prove "$out/side.o:sample" "$out/side.o:sample" \
+        --in-place --object-offset "$offset" --object-size 4
+done
+
 for name in rv64 a64 thumb; do
     case "$name" in
         rv64) arch=riscv64-unknown-elf; command='call external'; flags=(-march=rv64g -mno-relax);;
@@ -88,7 +121,8 @@ for name in rv64 a64 thumb; do
     asm_source "$arch" "$(printf '%s\n%s\n.word external' "$body" "$command")" \
         > "$out/$name-near-relocations.s"
     assemble "$arch" "$out/$name-near-relocations" "${flags[@]}"
-    "$tool" equiv prove "$out/$name-near-relocations.o:sample" "$out/$name-right.o:sample" \
+    # The unresolved external call could be linked to an alternate entry.
+    reject 'unresolved relocation outside' "$tool" equiv prove "$out/$name-near-relocations.o:sample" "$out/$name-right.o:sample" \
         --in-place --object-size "$patch_size" --patched "$out/$name-near-relocations-patched.o"
 done
 assemble riscv64-unknown-elf "$out/rv64-call" -march=rv64g -mrelax
@@ -288,7 +322,7 @@ sed 's/00060063/00060463/' "$out/rv64-local-right.s" > "$out/rv64-local-bad.s"
 reject 'changes a local branch relocation field' "$tool" equiv prove "$out/rv64-local-left.o:sample" \
     "$out/rv64-local-bad.s" --in-place --patched "$out/rv64-local-bad.o"
 test ! -e "$out/rv64-local-bad.o"
-reject 'overlaps relocation' "$tool" equiv prove "$out/rv64-local-left.o:sample" \
+reject 'instruction boundary' "$tool" equiv prove "$out/rv64-local-left.o:sample" \
     "$out/rv64-local-left.o:sample" --in-place --object-offset 6 --object-size 4
 
 asm_source riscv64-unknown-elf $'addi a0, a0, 1\naddi a1, a1, 2\njump_site:\n.reloc ., R_RISCV_JAL, jump_site + 4\n.word 0x0000006f\nret' > "$out/rv64-local-jal.s"

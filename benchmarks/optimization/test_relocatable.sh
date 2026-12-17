@@ -35,7 +35,10 @@ case_files() {
     printf '%s\n' "$right" > "$out/$prefix-snippet.s"
     "$tool" equiv prove "$out/$prefix-left.o:sample" "$out/$prefix-snippet.s" --in-place \
         --patched "$out/$prefix-proved.o"
-    "$tool" equiv prove "$out/$prefix-left.o:sample" "$out/$prefix-proved.o:sample" --in-place
+    "$tool" equiv prove "$out/$prefix-left.o:sample" "$out/$prefix-proved.o:sample" --in-place |
+        tee "$out/$prefix-region.json"
+    rg -q '"status":"region-proved"' "$out/$prefix-region.json"
+    rg -q '"optimization_verified":false' "$out/$prefix-region.json"
     llvm-ar rcsD "$out/$prefix.a" "$out/$prefix-left.o"
     "$tool" equiv prove "$out/$prefix.a:$prefix-left.o:sample" "$out/$prefix-right.o:sample" \
         --in-place --patched "$out/$prefix-proved.a"
@@ -384,6 +387,14 @@ llvm-ar rcsD "$out/a64-terminal-call.a" "$out/a64-terminal-call.o"
     --in-place --patched "$out/a64-terminal-call-patched.a" | tee "$out/a64-terminal-call.json"
 rg -q '"terminal_call_relocation":true' "$out/a64-terminal-call.json"
 "$tool" equiv prove "$out/a64-terminal-call.a:sample" "$out/a64-terminal-call-patched.a:sample" --in-place
+rg -q 'l.vregs = r.vregs ∧ l.fpsr = r.fpsr' "$out/a64-terminal-call.json"
+# The supported prefix must preserve SIMD state at entry to the callee.
+asm_source aarch64-none-elf $'fmov d0, #1.0\nbl external' > "$out/simd-call.s"
+printf 'fmov d0, #2.0\n.inst 0x94000000\n' > "$out/simd-call-right.s"
+assemble aarch64-none-elf "$out/simd-call"
+reject 'native_decide' "$tool" equiv prove "$out/simd-call.o:sample" "$out/simd-call-right.s" \
+    --in-place --patched "$out/simd-call-bad.o"
+test ! -e "$out/simd-call-bad.o"
 # A callee may read x1 even when the enclosing function returns only x0.
 asm_source aarch64-none-elf $'mov x1, #1\nbl external' > "$out/a64-call-input.s"
 printf 'mov x1, #2\n.inst 0x94000000\n' > "$out/a64-call-input-right.s"

@@ -4,7 +4,7 @@ The Thumb archives below are produced by `build_thumb_archives.sh WORK_DIR OUT_D
 The script records the SHA-256, archive member, function, linked region start, object
 file offset and scope in one JSON manifest per archive. `nocompiler archive-check`
 checks the original and patched bytes against the L2-verified firmware regions,
-checks that no relocation writes within a replacement, and checks that all other
+compares each entire original function outside relocation fields, checks that no relocation writes within a replacement, and checks that all other
 archive bytes agree. The table records this tool-checked correspondence and the
 scope of the linked L2 proofs. Use `archive-check --replay-proof` with the
 original proof options to rerun the linked firmware proofs in Lean and bind the
@@ -28,29 +28,47 @@ The AArch64 shared libraries have linked ET_DYN in-place L2 proofs.
 
 ## Thumb patch regions
 
-The offsets below are relative to the start of the named `.o` member. A direct
-ET_REL proof checks instruction equivalence at any allowed section placement for
-that region. Each direct proof corresponds to a single in-place archive update.
+These tables inventory patches in the linked firmware. Offsets are relative to
+the start of the named object member. Certificate links document earlier
+experiments. The current direct ET_REL check established **zero** of these
+45 individual replacements with the default certificate.
+
+Run `NOCOMPILER=path/to/nocompiler python3 benchmarks/optimization/check_thumb_windows.py OUT_DIR`
+after building the archives. It extracts each candidate window from the
+patched member, tries it alone against the original, emits one JSON record
+per patch and exits nonzero if any check fails.
+
+| Outcome | Windows |
+| --- | ---: |
+| Unresolved relocation outside the window | 18 |
+| Unresolved transfer outside the window | 14 |
+| Unknown instruction outside the window | 9 |
+| Direct branch into the interior (`arm_fir_q31`) | 1 |
+| Reached Lean but failed with default observations | 3 |
+
+The first 42 failures precede certificate checking. The other three are
+whole-function selections. A failed default proof leaves equivalence open.
+The linked proofs and emulator tests have separate scopes.
 
 ### cmsis-nn
 
 | Function | Member | Object file offset | Bytes | Scope |
 | --- | --- | ---: | ---: | --- |
-| `arm_elementwise_add_s8` | `arm_elementwise_add_s8.o` | `0xf2` | 70 | packed add lanes, direct ET_REL proof |
-| `arm_elementwise_mul_s8` | `arm_elementwise_mul_s8.o` | `0xaa` | 44 | packed multiply lanes, direct ET_REL proof |
+| `arm_elementwise_add_s8` | `arm_elementwise_add_s8.o` | `0xf2` | 70 | packed add lanes |
+| `arm_elementwise_mul_s8` | `arm_elementwise_mul_s8.o` | `0xaa` | 44 | packed multiply lanes |
 | `arm_s8_to_s16_unordered_with_offset` | `arm_s8_to_s16_unordered_with_offset.o` | `0x38` | 120 | whole function |
-| `arm_nn_mat_mult_kernel_s8_s16` | `arm_nn_mat_mult_kernel_s8_s16.o` | `0x270` | 94 | 2×2 accumulation loop, direct ET_REL proof |
-| `arm_nn_vec_mat_mult_t_s8` | `arm_nn_vec_mat_mult_t_s8.o` | `0x1c0` | 56 | first paired accumulation loop, direct ET_REL proof |
-| `arm_nn_vec_mat_mult_t_s8` | `arm_nn_vec_mat_mult_t_s8.o` | `0x4c0` | 56 | second paired accumulation loop, direct ET_REL proof |
-| `arm_nn_vec_mat_mult_t_s4` | `arm_nn_vec_mat_mult_t_s4.o` | `0x1b0` | 112 | first S4 unpack and accumulation loop, direct ET_REL proof |
-| `arm_nn_vec_mat_mult_t_s4` | `arm_nn_vec_mat_mult_t_s4.o` | `0x378` | 112 | second S4 unpack and accumulation loop, direct ET_REL proof |
-| `arm_nn_mat_mult_kernel_row_offset_s8_s16` | `arm_nn_mat_mult_kernel_row_offset_s8_s16.o` | `0x258` | 88 | row-offset accumulation loop, direct ET_REL proof |
-| `arm_avgpool_s8` | `arm_avgpool_s8.o` | `0x256` | 10 | pooling loop head, direct ET_REL proof |
-| `arm_avgpool_s8` | `arm_avgpool_s8.o` | `0x294` | 6 | pooling loop tail, direct ET_REL proof |
-| `arm_depthwise_conv_s8_opt` | `arm_depthwise_conv_s8_opt.o` | `0x4d0` | 128 | depthwise accumulation schedule, direct ET_REL proof |
-| `arm_nn_softmax_common_s8` | `arm_nn_softmax_common_s8.o` | `0xc8` | 50 | row maximum scan, direct ET_REL proof |
-| `arm_nn_mat_mult_kernel_s4_s16` | `arm_nn_mat_mult_kernel_s4_s16.o` | `0x36a` | 52 | S4 weight unpack and accumulation, direct ET_REL proof |
-| `arm_max_pool_s8` | `arm_max_pool_s8.o` | `0xb06` | 10 | max-pool update, direct ET_REL proof |
+| `arm_nn_mat_mult_kernel_s8_s16` | `arm_nn_mat_mult_kernel_s8_s16.o` | `0x270` | 94 | 2×2 accumulation loop |
+| `arm_nn_vec_mat_mult_t_s8` | `arm_nn_vec_mat_mult_t_s8.o` | `0x1c0` | 56 | first paired accumulation loop |
+| `arm_nn_vec_mat_mult_t_s8` | `arm_nn_vec_mat_mult_t_s8.o` | `0x4c0` | 56 | second paired accumulation loop |
+| `arm_nn_vec_mat_mult_t_s4` | `arm_nn_vec_mat_mult_t_s4.o` | `0x1b0` | 112 | first S4 unpack and accumulation loop |
+| `arm_nn_vec_mat_mult_t_s4` | `arm_nn_vec_mat_mult_t_s4.o` | `0x378` | 112 | second S4 unpack and accumulation loop |
+| `arm_nn_mat_mult_kernel_row_offset_s8_s16` | `arm_nn_mat_mult_kernel_row_offset_s8_s16.o` | `0x258` | 88 | row-offset accumulation loop |
+| `arm_avgpool_s8` | `arm_avgpool_s8.o` | `0x256` | 10 | pooling loop head |
+| `arm_avgpool_s8` | `arm_avgpool_s8.o` | `0x294` | 6 | pooling loop tail |
+| `arm_depthwise_conv_s8_opt` | `arm_depthwise_conv_s8_opt.o` | `0x4d0` | 128 | depthwise accumulation schedule |
+| `arm_nn_softmax_common_s8` | `arm_nn_softmax_common_s8.o` | `0xc8` | 50 | row maximum scan |
+| `arm_nn_mat_mult_kernel_s4_s16` | `arm_nn_mat_mult_kernel_s4_s16.o` | `0x36a` | 52 | S4 weight unpack and accumulation |
+| `arm_max_pool_s8` | `arm_max_pool_s8.o` | `0xb06` | 10 | max-pool update |
 
 The [2×2 loop certificate](cmsis-nn/cortex-m/certs/mat_mult_kernel_s8_s16_2x2_etrel.rel)
 and the [row-offset loop certificate](cmsis-nn/cortex-m/certs/mat_mult_row_offset_etrel.rel)
@@ -74,21 +92,21 @@ lane arithmetic lemmas. The Thumb model omits APSR.GE updates. The current reloc
 | --- | --- | ---: | ---: | --- |
 | `arm_dot_prod_q15` | `arm_dot_prod_q15.o` | `0x38` | 108 | whole function |
 | `arm_power_q15` | `arm_power_q15.o` | `0x38` | 104 | whole function |
-| `arm_fir_q15` | `arm_fir_q15.o` | `0x2e0` | 48 | first FIR accumulation loop, direct ET_REL proof |
-| `arm_fir_q15` | `arm_fir_q15.o` | `0x400` | 46 | second FIR accumulation loop, direct ET_REL proof |
-| `arm_biquad_cascade_df1_q15` | `arm_biquad_cascade_df1_q15.o` | `0xa0` | 94 | DF1 accumulation loop, direct ET_REL proof |
-| `arm_mat_mult_q15` | `arm_mat_mult_q15.o` | `0xd0` | 34 | matrix inner loop, direct ET_REL proof |
-| `arm_conv_q15` | `arm_conv_q15.o` | `0x1b8` | 34 | convolution inner loop, direct ET_REL proof |
-| `arm_correlate_q15` | `arm_correlate_q15.o` | `0x248` | 104 | correlation accumulation loop, direct ET_REL proof |
-| `arm_fir_decimate_q15` | `arm_fir_decimate_q15.o` | `0x180` | 58 | decimation accumulation loop, direct ET_REL proof |
-| `arm_biquad_cascade_df1_q31` | `arm_biquad_cascade_df1_q31.o` | `0xd0` | 196 | Q31 DF1 accumulation loop, direct ET_REL proof |
-| `arm_rms_q15` | `arm_rms_q15.o` | `0x50` | 24 | sum-of-squares loop, direct ET_REL proof |
-| `arm_mult_q15` | `arm_mult_q15.o` | `0x6a` | 22 | shift and saturation region, direct ET_REL proof |
+| `arm_fir_q15` | `arm_fir_q15.o` | `0x2e0` | 48 | first FIR accumulation loop |
+| `arm_fir_q15` | `arm_fir_q15.o` | `0x400` | 46 | second FIR accumulation loop |
+| `arm_biquad_cascade_df1_q15` | `arm_biquad_cascade_df1_q15.o` | `0xa0` | 94 | DF1 accumulation loop |
+| `arm_mat_mult_q15` | `arm_mat_mult_q15.o` | `0xd0` | 34 | matrix inner loop |
+| `arm_conv_q15` | `arm_conv_q15.o` | `0x1b8` | 34 | convolution inner loop |
+| `arm_correlate_q15` | `arm_correlate_q15.o` | `0x248` | 104 | correlation accumulation loop |
+| `arm_fir_decimate_q15` | `arm_fir_decimate_q15.o` | `0x180` | 58 | decimation accumulation loop |
+| `arm_biquad_cascade_df1_q31` | `arm_biquad_cascade_df1_q31.o` | `0xd0` | 196 | Q31 DF1 accumulation loop |
+| `arm_rms_q15` | `arm_rms_q15.o` | `0x50` | 24 | sum-of-squares loop |
+| `arm_mult_q15` | `arm_mult_q15.o` | `0x6a` | 22 | shift and saturation region |
 | `arm_rfft_q15` | `arm_rfft_q15.o` | `0xd4` | 118 | real FFT split |
-| `arm_fir_interpolate_q15` | `arm_fir_interpolate_q15.o` | `0x1a8` | 16 | interpolation reload, direct ET_REL proof |
-| `arm_cfft_radix4by2_q15` | `arm_cfft_q15.o` | `0x348` | 168 | forward radix-4-by-2 scaling, direct ET_REL proof |
-| `arm_cfft_radix4by2_inverse_q15` | `arm_cfft_q15.o` | `0x180` | 168 | inverse radix-4-by-2 scaling, direct ET_REL proof |
-| `arm_fir_q31` | `arm_fir_q31.o` | `0x386` | 60 | Q31 FIR tail, direct ET_REL proof |
+| `arm_fir_interpolate_q15` | `arm_fir_interpolate_q15.o` | `0x1a8` | 16 | interpolation reload |
+| `arm_cfft_radix4by2_q15` | `arm_cfft_q15.o` | `0x348` | 168 | forward radix-4-by-2 scaling |
+| `arm_cfft_radix4by2_inverse_q15` | `arm_cfft_q15.o` | `0x180` | 168 | inverse radix-4-by-2 scaling |
+| `arm_fir_q31` | `arm_fir_q31.o` | `0x386` | 60 | Q31 FIR tail |
 
 The [Q15 biquad certificate](cmsis-dsp/certs/biquad_df1_q15_etrel.rel)
 disables arithmetic search.
@@ -119,19 +137,19 @@ intermediate register states at the schedule boundaries.
 
 | Function | Member | Object file offset | Bytes | Scope |
 | --- | --- | ---: | ---: | --- |
-| `tflm_signal::ApplyWindow` | `window.o` | `0x70` | 28 | first window sample, direct ET_REL proof |
-| `kf_work` | `kiss_fft.o` | `0x854` | 40 | first radix-4 butterfly fragment, direct ET_REL proof |
-| `kf_work` | `kiss_fft.o` | `0x8be` | 78 | second radix-4 butterfly fragment, direct ET_REL proof |
+| `tflm_signal::ApplyWindow` | `window.o` | `0x70` | 28 | first window sample |
+| `kf_work` | `kiss_fft.o` | `0x854` | 40 | first radix-4 butterfly fragment |
+| `kf_work` | `kiss_fft.o` | `0x8be` | 78 | second radix-4 butterfly fragment |
 | `kf_work` | `kiss_fft.o` | `0x1332` | 94 | packed radix-2 butterfly fragment |
-| `tflite::tflm_signal::SpectrumToEnergy` | `energy.o` | `0x152` | 32 | last-bin energy pair, direct ET_REL proof |
-| `tflite::tflm_signal::Sqrt32` | `square_root_32.o` | `0x88` | 84 | integer square-root loop, direct ET_REL proof |
-| `tflite::tflm_signal::FilterbankSqrt` | `filter_bank_square_root.o` | `0x50` | 6 | paired input loads, direct ET_REL proof |
-| `tflite::tflm_signal::FftAutoScale` | `fft_auto_scale.o` | `0x84` | 16 | auto-scale schedule, direct ET_REL proof |
-| `tflite::tflm_signal::FilterbankSpectralSubtraction` | `filter_bank_spectral_subtraction.o` | `0x80` | 50 | spectral subtraction schedule, direct ET_REL proof |
-| `tflite::tflm_signal::MaxAbs16` | `max_abs.o` | `0xa8` | 14 | last absolute-value sample, direct ET_REL proof |
-| `tflite::tflm_signal::ApplyPcanAutoGainControlFixed` | `pcan_argc_fixed.o` | `0x14a` | 36 | PCAN interpolation, direct ET_REL proof |
-| `tflite::tflm_signal::FilterbankAccumulateChannels` | `filter_bank.o` | `0x134` | 90 | channel accumulation, direct ET_REL proof |
-| `tflite::tflm_signal::Log32` | `log.o` | `0x70` | 58 | log interpolation after address materialization, direct ET_REL proof |
+| `tflite::tflm_signal::SpectrumToEnergy` | `energy.o` | `0x152` | 32 | last-bin energy pair |
+| `tflite::tflm_signal::Sqrt32` | `square_root_32.o` | `0x88` | 84 | integer square-root loop |
+| `tflite::tflm_signal::FilterbankSqrt` | `filter_bank_square_root.o` | `0x50` | 6 | paired input loads |
+| `tflite::tflm_signal::FftAutoScale` | `fft_auto_scale.o` | `0x84` | 16 | auto-scale schedule |
+| `tflite::tflm_signal::FilterbankSpectralSubtraction` | `filter_bank_spectral_subtraction.o` | `0x80` | 50 | spectral subtraction schedule |
+| `tflite::tflm_signal::MaxAbs16` | `max_abs.o` | `0xa8` | 14 | last absolute-value sample |
+| `tflite::tflm_signal::ApplyPcanAutoGainControlFixed` | `pcan_argc_fixed.o` | `0x14a` | 36 | PCAN interpolation |
+| `tflite::tflm_signal::FilterbankAccumulateChannels` | `filter_bank.o` | `0x134` | 90 | channel accumulation |
+| `tflite::tflm_signal::Log32` | `log.o` | `0x70` | 58 | log interpolation after address materialization |
 
 The [window sample certificate](tflm/cortex-m/certs/apply_window_first_etrel.rel)
 checks the live registers and memory at the slice exit. With arithmetic search
@@ -237,10 +255,16 @@ static path use the existing mixed-width symbolic lowering. The checker compares
 instruction widths and counts within the same byte range. A mixed-width leaf can
 end with an ordinary or compressed return when both versions preserve the link
 register and the caller return address is outside both placed code regions.
-This route generates its own block schedule. The CLI also handles identical
-regions and the Thumb FilterbankSqrt paired-load replacement. The FilterbankSqrt proof
-covers the six-byte slice at function offset 24 in the TFLM object and in an
-archive containing that patch.
+This route generates its own block schedule. The synthetic paired-load
+test covers the instruction sequence in isolation. The actual FilterbankSqrt
+member is subject to the surrounding function checks above.
+
+Changed object regions and explicit ranges in linked L2 proofs report
+`region-proved` with `optimization_verified: false`. An object selection
+spanning a symbol still needs a separate function contract. Terminal calls
+report `proved-boundary`. For supported AArch64 prefixes Lean also proves
+that both executions preserve every SIMD register and FPSR up to callee entry.
+Identical objects report `unchanged`.
 
 `equiv object patch` provides a structural checker and writer with the same
 file-preservation rule. It reports `tool-checked`. `archive-check --emit-binding`

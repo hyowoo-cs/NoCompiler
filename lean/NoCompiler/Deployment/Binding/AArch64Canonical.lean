@@ -164,6 +164,56 @@ theorem runShift {base d : Word} {ws : Array (BitVec 32)} {s t : Arm64.State}
   | step active step _ tail =>
     exact .step ((domShift base d ws _).mpr active) (stepShift ok step) tail
 
+private theorem execPreservesVector {i : Arm64.Instr} (ok : Safe i) (s : Arm64.State) :
+    (exec i s).vregs = s.vregs ∧ (exec i s).fpsr = s.fpsr := by
+  cases ok
+  all_goals
+    simp only [exec, Arm64.execInstWithSvc, Arm64.execAddSubImm, Arm64.execMoveWide,
+      Arm64.execLogicalShift]
+    repeat' (first | rfl | exact ⟨rfl, rfl⟩ | split)
+
+private theorem stepPreservesVector {base : Word} {ws : Array (BitVec 32)} {s t : Arm64.State}
+    (ok : checkedWords ws = true) (step : Step ⟨base, ws⟩ .top s t) :
+    t.vregs = s.vregs ∧ t.fpsr = s.fpsr := by
+  have checkedAt : ∀ w, (⟨base, ws⟩ : Code).fetch s.pc = some w →
+      ∃ i, Arm64.decode w = some i ∧ Nonempty (Safe i) := fun _ h => wordSafe ok h
+  cases step with
+  | @exec i _ atPc _ _ =>
+    unfold instrAt at atPc
+    cases fetched : (⟨base, ws⟩ : Code).fetch s.pc with
+    | none => simp [fetched] at atPc
+    | some w =>
+      obtain ⟨j, decoded, ⟨safe⟩⟩ := checkedAt w fetched
+      simp only [fetched, Option.bind_some, decoded, Option.some.injEq] at atPc
+      cases atPc
+      exact execPreservesVector safe s
+  | ext _ atPc _ _ =>
+    unfold extAt at atPc
+    cases fetched : (⟨base, ws⟩ : Code).fetch s.pc with
+    | none => simp [fetched] at atPc
+    | some w =>
+      obtain ⟨_, decoded, _⟩ := checkedAt w fetched
+      simp [fetched, decodeAll, decoded] at atPc
+  | svc _ atPc _ _ =>
+    unfold instrAt at atPc
+    cases fetched : (⟨base, ws⟩ : Code).fetch s.pc with
+    | none => simp [fetched] at atPc
+    | some w =>
+      obtain ⟨_, decoded, ⟨safe⟩⟩ := checkedAt w fetched
+      simp only [fetched, Option.bind_some, decoded, Option.some.injEq] at atPc
+      cases atPc
+      cases safe
+
+/-- A checked canonical region uses only instructions that preserve all SIMD registers and FPSR. -/
+theorem runPreservesVector {base : Word} {ws : Array (BitVec 32)} {s t : Arm64.State}
+    (ok : checkedWords ws = true) (run : Run ⟨base, ws⟩ (dom base ws) s t) :
+    t.vregs = s.vregs ∧ t.fpsr = s.fpsr := by
+  induction run with
+  | done => exact ⟨rfl, rfl⟩
+  | step _ step _ ih =>
+    obtain ⟨v, f⟩ := stepPreservesVector ok step
+    exact ⟨ih.1.trans v, ih.2.trans f⟩
+
 /-- Transport the canonical checker result together with its entry and observation. -/
 theorem placed {wl wr : Array (BitVec 32)} {pre : Arm64.State → Prop} {obs : Obs}
     (base : Word) (okL : checkedWords wl = true) (okR : checkedWords wr = true)

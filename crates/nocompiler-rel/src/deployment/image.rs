@@ -357,6 +357,18 @@ fn num(s: &str) -> Result<u64, String> {
     .map_err(|_| format!("{s}: expected an address"))
 }
 
+/// Mixed lists are only as strong as their weakest component.
+pub(crate) fn contains_range(spec: &str) -> bool {
+    elf_path(spec)
+        .and_then(|path| spec[path.len()..].strip_prefix(':'))
+        .is_some_and(|items| {
+            items.split(',').any(|item| {
+                item.split_once(':')
+                    .is_some_and(|(start, end)| num(start).is_ok() && num(end).is_ok())
+            })
+        })
+}
+
 /// A Thumb ELF spec containing only explicit numeric ranges.
 pub(crate) fn are_thumb_ranges(spec: &str) -> bool {
     let Some(path) = elf_path(spec) else {

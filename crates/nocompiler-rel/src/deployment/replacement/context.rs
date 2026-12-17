@@ -782,6 +782,17 @@ impl VerifyArgs {
                 "--outs requires an in-place Thumb region proof".into(),
             ));
         }
+        let partial_range = matches!(
+            route,
+            Route::InPlaceFunctions | Route::InPlace | Route::ElfBinding | Route::Placed
+        ) && [&self.left, &self.right]
+            .iter()
+            .any(|s| crate::deployment::image::contains_range(s));
+        if partial_range && self.scope == Some(Scope::Function) {
+            return finish(invalid(
+                "--scope function cannot be established from explicit byte ranges".into(),
+            ));
+        }
         // What the inputs can give, against what was asked for, before any proof is run.
         let (scope, property) = route.gives();
         // `region` asks for the replacement route, which every route here is
@@ -850,6 +861,11 @@ impl VerifyArgs {
         };
         if let Some((mut res, code)) = deployed {
             report_level(&mut res, route);
+            if partial_range && res.get("level").and_then(Value::as_str) == Some("L2") {
+                res.insert("status".into(), json!("region-proved"));
+                res.insert("scope".into(), json!("region"));
+                res.insert("optimization_verified".into(), json!(false));
+            }
             return finish((res, code));
         }
         let o = Opts {

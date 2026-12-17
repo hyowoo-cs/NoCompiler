@@ -607,6 +607,31 @@ impl<'a> Object<'a> {
         Ok(Some(start..finish))
     }
 
+    /// Match the entire input symbol to its linked code outside relocation
+    /// fields. The caller must still validate the relocation semantics before
+    /// transporting any result across link configurations.
+    pub fn check_linked_context(&self, f: &Function<'_>, linked: &[u8]) -> Result<(), String> {
+        if linked.len() != f.bytes.len() {
+            return Err("linked function size differs".into());
+        }
+        let base = size(f.offset)?;
+        let region = base..base + linked.len();
+        let fields = self.window_relocations(f, &region)?;
+        for (index, (a, b)) in f.bytes.iter().zip(linked).enumerate() {
+            if a != b
+                && !fields
+                    .iter()
+                    .any(|(_, field)| field.contains(&(base + index)))
+            {
+                return Err(format!(
+                    "{}: linked context differs at function offset {index:#x}",
+                    f.name
+                ));
+            }
+        }
+        Ok(())
+    }
+
     fn window_relocations<'f>(
         &self,
         f: &'f Function<'_>,

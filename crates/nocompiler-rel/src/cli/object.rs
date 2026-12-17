@@ -818,6 +818,20 @@ fn terminal_call_proof(
         ),
     };
     let register_count = if isa == Isa::Thumb { 15 } else { 32 };
+    let (vector_observation, finish) = if isa == Isa::AArch64 {
+        (
+            " ∧ l.vregs = r.vregs ∧ l.fpsr = r.fpsr",
+            r#"  have observedL := AArch64Call.terminalPreservesVector wordsL
+    (by native_decide) outside alignedCall reaches runL
+  have sameSize : canonicalL.words.size = canonicalR.words.size := by native_decide
+  rw [sameSize] at outside reaches runR
+  have observedR := AArch64Call.terminalPreservesVector wordsR
+    (by native_decide) outside alignedCall reaches runR
+  exact ⟨result, observedL.1.trans observedR.1.symm, observedL.2.trans observedR.2.symm⟩"#,
+        )
+    } else {
+        ("", "  exact result")
+    };
     let (word_proof, terminal_args, prefix_args) = args;
     Ok(format!(
         r#"{prefix}
@@ -849,7 +863,7 @@ theorem deployed_equiv (p : Nat) (mL mR : {addr} → NoCompiler.Machine.Byte)
         ({binding}.callDomain (placeBase p) canonicalL.{unit}.size) s l →
       Run {profile}({binding}.callImage (placeBase p) canonicalR.{unit} delta)
         ({binding}.callDomain (placeBase p) canonicalL.{unit}.size) s r →
-      {obs}.Eq s l r) := by
+      {obs}.Eq s l r{vector_observation}) := by
   have pc : BitVec.ofNat {addr_width} (p + callL.offset) =
       {binding}.callAddress (placeBase p) canonicalL.{unit}.size := by
     rw [callOffset, ← Nat.add_assoc, BitVec.ofNat_add]
@@ -859,8 +873,9 @@ theorem deployed_equiv (p : Nat) (mL mR : {addr} → NoCompiler.Machine.Byte)
   obtain ⟨inR, callInR⟩ := {binding}.inMemThroughCall boundR loadedR {word_proof} (pc ▸ reaches)
   refine ⟨in_place, call_observations, inL, inR, callInL, callInR, ?_⟩
   intro s l r atEntry entry pre runL runR
-  exact {binding}.placedTerminal (by native_decide) (by native_decide) {terminal_args}
+  have result := {binding}.placedTerminal (by native_decide) (by native_decide) {terminal_args}
     (fun u v => placed {profile}(placeBase p) {prefix_args} s u v atEntry entry pre) runL runR
+{finish}
 
 end ObjectProof
 "#
@@ -1402,7 +1417,8 @@ impl ObjectProof {
         println!(
             "{}",
             json!({
-                "status": if original == patched { "unchanged" } else if terminal.is_some() { "proved-boundary" } else { "proved" },
+                "status": if original == patched { "unchanged" } else if terminal.is_some() { "proved-boundary" } else { "region-proved" },
+                "optimization_verified": false,
                 "scope": if terminal.is_some() { "relocatable-call-boundary" } else { "relocatable-region" },
                 "isa": format!("{isa:?}"),
                 "member": left.member, "function": selected.function, "offset": self.offset, "size": size,

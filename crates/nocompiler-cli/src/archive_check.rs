@@ -279,7 +279,9 @@ impl ArchiveCheck {
             .map_err(|e| format!("Lean proof replay report: {e}"))?;
         let fresh: Verdict = serde_json::from_value(report.clone())
             .map_err(|e| format!("Lean proof replay report: {e}"))?;
-        if fresh.status != verdict.status
+        // Historical L2 receipts used "proved" even for byte ranges.
+        if !(fresh.status == verdict.status
+            || (fresh.status == "region-proved" && verdict.status == "proved"))
             || fresh.level != verdict.level
             || fresh.run.exit_code != 0
             || fresh.in_place.theorem != verdict.in_place.theorem
@@ -314,7 +316,7 @@ impl ArchiveCheck {
         let patched = read(&self.patched_firmware)?;
         let verdict: Verdict =
             serde_json::from_slice(&read(&self.verdict)?).map_err(|err| err.to_string())?;
-        if verdict.status != "proved"
+        if !matches!(verdict.status.as_str(), "proved" | "region-proved")
             || verdict.level != "L2"
             || verdict.run.exit_code != 0
             || verdict.in_place.theorem != "RelCheck.in_place"
@@ -396,6 +398,8 @@ impl ArchiveCheck {
                 .ok_or("object address overflow")?;
             let local = obj.thumb_code_range(symbol.section, object_address, size)?;
             let mut function = obj.function(func.name)?.ok_or("archive function missing")?;
+            let linked_function = old.code_range(func.section, func.address, func.size)?;
+            obj.check_linked_context(&function, &firmware[linked_function])?;
             let offset = (start - func.address) as usize;
             obj.check_patch(&function, offset, size as usize)
                 .map_err(|e| format!("{}: {}: {e}", member.name, func.name))?;

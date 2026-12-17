@@ -245,3 +245,22 @@ archive containing that patch.
 `equiv object patch` provides a structural checker and writer with the same
 file-preservation rule. It reports `tool-checked`. `archive-check --emit-binding`
 exports the byte-binding theorems for the Thumb manifests.
+
+## Linking a new Cortex-M7 firmware image
+
+Run this smoke test from the repository root after building the archives.
+It links two images with the same linker script, once with the original
+libraries and once with all three patched archives. The emulator executes
+the linked ELF including its vector table and read-only data. The checks
+exercise max pooling, a Q15 dot product and the signal library's integer
+square root against independent expected results.
+
+```sh
+bash benchmarks/optimization/test_thumb_archive_link.sh "$ARCHIVES" "$CMSIS_NN/Include" "$OUT"
+```
+
+The default runner uses QEMU's MPS2 AN500 board. Set `QEMU_SYSTEM_ARM=unicorn`
+to run with the Python Unicorn package and its Cortex-M7 model instead.
+Both paths use the firmware's semihost exit code. The test covers these
+calls in this specific link layout. It supplies neither a hardware timing
+measurement nor a proof for other link configurations.

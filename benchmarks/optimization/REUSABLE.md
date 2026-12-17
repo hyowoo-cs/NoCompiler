@@ -65,30 +65,43 @@ The linked proofs and emulator tests have separate scopes.
 
 Run `NOCOMPILER=path/to/nocompiler bash benchmarks/optimization/test_thumb_relinked.sh OUT_DIR`
 to extract the original and patched members for `arm_dot_prod_q15`,
-`arm_power_q15` and `arm_s8_to_s16_unordered_with_offset`. Each pair uses its existing
-symbol-relative frame certificate. Before importing `Stage2.olean`, the
-script checks both the source and module digests from the theorem audit.
-Rust selects the symbol and archive member. Lean checks the selected
-section bytes, relocation fields and executable bytes in the linked images.
+`arm_power_q15` and `arm_s8_to_s16_unordered_with_offset`. Each pair uses a
+symbol-relative frame certificate. The script proves
+`RelCheck.placed_refinement` once per pair on the two standalone objects
+at reference entry zero. The test fixes the original annotations and
+instruction hashes. A distributor must approve those pins independently
+of the optimizer and protect the evaluator.
 
-#### Typed dot product
+| Function | Borrowed data | Length contract | Private stack |
+| --- | --- | --- | --- |
+| [arm_dot_prod_q15](https://github.com/ARM-software/CMSIS-DSP/blob/9f64ba31591e527c505951943b4b95b0eb2f834b/Source/BasicMathFunctions/arm_dot_prod_q15.c) | Two readable arrays of 2n bytes, writable 8-byte result | unsigned 32-bit | 16 bytes |
+| [arm_power_q15](https://github.com/ARM-software/CMSIS-DSP/blob/9f64ba31591e527c505951943b4b95b0eb2f834b/Source/StatisticsFunctions/arm_power_q15.c) | Readable array of 2n bytes, writable 8-byte result | unsigned 32-bit | 8 bytes |
+| [arm_s8_to_s16_unordered_with_offset](https://github.com/ARM-software/CMSIS-NN/blob/v8.0.0/Source/NNSupportFunctions/arm_s8_to_s16_unordered_with_offset.c) | Readable array of n bytes, writable array of 2n bytes | nonnegative signed 32-bit | 16 bytes |
 
-For `arm_dot_prod_q15` the script proves `RelCheck.placed_refinement` once
-on the two standalone objects, with entry zero. It pins the original
-annotation digest and baseline instruction hash. The contract requires
-4-byte aligned pointers, two readable Q15 arrays of length `n`, an
-8-byte writable result, and a 16-byte stack budget under the Thumb
-borrow rules. It covers zero, full groups of four, and all three tails.
-The loop rank counts remaining groups. The shifted count and low bits
-are checked against the original unsigned length.
+All three contracts require 4-byte aligned pointers for the word accesses
+of these Cortex-M7 builds. The source APIs do not state this restriction
+on the input arrays. In particular a naturally aligned Q15 pointer can
+fall outside the proof. All regions must fit the address space and miss
+the stack. Writable regions must be separate from the inputs. Read-only
+inputs may overlap. The loop rank counts remaining groups and the proof
+includes scalar remainders. For power, Lean derives the certificate's
+unsigned output address bound from the fixed-size result capability.
 
-The type checker validates stack slots, LR restoration, permitted accesses
-and termination. Its reachable point types establish the frame rule for
-the result store through r3. The placement proof transports these runs to
-independent even offsets. `archive_at_link` imports that same theorem for
-the object and archive member and derives hardware `TotalRefine` from the
-ELF loading conditions. It requires no completed execution as input.
-The script links the candidate at the original address and 64 KiB above it.
+The type checker proves permitted accesses, saved register restoration,
+return and termination. Reachable point types justify frame separation at
+stores, including pre-indexed and offset writes. The relational checker
+establishes the observations. The placement theorem transports these runs
+to independent even offsets. No completed traces are required as inputs.
+
+The script checks both audit digests before importing `Stage2.olean`.
+`nocompiler_rel::api::reuse::thumb_refinement` checks a trusted module
+digest and reuses the theorem on the object and the archive member.
+Rust selects the member and symbol. Lean checks section bytes, relocation
+conditions and linked executable bytes. The test links the candidate at
+the original address and 64 KiB above it. It also checks shared objects
+at their link-time addresses. The ELF theorem assumes a zero load bias
+and the specified executable bytes. Dynamic relocation and symbol
+resolution remain outside this guarantee.
 
 Each image must load and protect its own text. Initial memories must agree
 outside text and on all bytes readable under the candidate permission.
@@ -98,23 +111,22 @@ the reference and destination placements. These conditions limit reuse
 to compatible layouts. They do not certify the caller, arbitrary symbol
 resolution, or the rest of the archive.
 
-#### Conditional framed replays
-
-The other two functions still use `RelCheck.partial_equiv` at a reference
-address of `0x40000`. `ThumbCanonical.placedCalls` compares completed
-calls at independent even addresses. It assumes the traces follow the
-checked boundaries, stay in the function until return, restore the
-entry link, respect permissions and preserve the frame. This proves no
-termination guarantee. Neither replay changes the default-certificate
-survey above.
-
-CI runs `test_thumb_relinked.sh --dot-only` using the disassembled
-CMSIS-DSP baseline and the scheduled candidate in single-member archives.
-It also checks rejection of a nondecreasing loop, damaged saved registers,
+CI runs `test_thumb_relinked.sh --fixtures` on these three functions.
+It checks rejection of a nondecreasing loop, damaged saved registers,
 incorrect return, a branch into UDF padding and an ELF with the wrong code.
-The full run above links directly from the CMSIS-DSP and CMSIS-NN archives.
-It preserves the dot product module, inputs and audit report under
-`OUT_DIR/arm_dot_prod_q15-proof.XXXXXXXX/`. A completed run prints the
+Replacing a dual product with a single product passes the type checker
+but leaves a relational obligation on r12 unresolved. These targeted
+proofs are separate from the historical default-certificate survey.
+
+`DotWitness.lean` imports the checked module and applies its hardware
+theorem with both functions at the same address, different text and
+five Q15 elements per input. It checks the joint entry, protection and
+memory conditions on concrete code images. ELF binding is checked
+separately by the reuse API.
+
+The full run links directly from the CMSIS-DSP and CMSIS-NN archives.
+It preserves each module, inputs and audit report under
+`OUT_DIR/FUNCTION-proof.XXXXXXXX/`. A completed run prints the
 directory. Use only a trusted build and verify both digests in
 `report.json` before importing the module. The report covers the object
 proof. Recheck the ELF binding for each new link.

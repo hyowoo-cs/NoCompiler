@@ -42,59 +42,51 @@ replay() {
     ld.lld -Ttext="$(printf '0x%x' "$REUSE_ENTRY_L")" -u "$fn" -e "$fn" "$archive/lib$lib.a" -o "$REUSE_ELF_L"
     ld.lld -Ttext="$(printf '0x%x' "$REUSE_ENTRY_R")" -u "$fn" -e "$fn" "$archive/lib$lib-patched.a" -o "$REUSE_ELF_R"
     # One certificate proof. Import its audited module at both deployments.
-    local theorem receipt
-    local REUSE_TYPED ext
-    if [[ $fn == arm_dot_prod_q15 ]]; then
-        # The approved contract and machine code must both match the baseline.
-        local original="$here/cmsis-dsp/test/dot_original.s"
-        local candidate="$tmp/annotated.s"
-        dot_candidate > "$candidate"
-        proof=$(mktemp -d "$(realpath "$archive")/$fn-proof.XXXXXXXX")
-        export REUSE_TYPED=1
-        theorem=RelCheck.placed_refinement
-        NOCOMPILER_ANNOTATIONS_SHA256=519fe648b0b9b5ab278ba1215c18450415975a114beb834bb745eb80dbcab58f \
-        NOCOMPILER_ORIGINAL_SHA256=$(sha256sum "$tmp/input.o" | cut -d' ' -f1) \
-        "$tool" equiv prove "$tmp/input.o:$fn" "$tmp/input-patched.o:$fn" \
-            --keep "$proof" --annotations "$original,$candidate" --property refinement \
-            --cert "$here/$cert.rel" > "$tmp/report.json" || {
-                jq -c '.error // .first_failure // .status' "$tmp/report.json" >&2
-                exit 1
-            }
-        jq -e --arg f "$fn" --arg t "$theorem" 'select(.status == "typed-code-proved" and
-            .proof == "total-left" and .theorem == $t and .frame_condition_verified and
-            .typed_image_binding.placement_verified and .typed_image_binding.artifact_bytes_verified and
-            .typed_image_binding.left.function_sha256 == "0954e022d47066a27556d5fb8970980c4a005b482b9dbba5228785b705223c34") |
-            {function:$f,proof,theorem}' "$tmp/report.json"
-        receipt=.audited_module
-    else
-        unset REUSE_TYPED
-        theorem=RelCheck.partial_equiv
-        receipt=.level1.audited_module
-        address=0x40000
-        for suffix in '' -patched; do
-            ld.lld -Ttext="$address" -e "$fn" "$tmp/input$suffix.o" -o "$tmp/out$suffix.elf"
-        done
-        proof="$tmp/$fn-$address"
-        "$tool" equiv prove "$tmp/out.elf:$fn" "$tmp/out-patched.elf:$fn" \
-            --keep "$proof" --in-place --cert "$here/$cert.rel" > "$tmp/report.json" || {
-                jq -c '.error // .status' "$tmp/report.json" >&2
-                exit 1
-            }
-        jq -e --arg f "$fn" --arg addr "$address" 'select(.status == "proved" and .level == "L2") |
-            {function:$f,address:$addr,status}' "$tmp/report.json"
-    fi
+    local theorem=RelCheck.placed_refinement ext
+    local original candidate signature text
+    case "$fn" in
+        arm_dot_prod_q15)
+            original="$here/cmsis-dsp/test/dot_original.s"
+            candidate="$tmp/annotated.s"
+            dot_candidate > "$candidate"
+            signature=519fe648b0b9b5ab278ba1215c18450415975a114beb834bb745eb80dbcab58f
+            text=0954e022d47066a27556d5fb8970980c4a005b482b9dbba5228785b705223c34 ;;
+        arm_power_q15)
+            original="$here/cmsis-dsp/test/power_original.s"
+            candidate="$here/cmsis-dsp/test/power_candidate.s"
+            signature=81942fdeb3210032696c97529188b7a098bce2c4ce69844ebe522bd9d288ee1b
+            text=2dd325e0aa2ab37961cad4759ddf6ffd4dd031548e57d149d438f3a9bcdf1bbb ;;
+        arm_s8_to_s16_unordered_with_offset)
+            original="$here/cmsis-nn/cortex-m/test/s8_original.s"
+            candidate="$here/cmsis-nn/cortex-m/test/s8_candidate.s"
+            signature=fb731c632cf9f1a19fe7eea71b346936da54a29ce3ec16e115bc3a20160cc253
+            text=518db9fcc7be11703eba1b9323a2f31fdebaea3d824faefde8fe72351ba2eca0 ;;
+        *) return 1 ;;
+    esac
+    proof=$(mktemp -d "$(realpath "$archive")/$fn-proof.XXXXXXXX")
+    NOCOMPILER_ANNOTATIONS_SHA256="$signature" \
+    NOCOMPILER_ORIGINAL_SHA256=$(sha256sum "$tmp/input.o" | cut -d' ' -f1) \
+    "$tool" equiv prove "$tmp/input.o:$fn" "$tmp/input-patched.o:$fn" \
+        --keep "$proof" --annotations "$original,$candidate" --property refinement \
+        --cert "$here/$cert.rel" > "$tmp/report.json" || {
+            jq -c '.error // .first_failure // .status' "$tmp/report.json" >&2
+            exit 1
+        }
+    jq -e --arg text "$text" --arg f "$fn" --arg t "$theorem" 'select(.status == "typed-code-proved" and
+        .proof == "total-left" and .theorem == $t and .frame_condition_verified and
+        .typed_image_binding.placement_verified and .typed_image_binding.artifact_bytes_verified and
+        .typed_image_binding.left.function_sha256 == $text) |
+        {function:$f,proof,theorem}' "$tmp/report.json"
     # Pin both files to the current successful theorem audit before import.
     for ext in lean olean; do
         local key=source_sha256
         if [[ $ext == olean ]]; then key=olean_sha256; fi
         local digest
-        digest=$(jq -er --arg key "$key" --arg t "$theorem" "$receipt"' | select(.theorem == $t and .axioms) | .[$key]' "$tmp/report.json")
+        digest=$(jq -er --arg key "$key" --arg t "$theorem" '.audited_module | select(.theorem == $t and .axioms) | .[$key]' "$tmp/report.json")
         [[ $digest == "$(sha256sum "$proof/Stage2.$ext" | cut -d' ' -f1)" ]]
     done
     (
-        export LEAN_PATH="$proof" REUSE_MEMBER="$member" REUSE_FUNCTION="$fn"
-        REUSE_FRAME=$(awk '$1 == "frame" {print $2}' "$here/$cert.rel")
-        export REUSE_FRAME
+        export REUSE_MODULE="$proof/Stage2.olean" REUSE_DIGEST="$digest" REUSE_MEMBER="$member" REUSE_FUNCTION="$fn"
         local absolute
         absolute=$(realpath "$archive")
         cd "$root"
@@ -105,15 +97,21 @@ replay() {
         export REUSE_ENTRY_R="$REUSE_ENTRY_L"
         ld.lld -Ttext="$(printf '0x%x' "$REUSE_ENTRY_R")" -u "$fn" -e "$fn" "$absolute/lib$lib-patched.a" -o "$REUSE_ELF_R"
         REUSE_L="$absolute/lib$lib.a" REUSE_R="$absolute/lib$lib-patched.a" "${test[@]}"
+        # Bind the same text at the link-time addresses of ET_DYN images.
+        # The theorem assumes executable bytes are loaded there (zero bias).
+        ld.lld -shared -Ttext="$(printf '0x%x' "$REUSE_ENTRY_L")" -u "$fn" "$absolute/lib$lib.a" -o "$tmp/original.so"
+        ld.lld -shared -Ttext="$(printf '0x%x' "$REUSE_ENTRY_R")" -u "$fn" "$absolute/lib$lib-patched.a" -o "$tmp/relinked.so"
+        REUSE_ELF_L="$tmp/original.so" REUSE_ELF_R="$tmp/relinked.so" \
+            REUSE_L="$absolute/lib$lib.a" REUSE_R="$absolute/lib$lib-patched.a" "${test[@]}"
     )
-    if [[ -n ${REUSE_TYPED:-} && $archive != "$tmp" ]]; then
+    if [[ $archive != "$tmp" ]]; then
         cp "$tmp/report.json" "$proof/report.json"
         printf 'Reused audited module in %s\n' "$proof"
     fi
 }
-# Rebuild just the CMSIS-DSP dot product in CI. Pin the compiler output
+# Rebuild the disassembled functions in CI. Pin the compiler output
 # so a different baseline cannot accidentally exercise a different proof.
-if [[ $archive == --dot-only ]]; then
+if [[ $archive == --dot-only || $archive == --fixtures ]]; then
     archive=$tmp
     fn=arm_dot_prod_q15
     dot_candidate > "$tmp/patched.s"
@@ -133,8 +131,38 @@ if [[ $archive == --dot-only ]]; then
         llvm-ar rcsD "$tmp/libcmsis-dsp$suffix.a" "$tmp/$fn.o"
     done
     replay cmsis-dsp "$fn" cmsis-dsp/certs/dot_prod_q15 "$fn.o" 0x8000878
+    # The mutated function is safe and returns, but drops the upper product.
+    sed '0,/smlald/s//smlalbb/' "$tmp/patched.s" > "$tmp/wrong.s"
+    clang --target=thumbv7em-none-eabi -mcpu=cortex-m7 -c "$tmp/wrong.s" -o "$tmp/wrong.o"
+    ld.lld -Ttext=0x40000 -e "$fn" "$tmp/wrong.o" -o "$tmp/wrong.elf"
+    "${NOCOMPILER_TYPED:-$(dirname "$tool")/nocompiler-typed}" check "$tmp/wrong.s" \
+        --image "$tmp/wrong.elf" --export-lean "$tmp/wrong.lean"
+    rc=0
+    NOCOMPILER_ANNOTATIONS_SHA256=519fe648b0b9b5ab278ba1215c18450415975a114beb834bb745eb80dbcab58f \
+    NOCOMPILER_ORIGINAL_SHA256=$(sha256sum "$tmp/input.o" | cut -d' ' -f1) \
+        "$tool" equiv prove "$tmp/input.o:$fn" "$tmp/wrong.o:$fn" \
+        --annotations "$here/cmsis-dsp/test/dot_original.s,$tmp/wrong.s" --property refinement \
+        --cert "$here/cmsis-dsp/certs/dot_prod_q15.rel" > "$tmp/wrong.json" || rc=$?
+    [[ $rc == 1 ]]
+    jq -e '.typed and .status == "unknown" and .first_failure.what == "right register 12" and
+        .first_failure.seg == "cut 0x10" and .optimization_verified == false' "$tmp/wrong.json"
+    if [[ $1 == --fixtures ]]; then
+        fixture() {
+            local lib=$1 fn=$2 base=$3 cert=$4 suffix src
+            for suffix in '' -patched; do
+                src=${base}_original.s
+                if [[ -n $suffix ]]; then src=${base}_candidate.s; fi
+                clang --target=thumbv7em-none-eabi -mcpu=cortex-m7 -c "$here/$src" -o "$tmp/$fn.o"
+                llvm-ar rcsD "$tmp/lib$lib$suffix.a" "$tmp/$fn.o"
+            done
+            replay "$lib" "$fn" "$cert" "$fn.o" 0x8001000
+        }
+        fixture cmsis-dsp arm_power_q15 cmsis-dsp/test/power cmsis-dsp/certs/power_typed
+        fixture cmsis-nn arm_s8_to_s16_unordered_with_offset cmsis-nn/cortex-m/test/s8 \
+            cmsis-nn/cortex-m/certs/s8_to_s16_unordered_with_offset
+    fi
     exit 0
 fi
 replay cmsis-nn arm_s8_to_s16_unordered_with_offset cmsis-nn/cortex-m/certs/s8_to_s16_unordered_with_offset
 replay cmsis-dsp arm_dot_prod_q15 cmsis-dsp/certs/dot_prod_q15
-replay cmsis-dsp arm_power_q15 cmsis-dsp/certs/power_q15_filters_power
+replay cmsis-dsp arm_power_q15 cmsis-dsp/certs/power_typed

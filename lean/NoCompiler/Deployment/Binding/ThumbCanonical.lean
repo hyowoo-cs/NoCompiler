@@ -250,9 +250,9 @@ private theorem instrShift (base d : Addr32) (hs : Array Halfword) (p : Addr32)
   unfold Code.instr Code.fetchRaw
   rw [fetch, next, fetch]
 
-private theorem allowed {i : Instr} (prof : Profile) (d : Addr32) (s : State)
-    (ok : Safe i) (prior : InstrOk prof Perm32.top i s) :
-    InstrOk prof Perm32.top i (shiftPc d s) := by
+private theorem allowed {P : Perm32} {i : Instr} (prof : Profile) (d : Addr32) (s : State)
+    (ok : Safe i) (prior : InstrOk prof P i s) :
+    InstrOk prof P i (shiftPc d s) := by
   cases ok <;> simpa [InstrOk, access, shiftPc, State.setPc, State.inITBlock,
     State.lastInITBlock, State.currentCond, evalAddrMode, evalDualMode, State.reg, *] using prior
 
@@ -610,14 +610,14 @@ private theorem returnEffect (prof : Profile) (s : State) (clear : s.itState = 0
   simp [exec, returnInstr, itIllegal, Instr.isBranch, State.inITBlock, clear, feature,
     spWriteGuard, bxWritePC, thumb, Nat.not_le_of_lt exc, State.setPc, State.advanceIT, returnPc]
 
-private theorem returningStep {prof : Profile} {base d dst : Addr32} (offset : base+d = dst) (normal : (-base).getLsbD 0 = false) {hs : Array Halfword} {s t : State}
+private theorem returningStep {P : Perm32} {prof : Profile} {base d dst : Addr32} (offset : base+d = dst) (normal : (-base).getLsbD 0 = false) {hs : Array Halfword} {s t : State}
     (even : (d).getLsbD 0 = false) (checked : checkedReturns hs = true)
     (inside : (dom base hs).mem s.pc) (it : s.itState = 0)
     (thumb : (s.reg Reg4.lr).getLsbD 0 = true) (exc : (s.reg Reg4.lr).toNat < 0xF0000000)
-    (one : Step prof ⟨base, hs⟩ .top s t) :
-    (t.pc = returnPc (s.reg Reg4.lr) ∧ Step prof ⟨dst, hs⟩ .top (shiftPc d s) t) ∨
+    (one : Step prof ⟨base, hs⟩ P s t) :
+    (t.pc = returnPc (s.reg Reg4.lr) ∧ Step prof ⟨dst, hs⟩ P (shiftPc d s) t) ∨
     (InD (dom base hs) t ∧ t.reg Reg4.lr = s.reg Reg4.lr ∧ t.itState = 0 ∧
-      Step prof ⟨dst, hs⟩ .top (shiftPc d s) (shiftPc d t)) := by
+      Step prof ⟨dst, hs⟩ P (shiftPc d s) (shiftPc d t)) := by
   have zero : base + -base = 0 := by bv_omega
   have toOffset : s.pc + -base = s.pc-base := by bv_omega
   cases one with
@@ -659,14 +659,14 @@ private theorem returningStep {prof : Profile} {base d dst : Addr32} (offset : b
       rw [execShift prof _ s even valid, acted]
       rfl
 
-theorem returningRunAt {prof : Profile} {base d dst : Addr32} (offset : base+d = dst) {hs : Array Halfword} {s t : State}
+theorem returningRunAt {P : Perm32} {prof : Profile} {base d dst : Addr32} (offset : base+d = dst) {hs : Array Halfword} {s t : State}
     (normal : (-base).getLsbD 0 = false) (even : d.getLsbD 0 = false) (checked : checkedReturns hs = true)
     (inside : InD (dom base hs) s) (it : s.itState = 0)
     (thumb : (s.reg Reg4.lr).getLsbD 0 = true) (exc : (s.reg Reg4.lr).toNat < 0xF0000000)
     (out : ¬ (dom base hs).mem (returnPc (s.reg Reg4.lr)))
     (outDest : ¬ (dom dst hs).mem (returnPc (s.reg Reg4.lr)))
-    (run : Run prof ⟨base, hs⟩ (dom base hs) s t) :
-    Run prof ⟨dst, hs⟩ (dom dst hs) (shiftPc d s) t := by
+    (run : Core.Run (Step prof ⟨base, hs⟩ P) (InD (dom base hs)) s t) :
+    Core.Run (Step prof ⟨dst, hs⟩ P) (InD (dom dst hs)) (shiftPc d s) t := by
   induction run with
   | done done => exact False.elim (done inside)
   | @step s u t active one tail transfer =>

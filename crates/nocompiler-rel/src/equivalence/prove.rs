@@ -91,10 +91,12 @@ pub fn prove(o: &Opts) -> Result<(Map<String, Value>, u8), String> {
     };
     std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
     let tmp = tmp.canonicalize().map_err(|e| e.to_string())?;
+    let mut checked = o.clone();
     let (l, r, binding) = if let Some([left, right]) = &o.typed_images {
         use crate::deployment::typed_image::annotated;
-        let (l, bl) = annotated(&o.left, left, "left", &tmp, o.approx.is_some())?;
-        let (r, br) = annotated(&o.right, right, "right", &tmp, o.approx.is_some())?;
+        let (l, bl, dl) = annotated(&o.left, left, "left", &tmp, o.approx.is_some())?;
+        let (r, br, dr) = annotated(&o.right, right, "right", &tmp, o.approx.is_some())?;
+        checked.artifact_checks = dl + &dr;
         (
             l,
             r,
@@ -108,7 +110,7 @@ pub fn prove(o: &Opts) -> Result<(Map<String, Value>, u8), String> {
             None,
         )
     };
-    let (mut report, mut code) = prove_sides(o, tmp, l, r)?;
+    let (mut report, mut code) = prove_sides(&checked, tmp, l, r)?;
     if let Some(mut binding) = binding {
         let placed =
             report.get("theorem").and_then(Value::as_str) == Some(PLACED_REFINEMENT) && code == 0;
@@ -116,6 +118,9 @@ pub fn prove(o: &Opts) -> Result<(Map<String, Value>, u8), String> {
         if placed {
             binding["placement_conditions"] = json!({
                 "independent_offsets":true,
+                "signature_permissions":true,
+                "artifact_bytes_verified":true,
+                "symbol_selection_verified":false,
                 "source_entry_required":true,
                 "return_outside_source_and_destination":true,
                 "loaded_memory_verified":false,

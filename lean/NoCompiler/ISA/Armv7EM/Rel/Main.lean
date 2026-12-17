@@ -275,8 +275,8 @@ theorem typedRefinement {prof : Profile} {cL cR : Code} {fL fR : Fn} {X : Cert}
       (InD [(fL.entry, fL.byteSize)]) (InD [(fR.entry, fR.byteSize)])
       ((obsOf X).Eq s) s (s.setPc fR.entry) ∧
     (∀ p ∈ fL.sig.outRegs, regOfTyped p.1 ∈ (obsOf X).outs) ∧
-    (∃ l r, Run prof cL [(fL.entry, fL.byteSize)] s l ∧
-      Run prof cR [(fR.entry, fR.byteSize)] (s.setPc fR.entry) r ∧ (obsOf X).Eq s l r) := by
+    (∃ l r, Core.Run (Step prof cL ((Sig32.spec fL.sig T).perm a s)) (InD [(fL.entry, fL.byteSize)]) s l ∧
+      Core.Run (Step prof cR ((Sig32.spec fR.sig T).perm a (s.setPc fR.entry))) (InD [(fR.entry, fR.byteSize)]) (s.setPc fR.entry) r ∧ (obsOf X).Eq s l r) := by
   have hpR : (Sig32.spec fR.sig T).pre a (s.setPc fR.entry) := by
     rw [← hs]
     refine ⟨?_,hp.2⟩
@@ -288,8 +288,10 @@ theorem typedRefinement {prof : Profile} {cL cR : Code} {fL fR : Fn} {X : Cert}
   have pair := equiv_of_meets left right hpe s a a heL hp hkL heR hpR hkR
     (Nat.le_trans hz hp.2.2.2.2.2) hpre
   have agree := pair.2.2.2
-  obtain ⟨l,r,hl,hr⟩ := pair.1
-  refine ⟨Core.TotalRefine.of_exec (left a s heL hp hkL) (right a _ heR hpR hkR) ?_, hout, l, r, hl, hr, agree l r hl hr⟩
+  obtain ⟨l,rl,_⟩ := Core.Exec.run_exists (fun _ _ h => h) (left a s heL hp hkL)
+  obtain ⟨r,rr,_⟩ := Core.Exec.run_exists (fun _ _ h => h) (right a _ heR hpR hkR)
+  refine ⟨Core.TotalRefine.of_exec (left a s heL hp hkL) (right a _ heR hpR hkR) ?_, hout, l, r, rl, rr,
+    agree l r (rl.liftStep (Step.mono (perm32_le_top _))) (rr.liftStep (Step.mono (perm32_le_top _)))⟩
   exact fun l r hl hr => agree l r (hl.liftStep (Step.mono (perm32_le_top _)))
     (hr.liftStep (Step.mono (perm32_le_top _)))
 

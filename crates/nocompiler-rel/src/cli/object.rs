@@ -628,18 +628,7 @@ impl ObjectProof {
         )?;
         let canonical = proof.canonical;
         let mixed_block = proof.mixed_block;
-        let member_end = if left.member.is_some() {
-            let archive = nocompiler_format::archive::open(&original).map_err(|e| e.to_string())?;
-            let part = archive
-                .members
-                .iter()
-                .find(|m| m.offset as usize == left.member_offset)
-                .ok_or("archive member disappeared")?;
-            left.member_offset + part.data().len()
-        } else {
-            original.len()
-        };
-        let member_range = left.member_offset..member_end;
+        let member_range = left.member_range();
         let mut module = bind_object(
             &original,
             &patched,

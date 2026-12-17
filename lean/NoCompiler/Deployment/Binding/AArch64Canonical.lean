@@ -68,8 +68,8 @@ private theorem execShift (d : Word) (s : Arm64.State) {i : Arm64.Instr}
   all_goals split <;> first | rfl | simp_all only [advanceShift, ite_eq_left]
   all_goals split <;> first | rfl | trivial
 
-private theorem allowed {i : Arm64.Instr} (ok : Safe i) (s : Arm64.State) :
-    InstrOk .top i s := by
+private theorem allowed {P : Perm} {i : Arm64.Instr} (ok : Safe i) (s : Arm64.State) :
+    InstrOk P i s := by
   cases ok <;> exact True.intro
 
 private theorem wordSafe {base : Word} {ws : Array (BitVec 32)} {p : Word} {w : BitVec 32}
@@ -368,12 +368,12 @@ private theorem classify {base : Word} {ws : Array (BitVec 32)} {s : Arm64.State
       exact valid
 
 set_option maxHeartbeats 350000 in
-private theorem returningStep (dest : Word) {base : Word} {ws : Array (BitVec 32)} {s t : Arm64.State}
+private theorem returningStep {P : Perm} (dest : Word) {base : Word} {ws : Array (BitVec 32)} {s t : Arm64.State}
     (checked : checkedReturns ws = true) (one : Step ⟨base, ws⟩ .top s t) :
     (t.pc = NoCompiler.ISA.AArch64.reg s Reg.x30 ∧
-      Step ⟨dest, ws⟩ .top (shiftPc (dest - base) s) t) ∨
+      Step ⟨dest, ws⟩ P (shiftPc (dest - base) s) t) ∨
     (InD (dom base ws) t ∧ NoCompiler.ISA.AArch64.reg t Reg.x30 = NoCompiler.ISA.AArch64.reg s Reg.x30 ∧
-      Step ⟨dest, ws⟩ .top (shiftPc (dest - base) s) (shiftPc (dest - base) t)) := by
+      Step ⟨dest, ws⟩ P (shiftPc (dest - base) s) (shiftPc (dest - base) t)) := by
   have zero : base + (dest - base) = dest := by bv_omega
   have fetch {i : Arm64.Instr} (h : instrAt ⟨base, ws⟩ s.pc = some i) :
       instrAt ⟨dest, ws⟩ (shiftPc (dest - base) s).pc = some i := by
@@ -396,7 +396,7 @@ private theorem returningStep (dest : Word) {base : Word} {ws : Array (BitVec 32
           rw [returnExec, returnExec]
           rfl
         let shifted := shiftPc (dest - base) s
-        have next : Step ⟨dest, ws⟩ .top shifted (exec returnInstr shifted) :=
+        have next : Step ⟨dest, ws⟩ P shifted (exec returnInstr shifted) :=
           .exec (i := returnInstr) alive (fetch decoded) trivial (same.symm ▸ ran)
         exact same ▸ next
     · have both := Bool.and_eq_true_iff.mp hregular
@@ -407,7 +407,7 @@ private theorem returningStep (dest : Word) {base : Word} {ws : Array (BitVec 32
         have nextInside : InD (dom base ws) (exec i s) :=
           ⟨relativePc valid both.2, ran⟩
         have same := execShift (dest - base) s valid
-        have next : Step ⟨dest, ws⟩ .top (shiftPc (dest - base) s) (exec i (shiftPc (dest - base) s)) :=
+        have next : Step ⟨dest, ws⟩ P (shiftPc (dest - base) s) (exec i (shiftPc (dest - base) s)) :=
           .exec (i := i) alive (fetch decoded) (allowed valid _) (same.symm ▸ ran)
         exact .inr ⟨nextInside, keepReturnRegister s valid noLink, same ▸ next⟩
   | @ext i alive decoded permitted ran =>
@@ -425,24 +425,32 @@ private theorem returningStep (dest : Word) {base : Word} {ws : Array (BitVec 32
     change false = true at invalid
     contradiction
 
-theorem returningRun (dest : Word) {base : Word} {ws : Array (BitVec 32)} {s t : Arm64.State}
+theorem returningRunPerm (P : Perm) (dest : Word) {base : Word} {ws : Array (BitVec 32)} {s t : Arm64.State}
     (checked : checkedReturns ws = true) (inside : InD (dom base ws) s)
     (outside : ¬ (dom base ws).mem (NoCompiler.ISA.AArch64.reg s Reg.x30))
     (outsideDest : ¬ (dom dest ws).mem (NoCompiler.ISA.AArch64.reg s Reg.x30))
     (run : Run ⟨base, ws⟩ (dom base ws) s t) :
-    Run ⟨dest, ws⟩ (dom dest ws) (shiftPc (dest - base) s) t := by
+    Core.Run (Step ⟨dest, ws⟩ P) (InD (dom dest ws)) (shiftPc (dest - base) s) t := by
   have zero : base + (dest - base) = dest := by bv_omega
   induction run with
   | done done => exact False.elim (done inside)
   | @step s u t active one tail transfer =>
     have activeDest : InD (dom dest ws) (shiftPc (dest - base) s) :=
       by simpa only [zero] using (domShift base (dest - base) ws _).mpr active
-    rcases returningStep dest checked one with ⟨pc, step⟩ | ⟨next, link, step⟩
+    rcases returningStep (P := P) dest checked one with ⟨pc, step⟩ | ⟨next, link, step⟩
     · cases tail with
       | done _ =>
         exact .step activeDest step (.done fun active' => outsideDest (pc ▸ active'.1))
       | step active' _ _ => exact False.elim (outside (pc ▸ active'.1))
     · exact .step activeDest step (transfer next (link ▸ outside) (link ▸ outsideDest))
+
+theorem returningRun (dest : Word) {base : Word} {ws : Array (BitVec 32)} {s t : Arm64.State}
+    (checked : checkedReturns ws = true) (inside : InD (dom base ws) s)
+    (outside : ¬ (dom base ws).mem (NoCompiler.ISA.AArch64.reg s Reg.x30))
+    (outsideDest : ¬ (dom dest ws).mem (NoCompiler.ISA.AArch64.reg s Reg.x30))
+    (run : Run ⟨base, ws⟩ (dom base ws) s t) :
+    Run ⟨dest, ws⟩ (dom dest ws) (shiftPc (dest - base) s) t :=
+  returningRunPerm .top dest checked inside outside outsideDest run
 
 theorem placedReturns {wl wr : Array (BitVec 32)} {pre : Arm64.State → Prop} {obs : Obs}
     (base : Word) (okL : checkedReturns wl = true) (okR : checkedReturns wr = true)
@@ -498,8 +506,8 @@ theorem placeEquivalence {wl wr : Array (BitVec 32)} {srcL srcR : Word}
     (toCanonical okL hl pc entry.live entry.retL source.retL left)
     (toCanonical (s := s.setPC b) okR hr rfl entry.live entry.retR source.retR right)
 
-theorem checkedDet {w : Array (BitVec 32)} {a : Word}
-    (ok : checkedReturns w = true) : Core.Det (Step ⟨a, w⟩ Perm.top) (InD (dom a w)) := by
+theorem checkedDet {P : Perm} {w : Array (BitVec 32)} {a : Word}
+    (ok : checkedReturns w = true) : Core.Det (Step ⟨a, w⟩ P) (InD (dom a w)) := by
   intro s l r _ left right
   cases left with
   | exec _ hi perm _ => exact (Step.upstream hi perm right).1.symm

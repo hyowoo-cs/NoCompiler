@@ -1005,6 +1005,13 @@ pub struct Located<'a> {
     pub member_offset: usize,
 }
 
+impl Located<'_> {
+    /// Byte range of the parsed object within its original container.
+    pub fn member_range(&self) -> Range<usize> {
+        self.member_offset..self.member_offset + self.object.data.len()
+    }
+}
+
 /// Locate a named function in a single object or a unique archive member.
 pub fn locate<'a>(
     bytes: &'a [u8],

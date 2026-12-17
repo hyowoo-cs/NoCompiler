@@ -243,11 +243,23 @@ bytes and target of each selected symbol. The typed comparison rejects patch and
 For integer functions add `--property refinement` to the annotated
 comparison to audit `RelCheck.placed_refinement`. This requires the ISA's
 placement check to succeed. It transports the typed runs to independent
-aligned offsets under unrestricted permissions. The return address must
-lie outside both the original and relocated domains. The typed permission
-guarantee applies at the proof addresses. The placement theorem assumes
-shared data memory and does not establish dynamic relocation, safety under
-a new memory map or replacement in a caller.
+aligned offsets using each signature's permissions. For AArch64 and Thumb,
+the new code must also be protected against writes under those permissions.
+The return address must lie outside both the original and relocated domains.
+The theorem assumes shared data memory and does not establish dynamic
+relocation, safety under a new memory map or replacement in a caller.
+
+The placed theorem also checks both input snapshots in Lean. For linked
+files it checks executable bytes at the symbol address with `rvBind` or
+`thumbBind`. For a relocatable object it parses the selected member's
+section and checks that the bytes match outside relocation fields. Rust
+still selects symbols and archive member boundaries. No runtime loader
+or independent memory maps are certified by these checks.
+
+A Thumb `frame` certificate can be used for an annotated comparison if
+Lean establishes the frame condition. The current check accepts functions
+where every store covered by the frame rule uses SP as its base. Other
+bases require a disjointness proof that this check cannot yet supply.
 
 #### Fixed FP contracts
 

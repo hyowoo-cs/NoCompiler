@@ -166,8 +166,8 @@ def checkedReturns (ws : Array (BitVec 32)) : Bool :=
     (ws[k]?.bind decode).all (returningCheck (ws.size * 4) k)
 
 /-- A checked return block has no environment-dependent system steps. -/
-theorem returnsDet {ws : Array (BitVec 32)} (base : Word) (ok : checkedReturns ws = true) :
-    Core.Det (Step ⟨base, ws⟩ Perm.top) (inRun (dom base ws)) := by
+theorem returnsDet {P : Perm} {ws : Array (BitVec 32)} (base : Word) (ok : checkedReturns ws = true) :
+    Core.Det (Step ⟨base, ws⟩ P) (inRun (dom base ws)) := by
   intro s l r _ left right
   cases left with
   | exec _ hi _ ex =>
@@ -220,19 +220,31 @@ private theorem returnExec (s : State) (hal : aligned (s.reg Reg.ra) 4) :
     NoCompiler.Rel.and_not_one_of_aligned hal
   simp [returnInstr, exec, jumpTo, State.setReg, masked, hal]
 
-theorem returningRunAt {base d dst : Word} (offset : base+d = dst) {ws : Array (BitVec 32)} {s t : State}
+/-- Retain the signature permission when extracting a concrete run. -/
+theorem runPerm {c : Code} {P : Perm} {D : Dom} {Q : State → Prop} {s : State}
+    (h : Exec c P D Q s) : ∃ t, Core.Run (Step c P) (inRun D) s t := by
+  unfold Exec at h
+  induction h with
+  | done hq => exact ⟨_, .done fun ⟨hm,he⟩ => hq.1.elim (· hm) (· he)⟩
+  | step hd hex _ ih =>
+    obtain ⟨u, one⟩ := hex
+    obtain ⟨t, tail⟩ := ih u one
+    obtain ⟨_, _, _, live⟩ := one.instrOk
+    exact ⟨t, .step ⟨hd, live⟩ one tail⟩
+
+theorem returningRunPerm {P : Perm} {base d dst : Word} (offset : base+d = dst) {ws : Array (BitVec 32)} {s t : State}
     (align : aligned d 4) (checked : checkedReturns ws = true)
     (outside : ¬ (dom base ws).mem (s.reg Reg.ra))
     (outsideDest : ¬ (dom dst ws).mem (s.reg Reg.ra))
     (linkAligned : aligned (s.reg Reg.ra) 4)
     (inside : (dom base ws).mem s.pc) (live : s.exit = none)
-    (run : Run ⟨base, ws⟩ (dom base ws) s t) :
-    Run ⟨dst, ws⟩ (dom dst ws) (shiftPc d s) t := by
+    (run : Core.Run (Step ⟨base, ws⟩ P) (inRun (dom base ws)) s t) :
+    Core.Run (Step ⟨dst, ws⟩ P) (inRun (dom dst ws)) (shiftPc d s) t := by
   induction run with
-  | done done => exact False.elim (done.elim (· inside) (· live))
+  | done done => exact False.elim (done ⟨inside, live⟩)
   | @step s u t active one tail transfer =>
     have activeDest : (dom dst ws).mem (shiftPc d s).pc :=
-      offset ▸ (domShift base d ws _).mpr active
+      offset ▸ (domShift base d ws _).mpr active.1
     have classify {i : Instr} (d : (⟨base, ws⟩ : Code).instr s.pc = some i) :
         (decide (i = returnInstr) ||
           (safe i && keepsLink i && stays (ws.size * 4) (s.pc-base) i)) = true := by
@@ -260,24 +272,34 @@ theorem returningRunAt {base d dst : Word} (offset : base+d = dst) {ws : Array (
         cases Option.some.inj execute
         cases tail with
         | done _ =>
-          refine .step activeDest (.exec alive (fetch decoded) trivial ?_) (.done (.inl outsideDest))
+          refine .step ⟨activeDest, live⟩ (.exec alive (fetch decoded) trivial ?_) (.done fun h => outsideDest h.1)
           exact returnExec _ linkAligned
-        | step active' _ _ => exact False.elim (outside active')
+        | step active' _ _ => exact False.elim (outside active'.1)
       · obtain ⟨safeI, noLink, localEdge⟩ := by
           simpa only [Bool.and_eq_true, and_assoc] using hregular
         have nextInside := relativePc (base := base) (ws := ws) localEdge safeI execute
         obtain ⟨link, ex⟩ := execPreservesLink noLink execute
         have tail' := transfer (link ▸ outside) (link ▸ outsideDest)
           (link ▸ linkAligned) nextInside (ex.trans live)
-        have relocated : Step ⟨dst, ws⟩ .top (shiftPc d s) (shiftPc d u) := by
+        have relocated : Step ⟨dst, ws⟩ P (shiftPc d s) (shiftPc d u) := by
           refine .exec alive (fetch decoded) ?_ ?_
           · cases i <;> exact permit
           · rw [execShift _ _ _ align (Bool.and_eq_true_iff.mp safeI).2, execute]
             rfl
-        exact .step activeDest relocated tail'
+        exact .step ⟨activeDest, live⟩ relocated tail'
     | sys alive decoded _ _ =>
       have invalid := classify decoded
       simp [safe, returnInstr] at invalid
+
+theorem returningRunAt {base d dst : Word} (offset : base+d = dst) {ws : Array (BitVec 32)} {s t : State}
+    (align : aligned d 4) (checked : checkedReturns ws = true)
+    (outside : ¬ (dom base ws).mem (s.reg Reg.ra))
+    (outsideDest : ¬ (dom dst ws).mem (s.reg Reg.ra))
+    (linkAligned : aligned (s.reg Reg.ra) 4)
+    (inside : (dom base ws).mem s.pc) (live : s.exit = none)
+    (run : Run ⟨base, ws⟩ (dom base ws) s t) :
+    Run ⟨dst, ws⟩ (dom dst ws) (shiftPc d s) t :=
+  Run.ofCore (returningRunPerm offset align checked outside outsideDest linkAligned inside live run.toCore)
 
 theorem placedReturns {wl wr : Array (BitVec 32)} {pre : State → Prop} {obs : Obs}
     (base : Word) (align : aligned (-base) 4)

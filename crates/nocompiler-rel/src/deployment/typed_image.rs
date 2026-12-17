@@ -51,7 +51,7 @@ pub(crate) fn annotated(
     tag: &str,
     tmp: &std::path::Path,
     approx: bool,
-) -> Result<(Side, Value), String> {
+) -> Result<(Side, Value, String), String> {
     let (file, name) = annotations
         .rsplit_once(':')
         .ok_or("expected annotation selector")?;
@@ -80,6 +80,9 @@ pub(crate) fn annotated(
     } else {
         Isa::Rv64
     };
+    let side = if tag == "left" { "L" } else { "R" };
+    let path = tmp.join(format!("artifact-{side}.bin"));
+    let check;
     let (digest, entry, code) = if let Some(obj) = object::selector(selector) {
         let data = object::read(obj.file)?;
         let found = object::locate(&data, &obj)?;
@@ -92,6 +95,25 @@ pub(crate) fn annotated(
         {
             return Err(format!("{selector}: typed function bytes or target differ"));
         }
+        let std::ops::Range { start, end } = found.member_range();
+        let section = found.function.section;
+        let off = found.function.offset;
+        let target = match machine {
+            Isa::Thumb => "thumb",
+            Isa::AArch64 => "aarch64",
+            Isa::Rv64 => "rv64",
+        };
+        let bytes = if machine == Isa::Thumb {
+            "thumbBytes"
+        } else {
+            "rvBytes"
+        };
+        std::fs::write(&path, &data).map_err(|e| e.to_string())?;
+        check = format!(
+            "match Relocatable.parse (input{side}.extract {start} {end}) .{target} {section} with
+  | some sec => Relocatable.check sec {off} ({bytes} {off} code{side}).bytes
+  | none => false"
+        );
         (
             format!("{:x}", Sha256::digest(&data)),
             0,
@@ -117,6 +139,18 @@ pub(crate) fn annotated(
         {
             return Err(format!("{selector}: typed function bytes or target differ"));
         }
+        let data = object::read(image::elf_path(selector).ok_or("expected ELF path")?)?;
+        if format!("{:x}", Sha256::digest(&data)) != selected.elf_sha256 {
+            return Err("ELF changed during typed extraction".into());
+        }
+        std::fs::write(&path, &data).map_err(|e| e.to_string())?;
+        let bind = if thumb { "thumbBind" } else { "rvBind" };
+        check = format!(
+            "match NoCompiler.Deployment.ELF.Image.parse input{side} with
+  | some img => {bind} img {} code{side}
+  | none => false",
+            selected.entry
+        );
         (selected.elf_sha256, selected.entry, code)
     };
     if tag == "left" && std::env::var("NOCOMPILER_ORIGINAL_SHA256").as_ref() != Ok(&digest) {
@@ -165,5 +199,10 @@ pub(crate) fn annotated(
     }
     let binding = json!({"selector":selector,"typed_source_sha256":digest_source,"sha256":digest,"function_sha256":format!("{:x}",Sha256::digest(&code)),
         "typed_source":file,"proof_entry":entry,"size":s.size});
-    Ok((s, binding))
+    let path = serde_json::to_string(path.to_str().ok_or("invalid snapshot path")?)
+        .map_err(|e| e.to_string())?;
+    let defs = format!(
+        "\ndef input{side} : ByteArray := elf_file {path}\nopen NoCompiler.Deployment.Binding in\ndef binds{side} : Bool :=\n  {check}\n"
+    );
+    Ok((s, binding, defs))
 }

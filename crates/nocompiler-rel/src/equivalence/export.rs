@@ -567,9 +567,10 @@ pub(crate) fn typed_placement<'a>(
             include_str!("../isa/armv7em/placement.lean.in"),
         ),
     };
+    thms.push_str(&opts.artifact_checks);
     thms.push_str(proof);
     Ok((
-        format!("import NoCompiler.Deployment.Binding.{module}\n{head}").into(),
+        format!("import NoCompiler.Deployment.ELF.FilePath\nimport NoCompiler.Deployment.Binding.ObjectCode\nimport NoCompiler.Deployment.Binding.{module}\n{head}").into(),
         PLACED_REFINEMENT,
     ))
 }

@@ -719,6 +719,7 @@ impl EquivArgs {
             goal_rounds: f.goal_rounds.unwrap_or(0),
             kernel: d.kernel || nocompiler_proof::axioms::kernel_only(),
             require_typed: d.require_typed || typed_images.is_some(),
+            artifact_checks: String::new(),
             typed_images,
             strategy: match crate::deployment::inplace_multi::plain_strategy(f.strategy.as_deref())
             {

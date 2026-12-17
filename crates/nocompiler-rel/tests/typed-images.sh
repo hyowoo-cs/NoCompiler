@@ -36,7 +36,9 @@ typed_pair() {
         jq -e --argjson placed "$placed" --argjson address "$address" --arg kind "$kind" '.status == "typed-code-proved" and
             .typed_image_binding.left.proof_entry == $address and .proof == $kind and .typed_image_binding.status == "tool-checked" and
             .typed_image_binding.placement_verified == $placed and
-            (if $placed then .theorem == "RelCheck.placed_refinement" else true end) and
+            (if $placed then .theorem == "RelCheck.placed_refinement" and
+                (.typed_image_binding.placement_conditions | .signature_permissions and
+                .artifact_bytes_verified and .symbol_selection_verified == false and .loaded_memory_verified == false) else true end) and
             .redistribution_verified == false and .optimization_verified == false' "$tmp/$ext.json"
     done
     if [[ $placed == true ]]; then
@@ -77,6 +79,29 @@ thumb=tests/corpus/typed/thumb/plus.s
 sed 's/adds r0/adds.w r0/' "$thumb" > "$tmp/wide.s"
 typed_pair thumbv7em plus "$thumb" "$tmp/wide.s" total-left --strategy path
 jq -e '.typed_image_binding.left.size == 4 and .typed_image_binding.right.size == 6' "$tmp/o.json"
+# Check the DSP operations and LR save/restore used in CMSIS Q15 kernels.
+mac=tests/corpus/typed/thumb/wide_mac.s
+clang --target=thumbv7em-none-eabi -c "$mac" -o "$tmp/mac.o"
+ld.lld -e wide_mac "$tmp/mac.o" -o "$tmp/mac.elf"
+"${NOCOMPILER_TYPED:-target/release/nocompiler-typed}" check "$mac" --image "$tmp/mac.elf" \
+    --export-lean "$tmp/mac.lean" --prove
+slot=tests/corpus/typed/thumb/restore_slot.s
+sed 's/movs r0, #0/movs r0, #1/' "$slot" > "$tmp/slot.s"
+printf 'outs r0\nzone 4\nframe 4\n' > "$tmp/slot.rel"
+typed_pair thumbv7em restore_slot "$slot" "$tmp/slot.s" total-left --cert "$tmp/slot.rel"
+jq -e '.frame_condition_verified and (.assumptions // [] | length == 0)' "$tmp/o.json"
+# The same frame cannot be assumed for an arbitrary store through r0.
+copy=tests/corpus/typed/thumb/copy_word.s
+clang --target=thumbv7em-none-eabi -c "$copy" -o "$tmp/copy.o"
+export NOCOMPILER_ORIGINAL_SHA256=$(sha256sum "$tmp/copy.o" | cut -d' ' -f1)
+export NOCOMPILER_ANNOTATIONS_SHA256=$(sha256sum "$copy" | cut -d' ' -f1)
+printf 'outs r0\nzone 0\nframe 4\n' > "$tmp/copy.rel"
+rc=0
+"$tool" equiv prove "$tmp/copy.o:copy_word" "$tmp/copy.o:copy_word" \
+    --annotations "$copy,$copy" --cert "$tmp/copy.rel" > "$tmp/frame-rejected" || rc=$?
+[[ $rc == 1 ]]
+jq -e '.verdict == "not-proved" and (.error | contains("evaluated that the proposition"))
+    and (.frame_condition_verified != true)' "$tmp/frame-rejected"
 sed 's/a2, a3, a2/a2, a2, a3/' "$ex/sum.s" > "$tmp/commute.s"
 typed_pair riscv64 sum "$ex/sum.s" "$tmp/commute.s" total --strategy path
 typed_pair aarch64 sum "$ex/a64/sum.s" "$ex/a64/sum_idx.s" total-left --strategy path

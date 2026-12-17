@@ -183,6 +183,7 @@ fn prove_cert(
     tmp: &Path,
     res: &mut Map<String, Value>,
 ) -> Result<u8, String> {
+    let typed = o.typed_images.is_some();
     let mut thms = if o.kernel {
         String::new()
     } else {
@@ -205,6 +206,11 @@ fn prove_cert(
              theorem partial_equiv : ISA.Armv7EM.Rel.PartialEquiv prof codeL DL eL codeR DR eR (ISA.Armv7EM.Rel.Pre prof cert)\n    \
              (ISA.Armv7EM.Rel.obsOf cert) := ISA.Armv7EM.Rel.checkV_sound rel_ok tab_ok\n";
     } else if let Some(f) = frame {
+        let name = if typed {
+            "framed_equiv"
+        } else {
+            "partial_equiv"
+        };
         let (chk, snd, harg) = if hand.is_some() {
             ("checkHF", "checkHF_sound rel_ok hand_ok", " hand")
         } else {
@@ -213,15 +219,14 @@ fn prove_cert(
         thms += &format!(
             "@[irreducible] def cert : Cert := {cert}\n\n\
              theorem rel_ok : ISA.Armv7EM.Rel.{chk} prof {f} codeL DL eL codeR DR eR cert{harg} = true := by nocompiler_kernel\n\
-             theorem partial_equiv : ISA.Armv7EM.Rel.PartialEquivF prof {f} codeL DL eL codeR DR eR (ISA.Armv7EM.Rel.Pre prof cert)\n    \
+             theorem {name} : ISA.Armv7EM.Rel.PartialEquivF prof {f} codeL DL eL codeR DR eR (ISA.Armv7EM.Rel.Pre prof cert)\n    \
              (ISA.Armv7EM.Rel.obsOf cert) := ISA.Armv7EM.Rel.{snd}\n"
         );
     }
-    let typed = o.typed_images.is_some();
     let mut head = hand.map_or_else(|| header(l, r), str::to_string);
     if typed {
-        if frame.is_some() || hand.is_some() {
-            return Err("typed Thumb requires an ordinary path certificate".into());
+        if hand.is_some() {
+            return Err("typed Thumb does not support hand goals".into());
         }
         let mut prefix = String::new();
         for (name, side) in [("L", l), ("R", r)] {
@@ -235,6 +240,14 @@ fn prove_cert(
             &format!("{prefix}\nnamespace RelCheck"),
             1,
         );
+        if frame.is_some() {
+            thms += "
+theorem partial_equiv : ISA.Armv7EM.Rel.PartialEquiv prof codeL DL eL codeR DR eR
+    (ISA.Armv7EM.Rel.Pre prof cert) (ISA.Armv7EM.Rel.obsOf cert) :=
+  ISA.Armv7EM.Rel.partial_of_stack_frame framed_equiv
+    (by nocompiler_kernel) (by nocompiler_kernel)
+";
+        }
         thms += include_str!("typed.lean.in");
     }
     let base = if typed {
@@ -279,6 +292,10 @@ fn prove_cert(
             "partial"
         }),
     );
+    if good && typed && frame.is_some() {
+        res.remove("assumptions");
+        res.insert("frame_condition_verified".into(), json!(true));
+    }
     res.insert("theorem".into(), json!(evidence.theorem));
     res.insert("module".into(), json!(f2.to_string_lossy()));
     if let Some(e) = errs.first() {

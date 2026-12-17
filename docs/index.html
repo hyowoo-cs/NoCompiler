@@ -387,6 +387,21 @@ body > section { position: relative; padding: 72px var(--gut); border-bottom: 1p
 .cta-path + .cta-path { border-top: 1px solid var(--line2); }
 .cta-path h3 { font-family: var(--disp); font-size: 20px; font-weight: 600; color: var(--ink); }
 .cta-path .hero-install { margin-top: 12px; }
+/* ── Papers ── */
+.papers-list { display: grid; gap: 12px; margin-top: 24px; }
+.paper {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px 18px;
+  align-items: start; padding: 14px 16px; border: 1px solid var(--line2); background: var(--panel);
+}
+.paper h3 { color: var(--ink); font: 600 17px/1.4 var(--disp); }
+.paper-pdf, .paper-bib summary { color: var(--spot); font: 500 13px/1.5 var(--mono); }
+.paper-pdf:hover, .paper-bib summary:hover { text-decoration: underline; }
+.paper-bib { grid-column: 1 / -1; min-width: 0; }
+.paper-bib summary { cursor: pointer; width: fit-content; }
+.paper-citation { margin-top: 10px; border: 1px solid var(--line2); background: #0b0b0a; }
+.paper-citation pre { padding: 12px 14px; color: var(--text); font: 400 13px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.paper-citation .copy-btn { display: block; margin-left: auto; padding: 7px 12px; border-bottom: 1px solid var(--line2); }
+
 .support-table { width: 100%; margin-top: 12px; border-collapse: collapse; background: var(--panel); font-size: 13px; line-height: 1.4; }
 .support-table th, .support-table td { padding: 9px 8px; border: 1px solid var(--line2); text-align: center; }
 .support-table th { color: var(--ink); font-weight: 600; }
@@ -654,7 +669,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--spot); outline-
 
 <section id="verification">
   <h2 class="section-title">Formal Verification in Lean&nbsp;4</h2>
-  <p class="section-sub">How do we know the optimizations are correct? NoCompiler uses Lean&nbsp;4 to prove that a rewrite preserves the original behavior.</p>
+  <p class="section-sub">How do we know the optimizations are correct? NoCompiler uses Lean&nbsp;4 to prove that the optimized code preserves the original behavior and is memory safe.</p>
   <figure class="verification-flow" aria-label="Binary optimization and Lean 4 verification">
     <div class="verification-code-pair">
       <div class="verification-code">
@@ -699,6 +714,46 @@ ret</code></pre>
       </div>
     </div>
   </figure>
+</section>
+
+<section id="papers">
+  <h2 class="section-title">Papers</h2>
+  <div class="papers-list">
+    <article class="paper">
+      <h3>Not Only Compilers: Typed Assembly with Memory Safety Proved in Lean&nbsp;4</h3>
+      <a class="paper-pdf" href="paper/nocompiler-memory-paper.pdf" aria-label="Open Not Only Compilers: Typed Assembly with Memory Safety Proved in Lean&nbsp;4 as a PDF">PDF &#8599;</a>
+      <details class="paper-bib" name="paper-citations">
+        <summary>BibTeX</summary>
+        <div class="paper-citation">
+          <button class="copy-btn" type="button" aria-label="Copy BibTeX citation">Copy</button>
+<pre><code>@misc{takahashi2026nocompiler_memory,
+  title  = {Not Only Compilers: Typed Assembly with Memory Safety Proved in {Lean 4}},
+  author = {Takahashi, Hideaki},
+  year   = {2026},
+  url    = {https://nocompiler.dev/paper/nocompiler-memory-paper.pdf},
+  note   = {Preprint}
+}</code></pre>
+        </div>
+      </details>
+    </article>
+    <article class="paper">
+      <h3>Not Only Compilers, But Also LLMs: Optimizing Machine Code Beyond -O3, with Equivalence Proved in Lean&nbsp;4</h3>
+      <a class="paper-pdf" href="paper/nocompiler-equivalence-paper.pdf" aria-label="Open Not Only Compilers, But Also LLMs: Optimizing Machine Code Beyond -O3, with Equivalence Proved in Lean&nbsp;4 as a PDF">PDF &#8599;</a>
+      <details class="paper-bib" name="paper-citations">
+        <summary>BibTeX</summary>
+        <div class="paper-citation">
+          <button class="copy-btn" type="button" aria-label="Copy BibTeX citation">Copy</button>
+<pre><code>@misc{takahashi2026nocompiler_equivalence,
+  title  = {Not Only Compilers, But Also {LLMs}: Optimizing Machine Code Beyond {-O3}, with Equivalence Proved in {Lean 4}},
+  author = {Takahashi, Hideaki},
+  year   = {2026},
+  url    = {https://nocompiler.dev/paper/nocompiler-equivalence-paper.pdf},
+  note   = {Preprint}
+}</code></pre>
+        </div>
+      </details>
+    </article>
+  </div>
 </section>
 
 <section id="start">

@@ -751,7 +751,7 @@ impl ObjectProof {
         let semantic_for_mode = semantic.replace("native_decide", decide);
         let mut hand_workspace = None;
         if let Some(file) = self.lemmas.as_deref() {
-            use crate::checker::general::{goals_head_in, load_goals_from};
+            use crate::checker::general::{goals_head, load_goals_from};
 
             let tmp = nocompiler_proof::lean_runtime::workspace("nocompiler-object-goals-", None)
                 .map_err(|e| e.to_string())?;
@@ -763,22 +763,23 @@ impl ObjectProof {
             }
             module.insert_str(0, "import NoCompiler.ISA.Armv7EM.Rel.Hand\n");
             module.push_str("\nopen NoCompiler.Rel\n");
-            module = goals_head_in(&module, &goals, "ObjectProof")?;
+            module = goals_head(&module, &goals)?;
             hand_workspace = Some(tmp);
         }
         module.push_str(&semantic_for_mode);
         if let Some(dir) = &self.keep {
             fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-            if module
-                .lines()
-                .any(|line| line.trim() == "import NcCheck.Proof")
-                && let Some(tmp) = &hand_workspace
-            {
-                let relative = "NcCheck/Proof.lean";
-                fs::create_dir_all(dir.join("NcCheck")).map_err(|e| e.to_string())?;
-                let source =
-                    fs::read(tmp.path().join("hand").join(relative)).map_err(|e| e.to_string())?;
-                write_new(&dir.join(relative), &source)?;
+            if let Some(tmp) = &hand_workspace {
+                for relative in crate::api::reuse::local_imports(&module) {
+                    let source_path = Path::new(&relative).with_extension("lean");
+                    let dest = dir.join(&source_path);
+                    if let Some(parent) = dest.parent() {
+                        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                    }
+                    let source = fs::read(tmp.path().join("hand").join(source_path))
+                        .map_err(|e| e.to_string())?;
+                    write_new(&dest, &source)?;
+                }
             }
             write_new(&dir.join("ObjectProof.lean"), module.as_bytes())?;
         }

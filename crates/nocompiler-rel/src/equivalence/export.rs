@@ -270,23 +270,27 @@ impl PendingProof {
             Ok(format!("{:x}", hash.finalize()))
         };
         let module = digest(&object)?;
-        let hand = std::fs::read_to_string(&self.source)
-            .map_err(|e| e.to_string())?
-            .lines()
-            .any(|l| l.trim() == "import NcCheck.Proof")
-            .then(|| {
-                digest(
-                    &self
-                        .source
-                        .with_file_name("hand")
-                        .join("NcCheck/Proof.olean"),
-                )
+        let source = std::fs::read_to_string(&self.source).map_err(|e| e.to_string())?;
+        let imports = crate::api::reuse::local_imports(&source);
+        let root = self.source.parent().ok_or("missing proof directory")?;
+        let dependencies = imports
+            .iter()
+            .map(|name| {
+                digest(&crate::api::reuse::dependency_path(root, name))
+                    .map(|hash| (name.clone(), hash))
             })
-            .transpose()?;
-        let bundle = hand.as_ref().map_or_else(
-            || module.clone(),
-            |h| crate::api::reuse::bundle_digest(&module, h),
-        );
+            .collect::<Result<Vec<_>, _>>()?;
+        let hand = dependencies
+            .iter()
+            .find(|(n, _)| n == "NcCheck/Proof.olean")
+            .map(|(_, h)| h);
+        let bundle = crate::api::reuse::dependency_digest(&module, &dependencies);
+        let manifest = self.source.with_extension("imports.json");
+        std::fs::write(
+            manifest,
+            serde_json::to_vec(&imports).map_err(|e| e.to_string())?,
+        )
+        .map_err(|e| e.to_string())?;
         let receipt = json!({"theorem":theorem, "axioms":axioms,"hand_sha256":hand,"bundle_sha256":bundle,
             "source_sha256":digest(&self.source)?, "olean_sha256":module});
         std::fs::rename(object, self.source.with_extension("olean")).map_err(|e| e.to_string())?;
@@ -296,7 +300,12 @@ impl PendingProof {
 }
 
 pub(crate) fn invalidate_stage2(dir: &Path) -> Result<(), String> {
-    for name in ["Stage2.olean", "hand/NcCheck/Proof.olean", "RelSHead.olean"] {
+    for name in [
+        "Stage2.olean",
+        "Stage2.imports.json",
+        "hand/NcCheck/Proof.olean",
+        "RelSHead.olean",
+    ] {
         if let Err(e) = std::fs::remove_file(dir.join(name))
             && e.kind() != std::io::ErrorKind::NotFound
         {
@@ -340,7 +349,7 @@ pub(crate) fn run_stage2(
 
 fn hand_path(root: &Path) -> Option<PathBuf> {
     let hand = root.join("hand");
-    hand.join("NcCheck/Proof.olean").is_file().then_some(hand)
+    hand.is_dir().then_some(hand)
 }
 
 fn compile_module(
@@ -421,13 +430,12 @@ pub(crate) fn prove_split(
         .map(|l| format!("{l}\n"))
         .collect();
     // The split proof imports all its parts from the same private root.
-    if head.lines().any(|l| l.trim() == "import NcCheck.Proof") {
-        std::fs::create_dir_all(tmp.join("NcCheck")).map_err(|e| e.to_string())?;
-        std::fs::copy(
-            tmp.join("hand/NcCheck/Proof.olean"),
-            tmp.join("NcCheck/Proof.olean"),
-        )
-        .map_err(|e| e.to_string())?;
+    for relative in crate::api::reuse::local_imports(head) {
+        let dest = tmp.join(&relative);
+        if let Some(parent) = dest.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        std::fs::copy(tmp.join("hand").join(&relative), dest).map_err(|e| e.to_string())?;
     }
     let fh = write("RelSHead", head)?;
     let run = run_lean_in(&fh, tmp, Some(&tmp.join("RelSHead.olean")));

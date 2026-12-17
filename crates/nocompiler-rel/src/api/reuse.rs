@@ -52,19 +52,101 @@ pub(crate) fn bundle_digest(module: &str, hand: &str) -> String {
     )
 }
 
+/// Workspace-local modules referenced by generated relational sources.
+pub(crate) fn local_imports(source: &str) -> Vec<String> {
+    let mut imports = source
+        .lines()
+        .filter_map(|line| {
+            let module = line.trim().strip_prefix("import ")?;
+            if module == "NcCheck.Proof" {
+                return Some("NcCheck/Proof.olean".to_owned());
+            }
+            if module == "RelSHead"
+                || module.strip_prefix("RelSPart").is_some_and(|part| {
+                    !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit())
+                })
+            {
+                return Some(format!("{module}.olean"));
+            }
+            let name = module.strip_prefix("NcAutoGoal_")?;
+            (!name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
+                .then(|| format!("{module}.olean"))
+        })
+        .collect::<Vec<_>>();
+    imports.sort();
+    imports.dedup();
+    imports
+}
+
+pub(crate) fn dependency_path(root: &Path, name: &str) -> std::path::PathBuf {
+    if name.starts_with("RelS") {
+        root.join(name)
+    } else {
+        root.join("hand").join(name)
+    }
+}
+
+pub(crate) fn dependency_digest(module: &str, dependencies: &[(String, String)]) -> String {
+    if dependencies.is_empty() {
+        return module.to_owned();
+    }
+    if let [(name, digest)] = dependencies
+        && name == "NcCheck/Proof.olean"
+    {
+        return bundle_digest(module, digest);
+    }
+    format!(
+        "{:x}",
+        Sha256::digest(
+            serde_json::to_vec(&(module, dependencies)).expect("string digests serialize"),
+        )
+    )
+}
+
 // Only import snapshots covered by the caller's pin, never the prover's directory.
 fn stage_import(proof: &Path, trusted: &str, tmp: &Path) -> Result<String, String> {
     let io = |e: std::io::Error| e.to_string();
     let module = fs::read(proof).map_err(io)?;
     let digest = format!("{:x}", Sha256::digest(&module));
-    if digest != trusted {
-        let dep = fs::read(proof.with_file_name("hand").join("NcCheck/Proof.olean"))
-            .map_err(|_| "unexpected Stage2 module digest")?;
-        if bundle_digest(&digest, &format!("{:x}", Sha256::digest(&dep))) != trusted {
+    let manifest = fs::read(proof.with_file_name("Stage2.imports.json"));
+    let dependencies = match manifest {
+        Ok(bytes) => serde_json::from_slice::<Vec<String>>(&bytes).map_err(|e| e.to_string())?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && digest == trusted => Vec::new(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => vec!["NcCheck/Proof.olean".into()],
+        Err(e) => return Err(io(e)),
+    };
+    {
+        let root = proof.parent().ok_or("missing proof directory")?;
+        let allowed = local_imports(
+            &dependencies
+                .iter()
+                .map(|name| {
+                    format!(
+                        "import {}",
+                        name.trim_end_matches(".olean").replace('/', ".")
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n"),
+        );
+        if allowed != dependencies {
+            return Err("invalid proof dependency manifest".into());
+        }
+        let mut snapshots = Vec::new();
+        let mut hashes = Vec::new();
+        for name in dependencies {
+            let bytes = fs::read(dependency_path(root, &name)).map_err(io)?;
+            hashes.push((name.clone(), format!("{:x}", Sha256::digest(&bytes))));
+            snapshots.push((name, bytes));
+        }
+        if dependency_digest(&digest, &hashes) != trusted {
             return Err("unexpected Stage2 module digest".into());
         }
-        fs::create_dir(tmp.join("NcCheck")).map_err(io)?;
-        fs::write(tmp.join("NcCheck/Proof.olean"), dep).map_err(io)?;
+        for (name, bytes) in snapshots {
+            let path = tmp.join(name);
+            fs::create_dir_all(path.parent().expect("snapshot has a parent")).map_err(io)?;
+            fs::write(path, bytes).map_err(io)?;
+        }
     }
     fs::write(tmp.join("Stage2.olean"), module).map_err(io)?;
     Ok(digest)
@@ -376,10 +458,19 @@ theorem loaded{side} (base : Nat) : realizes{side} base := by
             fs::copy(path, dir.join(name)).map_err(io)?;
         }
         fs::copy(tmp.path().join("Stage2.olean"), dir.join("Stage2.olean")).map_err(io)?;
-        let hand = tmp.path().join("NcCheck/Proof.olean");
-        if hand.is_file() {
+        let named = tmp.path().join("NcCheck/Proof.olean");
+        if named.is_file() {
             fs::create_dir(dir.join("NcCheck")).map_err(io)?;
-            fs::copy(hand, dir.join("NcCheck/Proof.olean")).map_err(io)?;
+            fs::copy(named, dir.join("NcCheck/Proof.olean")).map_err(io)?;
+        }
+        for entry in fs::read_dir(tmp.path()).map_err(io)? {
+            let entry = entry.map_err(io)?;
+            let name = entry.file_name();
+            if name.to_str().is_some_and(|s| {
+                (s.starts_with("NcAutoGoal_") || s.starts_with("RelS")) && s.ends_with(".olean")
+            }) {
+                fs::copy(entry.path(), dir.join(name)).map_err(io)?;
+            }
         }
         fs::write(dir.join("LinkProof.lean"), source).map_err(io)?;
         report["proof_source"] = json!(dir.join("LinkProof.lean"));
@@ -393,4 +484,42 @@ fn toolchain() -> String {
         .unwrap_or_default()
         .trim()
         .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dependency_pin_covers_compiled_goals_and_named_proofs() {
+        let bundle = tempfile::tempdir().unwrap();
+        let directory = bundle.path();
+        let stage = directory.join("Stage2.olean");
+        let dependencies = local_imports("import NcCheck.Proof\nimport NcAutoGoal_test_omega\n");
+        fs::write(&stage, b"stage").unwrap();
+        fs::write(
+            directory.join("Stage2.imports.json"),
+            serde_json::to_vec(&dependencies).unwrap(),
+        )
+        .unwrap();
+        let hashes = dependencies
+            .iter()
+            .map(|name| {
+                let path = dependency_path(directory, name);
+                fs::create_dir_all(path.parent().unwrap()).unwrap();
+                fs::write(path, name).unwrap();
+                (
+                    name.clone(),
+                    format!("{:x}", Sha256::digest(name.as_bytes())),
+                )
+            })
+            .collect::<Vec<_>>();
+        let module = format!("{:x}", Sha256::digest(b"stage"));
+        let pin = dependency_digest(&module, &hashes);
+        let snapshot = tempfile::tempdir().unwrap();
+        assert_eq!(stage_import(&stage, &pin, snapshot.path()).unwrap(), module);
+        assert!(stage_import(&stage, &module, snapshot.path()).is_err());
+        fs::write(dependency_path(directory, &dependencies[0]), b"changed").unwrap();
+        assert!(stage_import(&stage, &pin, snapshot.path()).is_err());
+    }
 }

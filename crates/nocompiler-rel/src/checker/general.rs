@@ -82,7 +82,7 @@ pub(crate) fn rel_line<'a>(out: &'a str, key: &str) -> Option<&'a str> {
 pub(crate) enum GoalProof {
     /// `(proof lean FILE THEOREM)`.
     Named(String, String),
-    /// By a tactic of GOAL_TACTICS: the theorem's text (`RelGoal.NAME`) and the tactic.
+    /// By a tactic of GOAL_TACTICS: the compiled module import and the tactic.
     Auto(String, String),
     /// Not proved (assumed by the checker): the tactics' reasons.
     Open(Vec<String>),
@@ -131,6 +131,9 @@ pub(crate) fn auto_goal(
     } else {
         AxiomPolicy::Native(&["bv_decide"])
     };
+    let key = format!("{:x}", Sha256::digest(format!("{name}\n{lits}\n{kernel}")));
+    let module_root = tmp.join("hand");
+    std::fs::create_dir_all(&module_root).map_err(|e| e.to_string())?;
     Ok(
         match auto_prove(
             &format!("RelGoal.{name}"),
@@ -138,9 +141,9 @@ pub(crate) fn auto_goal(
             &GOAL_IMPORTS,
             tactics,
             policy,
-            &format!("goal_{name}"),
-            tmp,
-            false,
+            &format!("NcAutoGoal_{key}"),
+            &module_root,
+            true,
         )? {
             Ok((thm, tac)) => GoalProof::Auto(thm, tac),
             Err(why) => GoalProof::Open(why),
@@ -312,14 +315,6 @@ pub(crate) fn audit_facts(
 }
 
 pub(crate) fn goals_head(head: &str, goals: &[GoalItem]) -> Result<String, String> {
-    goals_head_in(head, goals, "RelCheck")
-}
-
-pub(crate) fn goals_head_in(
-    head: &str,
-    goals: &[GoalItem],
-    namespace: &str,
-) -> Result<String, String> {
     let mut files: Vec<String> = Vec::new();
     for g in goals {
         if let GoalProof::Named(f, _) = &g.proof {
@@ -329,25 +324,15 @@ pub(crate) fn goals_head_in(
         }
     }
     let mut imports: Vec<String> = GOAL_IMPORTS.iter().map(|x| x.to_string()).collect();
-    // the RV64 namespaces exist only in an RV64 module
-    let opens = if head.contains("import NoCompiler.ISA.RV64") {
-        "open NoCompiler NoCompiler.ISA.RV64 NoCompiler.Rel NoCompiler.ISA.RV64.Rel"
-    } else {
-        "open NoCompiler NoCompiler.Rel"
-    };
-    let mut bodies = String::new();
     if !files.is_empty() {
         imports.push("import NcCheck.Proof".to_owned());
     }
-    let autos: Vec<&str> = goals
-        .iter()
-        .filter_map(|g| match &g.proof {
-            GoalProof::Auto(thm, _) => Some(thm.as_str()),
-            _ => None,
-        })
-        .collect();
-    if !autos.is_empty() {
-        bodies.push_str(&format!("section\n{opens}\n{}\nend\n\n", autos.join("\n")));
+    for goal in goals {
+        if let GoalProof::Auto(import, _) = &goal.proof
+            && !imports.contains(import)
+        {
+            imports.push(import.clone());
+        }
     }
     let mut defs =
         String::from("\n-- goals proved by hand (docs/implementation/relational-checker.md)\n");
@@ -373,13 +358,7 @@ pub(crate) fn goals_head_in(
         });
         defs += &format!("theorem hand_ok : HandOk hand := {ok}\n");
     }
-    let declaration = format!("namespace {namespace}");
-    let head = if bodies.is_empty() {
-        head.to_string()
-    } else {
-        head.replacen(&declaration, &format!("{bodies}{declaration}"), 1)
-    };
-    Ok(imports.join("\n") + "\n" + &head + &defs)
+    Ok(imports.join("\n") + "\n" + head + &defs)
 }
 
 /// The lemma file with every goal (the given file, then each goal found here as

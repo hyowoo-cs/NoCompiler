@@ -26,6 +26,9 @@ of arbitrary subsequent links.
   adds the diagnostic bound search and is excluded from fixed-accuracy results.
   Run it with a different output path. The inferred bound is a search result.
   Only the supplied tolerance is checked in the final theorem.
+- The audited `RelCheck.bound_approx` theorem connects the parsed ELF bytes
+  to executable code under the loader hypotheses. Both report hashes must
+  match the file used by QEMU. This remains a partial function theorem.
 - Each row retains every command, exit code, report and available assumption.
   The table counts a variant only when distinct code passes a fixed-tolerance
   proof and differential test. Self-comparisons, identical code, failed tests,

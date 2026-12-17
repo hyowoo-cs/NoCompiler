@@ -36,7 +36,9 @@ class Reporting(unittest.TestCase):
 
     def test_fixed_tolerance_and_controls(self):
         args = SimpleNamespace(eps='1e-6', explore_bound=False, timeout=5, bin='rel')
-        report = dict(verdict='accept', status='proved', proof='approx-partial',
+        digest = run.hashlib.sha256(b'fixture').hexdigest()
+        report = dict(theorem='RelCheck.bound_approx', elf_binding=dict(left=digest, right=digest),
+                      verdict='accept', status='proved', proof='approx-partial',
                       assumptions=['array x0:1'], infer_seconds=2, kernel_seconds=1)
         with tempfile.TemporaryDirectory() as tmp:
             elf = Path(tmp) / 'test.elf'
@@ -60,6 +62,7 @@ class Reporting(unittest.TestCase):
         for fields in (dict(cand='ref'), dict(identical_code=True), dict(mode='exploration'), dict(test='error'),
                        dict(observed_error='crash'), dict(test='exceeds tolerance')):
             self.assertNotEqual(table.classification(dict(row, **fields)), 'variant passed proof and test')
+        self.assertEqual(table.classification(dict(row, sha256='mismatched')), 'unverified record')
         row['attempts'][-1]['exit_code'] = 1
         self.assertEqual(table.classification(row), 'unverified record')
 

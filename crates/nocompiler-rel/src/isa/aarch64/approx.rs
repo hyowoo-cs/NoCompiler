@@ -1323,11 +1323,35 @@ theorem total_approx (T : Typed.TokEnv) (s : Arm64.State) (a : Logic.Val × Type
         Some(t) if req.is_some() => format!("some {}", t.trim()),
         _ => "none".to_string(),
     };
+    let linked = crate::deployment::image::is_elf_pair(&o.left, &o.right);
+    let (imports, theorem) = if linked {
+        if total {
+            return Err("ELF binding for typed total approximation is unavailable".into());
+        }
+        thms += &super::bound_statement(
+            l,
+            r,
+            if o.kernel {
+                "decide +kernel"
+            } else {
+                "native_decide"
+            },
+            "bound_approx",
+            "ISA.AArch64.Rel.Approx.ApproxEquiv codeL DL eL codeR DR eR (ISA.AArch64.Rel.Pre cert) (ISA.AArch64.Rel.obsOf cert) spec",
+            "approx_equiv",
+        )?;
+        (
+            "import NoCompiler.Deployment.Replacement.InPlace.L2\n",
+            "RelCheck.bound_approx",
+        )
+    } else {
+        ("", approx_theorem(total))
+    };
     let module = format!(
-        "{header}def spec : ISA.AArch64.Rel.Approx.ASpec := {spec}\n\
+        "{imports}{header}def spec : ISA.AArch64.Rel.Approx.ASpec := {spec}\n\
          def hint : Option ISA.AArch64.Rel.Approx.AHint := {hint}\n{thms}\nend RelCheck\n"
     );
-    let theorem = approx_theorem(total);
+
     res.insert("theorem".into(), json!(theorem));
     let p = crate::equivalence::prove_module(
         &module,
@@ -1337,6 +1361,13 @@ theorem total_approx (T : Typed.TokEnv) (s : Arm64.State) (a : Logic.Val × Type
         tmp,
         res,
     )?;
+    if p.good && linked {
+        super::check_elf_hashes(l, r)?;
+        res.insert(
+            "elf_binding".into(),
+            json!({"left":l.elf_sha256,"right":r.elf_sha256}),
+        );
+    }
     res.insert(
         "proof".into(),
         json!(match (p.good, total) {

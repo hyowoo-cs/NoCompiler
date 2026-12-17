@@ -769,6 +769,58 @@ end RelCheck
     }
 }
 
+fn check_elf_hashes(l: &Side, r: &Side) -> Result<(), String> {
+    use sha2::{Digest, Sha256};
+
+    for side in [l, r] {
+        let bytes = std::fs::read(&side.elf).map_err(|e| format!("{}: {e}", side.elf))?;
+        if format!("{:x}", Sha256::digest(bytes)) != side.elf_sha256 {
+            return Err(format!(
+                "{} changed during fixed-contract verification",
+                side.elf
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn bound_statement(
+    l: &Side,
+    r: &Side,
+    tactic: &str,
+    name: &str,
+    claim: &str,
+    proof: &str,
+) -> Result<String, String> {
+    let mut binding = String::new();
+    for (side, input) in [("L", l), ("R", r)] {
+        let path = std::path::absolute(&input.elf).map_err(|e| e.to_string())?;
+        let path = json!(path.to_str().ok_or("ELF path must be UTF-8")?);
+        let base = input.base;
+        binding += &format!(
+                "def bytes{side} : ByteArray := elf_file {path}
+def img{side} : ELF.Image.Image := (ELF.Image.parse bytes{side}).getD (ELF.Image.decode ByteArray.empty)
+theorem parsed{side} : ELF.Image.parse bytes{side} = some img{side} :=
+  Replacement.InPlace.parse_getD (by {tactic})
+theorem bound{side} : Binding.rvBind img{side} {base} code{side} = true := by {tactic}
+"
+            );
+    }
+    Ok(format!(
+        "open NoCompiler.Deployment\n{binding}
+theorem {name} (mL mR : Arm64.Memory)
+    (hL : Binding.Holds imgL 0 (ISA.AArch64.Rel.view mL)) (xL : Binding.HoldsExec imgL 0 mL)
+    (hR : Binding.Holds imgR 0 (ISA.AArch64.Rel.view mR)) (xR : Binding.HoldsExec imgR 0 mR) :
+    ELF.Image.parse bytesL = some imgL ∧ ELF.Image.parse bytesR = some imgR ∧
+    codeL.LoadedA mL ∧ codeR.LoadedA mR ∧
+      {claim} :=
+  ⟨parsedL, parsedR, Binding.a64Bind_loaded boundL hL xL (by decide),
+    Binding.a64Bind_loaded boundR hR xR (by decide),
+    {proof}⟩
+"
+    ))
+}
+
 fn prove_full_observations(
     o: &Opts,
     l: &Side,
@@ -856,33 +908,14 @@ fn prove_full_observations(
     };
     let linked = crate::deployment::image::is_elf_pair(&o.left, &o.right);
     let proof_statement = if linked {
-        let mut binding = String::new();
-        for (side, input) in [("L", l), ("R", r)] {
-            let path = std::path::absolute(&input.elf).map_err(|e| e.to_string())?;
-            let path = json!(path.to_str().ok_or("ELF path must be UTF-8")?);
-            let base = input.base;
-            binding += &format!(
-                "def bytes{side} : ByteArray := elf_file {path}
-def img{side} : ELF.Image.Image := (ELF.Image.parse bytes{side}).getD (ELF.Image.decode ByteArray.empty)
-theorem parsed{side} : ELF.Image.parse bytes{side} = some img{side} :=
-  Replacement.InPlace.parse_getD (by {tactic})
-theorem bound{side} : Binding.rvBind img{side} {base} code{side} = true := by {tactic}
-"
-            );
-        }
-        format!(
-            "{binding}
-theorem full_observations (mL mR : Arm64.Memory)
-    (hL : Binding.Holds imgL 0 (ISA.AArch64.Rel.view mL)) (xL : Binding.HoldsExec imgL 0 mL)
-    (hR : Binding.Holds imgR 0 (ISA.AArch64.Rel.view mR)) (xR : Binding.HoldsExec imgR 0 mR) :
-    ELF.Image.parse bytesL = some imgL ∧ ELF.Image.parse bytesR = some imgR ∧
-    codeL.LoadedA mL ∧ codeR.LoadedA mR ∧
-      ISA.AArch64.Rel.ExactVec.FixedEquivalence codeL DL eL codeR DR eR :=
-  ⟨parsedL, parsedR, Binding.a64Bind_loaded boundL hL xL (by decide),
-    Binding.a64Bind_loaded boundR hR xR (by decide),
-    ISA.AArch64.Rel.ExactVec.{sound}⟩
-"
-        )
+        bound_statement(
+            l,
+            r,
+            tactic,
+            "full_observations",
+            "ISA.AArch64.Rel.ExactVec.FixedEquivalence codeL DL eL codeR DR eR",
+            &format!("ISA.AArch64.Rel.ExactVec.{sound}"),
+        )?
     } else {
         format!(
             "theorem full_observations :
@@ -910,17 +943,7 @@ end RelCheck\n"
     };
     let proof = crate::equivalence::prove_module(&module, theorem, policy, o.kernel, tmp, res)?;
     if proof.good {
-        use sha2::{Digest, Sha256};
-
-        for side in [l, r] {
-            let bytes = std::fs::read(&side.elf).map_err(|e| format!("{}: {e}", side.elf))?;
-            if format!("{:x}", Sha256::digest(bytes)) != side.elf_sha256 {
-                return Err(format!(
-                    "{} changed during fixed-contract verification",
-                    side.elf
-                ));
-            }
-        }
+        check_elf_hashes(l, r)?;
         res.insert("theorem".into(), json!(theorem));
         if linked {
             res.insert(

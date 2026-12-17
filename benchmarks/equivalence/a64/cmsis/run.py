@@ -166,10 +166,12 @@ def prove(args, elf, f, v, lanes):
                 exit_code=code, report=report)
 
 
-def accepted(attempt):
+def accepted(attempt, digest):
     report = attempt['report']
     return (attempt['exit_code'] == 0 and report.get('verdict') == 'accept'
             and report.get('status') == 'proved'
+            and digest is not None and report.get('theorem') == 'RelCheck.bound_approx'
+            and report.get('elf_binding') == {'left': digest, 'right': digest}
             and report.get('proof') in ('approx-partial', 'approx-total')
             and isinstance(report.get('assumptions'), list))
 
@@ -197,11 +199,14 @@ def evaluate(args, f, v):
             j = attempt['report']
             row.update(lanes=lanes, assumptions=j.get('assumptions'), proof=j.get('proof'),
                        bound=j.get('bound'), exit_code=attempt['exit_code'])
-            if accepted(attempt):
+            if accepted(attempt, digest):
                 row.update(verdict='accept', final_attempt_seconds=attempt['seconds'])
                 row.pop('why', None)
                 break
             row['verdict'] = 'reject' if j.get('verdict') == 'reject' else 'error'
+            if j.get('verdict') == 'accept':
+                row['why'] = 'invalid proof report or ELF binding'
+                break
             row['why'] = str(j.get('why') or j.get('error') or j.get('verdict') or 'no verdict')[:500]
             if attempt['exit_code'] not in (0, 1) or 'timed out' in row['why']:
                 break
@@ -210,7 +215,7 @@ def evaluate(args, f, v):
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         row.update(verdict='error', error=diagnostic(exc))
     row['seconds'] = time.monotonic() - started
-    row['failed_seconds'] = sum(a['seconds'] for a in row['attempts'] if not accepted(a))
+    row['failed_seconds'] = sum(a['seconds'] for a in row['attempts'] if not accepted(a, row.get('sha256')))
     row['proof_attempt_seconds'] = sum(a['seconds'] for a in row['attempts'])
     row['bound_search_seconds'] = row['proof_attempt_seconds'] if args.explore_bound else 0
     for key in ('infer_seconds', 'kernel_seconds'):

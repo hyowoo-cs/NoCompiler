@@ -12,7 +12,7 @@ def classification(row):
     if row.get('mode') == 'exploration':
         return 'bound exploration'
     attempts = row.get('attempts')
-    if (row.get('mode') != 'fixed' or not attempts or not accepted(attempts[-1])
+    if (row.get('mode') != 'fixed' or not attempts or not accepted(attempts[-1], row.get('sha256'))
             or not row.get('sha256') or not row.get('eps')):
         return 'unverified record'
     if row['cand'] == 'ref':

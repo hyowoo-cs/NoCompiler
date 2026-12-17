@@ -183,7 +183,7 @@ def safe : (i : Instr) → Option (Safe i)
       some (.storeOffset h.1 h.2) else none
   | _ => none
 
-private theorem parityShift (a d : Addr32) (even : d.getLsbD 0 = false) :
+theorem parityShift (a d : Addr32) (even : d.getLsbD 0 = false) :
     (a+d).getLsbD 0 = a.getLsbD 0 := by
   rw [BitVec.getLsbD_add (by decide)]
   simp [show d[0] = false from even]
@@ -238,7 +238,7 @@ private def checkedEveryOffset (hs : Array Halfword) : Bool :=
   (List.range (hs.size * 2)).all fun off =>
     ((⟨0, hs⟩ : Code).instr (BitVec.ofNat 32 off)).all fun i => (offsetSafe i).isSome
 
-private theorem instrShift (base d : Addr32) (hs : Array Halfword) (p : Addr32)
+theorem instrShift (base d : Addr32) (hs : Array Halfword) (p : Addr32)
     (even : d.getLsbD 0 = false) :
     (⟨base+d, hs⟩ : Code).instr (p+d) = (⟨base, hs⟩ : Code).instr p := by
   have fetch (q : Addr32) :
@@ -250,7 +250,7 @@ private theorem instrShift (base d : Addr32) (hs : Array Halfword) (p : Addr32)
   unfold Code.instr Code.fetchRaw
   rw [fetch, next, fetch]
 
-private theorem allowed {P : Perm32} {i : Instr} (prof : Profile) (d : Addr32) (s : State)
+theorem allowed {P : Perm32} {i : Instr} (prof : Profile) (d : Addr32) (s : State)
     (ok : Safe i) (prior : InstrOk prof P i s) :
     InstrOk prof P i (shiftPc d s) := by
   cases ok <;> simpa [InstrOk, access, shiftPc, State.setPc, State.inITBlock,
@@ -264,7 +264,7 @@ private theorem offsetAllowed {i : Instr} (prof : Profile) (d : Addr32) (s : Sta
   | it => simpa [InstrOk, access, shiftPc, State.setPc, State.inITBlock,
       State.lastInITBlock, State.currentCond] using prior
 
-private theorem domShift (base d : Addr32) (hs : Array Halfword) (s : State) :
+theorem domShift (base d : Addr32) (hs : Array Halfword) (s : State) :
     InD (dom (base+d) hs) (shiftPc d s) ↔ InD (dom base hs) s := by
   have diff : s.pc+d-(base+d) = s.pc-base := by bv_omega
   simp [InD, dom, NoCompiler.Machine.Dom.mem, shiftPc, State.setPc, diff, -BitVec.toNat_sub]
@@ -418,7 +418,7 @@ private theorem execLocalFacts {prof : Profile} {s t : State} {i : Instr}
 
 /-- Candidate starts obtained by walking decoded instruction widths. The check
     below independently verifies closure at every in-region branch destination. -/
-private def instructionStarts (hs : Array Halfword) : List Addr32 :=
+def instructionStarts (hs : Array Halfword) : List Addr32 :=
   ((List.range hs.size).foldl (fun (offset, starts) _ =>
     if offset.toNat < hs.size * 2 then
       match (⟨0, hs⟩ : Code).instr offset with

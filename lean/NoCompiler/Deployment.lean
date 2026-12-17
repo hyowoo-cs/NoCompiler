@@ -63,6 +63,7 @@ import NoCompiler.Deployment.Binding.ThumbCall
 import NoCompiler.Deployment.Binding.ThumbData
 import NoCompiler.Deployment.Binding.Target
 import NoCompiler.Deployment.Binding.ThumbCanonical
+import NoCompiler.Deployment.Binding.ThumbFramed
 import NoCompiler.Deployment.Binding.ThumbObject
 import NoCompiler.Deployment.ELF.AArch64
 import NoCompiler.Deployment.ELF.Basic

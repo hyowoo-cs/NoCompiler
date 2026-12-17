@@ -1,5 +1,5 @@
 //! Invoked by benchmarks/optimization/test_thumb_relinked.sh on a fresh Stage2.olean.
-//! Reuse the checked entry, observations and frame on completed calls at new placements.
+//! Reuse the checked entry, observations and frame at independent link addresses.
 use nocompiler_format::{archive, relocatable};
 use nocompiler_proof::{axioms, lean_dir};
 use std::{env, fmt::Write, fs};
@@ -11,7 +11,7 @@ fn reuse_framed_proof() {
     let member = env::var("REUSE_MEMBER").unwrap();
     let frame: usize = env::var("REUSE_FRAME").unwrap().parse().unwrap();
     let mut module = String::from(
-        "import Stage2\nimport NoCompiler.Deployment.Binding.ThumbFramed\nimport NoCompiler.Deployment.Binding.ThumbObject\nimport NoCompiler.Deployment.ELF.FilePath\n\
+        "import Stage2\nimport NoCompiler.ISA.Armv7EM.Rel.Memory\nimport NoCompiler.Deployment.Binding.ThumbFramed\nimport NoCompiler.Deployment.Binding.ThumbObject\nimport NoCompiler.Deployment.ELF.FilePath\n\
         open NoCompiler NoCompiler.Deployment.Binding NoCompiler.Deployment.Binding.ThumbCanonical NoCompiler.ISA.Armv7EM RelCheck\n\
         set_option maxRecDepth 200000\nset_option maxHeartbeats 0\n",
     );
@@ -67,7 +67,7 @@ theorem checked{side} : checkedMovable code{side}.halfwords = true := by native_
     writeln!(
         module,
         r#"
-open ISA.Armv7EM.Rel
+open ISA.Armv7EM.Rel ISA.Armv7EM.Typed
 -- Keep the declared address and permissions but substitute the old text.
 -- Require a parsed image and an explicit failed binding check.
 theorem wrongCode :
@@ -83,9 +83,40 @@ theorem archive_at_link :
     (imageL.any fun img => thumbBind img addrL linkedL) = true ∧
     (imageR.any fun img => thumbBind img addrR linkedR) = true ∧
     (imageR.any fun img => !thumbBind img addrR ⟨linkedR.base, codeL.halfwords⟩) = true ∧
-    ∀ imgL imgR (s a b : State) (P Q : Perm32),
+"#
+    )
+    .unwrap();
+    if env::var_os("REUSE_TYPED").is_some() {
+        module.push_str(r#"
+    ∀ imgL imgR (T : TokEnv32) (a : Logic.Val × TokFp32)
+      (s : State) (m : Addr32 → Machine.Byte),
       imageL = some imgL → imageR = some imgR →
-      Holds imgL 0 s.mem → Holds imgR 0 s.mem →
+      Holds imgL 0 s.mem → Holds imgR 0 m →
+      Entry DL eL s → Entry DR eR (s.setPc eR) →
+      (Sig32.spec fnL.sig T).pre a s →
+      Protected codeL ((Sig32.spec fnL.sig T).perm a s) →
+      Protected codeR ((Sig32.spec fnR.sig T).perm a (s.setPc eR)) →
+      Protected linkedL ((Sig32.spec fnL.sig T).perm a s) →
+      Protected linkedR ((Sig32.spec fnR.sig T).perm a (s.setPc eR)) →
+      ¬ (dom linkedL.base codeL.halfwords).mem (returnPc (s.reg Reg4.lr)) →
+      ¬ (dom linkedR.base codeR.halfwords).mem (returnPc (s.reg Reg4.lr)) →
+      CompatibleImages linkedL linkedR ((Sig32.spec fnR.sig T).perm a (s.setPc eR)) s.mem m →
+      Core.TotalRefine (HwStep prof) (HwStep prof)
+        (InD (dom linkedL.base codeL.halfwords)) (InD (dom linkedR.base codeR.halfwords))
+        ((obsOf cert).onData s.mem m s)
+        (shiftPc linkedL.base s) ((shiftPc linkedR.base (s.setPc eR)).setMem m) := by
+  refine ⟨boundL, boundR, loadedL, loadedR, linkL, linkR, wrongCode, ?_⟩
+  intro imgL imgR T a s m parsedL parsedR holdsL holdsR left right hp hl hr pl pr ol oright images
+  have pair := placed_refinement T a s left right hp hl hr
+    linkedL.base linkedR.base (by decide) (by decide) pl pr ol oright
+  exact pair.2.2.2 m images (executableL imgL s.mem parsedL holdsL) (executableR imgR m parsedR holdsR)
+"#);
+    } else {
+        writeln!(module,r#"
+    ∀ imgL imgR (s a b : State) (P Q : Perm32) (m : Addr32 → Machine.Byte),
+      imageL = some imgL → imageR = some imgR →
+      Holds imgL 0 s.mem → Holds imgR 0 m →
+      ∀ images : CompatibleImages linkedL linkedR Q s.mem m,
       Protected linkedL P → Protected linkedR Q →
       ISA.Armv7EM.Rel.Pre prof cert (s.setPc eL) →
       RelEntry DL DR (obsOf cert).zone (s.setPc eL) →
@@ -96,12 +127,14 @@ theorem archive_at_link :
       Core.Run (fun u v => callStep prof {frame} linkedR (returnPc (s.reg Reg4.lr)) u v ∧
         Step prof linkedR Q u v) (InD (dom linkedR.base linkedR.halfwords)) (s.setPc linkedR.base) b →
       Core.Run (HwStep prof) (InD (dom linkedL.base linkedL.halfwords)) (s.setPc linkedL.base) a ∧
-      Core.Run (HwStep prof) (InD (dom linkedR.base linkedR.halfwords)) (s.setPc linkedR.base) b ∧
-      (obsOf cert).Eq s a b := by
+      Core.Run (HwStep prof) (InD (dom linkedR.base linkedR.halfwords))
+        ((s.setPc linkedR.base).setMem m) (images.overlay.apply b) ∧
+      (obsOf cert).onData s.mem m s a (images.overlay.apply b) := by
   refine ⟨boundL, boundR, loadedL, loadedR, linkL, linkR, wrongCode, ?_⟩
-  intro imgL imgR s a b P Q parsedL parsedR holdsL holdsR protectL protectR pre src dst l r
+  intro imgL imgR s a b P Q m parsedL parsedR holdsL holdsR images protectL protectR pre src dst l r
   refine ⟨loadedRun protectL (executableL imgL s.mem parsedL holdsL) (l.liftStep (fun h => h.2)),
-          loadedRun protectR (executableR imgR s.mem parsedR holdsR) (r.liftStep (fun h => h.2)), ?_⟩
+          loadedRun protectR (executableR imgR m parsedR holdsR)
+            (images.run (s := s.setPc linkedR.base) (r.liftStep (fun h => h.2))), images.observations ?_⟩
   exact placedCalls (prof := prof) (F := {frame}) (l := eL) (r := eR)
     (wl := codeL.halfwords) (wr := codeR.halfwords)
     (pre := ISA.Armv7EM.Rel.Pre prof cert) (obs := obsOf cert)
@@ -112,5 +145,6 @@ theorem archive_at_link :
 "#
     )
     .unwrap();
+    }
     axioms::run_lean(&lean_dir::default_lean_dir(), &module, "archive_at_link").unwrap();
 }

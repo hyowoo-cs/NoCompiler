@@ -65,44 +65,59 @@ The linked proofs and emulator tests have separate scopes.
 
 Run `NOCOMPILER=path/to/nocompiler bash benchmarks/optimization/test_thumb_relinked.sh OUT_DIR`
 to extract the original and patched members for `arm_dot_prod_q15`,
-`arm_power_q15` and `arm_s8_to_s16_unordered_with_offset`. Each pair uses one
-symbol-relative framed certificate. The checker runs once at a reference
-address of `0x40000` and saves its audited native proof in `Stage2.olean`.
-For each function the standalone object and the archive member import that
-same module. Lean checks section bytes and relocation fields,
-derives `Code.Loaded` under section placement and checks executable
-bytes in two fresh ELF images. The original uses the firmware function
-address and the candidate uses that address plus 64 KiB. Rust selects
-the member and symbol.
+`arm_power_q15` and `arm_s8_to_s16_unordered_with_offset`. Each pair uses its existing
+symbol-relative frame certificate. Before importing `Stage2.olean`, the
+script checks both the source and module digests from the theorem audit.
+Rust selects the symbol and archive member. Lean checks the selected
+section bytes, relocation fields and executable bytes in the linked images.
 
-`ThumbCanonical.placedCalls` uses the compiled `RelCheck.partial_equiv`
-for independent even addresses. It shifts internal PCs while preserving
-the actual target of a taken POP, including conditional returns. The
-result compares the original certificate's observations on completed
-calls. It requires both source and destination entry conditions. Each
-step must follow a decoded boundary, non-return steps must stay in the
-function, and the first taken POP must return to the entry link.
-Stores covered by the frame rule must miss the private frame.
+#### Typed dot product
 
-The final theorem uses a shared initial memory containing both executable
-images at disjoint addresses. Given the above completed traces, steps
-permitted by the supplied permissions and protection of each code region,
-it derives hardware-fetch runs and the certificate observations. A negative
-check verifies that substituting the original bytes at the candidate entry
-fails the ELF binding. Separate firmware data maps, trace validity, safety
-and termination remain unproved for these kernels. The direct ET_REL count above is unchanged.
+For `arm_dot_prod_q15` the script proves `RelCheck.placed_refinement` once
+on the two standalone objects, with entry zero. It pins the original
+annotation digest and baseline instruction hash. The contract requires
+4-byte aligned pointers, two readable Q15 arrays of length `n`, an
+8-byte writable result, and a 16-byte stack budget under the Thumb
+borrow rules. It covers zero, full groups of four, and all three tails.
+The loop rank counts remaining groups. The shifted count and low bits
+are checked against the original unsigned length.
 
-For example, `arm_dot_prod_q15` saves LR, uses it as the high accumulator,
-writes the result through r3 and returns via POP. `stepF_of_borrow` derives
-the frame condition from typed borrow coverage and active stack bounds.
-For annotated functions, `coversBorrowedFrame` obtains these facts from
-reachable typed states. The CMSIS replay still lacks a checked typed
-invariant for the shifted loop count and a proof of link restoration.
+The type checker validates stack slots, LR restoration, permitted accesses
+and termination. Its reachable point types establish the frame rule for
+the result store through r3. The placement proof transports these runs to
+independent even offsets. `archive_at_link` imports that same theorem for
+the object and archive member and derives hardware `TotalRefine` from the
+ELF loading conditions. It requires no completed execution as input.
+The script links the candidate at the original address and 64 KiB above it.
 
-CI runs `test_thumb_relinked.sh --dot-only` with the disassembled CMSIS-DSP
-baseline and the scheduled candidate. It checks the baseline text digest
-before building single-member test archives. The full run above uses the
-actual CMSIS-DSP and CMSIS-NN archives.
+Each image must load and protect its own text. Initial memories must agree
+outside text and on all bytes readable under the candidate permission.
+The returned data comparison excludes changed text bytes and the private
+stack zone. Entry and code protection requirements still apply at both
+the reference and destination placements. These conditions limit reuse
+to compatible layouts. They do not certify the caller, arbitrary symbol
+resolution, or the rest of the archive.
+
+#### Conditional framed replays
+
+The other two functions still use `RelCheck.partial_equiv` at a reference
+address of `0x40000`. `ThumbCanonical.placedCalls` compares completed
+calls at independent even addresses. It assumes the traces follow the
+checked boundaries, stay in the function until return, restore the
+entry link, respect permissions and preserve the frame. This proves no
+termination guarantee. Neither replay changes the default-certificate
+survey above.
+
+CI runs `test_thumb_relinked.sh --dot-only` using the disassembled
+CMSIS-DSP baseline and the scheduled candidate in single-member archives.
+It also checks rejection of a nondecreasing loop, damaged saved registers,
+incorrect return, a branch into UDF padding and an ELF with the wrong code.
+The full run above links directly from the CMSIS-DSP and CMSIS-NN archives.
+It preserves the dot product module, inputs and audit report under
+`OUT_DIR/arm_dot_prod_q15-proof.XXXXXXXX/`. A completed run prints the
+directory. Use only a trusted build and verify both digests in
+`report.json` before importing the module. The report covers the object
+proof. Recheck the ELF binding for each new link.
 
 ### cmsis-nn
 

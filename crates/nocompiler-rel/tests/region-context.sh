@@ -89,3 +89,20 @@ rc=0
 named --outs x0 > "$tmp/named" || rc=$?
 test "$rc" = 3
 jq -e '.error | contains("fixed input and output contract")' "$tmp/named" >/dev/null
+
+# The stronger request must include an actual return on both sides and
+# preserve FPSR. A candidate that loops cannot pass by vacuity.
+pair original valid --scope function --property refinement | jq -e '
+    .status == "function-proved" and .property == "refinement" and
+    .theorem == "RelCheck.contextual_refinement" and .observations.fpsr == "all" and
+    .total_function_equivalence and .original_run_implies_candidate_run and
+    .context.termination_verified and .optimization_verified == false' >/dev/null
+named --property refinement --kernel-only | jq -e '
+    .mode == "kernel" and .theorem == "RelCheck.contextual_refinement" and
+    .total_function_equivalence and .observations.fpsr == "all"' >/dev/null
+assemble spinning 'mov x1,#0' 'b .' 'add x0,x2,#3'
+rc=0
+pair original spinning --scope function --property refinement > "$tmp/spin" || rc=$?
+test "$rc" = 1
+jq -e '.verdict == "not-proved" and .original_run_implies_candidate_run == false and
+    .optimization_verified == false and .total_function_equivalence == false' "$tmp/spin" >/dev/null

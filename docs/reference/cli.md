@@ -70,6 +70,7 @@ Usage errors exit **2**; `--help` exits **0**.
 **`equiv prove`**: one versioned JSON object.
 - Explicit ELF ranges give `region-proved` for a successful slice proof. This is conditional evidence at the selected entry, with no guarantee about the continuation.
 - For two matching linked AArch64 ranges or named functions in exact mode, `--scope function` replays the enclosing function under the fixed register, SIMD, NZCV and memory observation contract. It requires one matching sized function symbol on each side. Lean checks the loaded code and agreement of the images outside the original range. A successful replay reports `function-proved` for changed code and `unchanged` otherwise. The theorem compares finished runs from the function entry. It does not establish termination, memory safety or whole-program correctness.
+- For straight-line AArch64 leaf functions, request `--scope function --property refinement` on two linked function symbols or matching edit windows. Lean checks the same fixed observations, the decoded steps from each entry through a return via x30, and exact FPSR preservation. The resulting `RelCheck.contextual_refinement` theorem includes a matching candidate execution for every finished original execution. Both sides must terminate under the modeled common entry and unrestricted memory permissions. A failed return proof cannot fall back to partial equivalence. This route requires each intermediate step to advance by four bytes and preserve x30 and FPSR. It excludes loops and calls. It does not certify memory safety, timing or redistribution.
 - For a relocatable object or archive, use `equiv prove original.a:f edited.a:f --in-place --object-offset 4 --object-size 4 --scope function`. The offset and size restrict the writable bytes. The proof covers the entire symbol, including the prefix and continuation. The canonical checker supports a subset of AArch64, uncompressed RV64 and Thumb leaf functions with a modeled return. The certificate must observe all general-purpose registers and memory, with no added input conditions. The return address must lie outside the function. The guarantee is partial and conditional on the modeled placement and entry state. It does not certify a final link or redistribution.
 - Read `status` first: `proved` means a Lean theorem; `checker-accepted` means checker evidence only (that is `equiv check`).
 - `scope` (`function`, `region`, `program`, `deployment`) and `property` (`equivalence`, `refinement`) say what the theorem is about ([scopes](#9-equivalence-scopes)); the proof class (`partial`, `total`, `total-left`) and the `mode` (`native` or `kernel`) say how. With `--kernel-only` a theorem not in kernel mode is `proof-mode-mismatch`.
@@ -196,7 +197,10 @@ Replace the example digest with the lowercase SHA-256 of the entire original ELF
 ```
 
 The file fixes the inputs, output set, precision, tolerances and loop domain.
-Use explicit `--fp-array` bases and `--fp-trip xR:N` in ELF contracts.
+Specify array bases and the trip register explicitly in fixed contracts.
+Use `--fp-array xR:B` and `--fp-trip xR:N`. Typed assembly may use
+`--fp-trip xR:sig` and named regions. Inference of the input domain via
+`--fp-elem` or a bare trip limit is restricted to exploratory CLI runs.
 Registers preserved by the FP checker stay exact, with no additional GPR
 outputs or ignored stack bytes. Repeated CLI declarations must agree.
 `--fp-acc`, `--fp-lanes`, `--fp-unroll` and `--approx-bound` guide search.
@@ -207,16 +211,19 @@ The CLI reports the effective `fp_spec`, contract source and, for a file,
 `proof_sha256`. CLI-only specifications remain available for exploration.
 
 The audited ELF contract theorem also requires a concrete state satisfying
-the entry and FP predicates. The default uses zero registers and bytes at
-the original entry PC. For a nonzero input you can add, for example,
+the entry and FP predicates. The default starts at the original entry PC with zero
+registers and bytes, except for the trip counter described below. For a nonzero input you can add, for example,
 `"witness":{"simd":[[0,4607182418800017408,0]],"gpr":[[1,8]],"bytes":[[8,1]]}`.
 SIMD triples give the register number and low and high 64-bit words. The
 other pairs assign a register or byte address and an unsigned value.
 A failed witness leaves the proof unverified. It does not establish that the
 domain is empty. The witness does not constrain the equivalence theorem.
-For loops the generator supports zero-trip witnesses, which give no evidence
-of positive-trip coverage. This check concerns the modeled entry predicates
-and does not prove reachability from the ELF loader.
+For a loop, the witness must have a positive trip count. Its default is the
+specified multiple, or one. Lean verifies the element bounds and output
+separation for that count. The report records `positive_trip_verified`.
+Zero-trip inputs remain part of the equivalence claim wherever allowed by
+the contract. This check concerns the modeled entry predicates and does not
+prove reachability from the ELF loader.
 
 The checker rejects known overlapping scalar loads at distinct offsets.
 This conservative check can reject compatible overlaps and does not establish
@@ -255,7 +262,7 @@ nocompiler proof export ORIG.elf CAND.s --function F --modules      # the Lean m
 flowchart TD
   IN[equiv prove ORIG CAND] --> Q{two functions?}
   Q -->|yes| REL[relational checker: path, shared-graph or bit-vector]
-  REL --> FN[scope function: PartialEquiv, total if typed]
+  REL --> FN[scope function: partial, typed total or leaf refinement]
   Q -->|ELF + --function, --certificate, --in-place, --region-proof| REP[replacement route]
   REP --> R1[region theorems + unchanged context]
   R1 --> DEP[scope program / deployment: refinement under listed assumptions]

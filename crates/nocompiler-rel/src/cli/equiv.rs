@@ -641,16 +641,19 @@ impl EquivArgs {
         if self.dev.sides && mode == VerificationMode::Prove {
             return usage("--sides applies to `equiv check`");
         }
-        // Two functions are proved equivalent (`Rel` certificates); no Lean theorem states a
-        // function-level refinement for the generated proof to target.
-        if self.property == Some(Property::Refinement) {
-            return usage(
-                "--property refinement: two functions are proved equivalent only (no function-level \
-                 refinement theorem); omit --property or give --property equivalence",
-            );
-        }
         let range = self.has_range();
         let contextual_region = self.contextual();
+        let require_refinement = self.property == Some(Property::Refinement);
+        if require_refinement
+            && (!contextual_region
+                || mode != VerificationMode::Prove
+                || self.functions.approx.is_some()
+                || self.functions.contract.is_some())
+        {
+            return usage(
+                "--property refinement on two functions requires equiv prove --scope function on linked AArch64 exact leaf functions",
+            );
+        }
         let f = self.functions;
         // the floating-point options only mean something under --approx: never ignore them
         if f.approx.is_none() && f.contract.is_none() {
@@ -692,6 +695,7 @@ impl EquivArgs {
             replacement: false,
             full_observations: f.full_observations || contextual_region,
             contextual_region,
+            require_refinement,
             approx: f
                 .approx
                 .or_else(|| f.contract.as_ref().map(|_| String::new()))
@@ -730,13 +734,21 @@ impl EquivArgs {
         let mut code = code;
         report.insert("optimization_verified".into(), json!(false));
         if range || contextual_region {
+            let theorem = if require_refinement {
+                "RelCheck.contextual_refinement"
+            } else {
+                "RelCheck.contextual_equiv"
+            };
             let contextual = contextual_region
                 && status == "proved"
-                && report.get("theorem").and_then(Value::as_str)
-                    == Some("RelCheck.contextual_equiv");
-            report.insert("original_run_implies_candidate_run".into(), json!(false));
+                && report.get("theorem").and_then(Value::as_str) == Some(theorem);
+            let total = contextual && require_refinement;
+            if require_refinement {
+                report.insert("property".into(), json!(Property::Refinement.as_str()));
+            }
+            report.insert("original_run_implies_candidate_run".into(), json!(total));
             report.insert("entry_and_live_out_verified".into(), json!(contextual));
-            report.insert("total_function_equivalence".into(), json!(false));
+            report.insert("total_function_equivalence".into(), json!(total));
             report.insert("redistribution_verified".into(), json!(false));
             if !contextual {
                 scope = Scope::Region;

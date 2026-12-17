@@ -910,7 +910,7 @@ fn prove_full_observations(
         return Ok(1);
     }
     let header = format!(
-        "import NoCompiler.ISA.AArch64.Rel.ExactVec\nimport NoCompiler.Deployment.ELF.ImageZones\nimport NoCompiler.Deployment.Replacement.InPlace.L2\n{}",
+        "import NoCompiler.ISA.AArch64.Rel.Leaf\nimport NoCompiler.Deployment.ELF.ImageZones\nimport NoCompiler.Deployment.Replacement.InPlace.L2\n{}",
         header(l, r)
     );
     let (header, check, hand_arg, sound) = if goals.is_empty() {
@@ -939,18 +939,55 @@ fn prove_full_observations(
             return Err("contextual proof requires two ELF images".into());
         }
         let (lo, hi) = window;
+        let (relation, checked, evidence, name) = if o.require_refinement {
+            let mut evidence = String::new();
+            for (side, image) in [("L", l), ("R", r)] {
+                // Every step is checked against the decoded, ELF-bound instruction
+                // with a universally quantified state. No certificate decides the PC.
+                let steps = image.words.len().checked_sub(1).ok_or("empty function")?;
+                evidence += &format!(
+                    "theorem returns{side} : ISA.AArch64.Rel.ExactVec.Leaf code{side} D{side} e{side} := by
+  iterate {steps}
+    apply ISA.AArch64.Rel.ExactVec.next
+    · decide +kernel
+    · rfl
+    · rfl
+    · intro e; cases e
+    · intro s
+      refine ⟨?_, rfl, rfl, rfl, rfl⟩
+      first | exact True.intro | exact Machine.Perm.top_canRead _ _ | exact Machine.Perm.top_canWrite _ _
+  exact ISA.AArch64.Rel.ExactVec.ret (by decide +kernel) rfl rfl
+"
+                );
+            }
+            (
+                "FixedRefinement",
+                format!(
+                    "ISA.AArch64.Rel.ExactVec.refineFixed (ISA.AArch64.Rel.ExactVec.{sound}) returnsL returnsR"
+                ),
+                evidence,
+                "contextual_refinement",
+            )
+        } else {
+            (
+                "FixedEquivalence",
+                format!("ISA.AArch64.Rel.ExactVec.{sound}"),
+                String::new(),
+                "contextual_equiv",
+            )
+        };
         let claim = format!(
-            "ISA.AArch64.Rel.ExactVec.FixedEquivalence codeL DL eL codeR DR eR ∧
+            "ISA.AArch64.Rel.ExactVec.{relation} codeL DL eL codeR DR eR ∧
       imgL.entry = imgR.entry ∧ imgL.phdrs = imgR.phdrs ∧
       ∀ a, ELF.Image.inZ [({lo}, {hi})] a = false →
         imgL.byte a = imgR.byte a ∧ imgL.readable a = imgR.readable a ∧
         imgL.writable a = imgR.writable a ∧ imgL.executable a = imgR.executable a"
         );
-        let proof = format!(
-            "⟨ISA.AArch64.Rel.ExactVec.{sound},
+        let derivation = format!(
+            "⟨{checked},
       ELF.Image.Image.sameOutsideZ_inPlace (Z := [({lo}, {hi})]) (by {tactic})⟩"
         );
-        bound_statement(l, r, tactic, "contextual_equiv", &claim, &proof)?
+        evidence + &bound_statement(l, r, tactic, name, &claim, &derivation)?
     } else if linked {
         bound_statement(
             l,
@@ -977,7 +1014,9 @@ theorem full_observations_ok :
 {proof_statement}
 end RelCheck\n"
     );
-    let theorem = if o.contextual_region {
+    let theorem = if o.require_refinement {
+        "RelCheck.contextual_refinement"
+    } else if o.contextual_region {
         "RelCheck.contextual_equiv"
     } else {
         "RelCheck.full_observations"
@@ -1005,7 +1044,7 @@ end RelCheck\n"
                 json!({
                     "method":"whole-function-replay", "symbol":l.func,
                     "function":[l.entry,l.entry+l.size], "window":[window.0,window.1],
-                    "outside_window":"elf-image-agreement", "termination_verified":false,
+                    "outside_window":"elf-image-agreement", "termination_verified":o.require_refinement,
                     "symbol_bounds":"elf-symbol-table",
                     "observation_point":"function-exit"
                 }),
@@ -1017,12 +1056,21 @@ end RelCheck\n"
             "fixed_contract_verified".into(),
             json!(linked && code_changed),
         );
-        res.insert("proof".into(), json!("partial"));
+        res.insert(
+            "proof".into(),
+            json!(if o.require_refinement {
+                "total"
+            } else {
+                "partial"
+            }),
+        );
+        res.insert("termination_verified".into(), json!(o.require_refinement));
         res.insert("verdict".into(), json!("accept"));
         res.insert(
             "observations".into(),
             json!({
                 "general_registers": "all", "simd_register_bits": "all", "nzcv": "all", "memory_bytes": "all",
+                "fpsr": if o.require_refinement { "all" } else { "unobserved" },
             }),
         );
         res.insert("input_contract".into(), json!("common-entry"));

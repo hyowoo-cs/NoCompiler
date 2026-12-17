@@ -346,7 +346,7 @@ impl ThumbState {
             | Instr::Cbz { .. }
             | Instr::Bx { .. }
             | Instr::It { .. } => {}
-            Instr::MulLong { lo, hi } => {
+            Instr::MulLong { lo, hi, .. } => {
                 self.set(*lo, None);
                 self.set(*hi, None);
             }

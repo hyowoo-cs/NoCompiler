@@ -1692,7 +1692,9 @@ pub(super) fn function(
                             state.regs.insert(reg, value);
                         }
                     }
-                    Instr::MulLong { lo, hi } if *lo < SP && *hi < SP && lo != hi => {
+                    Instr::MulLong { lo, hi, .. }
+                        if (*lo < SP || *lo == LR) && (*hi < SP || *hi == LR) && lo != hi =>
+                    {
                         // As the Lean transfer (`wideMultiply`, `writeUnknowns`): two fresh
                         // words in [0, 2^32); the flags are unchanged.
                         for reg in [*lo, *hi] {
@@ -1703,7 +1705,9 @@ pub(super) fn function(
                             state.regs.insert(reg, value);
                         }
                     }
-                    Instr::Strd { rt, rt2, mode } if *rt < SP && *rt2 < SP => {
+                    Instr::Strd { rt, rt2, mode }
+                        if (*rt < SP || *rt == LR) && (*rt2 < SP || *rt2 == LR) =>
+                    {
                         // As the Lean `storeDual`: a word store at the address (4-aligned), one
                         // at address + 4, then the writeback (the base must be neither source).
                         let (address, writeback) = memory_address(&state, &base, mode, *rt)

@@ -1300,7 +1300,7 @@ fn lower_thumb(
     use thumb::{AddrMode, Instr as T, ShiftKind};
     match instr {
         T::Nop | T::It { .. } => (MachineOp::Nop, None),
-        T::MulLong { lo, hi } => (
+        T::MulLong { lo, hi, .. } => (
             MachineOp::Clobber {
                 clobbers: vec![Reg(*lo), Reg(*hi)],
                 writeback: None,

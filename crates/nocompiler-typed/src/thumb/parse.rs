@@ -231,8 +231,9 @@ pub enum Instr {
         /// Initial 8-bit `ITSTATE` value `(first_cond << 4) | mask`.
         it_state: u8,
     },
-    /// `umull`/`smull rdlo, rdhi, rn, rm`: the 64-bit product's two words.
+    /// Two destinations of a long multiply or multiply-accumulate.
     MulLong {
+        dsp: bool,
         lo: u8,
         hi: u8,
     },
@@ -285,7 +286,10 @@ pub fn it_conditions(it_state: u8) -> Vec<Cond> {
 
 impl Instr {
     pub fn is_dsp(&self) -> bool {
-        matches!(self, Instr::PureOp { dsp: true, .. })
+        matches!(
+            self,
+            Instr::PureOp { dsp: true, .. } | Instr::MulLong { dsp: true, .. }
+        )
     }
 
     /// Rough byte width when no linked ELF is supplied (2 or 4).
@@ -597,12 +601,16 @@ fn parse_instr(mn_raw: &str, rest: &str) -> Result<Instr, String> {
         let (regs, pop_pc) = parse_reg_list(ops[0])?;
         return Ok(Instr::Pop { regs, pop_pc });
     }
-    if (mn == "umull" || mn == "smull") && ops.len() == 4 {
+    let dsp = matches!(
+        mn,
+        "smlalbb" | "smlalbt" | "smlaltb" | "smlaltt" | "smlald" | "smlaldx"
+    );
+    if (dsp || matches!(mn, "umull" | "smull" | "smlal")) && ops.len() == 4 {
         let reg = |s: &str| parse_reg(s).ok_or_else(|| format!("bad register '{s}'"));
         let (lo, hi) = (reg(ops[0])?, reg(ops[1])?);
         reg(ops[2])?;
         reg(ops[3])?;
-        return Ok(Instr::MulLong { lo, hi });
+        return Ok(Instr::MulLong { lo, hi, dsp });
     }
     if let Some(cond) = mn
         .strip_prefix("mov")

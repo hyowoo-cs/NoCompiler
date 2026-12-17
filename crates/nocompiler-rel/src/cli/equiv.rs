@@ -119,9 +119,11 @@ pub struct EquivArgs {
     orig: String,
     /// Byte offset of a relocatable object region within the named function.
     #[arg(long, visible_alias = "offset")]
+    #[arg(help_heading = "Object patch window")]
     object_offset: Option<usize>,
     /// Size of a relocatable object region. Defaults to the rest of the function.
     #[arg(long, visible_alias = "size")]
+    #[arg(help_heading = "Object patch window")]
     object_size: Option<usize>,
     /// The candidate: `FILE.s[:FUNCTION]` (one per function, comma-separated), or a linked
     /// ELF file.
@@ -164,9 +166,9 @@ pub struct EquivArgs {
     timeout: Option<u64>,
     #[command(flatten)]
     functions: FunctionOptions,
-    #[command(flatten)]
+    #[command(flatten, next_help_heading = "Replacement and deployment")]
     replacement: equivalence::ReplacementOptions,
-    #[command(flatten)]
+    #[command(flatten, next_help_heading = "Typed inputs and diagnostics")]
     dev: DevOptions,
 }
 
@@ -177,50 +179,64 @@ pub struct FunctionOptions {
     /// With --in-place, accepted for explicit Thumb ranges. For several ranges, supply
     /// RANGE="REG REG", optionally repeated in the same argument with commas between ranges.
     #[arg(long)]
+    #[arg(help_heading = "Custom observations and assumptions")]
     outs: Option<String>,
     /// Unobserved stack bytes below the entry stack pointer.
     #[arg(long)]
+    #[arg(help_heading = "Custom observations and assumptions")]
     zone: Option<u64>,
     /// Bytes below the entry stack pointer where the right function's entry memory may differ
     /// (RV64 general checker; `total_equiv_left_zone` in kernel mode).
     #[arg(long)]
+    #[arg(help_heading = "Custom observations and assumptions")]
     entry_zone: Option<u64>,
     /// Additional entry fact in the selected proof route's term syntax (repeatable).
     #[arg(long)]
+    #[arg(help_heading = "Custom observations and assumptions")]
     pre: Vec<String>,
     /// RV64 entry registers that hold sign-extended 32-bit values.
     #[arg(long)]
+    #[arg(help_heading = "Custom observations and assumptions")]
     sext: Option<String>,
     /// RV64 signed entry range REG:LO:HI (repeatable).
     #[arg(long)]
+    #[arg(help_heading = "Custom observations and assumptions")]
     range: Vec<String>,
     /// DAG memory range REG:OFF:LEN (AArch64 also allows :ro).
     #[arg(long)]
+    #[arg(help_heading = "Custom observations and assumptions")]
     region: Vec<String>,
     /// RV64 normalization rules and their proof provenance; its `(goal …)` items are goals of
     /// the path checker proved by hand (docs/implementation/relational-checker.md).
     #[arg(long)]
+    #[arg(help_heading = "Proof search")]
     lemmas: Option<String>,
     /// Report each path-checker goal still undecided after N seconds as a goal to prove by hand
     /// (0: off; default 60).
     #[arg(long)]
+    #[arg(help_heading = "Proof search")]
     goal_secs: Option<u64>,
     /// After a rejection with an open goal, assume it and check again, up to N times (default 0).
     #[arg(long)]
+    #[arg(help_heading = "Proof search")]
     goal_rounds: Option<u32>,
     /// Which checker runs (default auto). With several functions in place (`ORIG PATCHED
     /// --function F,G --in-place`), `F=STRATEGY[,G=…]` per function; `--cert` and `--lemmas`
     /// take `F=FILE[,G=…]` there too.
     #[arg(long, value_name = "STRATEGY", value_parser = crate::deployment::inplace_multi::strategy_arg)]
+    #[arg(help_heading = "Proof search")]
     strategy: Option<String>,
     /// Omit the typed checker's unary facts at cuts (RV64 STy, AArch64 point types).
     #[arg(long)]
+    #[arg(help_heading = "Proof search")]
     no_sty: bool,
     /// Omit RV64 capability separation facts.
     #[arg(long)]
+    #[arg(help_heading = "Proof search")]
     no_cap: bool,
     /// Select the architecture of the assembly pair.
     #[arg(long, value_parser = proof_target)]
+    #[arg(help_heading = "Function verification")]
     target: Option<Target>,
     /// AArch64 exact proof of all GPRs, NZCV, all SIMD bits and all memory bytes at exit,
     /// with the common entry conditions and no certificate input restrictions.
@@ -229,68 +245,84 @@ pub struct FunctionOptions {
     /// AArch64: error-bounded equivalence; the declared floating-point outputs (--fp-out) may
     /// differ by at most EPS (N, N/M, 1e-9, 2^-30), everything else stays exact.
     #[arg(long, value_name = "EPS")]
+    #[arg(help_heading = "Exploratory floating-point specifications")]
     approx: Option<String>,
     /// Fixed FP specification bound to the original ELF digest and function (JSON).
     #[arg(long, value_name = "FILE")]
+    #[arg(help_heading = "Approved specifications")]
     contract: Option<String>,
     /// With --approx: a floating-point output, its address over the entry registers or a register
     /// `dJ` (`sJ` with --fp32) or a lane `vJ.I`, e.g. d0 for a returned double (repeatable);
     /// `OUT@ABS` or `OUT@ABS,REL` gives it its own tolerance `|L - R| <= ABS + REL·|L|`.
     #[arg(long, value_name = "ADDR|dJ[@ABS[,REL]]")]
+    #[arg(help_heading = "Exploratory floating-point specifications")]
     fp_out: Vec<String>,
     /// With --approx: a relative part of the default tolerance, `|L - R| <= EPS + REL·|L|`
     /// (outputs after a loop and output arrays use EPS alone).
     #[arg(long, value_name = "REL")]
+    #[arg(help_heading = "Exploratory floating-point specifications")]
     approx_rel: Option<String>,
     /// With --approx: an input and the bound of its magnitude, `dJ:B` or `[ADDR]:B` (repeatable).
     #[arg(long, value_name = "TERM:BOUND")]
+    #[arg(help_heading = "Exploratory floating-point specifications")]
     fp_in: Vec<String>,
     /// With --approx: two inputs the sides read differently and the bound of their difference,
     /// `A:B:DELTA` (`|A - B| <= DELTA`; repeatable): a Lipschitz-style contract of one function
     /// against a perturbed argument, straight-line code only.
     #[arg(long, value_name = "A:B:DELTA")]
+    #[arg(help_heading = "Exploratory floating-point specifications")]
     fp_near: Vec<String>,
     /// With --approx: binary32 values instead of binary64.
     #[arg(long)]
+    #[arg(help_heading = "Exploratory floating-point specifications")]
     fp32: bool,
     /// With --approx: a loop; its trip-count register and the bound assumed on it, `xR:N`, or
     /// `N` with the register found from the loop's `subs` (the error bound grows with N).
     #[arg(long, value_name = "xR:N")]
+    #[arg(help_heading = "Exploratory floating-point specifications")]
     fp_trip: Option<String>,
     /// With --fp-trip: an array the loop reads, its base register and the bound of each of its
     /// trip-count elements, `xR:B` (repeatable).
     #[arg(long, value_name = "xR:BOUND")]
+    #[arg(help_heading = "Exploratory floating-point specifications")]
     fp_array: Vec<String>,
     /// With --fp-trip: the vector register holding the accumulator (default 0, `d0`/`s0`).
     #[arg(long, value_name = "J")]
+    #[arg(help_heading = "Proof search")]
     fp_acc: Option<u32>,
     /// With --fp-trip: the accumulator's 64-bit lanes on each side, `L:R` (`1:2`: the right
     /// side sums two elements per iteration in a `.2d` register, the left side's loop runs twice
     /// per iteration). A hint: it assumes nothing, the trip count's multiple is
     /// --fp-trip-multiple's.
     #[arg(long, value_name = "L:R")]
+    #[arg(help_heading = "Proof search")]
     fp_lanes: Option<String>,
     /// With --fp-trip: the right loop unrolled K times (K of its lanes' elements one after the
     /// other per iteration, the left loop run K times per iteration). A hint, like --fp-lanes.
     #[arg(long, value_name = "K")]
+    #[arg(help_heading = "Proof search")]
     fp_unroll: Option<u32>,
     /// With --fp-trip: a map loop's output array, its base register `xR`: each of its trip-count
     /// elements within EPS of the other side's (each array the loop reads is assumed to be this
     /// one or disjoint from it).
     #[arg(long, value_name = "xR")]
+    #[arg(help_heading = "Exploratory floating-point specifications")]
     fp_aout: Option<String>,
     /// With --fp-trip and no --fp-array: the bound of every element of the arrays the loop
     /// reads, which are then found from its floating-point loads (reported as `inferred`).
     #[arg(long, value_name = "B")]
+    #[arg(help_heading = "Exploratory floating-point specifications")]
     fp_elem: Option<String>,
     /// With --fp-trip: the trip count is assumed a multiple of K (a power of two; part of the
     /// specification, listed in the report's `assumptions`). A loop whose accumulators take
     /// several elements per iteration (`--fp-lanes 1:2`) is rejected without it.
     #[arg(long, value_name = "K")]
+    #[arg(help_heading = "Exploratory floating-point specifications")]
     fp_trip_multiple: Option<u64>,
     /// With --approx: also report the least bound the check accepts (`bound`, to within
     /// 2^-12; a search of many checks, a report and not a proof).
     #[arg(long)]
+    #[arg(help_heading = "Proof search")]
     approx_bound: bool,
 }
 
@@ -460,9 +492,6 @@ impl EquivArgs {
                     "{flag} is unsupported for relocatable object proofs"
                 ));
             }
-            if !self.replacement.in_place {
-                return Err("use equiv prove --in-place for a relocatable object proof".into());
-            }
             return Ok(Route::Object);
         }
         if self.object_offset.is_some() || self.object_size.is_some() {
@@ -476,7 +505,10 @@ impl EquivArgs {
             if self.function.is_some()
                 || crate::deployment::image::contains_range(&self.orig)
                     != crate::deployment::image::contains_range(&self.cand)
-                || self.replacement.given().any(|arg| arg != "--in-place")
+                || self
+                    .replacement
+                    .given()
+                    .any(|arg| !matches!(arg, "--in-place" | "--lean-dir"))
             {
                 return Err(
                     "--scope function on ranges needs two matching linked AArch64 ELF windows"
@@ -489,7 +521,7 @@ impl EquivArgs {
             || self.scope.is_some_and(|s| s > Scope::Function)
             || whole_elf(&self.orig)
             || whole_elf(&self.cand)
-            || self.replacement.first_given().is_some();
+            || self.replacement.given().any(|flag| flag != "--lean-dir");
         if !program {
             return Ok(Route::Functions);
         }
@@ -524,6 +556,11 @@ impl EquivArgs {
     }
 
     pub fn run(self, mode: VerificationMode) -> ExitCode {
+        if std::env::var_os("NOCOMPILER_CONTRACT_SHA256").is_some()
+            && self.functions.contract.is_none()
+        {
+            return usage("NOCOMPILER_CONTRACT_SHA256 requires --contract");
+        }
         let mut typed_images = None;
         if let Some(pair) = self.dev.annotations.as_deref() {
             if mode != VerificationMode::Prove
@@ -531,7 +568,7 @@ impl EquivArgs {
                 || self.scope.is_some_and(|scope| scope != Scope::Function)
                 || self.object_size.is_some()
                 || self.object_offset.is_some()
-                || self.replacement.given().next().is_some()
+                || self.replacement.given().any(|flag| flag != "--lean-dir")
                 || self.functions.contract.is_some()
                 || self.functions.full_observations
                 || self.dev.sides
@@ -561,13 +598,18 @@ impl EquivArgs {
         match route {
             Route::Functions => self.run_functions(mode, typed_images),
             Route::Object => {
-                if mode != VerificationMode::Prove || !self.replacement.in_place {
+                if mode != VerificationMode::Prove {
                     return usage(
-                        "use equiv prove --in-place for an object proof, or equiv object inspect/patch",
+                        "use equiv prove for an object proof, or equiv object inspect/patch",
                     );
                 }
+                let compare_functions = !self.replacement.in_place
+                    && self.replacement.patched.is_none()
+                    && self.object_offset.is_none()
+                    && self.object_size.is_none();
                 super::object::ObjectProof {
-                    function_scope: self.scope == Some(Scope::Function),
+                    compare_functions,
+                    function_scope: self.scope == Some(Scope::Function) || compare_functions,
                     refinement: self.property == Some(Property::Refinement),
                     original: self.orig,
                     candidate: self.cand,
@@ -610,6 +652,9 @@ impl EquivArgs {
 
     /// `--mem`, `--timeout` and the stages' shares, for every Lean job of the run.
     fn settings(&self) {
+        if let Some(dir) = &self.replacement.lean_dir {
+            equivalence::set_setting("REL_LEAN_DIR", dir.clone());
+        }
         if let Some(mem) = self
             .mem
             .clone()
@@ -683,7 +728,7 @@ impl EquivArgs {
         let require_refinement = self.property == Some(Property::Refinement);
         let fp_refinement = require_refinement
             && self.functions.contract.is_some()
-            && self.scope == Some(Scope::Function)
+            && self.scope.is_none_or(|s| s == Scope::Function)
             && !range;
         if require_refinement
             && (!contextual_region && !fp_refinement && typed_images.is_none()
@@ -1063,6 +1108,11 @@ mod tests {
 
     #[test]
     fn object_route_rejects_ignored_options() {
+        assert_eq!(route("prove o.o:f c.a:g"), Ok(Route::Object));
+        assert_eq!(
+            route("prove o.s:f c.s:g --lean-dir lean"),
+            Ok(Route::Functions)
+        );
         let base = "prove o.o:f c.o:f --in-place";
         assert_eq!(route(base), Ok(Route::Object));
         assert_eq!(

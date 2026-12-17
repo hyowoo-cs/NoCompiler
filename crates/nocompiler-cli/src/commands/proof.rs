@@ -26,6 +26,13 @@ use serde_json::{Value, json};
 
 #[derive(Subcommand)]
 pub enum ProofCommand {
+    /// Reuse a trusted typed placement proof on two FILE:FUNCTION selectors.
+    /// Pin the audited Stage2 module with NOCOMPILER_PROOF_SHA256.
+    Bind {
+        proof: PathBuf,
+        original: String,
+        candidate: String,
+    },
     /// Write Lean definitions for a replacement, whatever the checkers say: the region and the
     /// obligation a hand proof gives; one file (`-o`); or the program's modules (`--modules`).
     Export(Box<ExportArgs>),
@@ -404,6 +411,27 @@ impl ProofCommand {
             Self::Check(args) => args.run(),
             Self::Inspect(args) => args.run(),
             Self::Replay(args) => args.run(),
+            Self::Bind {
+                proof,
+                original,
+                candidate,
+            } => {
+                let result = std::env::var("NOCOMPILER_PROOF_SHA256")
+                    .map_err(|_| "missing trusted NOCOMPILER_PROOF_SHA256".to_owned())
+                    .and_then(|digest| {
+                        nocompiler_rel::api::reuse::bind(&proof, &digest, [&original, &candidate])
+                    });
+                match result {
+                    Ok(report) => {
+                        println!("{report}");
+                        ExitCode::SUCCESS
+                    }
+                    Err(error) => {
+                        println!("{}", json!({"status":"not-bound","error":error}));
+                        ExitCode::FAILURE
+                    }
+                }
+            }
         }
     }
 }

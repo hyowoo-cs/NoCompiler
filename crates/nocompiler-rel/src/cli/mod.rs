@@ -616,15 +616,8 @@ pub(crate) fn validate_prove_inputs(o: &equivalence::Opts, target: Target) -> Re
         if target != Target::Aarch64 {
             return Err("FP contracts require AArch64".into());
         }
-        if !o.pre.is_empty()
-            || o.entry_zone != 0
-            || o.cert.is_some()
-            || !o.region.is_empty()
-            || o.lemmas.is_some()
-        {
-            return Err(
-                "FP proofs do not accept --pre, --entry-zone, --cert, --region or --lemmas".into(),
-            );
+        if !o.pre.is_empty() || o.entry_zone != 0 || o.cert.is_some() || !o.region.is_empty() {
+            return Err("FP proofs do not accept --pre, --entry-zone, --cert or --region".into());
         }
     }
     if o.full_observations {

@@ -234,9 +234,6 @@ fn prove_cert(
     }
     let mut head = hand.map_or_else(|| header(l, r), str::to_string);
     if typed {
-        if hand.is_some() {
-            return Err("typed Thumb does not support hand goals".into());
-        }
         let mut prefix = String::new();
         for (name, side) in [("L", l), ("R", r)] {
             let (body, ns, _) = side.export.as_ref().ok_or("missing Thumb export")?;
@@ -276,7 +273,7 @@ fn prove_cert(
     let f2 = tmp.join("Stage2.lean");
     let evidence = Evidence {
         theorem,
-        policy: crate::equivalence::relational_policy(o.kernel),
+        policy: crate::equivalence::path_policy(o.kernel, hand.is_some()),
     };
     std::fs::write(&f2, evidence.module(&module)).map_err(|e| e.to_string())?;
     let (lr, pending) = crate::equivalence::run_stage2(&f2, !o.kernel, false, None)?;

@@ -628,12 +628,7 @@ theorem total_equiv_left (T : Typed.TokEnv) (s : Arm64.State) (a : Logic.Val × 
         &mut thms,
         theorem,
     )?;
-    // a native proof's hand-proved goals may use bv_decide
-    let policy = if hand && !o.kernel {
-        nocompiler_proof::axioms::AxiomPolicy::Native(&["native_decide", "bv_decide"])
-    } else {
-        crate::equivalence::relational_policy(o.kernel)
-    };
+    let policy = crate::equivalence::path_policy(o.kernel, hand);
     let p = match split {
         Some((cert_def, each)) if !o.kernel => {
             // the head module: the definitions and the certificate; the others reopen `RelCheck`
@@ -1402,7 +1397,7 @@ pub fn general(
             // decider; framed: `checkF`'s ISA and registers), its numbers and its first failure
             // printed (`REL stats`, `REL fail`)
             "why0.isNone".to_string()
-        } else if !typed(l, r) && !o.kernel && blocks.is_empty() {
+        } else if (!typed(l, r) || o.lemmas.is_some()) && !o.kernel && blocks.is_empty() {
             // goal mode: the logged check (`--goal-secs` watches it)
             format!(
                 "NoCompiler.Rel.Gen.checkWith ({isa}) (NoCompiler.ISA.RV64.Rel.logDec log (decH hand (refutesT X0.table X0.search))) ISA.AArch64.Rel.keep codeL DL eL codeR DR eR X0",
@@ -1616,7 +1611,8 @@ pub fn general(
     same.extend(selfs.iter().copied());
     // (with same-callee calls Stage 1 decides with `checkC` alone: the goal-log run is the plain
     // checker, which would run the listed callees' code instead)
-    let goal_mode = !typed(l, r) && !o.kernel && same.is_empty();
+    let goal_mode =
+        (!typed(l, r) || o.lemmas.is_some()) && !o.kernel && same.is_empty() && blocks.is_empty();
     let mut goals = load_goals_a64(o, goal_mode, tmp)?;
     let mk_head = |goals: &[GoalItem]| -> Result<String, String> {
         let mut base = with_same_dom(&header(l, r), &same);
@@ -1978,7 +1974,7 @@ end RelCheck
 }
 
 /// The `(goal …)` items of `--lemmas` for an AArch64 pair: goals only (rewrite lemmas are the
-/// RV64 shared graph's), for untyped pairs in native mode.
+/// RV64 shared graph's), for path proofs in native mode.
 fn load_goals_a64(o: &Opts, goal_mode: bool, tmp: &Path) -> Result<Vec<GoalItem>, String> {
     let Some(f) = &o.lemmas else {
         return Ok(vec![]);
@@ -1990,7 +1986,10 @@ fn load_goals_a64(o: &Opts, goal_mode: bool, tmp: &Path) -> Result<Vec<GoalItem>
         ));
     }
     if !goal_mode {
-        return Err("--lemmas on AArch64: goals need an untyped pair in native mode".into());
+        return Err(
+            "--lemmas on AArch64: goals need a native path proof without calls or reorder blocks"
+                .into(),
+        );
     }
     load_goals(o, tmp)
 }

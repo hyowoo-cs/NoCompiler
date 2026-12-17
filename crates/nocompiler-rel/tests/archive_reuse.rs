@@ -41,10 +41,12 @@ fn reuse_framed_proof() {
             "{reason}"
         );
     }
-    if function == "arm_dot_prod_q15" && link(0).member.is_none() {
+    if function == "arm_dot_prod_q15" && env::var_os("REUSE_COMBINED").is_some() {
         nocompiler_proof::axioms::run_lean_with_imports(
             &nocompiler_proof::lean_dir::default_lean_dir(),
-            include_str!("DotWitness.lean"),
+            &include_str!("DotWitness.lean")
+                .replace("@LEFT@", &format!("{:?}", images[0]))
+                .replace("@RIGHT@", &format!("{:?}", images[1])),
             "DotWitness.checked",
             Default::default(),
             proof.parent(),

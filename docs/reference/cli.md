@@ -85,12 +85,15 @@ Usage errors exit **2**; `--help` exits **0**.
   See `crates/nocompiler-rel/tests/region-context.sh` for a two-ELF and shared
   object example. A successful object proof alone certifies no final link.
   Dynamic symbol resolution and whole-library redistribution remain unverified.
-- For a relocatable object or archive, use `equiv prove original.a:f edited.a:f --in-place --object-offset 4 --object-size 4 --scope function`. The offset and size restrict the writable bytes. The proof covers the entire symbol, including the prefix and continuation. The canonical checker supports a subset of AArch64, uncompressed RV64 and Thumb leaf functions with a modeled return. The certificate must observe all general-purpose registers and memory, with no added input conditions. The two placements can differ. The return address must lie outside the placed and canonical functions. The default guarantee is partial and conditional on the modeled placement and entry state. It does not certify a final link or redistribution.
+- Compare two independent leaf functions directly with `equiv prove original.o:f edited.a:f`.
+  The canonical path requires supported instructions and relocation-free code.
+  It checks partial equivalence and leaves bytes outside the functions unconstrained.
+  To check a patch window instead, use `equiv prove original.a:f edited.a:f --in-place --object-offset 4 --object-size 4 --scope function`. The offset and size restrict the writable bytes. The proof covers the entire symbol, including the prefix and continuation. The canonical checker supports a subset of AArch64, uncompressed RV64 and Thumb leaf functions with a modeled return. The certificate must observe all general-purpose registers and memory, with no added input conditions. The two placements can differ. The return address must lie outside the placed and canonical functions. The default guarantee is partial and conditional on the modeled placement and entry state. It does not certify a final link or redistribution.
 - The ordinary path checker uses the same certificate and soundness rules
   for linked and relocatable input on RV64, Thumb and AArch64. File readers
   supply code, entry addresses and domains. Placement lemmas restrict which
-  instruction sequences and contracts can be transported. Typed total,
-  floating-point and loop reordering proofs do not yet have ET_REL transport.
+  instruction sequences and contracts can be transported. Annotated typed placement is described below. Floating-point and loop reordering
+  proofs do not yet have ET_REL transport.
   For Thumb shared images, select a named, sized Thumb function in `.text`.
   The reader rejects relocation tables and ARM-mode functions. This checks
   the code under the Armv7E-M model at its link-time address.
@@ -277,16 +280,75 @@ workspace invalidates the previous module. Import only from a trusted
 build and audit the resulting theorem when applying it to another image.
 The module alone provides no guarantee about that image's layout.
 
+#### Local iteration and independent verification
+
+With named hand goals, `equiv prove` normally reports `hand_proof_check: local`.
+It compiles the submitted module once and checks the generated theorem.
+The expensive independent statement check and native Boolean replay are
+reserved for verification. No extra hand module is needed without named facts.
+
+For a standalone check of the submitted facts in an isolated environment, use
+
+```sh
+nocompiler proof check proof-dir/hand/NcCheck/Proof.lean --theorem submittedGoals
+```
+
+This checks the facts as submitted. To validate the actual replacement,
+rebuild from the independently approved original, annotations or contract,
+candidate and certificate in a clean workspace on the verifier's machine.
+Use the same selectors and flags as the original verification, for example
+
+```sh
+NOCOMPILER_AUDIT_HAND=1 nocompiler equiv prove original.o:f edited.o:f \
+  --annotations left.s,right.s --property refinement --cert f.rel \
+  --lemmas f.lem --keep verified
+```
+
+Check the verifier's own result and theorem, and require
+`hand_proof_check: independent` for named hand facts. The evaluator must
+supply the original and annotation pins. Only use a bundle digest from
+the verified build. Kernel-only verification also requires independent
+checking and disallows native axioms.
+
+#### Bind a typed placement proof
+
+```sh
+nocompiler equiv prove original.o:f edited.o:f --annotations left.s,right.s \
+  --property refinement --keep proof-dir
+# Set NOCOMPILER_PROOF_SHA256 from the approved build's audited_module.bundle_sha256.
+nocompiler proof bind proof-dir original.a:f edited.so:f
+```
+
+The same command accepts RV64, AArch64 and Thumb functions in objects, archives,
+executables and shared objects. Keep the proof directory intact. The trusted
+pin covers Stage2 and any associated HandGoal module. Source the pin
+from an independent verifier. Reading it from an untrusted submission allows
+the submitter to choose the contract and import arbitrary Lean code.
+
+The checker verifies the bytes and specializes the saved placement theorem
+under its original signature, placement and loader assumptions. The link
+report identifies the tool version, Lean toolchain, inputs and audited axioms.
+Only the Thumb theorem includes hardware execution. The caller must establish
+the loading conditions. Symbol selection, dynamic relocation, and deployment
+of the whole library are outside this result.
+
 #### Fixed FP contracts
 
 For example, use `nocompiler equiv prove left.elf:f right.elf:f --contract f.contract`.
-An independent reviewer or CI policy must pin the contract file's digest. The
+An independent reviewer or CI policy must pin the contract file's digest.
+Set `NOCOMPILER_CONTRACT_SHA256` in the evaluator to require that exact file
+for the invocation. Missing or changed contracts then fail before proof search. The
 original ELF digest alone cannot authenticate the choice of specification.
 Replace the example digest with the lowercase SHA-256 of the entire original ELF.
 
 ```json
-{"original_sha256":"<64 hex digits>","function":"f","options":"--outs none --fp-in d0:1 --fp-out d0 --approx 1e-6"}
+{"original_sha256":"<64 hex digits>","function":"f","spec":{"precision":"f64","absolute":"1e-6","exact_outputs":[],"inputs":["d0:1"],"outputs":["d0"]}}
 ```
+
+Use `exact_outputs: ["x0"]` for an integer return. Optional fields include
+`relative`, `near`, `arrays`, `array_output`, `trip` and `trip_multiple`.
+Search parameters such as lane counts and unrolling stay outside the spec.
+Legacy contracts may supply an `options` string in place of `spec`.
 
 The file fixes the inputs, output set, precision, tolerances and loop domain.
 Specify array bases and the trip register explicitly in fixed contracts.

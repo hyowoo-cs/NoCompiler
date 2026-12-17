@@ -15,13 +15,14 @@ theorem placed_refinement (T : TokEnv32) (a : Logic.Val × TokFp32) (s : State)
       (Step prof ⟨eR+y,codeR.halfwords⟩ ((Sig32.spec fnR.sig T).perm a (s.setPc eR)))
       (InD (dom (eL+x) codeL.halfwords)) (InD (dom (eR+y) codeR.halfwords))
       ((obsOf cert).Eq s) (shiftPc x s) (shiftPc y (s.setPc eR)) ∧
-    (∀ m, CompatibleImages ⟨eL+x,codeL.halfwords⟩ ⟨eR+y,codeR.halfwords⟩
+    (∀ m, AgreeOnInputs ((Sig32.spec fnL.sig T).perm a s)
        ((Sig32.spec fnR.sig T).perm a (s.setPc eR)) s.mem m →
      (⟨eL+x,codeL.halfwords⟩ : ISA.Armv7EM.Code).Loaded s.mem →
      (⟨eR+y,codeR.halfwords⟩ : ISA.Armv7EM.Code).Loaded m →
      Core.TotalRefine (HwStep prof) (HwStep prof)
        (InD (dom (eL+x) codeL.halfwords)) (InD (dom (eR+y) codeR.halfwords))
-       ((obsOf cert).onData s.mem m s)
+       ((obsOf cert).framedData ((Sig32.spec fnL.sig T).perm a s)
+          ((Sig32.spec fnR.sig T).perm a (s.setPc eR)) s.mem m s)
        (shiftPc x s) ((shiftPc y (s.setPc eR)).setMem m)) := by
   refine ⟨by nocompiler_kernel, by nocompiler_kernel, ?_⟩
   obtain ⟨l,r,rl,rr,agree⟩ := (total_equiv_left T a s left right hp hl hr).2.2.2
@@ -30,6 +31,7 @@ theorem placed_refinement (T : TokEnv32) (a : Logic.Val × TokFp32) (s : State)
   have runR := moveTypedRun (f := fnR) (hs := codeR.halfwords)
     typedRight rfl rfl (by nocompiler_kernel) hy right
     (preAtRight (fL := fnL) (fR := fnR) rfl (by decide +kernel) hp) hr oright rr
-  refine ⟨?_, separateImages (obs := obsOf cert) _protectL _protectR ⟨_,_,runL,runR,agree⟩⟩
+  refine ⟨?_, separateImages (prof := prof) (dl := dom (eL+x) codeL.halfwords) (dr := dom (eR+y) codeR.halfwords)
+    (s := shiftPc x s) (u := shiftPc y (s.setPc eR)) (obs := obsOf cert) _protectL _protectR rfl ⟨_,_,runL,runR,agree⟩⟩
   exact Core.TotalRefine.of_matched_runs (fun _ _ _ _ => Step.det)
     (fun _ _ _ _ => Step.det) runL runR agree

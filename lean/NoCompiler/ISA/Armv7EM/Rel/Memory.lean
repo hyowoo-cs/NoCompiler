@@ -183,40 +183,51 @@ theorem run {prof : Profile} {c : Code} {D : Dom32} {s t : State}
 end Overlay
 
 open Classical in
-/-- Only text bytes that actually changed may differ. All other returned bytes
+/-- Bytes already different on entry are compared via the frame guarantees. All other returned bytes
     outside the certificate's dead stack zone remain observable. -/
 noncomputable def Obs.onData (o : Obs) (m n : Addr32 → Byte) (entry a b : State) : Prop :=
   o.Eq entry a (b.setMem (fun x => if m x = n x then b.mem x else a.mem x))
 
-/-- The candidate may replace text, but no byte its signature permits
-    it to read may change. This includes writeable regions and the stack. -/
-def CompatibleImages (l r : Code) (q : Perm32) (m n : Addr32 → Byte) : Prop :=
-  ∀ x, m x ≠ n x → (l.mem x ∨ r.mem x) ∧ ¬ q.readable x
+/-- Both calls see the same input data. Writable bytes (including stack)
+    are readable. Other functions in the same image may differ. -/
+def AgreeOnInputs (p q : Perm32) (m n : Addr32 → Byte) : Prop :=
+  ∀ x, m x ≠ n x → ¬ p.readable x ∧ ¬ q.readable x
+
+/-- Keep the original observation on all initially equal bytes outside
+    the private stack, and protect each process's own non-writable bytes. -/
+def Obs.framedData (o : Obs) (p q : Perm32) (m n : Addr32 → Byte) (entry a b : State) : Prop :=
+  o.onData m n entry a b ∧ Frame p m a.mem ∧ Frame q n b.mem
+
+private theorem runFrame {prof : Profile} {c : Code} {p : Perm32} {d : Dom32} {s t : State}
+    (r : Core.Run (Step prof c p) (InD d) s t) : Frame p s.mem t.mem := by
+  induction r with
+  | done => exact fun _ _ => rfl
+  | step _ one _ ih => exact fun x h => (ih x h).trans (one.frame x h)
 
 open Classical in
-noncomputable def CompatibleImages.overlay {l r : Code} {q : Perm32} {m n : Addr32 → Byte}
-    (h : CompatibleImages l r q m n) : Overlay q where
+noncomputable def AgreeOnInputs.overlay {p q : Perm32} {m n : Addr32 → Byte}
+    (h : AgreeOnInputs p q m n) : Overlay q where
   byte x v := if m x = n x then v else n x
   data x rd v := by rw [ite_eq_left (by apply Classical.byContradiction; intro ne; exact (h x ne).2 rd)]
 
-theorem CompatibleImages.patch {l r : Code} {q : Perm32} {m n : Addr32 → Byte}
-    (h : CompatibleImages l r q m n) :
+theorem AgreeOnInputs.patch {p q : Perm32} {m n : Addr32 → Byte}
+    (h : AgreeOnInputs p q m n) :
     h.overlay.patch m = n := by
   funext x
   simp only [Overlay.patch, overlay]
   split <;> first | assumption | rfl
 
-theorem CompatibleImages.run {l r : Code} {q : Perm32} {m : Addr32 → Byte}
+theorem AgreeOnInputs.run {r : Code} {p q : Perm32} {m : Addr32 → Byte}
     {s t : State} {prof : Profile} {D : Dom32}
-    (h : CompatibleImages l r q s.mem m)
+    (h : AgreeOnInputs p q s.mem m)
     (trace : Core.Run (Step prof r q) (InD D) s t) :
     Core.Run (Step prof r q) (InD D) (s.setMem m) (h.overlay.apply t) := by
   have tr := h.overlay.run trace
   rw [show h.overlay.apply s = s.setMem m by unfold Overlay.apply; rw [h.patch]] at tr
   exact tr
 
-theorem CompatibleImages.observations {l r : Code} {q : Perm32} {m n : Addr32 → Byte}
-    {obs : Obs} {s a b : State} (images : CompatibleImages l r q m n)
+theorem AgreeOnInputs.observations {p q : Perm32} {m n : Addr32 → Byte}
+    {obs : Obs} {s a b : State} (images : AgreeOnInputs p q m n)
     (eq : obs.Eq s a b) : obs.onData m n s a (images.overlay.apply b) := by
   obtain ⟨pc,halt,itl,itr,regs,mem⟩ := eq
   refine ⟨pc,halt,itl,itr,regs,?_⟩
@@ -224,21 +235,22 @@ theorem CompatibleImages.observations {l r : Code} {q : Perm32} {m n : Addr32 �
   simp only [State.setMem, Overlay.apply, Overlay.patch]
   split
   · rename_i same
-    simp only [CompatibleImages.overlay, same, ↓reduceIte]
+    simp only [AgreeOnInputs.overlay, same, ↓reduceIte]
     exact mem x outside
   · rfl
 
 theorem separateImages {prof : Profile} {l r : Code} {p q : Perm32}
     {dl dr : Dom32} {s u : State} {obs : Obs}
-    (hl : Protected l p) (hr : Protected r q)
+    (hl : Protected l p) (hr : Protected r q) (same : u.mem = s.mem)
     (runs : ∃ a b, Core.Run (Step prof l p) (InD dl) s a ∧
       Core.Run (Step prof r q) (InD dr) u b ∧ obs.Eq s a b)
-    (m : Addr32 → Byte) (images : CompatibleImages l r q u.mem m)
+    (m : Addr32 → Byte) (images : AgreeOnInputs p q u.mem m)
     (ll : l.Loaded s.mem) (lr : r.Loaded m) :
     Core.TotalRefine (HwStep prof) (HwStep prof) (InD dl) (InD dr)
-      (obs.onData u.mem m s) s (u.setMem m) := by
+      (obs.framedData p q s.mem m s) s (u.setMem m) := by
   obtain ⟨a,b,left,right,agree⟩ := runs
-  exact hardwareRefinement hl hr ll lr ⟨a,images.overlay.apply b,left,images.run right,
-    images.observations agree⟩
+  have moved := images.run right
+  exact hardwareRefinement hl hr ll lr ⟨a,images.overlay.apply b,left,moved,
+    by rw [← same]; exact images.observations agree, runFrame left, runFrame moved⟩
 
 end NoCompiler.ISA.Armv7EM.Rel

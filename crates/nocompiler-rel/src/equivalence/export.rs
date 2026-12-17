@@ -96,7 +96,7 @@ pub(crate) fn run_lean_with_mem(
         || env_or("REL_TIMEOUT", "3600").parse().unwrap_or(3600),
         |secs| secs.saturating_add(60),
     );
-    lean_runtime::run(
+    lean_runtime::run_with(
         &lean_dir(),
         path,
         if native { Mode::Build } else { Mode::Env },
@@ -105,6 +105,10 @@ pub(crate) fn run_lean_with_mem(
             scope_secs: Some(secs.unwrap_or(wall)).filter(|&s| s != 0),
             memory: Some(&memory),
             ..Limits::default()
+        },
+        &lean_runtime::Extra {
+            lean_args: vec![],
+            lean_path: path.parent().and_then(hand_path),
         },
     )
 }
@@ -183,6 +187,14 @@ pub(crate) const TOTAL_EQUIV: &str = "RelCheck.total_equiv";
 pub(crate) const PLACED_REFINEMENT: &str = "RelCheck.placed_refinement";
 pub(crate) const TOTAL_EQUIV_LEFT: &str = "RelCheck.total_equiv_left";
 
+pub(crate) fn path_policy(kernel: bool, hand: bool) -> AxiomPolicy<'static> {
+    if hand && !kernel {
+        AxiomPolicy::Native(&["native_decide", "bv_decide"])
+    } else {
+        relational_policy(kernel)
+    }
+}
+
 pub(crate) fn relational_policy(kernel: bool) -> AxiomPolicy<'static> {
     if kernel {
         AxiomPolicy::Kernel
@@ -241,8 +253,26 @@ impl PendingProof {
             std::io::copy(&mut file, &mut hash).map_err(|e| e.to_string())?;
             Ok(format!("{:x}", hash.finalize()))
         };
-        let receipt = json!({"theorem":theorem, "axioms":axioms,
-            "source_sha256":digest(&self.source)?, "olean_sha256":digest(&object)?});
+        let module = digest(&object)?;
+        let hand = std::fs::read_to_string(&self.source)
+            .map_err(|e| e.to_string())?
+            .lines()
+            .any(|l| l.trim() == "import NcCheck.Proof")
+            .then(|| {
+                digest(
+                    &self
+                        .source
+                        .with_file_name("hand")
+                        .join("NcCheck/Proof.olean"),
+                )
+            })
+            .transpose()?;
+        let bundle = hand.as_ref().map_or_else(
+            || module.clone(),
+            |h| crate::api::reuse::bundle_digest(&module, h),
+        );
+        let receipt = json!({"theorem":theorem, "axioms":axioms,"hand_sha256":hand,"bundle_sha256":bundle,
+            "source_sha256":digest(&self.source)?, "olean_sha256":module});
         std::fs::rename(object, self.source.with_extension("olean")).map_err(|e| e.to_string())?;
         res.insert("audited_module".into(), receipt);
         Ok(())
@@ -250,10 +280,14 @@ impl PendingProof {
 }
 
 pub(crate) fn invalidate_stage2(dir: &Path) -> Result<(), String> {
-    match std::fs::remove_file(dir.join("Stage2.olean")) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
-        _ => Ok(()),
+    for name in ["Stage2.olean", "hand/NcCheck/Proof.olean", "RelSHead.olean"] {
+        if let Err(e) = std::fs::remove_file(dir.join(name))
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            return Err(e.to_string());
+        }
     }
+    Ok(())
 }
 
 pub(crate) fn run_stage2(
@@ -263,7 +297,12 @@ pub(crate) fn run_stage2(
     imports: Option<&Path>,
 ) -> Result<(Run, Option<PendingProof>), String> {
     let root = path.parent().ok_or("missing proof workspace")?;
-    invalidate_stage2(root)?;
+    // Earlier stages just produced the audited imports needed below.
+    if let Err(e) = std::fs::remove_file(root.join("Stage2.olean"))
+        && e.kind() != std::io::ErrorKind::NotFound
+    {
+        return Err(e.to_string());
+    }
     if !native {
         return Ok((run_lean_with_mem(path, false, None, replacement), None));
     }
@@ -283,6 +322,11 @@ pub(crate) fn run_stage2(
             source: path.to_owned(),
         }),
     ))
+}
+
+fn hand_path(root: &Path) -> Option<PathBuf> {
+    let hand = root.join("hand");
+    hand.join("NcCheck/Proof.olean").is_file().then_some(hand)
 }
 
 fn compile_module(
@@ -313,7 +357,7 @@ fn compile_module(
         },
         &lean_runtime::Extra {
             lean_args,
-            lean_path: split.then(|| root.to_owned()),
+            lean_path: split.then(|| root.to_owned()).or_else(|| hand_path(root)),
         },
     )
 }
@@ -361,6 +405,15 @@ pub(crate) fn prove_split(
         .filter(|l| l.starts_with("import "))
         .map(|l| format!("{l}\n"))
         .collect();
+    // The split proof imports all its parts from the same private root.
+    if head.lines().any(|l| l.trim() == "import NcCheck.Proof") {
+        std::fs::create_dir_all(tmp.join("NcCheck")).map_err(|e| e.to_string())?;
+        std::fs::copy(
+            tmp.join("hand/NcCheck/Proof.olean"),
+            tmp.join("NcCheck/Proof.olean"),
+        )
+        .map_err(|e| e.to_string())?;
+    }
     let fh = write("RelSHead", head)?;
     let run = run_lean_in(&fh, tmp, Some(&tmp.join("RelSHead.olean")));
     let mut secs = Map::new();

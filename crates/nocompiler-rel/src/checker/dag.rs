@@ -302,34 +302,6 @@ pub(crate) fn write_slots(
     Ok(f)
 }
 
-/// The lemmas' named Lean proofs: imports, the text stating each as `RelLemma.NAME`, the names.
-pub(crate) fn lemma_proofs(
-    lemmas: &[rules::Lemma],
-) -> Result<(Vec<String>, String, Vec<String>), String> {
-    let Some(text) = rules::lean_check_file(lemmas)? else {
-        return Ok((vec![], String::new(), vec![]));
-    };
-    let imports = text
-        .lines()
-        .filter(|l| l.starts_with("import "))
-        .map(String::from)
-        .collect();
-    let body = text
-        .lines()
-        .filter(|l| !l.starts_with("import ") && !l.starts_with("#print axioms"))
-        .collect::<Vec<_>>()
-        .join("\n");
-    let names = text
-        .lines()
-        .filter_map(|l| {
-            l.strip_prefix("theorem RelLemma.")
-                .and_then(|r| r.split_once(" :"))
-                .map(|(n, _)| n.to_string())
-        })
-        .collect();
-    Ok((imports, body, names))
-}
-
 /// A Lean proof that each rule is valid, from its lemma's theorem `RelLemma.NAME`.
 pub(crate) fn rules_valid(rs: &[RuleInfo]) -> String {
     if rs.is_empty() {
@@ -393,7 +365,16 @@ pub(crate) fn check_dagn(
     };
     let rs = rule_infos(&lemmas)?;
     let proofs = if rs.iter().any(|r| r.named) {
-        lemma_proofs(&lemmas)?
+        rules::audit_rules(false, &lemmas, &crate::equivalence::lean_dir(), tmp)?;
+        (
+            vec!["import NcCheck.Proof".to_string()],
+            String::new(),
+            lemmas
+                .iter()
+                .filter(|l| l.proof.is_some())
+                .map(|l| l.name.clone())
+                .collect::<Vec<_>>(),
+        )
     } else {
         (vec![], String::new(), vec![])
     };

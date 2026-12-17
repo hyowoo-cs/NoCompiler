@@ -172,13 +172,144 @@ pub(crate) fn load_goals_from(f: &Path, kernel: bool, tmp: &Path) -> Result<Vec<
             found: None,
         });
     }
+    audit_named(&out, kernel, tmp)?;
     Ok(out)
 }
 
-/// The header with the goals: the proof files (each in a namespace of its own, their imports at
-/// the top) and the tactic proofs, then per goal `hg_NAME` (its literals) and, for a proved goal,
-/// `hg_NAME_ok : HandGoal hg_NAME := PROOF` (Lean checks that the named theorem states this
-/// goal), `hand : HandRefs` (all goals), and `hand_ok : HandOk hand` when every goal is proved.
+/// Keep submitted code in its own module even during local search.
+fn audit_named(goals: &[GoalItem], kernel: bool, tmp: &Path) -> Result<(), String> {
+    let mut files = Vec::new();
+    let mut refs = Vec::new();
+    let mut lits = Vec::new();
+    for g in goals {
+        if let GoalProof::Named(file, thm) = &g.proof {
+            let index = files.iter().position(|f| f == file).unwrap_or_else(|| {
+                files.push(file.clone());
+                files.len() - 1
+            });
+            refs.push(format!("@RelGoalProof{index}.{thm}"));
+            lits.push(g.lits.as_str());
+        }
+    }
+    if files.is_empty() {
+        return Ok(());
+    }
+    let mut imports = String::from("import NoCompiler.Rel.Symbolic.HandGoal\n");
+    let mut bodies = String::new();
+    for (i, f) in files.iter().enumerate() {
+        let src = std::fs::read_to_string(f).map_err(|e| format!("{f}: {e}"))?;
+        bodies.push_str(&format!(
+            "namespace RelGoalProof{i}\nopen NoCompiler NoCompiler.Rel\n"
+        ));
+        for line in src.lines() {
+            let t = line.trim();
+            if t.starts_with("import ") {
+                imports.push_str(line);
+                imports.push('\n');
+            } else if let Some(item) = t.strip_prefix("hand_goal ") {
+                let (name, body) = item
+                    .split_once(" := ")
+                    .ok_or("expected hand_goal NAME := PROOF")?;
+                for goal in goals {
+                    if matches!(&goal.proof,GoalProof::Named(path,thm) if path == f && thm==name) {
+                        bodies.push_str(&format!(
+                            "theorem {name} : HandGoal {} := {body}\n",
+                            goal.lits
+                        ));
+                    }
+                }
+            } else {
+                bodies.push_str(line);
+                bodies.push('\n');
+            }
+        }
+        bodies.push_str(&format!("end RelGoalProof{i}\n"));
+    }
+    let proof = refs.iter().rev().fold("HandOk.nil".to_string(), |acc, r| {
+        format!("(HandOk.cons ({r}) {acc})")
+    });
+    let statement = format!("HandOk [{}]", lits.join(", "));
+    audit_facts(
+        tmp,
+        &crate::equivalence::lean_dir(),
+        kernel,
+        FactKind::Goal,
+        &format!("{imports}{bodies}"),
+        statement,
+        proof,
+    )?;
+    Ok(())
+}
+
+pub(crate) fn independent_audit(kernel: bool) -> bool {
+    kernel || std::env::var_os("NOCOMPILER_AUDIT_HAND").is_some()
+}
+pub(crate) enum FactKind {
+    Goal,
+    Rewrite,
+    CheckRewrite,
+}
+pub(crate) fn audit_facts(
+    tmp: &Path,
+    lean_dir: &Path,
+    kernel: bool,
+    kind: FactKind,
+    source: &str,
+    statement: String,
+    proof: String,
+) -> Result<Vec<String>, String> {
+    use nocompiler_proof::{
+        check::{CheckRequest, ExpectedStatement, check_and_export},
+        report::{Property, Scope, Trust},
+    };
+    let dir = tmp.join("hand/NcCheck");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let file = dir.join("Proof.lean");
+    let (module, defs) = if matches!(kind, FactKind::Goal) {
+        (
+            "NoCompiler.Rel.Symbolic.HandGoal",
+            "open NoCompiler NoCompiler.Rel\nset_option maxRecDepth 200000\nset_option maxHeartbeats 0",
+        )
+    } else {
+        (
+            "NoCompiler.ISA.RV64.Machine",
+            "open NoCompiler NoCompiler.ISA.RV64",
+        )
+    };
+    std::fs::write(
+        &file,
+        format!("{source}\n{defs}\ntheorem submittedGoals : {statement} := {proof}\n"),
+    )
+    .map_err(|e| e.to_string())?;
+    let req = CheckRequest {
+        lean_dir: lean_dir.into(),
+        file,
+        theorem: "submittedGoals".into(),
+        trust: if kernel { Trust::Kernel } else { Trust::Native },
+        expected: Some(ExpectedStatement {
+            imports: vec![module.into()],
+            definitions: defs.into(),
+            statement,
+            artifacts: vec![],
+            property: Property::Equivalence,
+            scope: Scope::Region,
+            target: None,
+            guarantees: Default::default(),
+        }),
+        timeout_secs: None,
+        memory: None,
+    };
+    if !independent_audit(kernel) && !matches!(kind, FactKind::CheckRewrite) {
+        nocompiler_proof::check::compile_dependency(&req, &tmp.join("hand"))?;
+        return Ok(Vec::new());
+    }
+    let report = check_and_export(&req, Some(&dir.join("Proof.olean")));
+    if !report.is_proved() {
+        return Err(format!("hand goal audit failed: {}", report.to_json()));
+    }
+    Ok(report.proof.ok_or("missing audit evidence")?.axioms)
+}
+
 pub(crate) fn goals_head(head: &str, goals: &[GoalItem]) -> Result<String, String> {
     goals_head_in(head, goals, "RelCheck")
 }
@@ -204,23 +335,8 @@ pub(crate) fn goals_head_in(
         "open NoCompiler NoCompiler.Rel"
     };
     let mut bodies = String::new();
-    for (i, f) in files.iter().enumerate() {
-        let src = std::fs::read_to_string(f).map_err(|e| format!("{f}: {e}"))?;
-        let mut body = String::new();
-        for line in src.lines() {
-            let t = line.trim();
-            if t.starts_with("import ") {
-                if !imports.iter().any(|x| x == t) && !head.contains(&format!("{t}\n")) {
-                    imports.push(t.to_string());
-                }
-            } else {
-                body.push_str(line);
-                body.push('\n');
-            }
-        }
-        bodies.push_str(&format!(
-            "namespace RelGoalProof{i}\n{opens}\n{body}\nend RelGoalProof{i}\n\n"
-        ));
+    if !files.is_empty() {
+        imports.push("import NcCheck.Proof".to_owned());
     }
     let autos: Vec<&str> = goals
         .iter()
@@ -542,12 +658,7 @@ theorem uni_ok : cert.uniOkWith fnL fnR = true := (and5 all_ok).2.2.2.2
         };
         let evidence = Evidence {
             theorem,
-            // a native proof's hand-proved goals may use bv_decide
-            policy: if self.goals && !o.kernel {
-                AxiomPolicy::Native(&["native_decide", "bv_decide"])
-            } else {
-                relational_policy(o.kernel)
-            },
+            policy: path_policy(o.kernel, self.goals),
         };
         write(&f2, &evidence.module(&module))?;
         let (lr, pending) = run_stage2(&f2, !o.kernel, o.replacement, None)?;

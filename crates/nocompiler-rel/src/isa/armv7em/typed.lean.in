@@ -11,10 +11,12 @@ theorem total_equiv_left (T : TokEnv32) (a : Logic.Val × TokFp32) (s : State)
       (Step prof codeR ((Sig32.spec fnR.sig T).perm a (s.setPc eR)))
       (InD DL) (InD DR) ((obsOf cert).Eq s) s (s.setPc eR) ∧
     (∀ p ∈ fnL.sig.outRegs, regOfTyped p.1 ∈ (obsOf cert).outs) ∧
-    (∀ m, CompatibleImages codeL codeR ((Sig32.spec fnR.sig T).perm a (s.setPc eR)) s.mem m →
+    (∀ m, AgreeOnInputs ((Sig32.spec fnL.sig T).perm a s)
+       ((Sig32.spec fnR.sig T).perm a (s.setPc eR)) s.mem m →
       codeL.Loaded s.mem → codeR.Loaded m →
       Core.TotalRefine (HwStep prof) (HwStep prof) (InD DL) (InD DR)
-        ((obsOf cert).onData s.mem m s) s ((s.setPc eR).setMem m)) ∧
+        ((obsOf cert).framedData ((Sig32.spec fnL.sig T).perm a s)
+          ((Sig32.spec fnR.sig T).perm a (s.setPc eR)) s.mem m s) s ((s.setPc eR).setMem m)) ∧
     (∃ l r, Core.Run (Step prof codeL ((Sig32.spec fnL.sig T).perm a s)) (InD DL) s l ∧
       Core.Run (Step prof codeR ((Sig32.spec fnR.sig T).perm a (s.setPc eR))) (InD DR) (s.setPc eR) r ∧ (obsOf cert).Eq s l r) := by
   have pair := typedRefinement (fL := fnL) (fR := fnR) (X := cert) (prof := prof)
@@ -22,4 +24,4 @@ theorem total_equiv_left (T : TokEnv32) (a : Logic.Val × TokFp32) (s : State)
     @COVERAGE@ (by decide +kernel) (by unfold cert; decide +kernel)
     (by decide +kernel) (by unfold cert; decide +kernel) T a s left right hp hl hr
   refine ⟨pair.1, pair.2.1, ?_, pair.2.2⟩
-  exact separateImages (obs := obsOf cert) hl hr pair.2.2
+  exact separateImages (u := s.setPc eR) (obs := obsOf cert) hl hr rfl pair.2.2

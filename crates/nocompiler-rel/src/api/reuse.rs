@@ -1,4 +1,4 @@
-//! Bind an audited Thumb function refinement to a pair of static link images.
+//! Bind an audited typed function refinement to a pair of static link images.
 //! The caller pins the module digest from a trusted build. Importing arbitrary
 //! Lean modules is unsafe even when their theorems pass an axiom audit.
 use nocompiler_format::relocatable;
@@ -37,9 +37,37 @@ pub struct LinkReport {
     pub dynamic_relocations_verified: bool,
     pub redistribution_verified: bool,
     pub module_sha256: String,
+    pub bundle_sha256: String,
+    pub tool_version: &'static str,
+    pub lean_toolchain: String,
     pub left: BoundImage,
     pub right: BoundImage,
     pub axioms: Vec<String>,
+}
+
+pub(crate) fn bundle_digest(module: &str, hand: &str) -> String {
+    format!(
+        "{:x}",
+        Sha256::digest(format!("Stage2:{module}\nNcCheck.Proof:{hand}"))
+    )
+}
+
+// Only import snapshots covered by the caller's pin, never the prover's directory.
+fn stage_import(proof: &Path, trusted: &str, tmp: &Path) -> Result<String, String> {
+    let io = |e: std::io::Error| e.to_string();
+    let module = fs::read(proof).map_err(io)?;
+    let digest = format!("{:x}", Sha256::digest(&module));
+    if digest != trusted {
+        let dep = fs::read(proof.with_file_name("hand").join("NcCheck/Proof.olean"))
+            .map_err(|_| "unexpected Stage2 module digest")?;
+        if bundle_digest(&digest, &format!("{:x}", Sha256::digest(&dep))) != trusted {
+            return Err("unexpected Stage2 module digest".into());
+        }
+        fs::create_dir(tmp.join("NcCheck")).map_err(io)?;
+        fs::write(tmp.join("NcCheck/Proof.olean"), dep).map_err(io)?;
+    }
+    fs::write(tmp.join("Stage2.olean"), module).map_err(io)?;
+    Ok(digest)
 }
 
 /// Recheck object bytes and executable segments without rerunning the
@@ -52,11 +80,7 @@ pub fn thumb_refinement(
 ) -> Result<LinkReport, String> {
     let io = |e: std::io::Error| e.to_string();
     let tmp = tempfile::tempdir().map_err(io)?;
-    let compiled = fs::read(proof).map_err(io)?;
-    if format!("{:x}", Sha256::digest(&compiled)) != trusted_sha256 {
-        return Err("unexpected Stage2 module digest".into());
-    }
-    fs::write(tmp.path().join("Stage2.olean"), compiled).map_err(io)?;
+    let module_sha256 = stage_import(proof, trusted_sha256, tmp.path())?;
     let mut module = String::from(
         "import Stage2\nimport NoCompiler.ISA.Armv7EM.Rel.Memory\nimport NoCompiler.Deployment.Binding.ThumbFramed\nimport NoCompiler.Deployment.Binding.ThumbObject\nimport NoCompiler.Deployment.ELF.FilePath\n\
         open NoCompiler NoCompiler.Deployment.Binding NoCompiler.Deployment.Binding.ThumbCanonical NoCompiler.ISA.Armv7EM RelCheck\n\
@@ -153,10 +177,12 @@ theorem archive_at_link :
       Protected (linkedR lbR) ((Sig32.spec fnR.sig T).perm a (s.setPc eR)) →
       ¬ (dom (linkedL lbL).base codeL.halfwords).mem (returnPc (s.reg Reg4.lr)) →
       ¬ (dom (linkedR lbR).base codeR.halfwords).mem (returnPc (s.reg Reg4.lr)) →
-      CompatibleImages (linkedL lbL) (linkedR lbR) ((Sig32.spec fnR.sig T).perm a (s.setPc eR)) s.mem m →
+      AgreeOnInputs ((Sig32.spec fnL.sig T).perm a s)
+       ((Sig32.spec fnR.sig T).perm a (s.setPc eR)) s.mem m →
       Core.TotalRefine (HwStep prof) (HwStep prof)
         (InD (dom (linkedL lbL).base codeL.halfwords)) (InD (dom (linkedR lbR).base codeR.halfwords))
-        ((obsOf cert).onData s.mem m s)
+        ((obsOf cert).framedData ((Sig32.spec fnL.sig T).perm a s)
+          ((Sig32.spec fnR.sig T).perm a (s.setPc eR)) s.mem m s)
         (shiftPc (baseL lbL) s) ((shiftPc (baseR lbR) (s.setPc eR)).setMem m) := by
   refine ⟨boundL, boundR, loadedL, loadedR, linkL, linkR, ?_⟩
   intro imgL imgR lbL lbR T a s m parsedL parsedR holdsL holdsR evenL evenR _fitsL _fitsR left right hp hl hr pl pr ol oright images
@@ -178,9 +204,162 @@ theorem archive_at_link :
         load_bias: "independent-aligned-nonwrapping",
         dynamic_relocations_verified: false,
         redistribution_verified: false,
-        module_sha256: trusted_sha256.to_owned(),
+        module_sha256,
+        tool_version: env!("CARGO_PKG_VERSION"),
+        lean_toolchain: toolchain(),
+        bundle_sha256: trusted_sha256.to_owned(),
         left,
         right,
         axioms,
     })
+}
+
+/// Bind both sides of a trusted placement theorem to new containers. The
+/// original module must come from an independently approved proof audit.
+pub fn bind(
+    proof: &Path,
+    trusted_sha256: &str,
+    selectors: [&str; 2],
+) -> Result<serde_json::Value, String> {
+    use crate::deployment::typed_image::artifact;
+    use nocompiler_format::relocatable::Isa;
+    use serde_json::json;
+    let io = |e: std::io::Error| e.to_string();
+    let tmp = tempfile::tempdir().map_err(io)?;
+    let module_sha256 = stage_import(&proof.join("Stage2.olean"), trusted_sha256, tmp.path())?;
+    let paths = ["L", "R"].map(|s| tmp.path().join(format!("target{s}")));
+    let l = artifact(selectors[0], "L", &paths[0])?;
+    let r = artifact(selectors[1], "R", &paths[1])?;
+    if l.isa != r.isa {
+        return Err("different target architectures".into());
+    }
+    let (target, opens, template, arguments) = match l.isa {
+        Isa::Rv64 => (
+            "rv64",
+            "open NoCompiler.ISA.RV64 NoCompiler.ISA.RV64.Rel",
+            include_str!("../isa/rv64/placement.lean.in"),
+            "T s a left hp right x y hx hy ol oright",
+        ),
+        Isa::AArch64 => (
+            "aarch64",
+            "",
+            include_str!("../isa/aarch64/placement.lean.in"),
+            "T s a left hp hm right hl hr x y _alignedL _alignedR _protectL _protectR ol oright",
+        ),
+        Isa::Thumb => (
+            "thumb",
+            "open NoCompiler.ISA.Armv7EM NoCompiler.ISA.Armv7EM.Typed NoCompiler.ISA.Armv7EM.Rel",
+            include_str!("../isa/armv7em/placement.lean.in"),
+            "T a s left right hp hl hr x y hx hy _protectL _protectR ol oright",
+        ),
+    };
+    let (width, unit, field) = if l.isa == Isa::Thumb {
+        (32, 2, "halfwords")
+    } else {
+        (64, 4, "words")
+    };
+    let mut source = format!(
+        "import Stage2\nimport NoCompiler.Deployment.ELF.FilePath\nimport NoCompiler.Deployment.Binding.ObjectCode\nopen NoCompiler NoCompiler.Rel RelCheck\n{opens}\nset_option maxRecDepth 200000\nset_option maxHeartbeats 0\n"
+    );
+    let mut reports = vec![];
+    let mut premises = String::new();
+    for (i, side, delta, input) in [(0, "L", "x", l), (1, "R", "y", r)] {
+        let path = &paths[i];
+        let size = input.code.len();
+        let offset = input.offset;
+        let parse = input
+            .parse
+            .replace(&format!("input{side}"), &format!("target{side}"));
+        let (bytes, ty, mem, view, extra, loaded, apply) = match input.isa {
+            Isa::Rv64 => (
+                "rvBytes",
+                "NoCompiler.Code",
+                "Word → Machine.Byte",
+                "m",
+                String::new(),
+                "Loaded",
+                "rvLoaded",
+            ),
+            Isa::Thumb => (
+                "thumbBytes",
+                "ISA.Armv7EM.Code",
+                "Addr32 → Machine.Byte",
+                "m",
+                String::new(),
+                "Loaded",
+                "thumbLoaded",
+            ),
+            Isa::AArch64 => (
+                "rvBytes",
+                "NoCompiler.Code",
+                "Arm64.Memory",
+                "(ISA.AArch64.Rel.view m)",
+                format!("(exec : ExecMem cb{side} base m) (al : aligned (at{side} base).base 4)"),
+                "LoadedA",
+                "armLoaded",
+            ),
+        };
+        writeln!(
+            source,
+            "def target{side} : ByteArray := elf_file {path:?}
+open NoCompiler.Deployment.Binding
+def parsed{side} := {parse}
+theorem parsed{side}_ok : parsed{side}.isSome = true := by native_decide
+@[irreducible] def source{side} := parsed{side}.get parsed{side}_ok
+def cb{side} := {bytes} {offset} code{side}
+def at{side} (base : Nat) : {ty} := ⟨BitVec.ofNat {width} (base + {offset}), code{side}.{field}⟩
+def matches{side} := decide ({unit} * code{side}.{field}.size = {size}) && source{side}.check cb{side}
+theorem bytes{side} : matches{side} = true := by native_decide
+def realizes{side} (base : Nat) : Prop := ∀ (m : {mem}) {extra},
+  source{side}.loaded base {view} → (at{side} base).{loaded} m
+theorem loaded{side} (base : Nat) : realizes{side} base := by
+  intro m {args} holds
+  have hin := CodeSource.inMem (source := source{side}) (cb := cb{side}) (base := base) (m := {view}) (Bool.and_eq_true_iff.mp bytes{side}).2 holds
+  exact CodeSource.{apply} (c := code{side}) hin {rest}",rest=if input.isa == Isa::AArch64 {"exec al"} else {""},args=if input.isa == Isa::AArch64 {"exec al"} else {""}
+        ).unwrap();
+        writeln!(
+            premises,
+            "    (base{side} : Nat) (_fits{side} : base{side} + {offset} + {size} ≤ 2^{width})
+    (_at{side} : e{side}+{delta} = BitVec.ofNat {width} (base{side} + {offset}))"
+        )
+        .unwrap();
+        reports.push(json!({"selector":selectors[i],"sha256":input.digest,"function":input.name,
+            "offset_or_address":offset,"size":size,"function_sha256":format!("{:x}",Sha256::digest(&input.code))}));
+    }
+    // Reuse the checker's exact statement, independently of the imported
+    // module. A different contract shape must fail Lean elaboration.
+    let (statement, _) = template
+        .split_once(" := by\n")
+        .ok_or("invalid placement template")?;
+    let (args, result) = statement
+        .split_once(" :\n    bindsL")
+        .ok_or("invalid placement conclusion")?;
+    let args = args.replace("theorem placed_refinement", "theorem rebound");
+    writeln!(
+        source,
+        "{args}\n{premises} :\n    matchesL = true ∧ matchesR = true ∧\n    realizesL baseL ∧ realizesR baseR ∧\n    bindsL{result} := by
+  exact ⟨bytesL, bytesR, loadedL baseL, loadedR baseR, RelCheck.placed_refinement {arguments}⟩"
+    )
+    .unwrap();
+    let lean = lean_dir::default_lean_dir();
+    let axioms = axioms::run_lean_with_imports(
+        &lean,
+        &source,
+        "rebound",
+        Default::default(),
+        Some(tmp.path()),
+    )?;
+    Ok(
+        json!({"status":"typed-code-bound","target":target,"theorem":"rebound",
+        "property":"conditional-placed-total-refinement","module_sha256":module_sha256,"bundle_sha256":trusted_sha256,"tool_version":env!("CARGO_PKG_VERSION"),"lean_toolchain":toolchain(),
+        "left":reports[0],"right":reports[1],"axioms":axioms,"loaded_memory_verified":false,"conditional_loading_verified":true,
+        "symbol_selection_verified":false,"redistribution_verified":false,"dynamic_relocations_verified":false}),
+    )
+}
+
+fn toolchain() -> String {
+    fs::read_to_string(lean_dir::default_lean_dir().join("lean-toolchain"))
+        .unwrap_or_default()
+        .trim()
+        .into()
 }

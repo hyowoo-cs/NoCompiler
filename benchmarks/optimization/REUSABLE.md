@@ -96,8 +96,11 @@ unsigned output address bound from the fixed-size result capability.
 The `arm_mult_q15` patch covers 22 bytes starting at offset `0x32`.
 The [whole-function certificate](cmsis-dsp/certs/mult_typed.rel)
 covers all 174 bytes, including the scalar tail and both returns.
-Cuts isolate the saturating shifts from the loads and stores. The contract
-requires a separate destination and excludes in-place array multiplication.
+Cuts isolate the saturating shifts from the loads and stores. The primary contract
+requires a separate destination. Two additional contracts use a single
+writable capability for the destination and one input, with the other
+input separate. These cover exact aliases `z = x` and `z = y` with the
+same relational certificate. Partial overlap remains outside the contracts.
 The return observation compares caller-visible memory and preserved
 registers. It makes no claim about the final sticky APSR.Q flag.
 
@@ -128,9 +131,12 @@ These files describe conditional function proofs. Verify the trusted
 module digest and replay binding before relying on a new image.
 
 Each image must load and protect its own text. Initial memories must agree
-outside text and on all bytes readable under the candidate permission.
-The returned data comparison excludes changed text bytes and the private
-stack zone. Entry and code protection requirements still apply at both
+on all bytes readable under either signature permission. Each run preserves
+its own nonwritable bytes. The exit comparison covers initially equal bytes
+outside the private stack zone. This admits different code in other functions
+that neither invocation can read. The joint ELF regression links all three
+DSP functions together and checks each saved proof against the same pair
+of images. It does not compose their calls into a whole-program proof. Entry and code protection requirements still apply at both
 the reference and destination placements. These conditions limit reuse
 to compatible layouts. They do not certify the caller, arbitrary symbol
 resolution, or the rest of the archive.

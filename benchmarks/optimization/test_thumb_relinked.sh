@@ -41,6 +41,35 @@ reject_arithmetic() {
         .first_failure.seg == $seg and .optimization_verified == false' "$tmp/wrong.json"
 }
 
+# The same machine code and relational certificate must also work with
+# either input as destination. The aliased pair owns one writable borrow.
+mult_aliases() (
+    local alias version digest dir
+    for alias in x y; do
+        case "$alias" in
+            x) digest=14c1b1834c8759331bfcc2fcd9ea1c0c54ccef590e0cb51c7d06e4cb95af761c ;;
+            y) digest=b3bd6398410872809759613511a58d516ce1d0d3501d2ddb77c66c3a625bba64 ;;
+        esac
+        dir="$proof/destination-$alias"
+        mkdir "$dir"
+        for version in original candidate; do
+            sed -E "s/, z ↦ bytes\\[2\\*n\\] rw//; s/$alias ↦ bytes\\[2\\*n\\] ro/$alias ↦ bytes[2*n] rw/;s/where /where z = $alias, /" \
+                "$here/cmsis-dsp/test/mult_$version.s" > "$dir/$version.s"
+        done
+        NOCOMPILER_ANNOTATIONS_SHA256="$digest" \
+        NOCOMPILER_ORIGINAL_SHA256=$(sha256sum "$tmp/input.o" | cut -d' ' -f1) \
+            "$tool" equiv prove "$tmp/input.o:$fn" "$tmp/input-patched.o:$fn" \
+            --keep "$dir" --annotations "$dir/original.s,$dir/candidate.s" --property refinement \
+            --cert "$here/$cert.rel" > "$dir/report.json"
+        jq -e --arg text "$text" '.status == "typed-code-proved" and .frame_condition_verified and
+            .typed_image_binding.left.function_sha256 == $text and
+            .audited_module.theorem == "RelCheck.placed_refinement"' "$dir/report.json"
+        NOCOMPILER_PROOF_SHA256=$(jq -er .audited_module.olean_sha256 "$dir/report.json") \
+            "$tool" proof bind "$dir" "$proof/original.elf:$fn" "$proof/in-place.elf:$fn" > "$dir/link.json"
+    done
+)
+
+functions=() proofs=() members=()
 replay() {
     local lib=$1 fn=$2 cert=$3 member address suffix proof
     if [[ $# == 5 ]]; then
@@ -54,9 +83,11 @@ replay() {
     for suffix in '' -patched; do
         llvm-ar p "$archive/lib$lib$suffix.a" "$member" > "$tmp/input$suffix.o"
     done
+    proof=$(mktemp -d "$(realpath "$archive")/$fn-proof.XXXXXXXX")
+    cp "$tmp/input.o" "$tmp/input-patched.o" "$proof/"
     # Reuse the compiled proof on different left and right link layouts.
     export REUSE_ENTRY_L=$((address)) REUSE_ENTRY_R=$((address + 65536))
-    export REUSE_ELF_L="$tmp/original.elf" REUSE_ELF_R="$tmp/relinked.elf"
+    export REUSE_ELF_L="$proof/original.elf" REUSE_ELF_R="$proof/relinked.elf"
     ld.lld -Ttext="$(printf '0x%x' "$REUSE_ENTRY_L")" -u "$fn" -e "$fn" "$archive/lib$lib.a" -o "$REUSE_ELF_L"
     ld.lld -Ttext="$(printf '0x%x' "$REUSE_ENTRY_R")" -u "$fn" -e "$fn" "$archive/lib$lib-patched.a" -o "$REUSE_ELF_R"
     # One certificate proof. Import its audited module at both deployments.
@@ -86,7 +117,6 @@ replay() {
             text=518db9fcc7be11703eba1b9323a2f31fdebaea3d824faefde8fe72351ba2eca0 ;;
         *) return 1 ;;
     esac
-    proof=$(mktemp -d "$(realpath "$archive")/$fn-proof.XXXXXXXX")
     NOCOMPILER_ANNOTATIONS_SHA256="$signature" \
     NOCOMPILER_ORIGINAL_SHA256=$(sha256sum "$tmp/input.o" | cut -d' ' -f1) \
     "$tool" equiv prove "$tmp/input.o:$fn" "$tmp/input-patched.o:$fn" \
@@ -117,16 +147,23 @@ replay() {
         REUSE_REPORT="$proof/link-object.json" REUSE_L="$tmp/input.o" REUSE_R="$tmp/input-patched.o" "${test[@]}"
         REUSE_REPORT="$proof/link-archive.json" REUSE_L="$absolute/lib$lib.a" REUSE_R="$absolute/lib$lib-patched.a" "${test[@]}"
         # Different images can also occupy the same virtual addresses.
-        export REUSE_ENTRY_R="$REUSE_ENTRY_L"
+        export REUSE_ENTRY_R="$REUSE_ENTRY_L" REUSE_ELF_R="$proof/in-place.elf"
         ld.lld -Ttext="$(printf '0x%x' "$REUSE_ENTRY_R")" -u "$fn" -e "$fn" "$absolute/lib$lib-patched.a" -o "$REUSE_ELF_R"
         REUSE_REPORT="$proof/link-in-place.json" REUSE_L="$absolute/lib$lib.a" REUSE_R="$absolute/lib$lib-patched.a" "${test[@]}"
         # Bind the same text at the link-time addresses of ET_DYN images.
         # The theorem quantifies independently over both runtime load biases.
-        ld.lld -shared -Ttext="$(printf '0x%x' "$REUSE_ENTRY_L")" -u "$fn" "$absolute/lib$lib.a" -o "$tmp/original.so"
-        ld.lld -shared -Ttext="$(printf '0x%x' "$REUSE_ENTRY_R")" -u "$fn" "$absolute/lib$lib-patched.a" -o "$tmp/relinked.so"
-        REUSE_ELF_L="$tmp/original.so" REUSE_ELF_R="$tmp/relinked.so" \
+        ld.lld -shared -Ttext="$(printf '0x%x' "$REUSE_ENTRY_L")" -u "$fn" "$absolute/lib$lib.a" -o "$proof/original.so"
+        ld.lld -shared -Ttext="$(printf '0x%x' "$REUSE_ENTRY_R")" -u "$fn" "$absolute/lib$lib-patched.a" -o "$proof/relinked.so"
+        REUSE_ELF_L="$proof/original.so" REUSE_ELF_R="$proof/relinked.so" \
             REUSE_REPORT="$proof/link-shared.json" REUSE_L="$absolute/lib$lib.a" REUSE_R="$absolute/lib$lib-patched.a" "${test[@]}"
     )
+    cp "$tmp/report.json" "$proof/report.json"
+    if [[ $fn == arm_mult_q15 ]]; then mult_aliases; fi
+    if [[ $lib == cmsis-dsp ]]; then
+        functions+=("$fn")
+        members+=("$member")
+        proofs+=("$proof")
+    fi
     if [[ $archive == "$tmp" ]]; then
         case "$fn" in
             arm_dot_prod_q15)
@@ -137,10 +174,41 @@ replay() {
                 reject_arithmetic "right register 1" "cut 0x32" ;;
         esac
     else
-        cp "$tmp/report.json" "$proof/report.json"
         printf 'Reused audited module in %s\n' "$proof"
     fi
 }
+# All three proofs must apply to the very same pair of executable images.
+combined() (
+    local dir suffix fn i hex proof
+    local roots=()
+    [[ ${#functions[@]} == 3 ]]
+    for fn in "${functions[@]}"; do roots+=(-u "$fn"); done
+    archive=$(realpath "$archive")
+    dir=$(mktemp -d "$archive/combined.XXXXXXXX")
+    cd "$root"
+    for suffix in '' -patched; do
+        ld.lld -Ttext=0x8000878 -e arm_dot_prod_q15 "${roots[@]}" --gc-sections \
+            "$archive/libcmsis-dsp$suffix.a" -o "$dir/library$suffix.elf"
+        llvm-nm --defined-only "$dir/library$suffix.elf" > "$dir/symbols$suffix"
+    done
+    export REUSE_L="$archive/libcmsis-dsp.a" REUSE_R="$archive/libcmsis-dsp-patched.a"
+    export REUSE_ELF_L="$dir/library.elf" REUSE_ELF_R="$dir/library-patched.elf" REUSE_COMBINED=1
+    for i in "${!functions[@]}"; do
+        fn=${functions[i]}
+        proof=${proofs[i]}
+        hex=$(awk -v f="$fn" '$2=="T" && $3==f {print $1}' "$dir/symbols")
+        [[ $hex =~ ^[0-9a-fA-F]+$ && $hex == "$(awk -v f="$fn" '$2=="T" && $3==f {print $1}' "$dir/symbols-patched")" ]]
+        export REUSE_ENTRY_L=$((16#$hex)) REUSE_ENTRY_R=$((16#$hex))
+        export REUSE_FUNCTION="$fn" REUSE_MEMBER="${members[i]}" REUSE_MODULE="$proof/Stage2.olean"
+        REUSE_DIGEST=$(jq -er .audited_module.olean_sha256 "$proof/report.json")
+        export REUSE_DIGEST REUSE_REPORT="$dir/$fn.json"
+        cargo test --locked --release -p nocompiler-rel --test archive_reuse -- --ignored
+    done
+    jq -es 'length == 3 and (map(.left.function) | unique | length) == 3 and
+        (map([.left.image_sha256, .right.image_sha256]) | unique | length) == 1' "$dir"/arm_*.json
+    printf 'Combined link reports in %s\n' "$dir"
+)
+
 # Rebuild the disassembled functions in CI. Pin the compiler output
 # so a different baseline cannot accidentally exercise a different proof.
 if [[ $archive == --dot-only || $archive == --fixtures ]]; then
@@ -178,6 +246,7 @@ if [[ $archive == --dot-only || $archive == --fixtures ]]; then
         fixture cmsis-dsp arm_power_q15 cmsis-dsp/test/power cmsis-dsp/certs/power_typed
         fixture cmsis-nn arm_s8_to_s16_unordered_with_offset cmsis-nn/cortex-m/test/s8 \
             cmsis-nn/cortex-m/certs/s8_to_s16_unordered_with_offset
+        combined
     fi
     exit 0
 fi
@@ -185,3 +254,4 @@ replay cmsis-nn arm_s8_to_s16_unordered_with_offset cmsis-nn/cortex-m/certs/s8_t
 replay cmsis-dsp arm_dot_prod_q15 cmsis-dsp/certs/dot_prod_q15
 replay cmsis-dsp arm_power_q15 cmsis-dsp/certs/power_typed
 replay cmsis-dsp arm_mult_q15 cmsis-dsp/certs/mult_typed
+combined

@@ -82,77 +82,18 @@ pub(crate) fn annotated(
     };
     let side = if tag == "left" { "L" } else { "R" };
     let path = tmp.join(format!("artifact-{side}.bin"));
-    let check;
-    let (digest, entry, code) = if let Some(obj) = object::selector(selector) {
-        let data = object::read(obj.file)?;
-        let found = object::locate(&data, &obj)?;
-        if !found.function.relocations.is_empty() {
-            return Err(format!("{selector}: unresolved section relocations"));
-        }
-        if found.object.isa != machine
-            || found.function.name != s.func
-            || found.function.bytes != expected
-        {
-            return Err(format!("{selector}: typed function bytes or target differ"));
-        }
-        let std::ops::Range { start, end } = found.member_range();
-        let section = found.function.section;
-        let off = found.function.offset;
-        let target = match machine {
-            Isa::Thumb => "thumb",
-            Isa::AArch64 => "aarch64",
-            Isa::Rv64 => "rv64",
-        };
-        let bytes = if machine == Isa::Thumb {
-            "thumbBytes"
-        } else {
-            "rvBytes"
-        };
-        std::fs::write(&path, &data).map_err(|e| e.to_string())?;
-        check = format!(
-            "match Relocatable.parse (input{side}.extract {start} {end}) .{target} {section} with
-  | some sec => Relocatable.check sec {off} ({bytes} {off} code{side}).bytes
-  | none => false"
-        );
-        (
-            format!("{:x}", Sha256::digest(&data)),
-            0,
-            found.function.bytes.to_vec(),
-        )
-    } else {
-        let selected = image::elf_side(selector).ok_or("expected a named ELF function")??;
-        let thumb = crate::isa::armv7em::is_thumb(&selected);
-        if !thumb {
-            let found = image::enclosing_function(&selected)?;
-            if selected.entry != found.entry
-                || selected.size != found.size
-                || selected.func != found.func
-            {
-                return Err(format!("{selector}: expected the complete named function"));
-            }
-        }
-        let code = bytes(&selected)?;
-        if selected.func != s.func
-            || thumb != (machine == Isa::Thumb)
-            || crate::isa::aarch64::is_a64(&selected) != (machine == Isa::AArch64)
-            || code != expected
-        {
-            return Err(format!("{selector}: typed function bytes or target differ"));
-        }
-        let data = object::read(image::elf_path(selector).ok_or("expected ELF path")?)?;
-        if format!("{:x}", Sha256::digest(&data)) != selected.elf_sha256 {
-            return Err("ELF changed during typed extraction".into());
-        }
-        std::fs::write(&path, &data).map_err(|e| e.to_string())?;
-        let bind = if thumb { "thumbBind" } else { "rvBind" };
-        check = format!(
-            "match NoCompiler.Deployment.ELF.Image.parse input{side} with
-  | some img => {bind} img {} code{side}
-  | none => false",
-            selected.entry
-        );
-        (selected.elf_sha256, selected.entry, code)
-    };
+    let Artifact {
+        digest,
+        entry,
+        code,
+        parse,
+        offset,
+        isa,
+        name,
+    } = artifact(selector, side, &path)?;
+    if isa != machine || name != s.func || code != expected {
+        return Err(format!("{selector}: typed function bytes or target differ"));
+    }
     if tag == "left" && std::env::var("NOCOMPILER_ORIGINAL_SHA256").as_ref() != Ok(&digest) {
         return Err("missing or mismatched trusted NOCOMPILER_ORIGINAL_SHA256".into());
     }
@@ -201,8 +142,103 @@ pub(crate) fn annotated(
         "typed_source":file,"proof_entry":entry,"size":s.size});
     let path = serde_json::to_string(path.to_str().ok_or("invalid snapshot path")?)
         .map_err(|e| e.to_string())?;
+    let bytes = if machine == Isa::Thumb {
+        "thumbBytes"
+    } else {
+        "rvBytes"
+    };
+    let check = format!("({parse}).any fun src => src.check ({bytes} {offset} code{side})");
     let defs = format!(
         "\ndef input{side} : ByteArray := elf_file {path}\nopen NoCompiler.Deployment.Binding in\ndef binds{side} : Bool :=\n  {check}\n"
     );
     Ok((s, binding, defs))
+}
+
+pub(crate) struct Artifact {
+    pub digest: String,
+    pub entry: u64,
+    pub code: Vec<u8>,
+    pub parse: String,
+    pub offset: u64,
+    pub isa: Isa,
+    pub name: String,
+}
+
+/// Snapshot and generate the same Lean binding for initial proof and later reuse.
+pub(crate) fn artifact(
+    selector: &str,
+    side: &str,
+    path: &std::path::Path,
+) -> Result<Artifact, String> {
+    let parse;
+    let offset;
+    let machine;
+    let name;
+    let (digest, entry, code) = if let Some(obj) = object::selector(selector) {
+        let data = object::read(obj.file)?;
+        let found = object::locate(&data, &obj)?;
+        if !found.function.relocations.is_empty() {
+            return Err(format!("{selector}: unresolved section relocations"));
+        }
+        machine = found.object.isa;
+        name = found.function.name.to_string();
+        let std::ops::Range { start, end } = found.member_range();
+        let section = found.function.section;
+        let off = found.function.offset;
+        let target = match machine {
+            Isa::Thumb => "thumb",
+            Isa::AArch64 => "aarch64",
+            Isa::Rv64 => "rv64",
+        };
+        std::fs::write(path, &data).map_err(|e| e.to_string())?;
+        offset = off;
+        parse = format!(
+            "(Relocatable.parse (input{side}.extract {start} {end}) .{target} {section}).map CodeSource.reloc"
+        );
+        (
+            format!("{:x}", Sha256::digest(&data)),
+            0,
+            found.function.bytes.to_vec(),
+        )
+    } else {
+        let selected = image::elf_side(selector).ok_or("expected a named ELF function")??;
+        let thumb = crate::isa::armv7em::is_thumb(&selected);
+        if !thumb {
+            let found = image::enclosing_function(&selected)?;
+            if selected.entry != found.entry
+                || selected.size != found.size
+                || selected.func != found.func
+            {
+                return Err(format!("{selector}: expected the complete named function"));
+            }
+        }
+        let code = bytes(&selected)?;
+        machine = if thumb {
+            Isa::Thumb
+        } else if crate::isa::aarch64::is_a64(&selected) {
+            Isa::AArch64
+        } else {
+            Isa::Rv64
+        };
+        name = selected.func.clone();
+        let data = object::read(image::elf_path(selector).ok_or("expected ELF path")?)?;
+        if format!("{:x}", Sha256::digest(&data)) != selected.elf_sha256 {
+            return Err("ELF changed during typed extraction".into());
+        }
+        std::fs::write(path, &data).map_err(|e| e.to_string())?;
+        offset = selected.entry;
+        parse = format!(
+            "(NoCompiler.Deployment.ELF.Image.parse input{side}).map CodeSource.executable"
+        );
+        (selected.elf_sha256, selected.entry, code)
+    };
+    Ok(Artifact {
+        digest,
+        entry,
+        code,
+        parse,
+        offset,
+        isa: machine,
+        name,
+    })
 }

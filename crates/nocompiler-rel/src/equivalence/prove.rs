@@ -112,7 +112,17 @@ pub fn prove(o: &Opts) -> Result<(Map<String, Value>, u8), String> {
         )
     };
     let thumb = crate::isa::armv7em::is_thumb(&l);
-    let (mut report, mut code) = prove_sides(&checked, tmp, l, r)?;
+    let (mut report, mut code) = prove_sides(&checked, tmp.clone(), l, r)?;
+    if tmp.join("hand/NcCheck/Proof.olean").is_file() {
+        report.insert(
+            "hand_proof_check".into(),
+            json!(if crate::checker::general::independent_audit(o.kernel) {
+                "independent"
+            } else {
+                "local"
+            }),
+        );
+    }
     if let Some(mut binding) = binding {
         let placed =
             report.get("theorem").and_then(Value::as_str) == Some(PLACED_REFINEMENT) && code == 0;

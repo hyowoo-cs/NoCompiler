@@ -23,10 +23,30 @@ typed_pair() {
         ld.lld -e "$fn" "$tmp/$tag.o" -o "$tmp/$tag.elf"
     done
     export NOCOMPILER_ANNOTATIONS_SHA256=$(sha256sum "$l" | cut -d' ' -f1)
+    if [[ $arch != thumbv7em && $fn == plus ]]; then
+        "$tool" equiv prove "$tmp/left.o:plus" "$tmp/right.a:plus" > "$tmp/independent"
+        jq -e '.status == "function-proved" and .outside_window_verified == false' "$tmp/independent"
+    fi
     for ext in o a elf so; do
         export NOCOMPILER_ORIGINAL_SHA256=$(sha256sum "$tmp/left.$ext" | cut -d' ' -f1)
         "$tool" equiv prove "$tmp/left.$ext:$fn" "$tmp/right.$ext:$fn" \
             --annotations "$l,$r" "$@" --keep "$tmp/keep" > "$tmp/$ext.json"
+        if [[ $placed == true && $ext == o ]]; then
+            # One audited object proof, no relational replay for the new images.
+            local digest format rc=0
+            digest=$(jq -er '.audited_module.olean_sha256' "$tmp/o.json")
+            for format in o a elf so; do
+                NOCOMPILER_PROOF_SHA256="$digest" "$tool" proof bind "$tmp/keep" \
+                    "$tmp/left.$format:$fn" "$tmp/right.$format:$fn" > "$tmp/bound"
+                jq -e --arg digest "$digest" '.status == "typed-code-bound" and
+                    .module_sha256 == $digest and .conditional_loading_verified and
+                    .redistribution_verified == false' "$tmp/bound"
+            done
+            NOCOMPILER_PROOF_SHA256="$digest" "$tool" proof bind "$tmp/keep" \
+                "$tmp/left.a:$fn" "$tmp/left.so:$fn" > "$tmp/bad-binding" || rc=$?
+            [[ $rc == 1 ]]
+            jq -e '.status == "not-bound" and (.error | contains("native_decide"))' "$tmp/bad-binding"
+        fi
         address=0
         if [[ $ext == elf || $ext == so ]]; then
             address=$(llvm-nm --defined-only "$tmp/left.$ext" | awk -v fn="$fn" '$3 == fn {print $1}')
@@ -41,6 +61,21 @@ typed_pair() {
                 .artifact_bytes_verified and .symbol_selection_verified == false and .loaded_memory_verified == false) else true end) and
             .redistribution_verified == false and .optimization_verified == false' "$tmp/$ext.json"
     done
+    if [[ $fn == plus && $arch != riscv64 ]]; then
+        # A local proof cannot replace the approved typed contract.
+        echo 'hand_goal taut := by goal_unfold; simp_all' > "$tmp/helper.lean.in"
+        echo '(goal taut (lits [((.br NoCompiler.BrOp.beq (.lit 0x0#64) (.lit 0x0#64)), false)]) (proof lean helper.lean.in taut))' > "$tmp/helper.lem"
+        : > "$tmp/empty.rel"
+        "$tool" equiv prove "$tmp/left.so:$fn" "$tmp/right.so:$fn" --annotations "$l,$r" "$@" \
+            --lemmas "$tmp/helper.lem" --cert "$tmp/empty.rel" --keep "$tmp/hand-proof" > "$tmp/receipt"
+        digest=$(jq -er 'select(.theorem=="RelCheck.placed_refinement" and .audited_module.hand_sha256 != null) | .audited_module.bundle_sha256' "$tmp/receipt")
+        NOCOMPILER_PROOF_SHA256="$digest" "$tool" proof bind "$tmp/hand-proof" "$tmp/left.o:$fn" "$tmp/right.a:$fn" > "$tmp/reused"
+        printf x >> "$tmp/hand-proof/hand/NcCheck/Proof.olean"
+        rc=0
+        NOCOMPILER_PROOF_SHA256="$digest" "$tool" proof bind "$tmp/hand-proof" "$tmp/left.o:$fn" "$tmp/right.a:$fn" > "$tmp/tamper" || rc=$?
+        [[ $rc == 1 ]]
+        jq -e '.error | contains("digest")' "$tmp/tamper"
+    fi
     if [[ $fn == wide_mac ]]; then
         # Failed validation must never leave an older module available for reuse.
         [[ -s $tmp/keep/Stage2.olean ]]

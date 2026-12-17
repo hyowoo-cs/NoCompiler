@@ -268,7 +268,9 @@ impl ObjectCommand {
 /// fixed-address equivalence as a placement-independent result.
 #[derive(Args)]
 pub struct ObjectProof {
-    /// The public route sets this only for an explicit function claim.
+    /// Compare independent function containers without asserting an in-place edit.
+    #[arg(skip)]
+    pub compare_functions: bool,
     #[arg(skip)]
     pub function_scope: bool,
     #[arg(skip)]
@@ -298,6 +300,46 @@ enum RelocationBinding {
     LocalBranch,
     TerminalCall,
     TerminalData,
+}
+
+// The normal path checker uses the same section-relative offset on both
+// sides. Each section is selected independently, including archive members.
+fn bind_pair(left: &Located<'_>, right: &Located<'_>, original: &[u8], candidate: &[u8]) -> String {
+    let isa = match left.object.isa {
+        Isa::Rv64 => "rv64",
+        Isa::AArch64 => "aarch64",
+        Isa::Thumb => "thumb",
+    };
+    let file = |data: &[u8]| {
+        if nocompiler_proof::axioms::kernel_only() {
+            format!("ByteArray.mk #{data:?}")
+        } else {
+            format!("hexBytes \"{}\"", hex(data))
+        }
+    };
+    let l = file(original);
+    let r = file(candidate);
+    let (i, j) = (left.function.section, right.function.section);
+    let (a, b) = (left.member_range(), right.member_range());
+    let (al, ah, bl, bh) = (a.start, a.end, b.start, b.end);
+    let offset = left.function.offset;
+    format!(
+        r#"import NoCompiler.Deployment.Binding.ObjectCode
+import NoCompiler.Core.Equiv
+open NoCompiler NoCompiler.Deployment.Binding NoCompiler.Deployment.Binding.Relocatable
+namespace ObjectProof
+set_option maxRecDepth 200000
+def leftSection := parse (({l}).extract {al} {ah}) .{isa} {i}
+def rightSection := parse (({r}).extract {bl} {bh}) .{isa} {j}
+theorem left_ok : leftSection.isSome = true := by native_decide
+theorem right_ok : rightSection.isSome = true := by native_decide
+def originalSection := leftSection.get left_ok
+def patchedSection := rightSection.get right_ok
+def sectionOffset : Nat := {offset}
+def FileMatches : Prop := leftSection = some originalSection ∧ rightSection = some patchedSection
+theorem selected_sections : FileMatches := ⟨(Option.some_get _).symm, (Option.some_get _).symm⟩
+"#
+    )
 }
 
 fn bind_object(
@@ -567,6 +609,7 @@ impl ObjectProof {
         let begin = base + self.offset;
         let window = begin..begin + size;
         let mut patched = original.clone();
+        let mut pair = None;
         if let Some(path) = &self.patched {
             let code = padded(
                 read_candidate(&self.candidate, &selected, isa, left.object.flags)?,
@@ -583,12 +626,28 @@ impl ObjectProof {
                 selector(&self.candidate).ok_or("a source candidate requires --patched")?;
             patched = read(candidate.file)?;
             let right = locate(&patched, &candidate)?;
-            if terminal.is_none() && data.is_none() {
+            if !self.compare_functions && terminal.is_none() && data.is_none() {
                 right
                     .object
                     .local_branches(&right.function, domain.start, domain.len())?;
             }
-            if right.object.isa != isa
+            if self.compare_functions {
+                if right.object.isa != isa
+                    || right.function.offset != left.function.offset
+                    || !left.function.relocations.is_empty()
+                    || !right.function.relocations.is_empty()
+                    || right.function.bytes.is_empty()
+                    || right.function.bytes.len() % (if isa == Isa::Thumb { 2 } else { 4 }) != 0
+                    || (isa == Isa::Rv64 && right.object.flags & 1 != 0)
+                {
+                    return Err("independent comparison requires relocation-free functions at matching section offsets and compatible instruction widths".into());
+                }
+                window::check(&right, 0..right.function.bytes.len())?;
+                pair = Some((
+                    bind_pair(&left, &right, &original, &patched),
+                    right.function.bytes.to_vec(),
+                ));
+            } else if right.object.isa != isa
                 || right.member_offset != left.member_offset
                 || right.function.section != left.function.section
                 || right.function.offset != left.function.offset
@@ -597,15 +656,22 @@ impl ObjectProof {
                 return Err("in-place object or archive layout differs".into());
             }
         }
-        if patched.len() != original.len()
-            || original[..window.start] != patched[..window.start]
-            || original[window.end..] != patched[window.end..]
+        if !self.compare_functions
+            && (patched.len() != original.len()
+                || original[..window.start] != patched[..window.start]
+                || original[window.end..] != patched[window.end..])
         {
             return Err("files differ outside the selected region".into());
         }
-        validate(&locate(&patched, &selected)?)?;
+        if !self.compare_functions {
+            validate(&locate(&patched, &selected)?)?;
+        }
         let mut old_code = original[code_region.clone()].to_vec();
-        let mut new_code = patched[code_region.clone()].to_vec();
+        let mut new_code = pair.as_ref().map_or_else(
+            || patched[code_region.clone()].to_vec(),
+            |(_, code)| code.clone(),
+        );
+        let changed = old_code != new_code;
         for branch in &branches {
             branch.normalize(&mut old_code)?;
             branch.normalize(&mut new_code)?;
@@ -629,31 +695,38 @@ impl ObjectProof {
         let canonical = proof.canonical;
         let mixed_block = proof.mixed_block;
         let member_range = left.member_range();
-        let mut module = bind_object(
-            &original,
-            &patched,
-            &member_range,
-            &window,
-            &code_region,
-            isa,
-            (
-                left.function.section,
-                left.function.offset + domain.start as u64,
-                if terminal.is_some() {
-                    RelocationBinding::TerminalCall
-                } else if data.is_some() {
-                    RelocationBinding::TerminalData
-                } else if local {
-                    RelocationBinding::LocalBranch
-                } else {
-                    RelocationBinding::Plain
-                },
-            ),
-        );
+        let mut module = if let Some((binding, _)) = pair {
+            binding
+        } else {
+            bind_object(
+                &original,
+                &patched,
+                &member_range,
+                &window,
+                &code_region,
+                isa,
+                (
+                    left.function.section,
+                    left.function.offset + domain.start as u64,
+                    if terminal.is_some() {
+                        RelocationBinding::TerminalCall
+                    } else if data.is_some() {
+                        RelocationBinding::TerminalData
+                    } else if local {
+                        RelocationBinding::LocalBranch
+                    } else {
+                        RelocationBinding::Plain
+                    },
+                ),
+            )
+        };
         module.insert_str(0, proof.imports);
         let mut semantic = proof
             .semantic
             .replace("WINDOW_SIZE", &domain.len().to_string());
+        if self.compare_functions {
+            semantic = semantic.replace("in_place", "selected_sections");
+        }
         if local {
             for (section, rules) in [("originalSection", "localL"), ("patchedSection", "localR")] {
                 for binding in ["check", "Holds"] {
@@ -676,6 +749,7 @@ impl ObjectProof {
         let decide = nocompiler_proof::axioms::decide_tactic();
         module = module.replace("native_decide", decide);
         let semantic_for_mode = semantic.replace("native_decide", decide);
+        let mut hand_workspace = None;
         if let Some(file) = self.lemmas.as_deref() {
             use crate::checker::general::{goals_head_in, load_goals_from};
 
@@ -690,6 +764,7 @@ impl ObjectProof {
             module.insert_str(0, "import NoCompiler.ISA.Armv7EM.Rel.Hand\n");
             module.push_str("\nopen NoCompiler.Rel\n");
             module = goals_head_in(&module, &goals, "ObjectProof")?;
+            hand_workspace = Some(tmp);
         }
         module.push_str(&semantic_for_mode);
         if let Some(dir) = &self.keep {
@@ -710,20 +785,26 @@ impl ObjectProof {
             memory: Some(&memory),
             ..Default::default()
         };
-        let axioms = nocompiler_proof::axioms::run_lean_with_limits(
+        let axioms = nocompiler_proof::axioms::run_lean_with_imports(
             &lean_dir,
             &module,
             "ObjectProof.deployed_equiv",
             limits,
+            hand_workspace
+                .as_ref()
+                .map(|t| t.path().join("hand"))
+                .as_deref(),
         )?;
         if let Some(path) = &self.patched {
             write_new(path, &patched)?;
         }
-        let contextual = self.function_scope && canonical && original != patched;
+        let contextual = self.function_scope && canonical && changed;
         println!(
             "{}",
             json!({
-                "status": if original == patched { "unchanged" } else if terminal.is_some() { "proved-boundary" } else if contextual { "function-proved" } else { "region-proved" },
+                "hand_proof_check": hand_workspace.as_ref().filter(|t|t.path().join("hand/NcCheck/Proof.olean").is_file()).map(|_| if crate::checker::general::independent_audit(nocompiler_proof::axioms::kernel_only()) {"independent"}else{"local"}),
+                "outside_window_verified": !self.compare_functions,
+                "status": if !changed { "unchanged" } else if terminal.is_some() { "proved-boundary" } else if contextual { "function-proved" } else { "region-proved" },
                 "optimization_verified": false,
                 "scope": if terminal.is_some() { "relocatable-call-boundary" } else if contextual { "relocatable-function" } else { "relocatable-region" },
                 "isa": format!("{isa:?}"),

@@ -67,6 +67,31 @@ reject() {
     [[ $rc == 2 || $rc == 3 ]]
     jq -e --arg diagnostic "$diagnostic" '(.error | contains($diagnostic)) and .verdict != "accept"' "$tmp/rejection"
 }
+jq 'del(.options) | .spec={precision:"f64",absolute:"1e-6",exact_outputs:[],
+    inputs:["d0:1","d1:1","d2:1"],outputs:["d0"]}' "$contract" > "$tmp/spec"
+echo 'hand_goal taut := by goal_unfold; simp_all' > "$tmp/helper.lean.in"
+echo '(goal taut (lits [((.br NoCompiler.BrOp.beq (.lit 0x0#64) (.lit 0x0#64)), false)]) (proof lean helper.lean.in taut))' > "$tmp/helper.lem"
+pin=$(sha256sum "$tmp/spec" | cut -d' ' -f1)
+NOCOMPILER_CONTRACT_SHA256="$pin" prove --contract "$tmp/spec" --lemmas "$tmp/helper.lem" > "$tmp/structured"
+jq -e '.contract_digest_matched and .hand_proof_check == "local"' "$tmp/structured"
+rc=0
+NOCOMPILER_CONTRACT_SHA256="$pin" prove --contract "$contract" > "$tmp/changed" || rc=$?
+[[ $rc != 0 ]]
+jq -e '.error | contains("NOCOMPILER_CONTRACT_SHA256")' "$tmp/changed"
+jq -se '.[1].verdict == "accept" and .[0].fp_spec == .[1].fp_spec' "$tmp/report" "$tmp/structured"
+# A native-looking declaration does not authorize a user axiom.
+cat > "$tmp/helper.lean.in" <<'EOF'
+axiom forged._native.native_decide.ax_1_1 : (1 == (2 : Nat)) = true
+hand_goal taut := by have h := forged._native.native_decide.ax_1_1; simp at h
+EOF
+rc=0
+NOCOMPILER_AUDIT_HAND=1 prove --contract "$tmp/spec" --lemmas "$tmp/helper.lem" > "$tmp/forged" || rc=$?
+[[ $rc == 6 ]]
+jq -e '(.error | contains("invalid_native_axiom")) and .verdict != "accept"' "$tmp/forged"
+jq '.spec.unroll = 4' "$tmp/spec" > "$tmp/search"
+reject 'unknown field' --contract "$tmp/search"
+jq '.spec.inputs[0] = "d0:1 --fp-in d3:0"' "$tmp/spec" > "$tmp/inject"
+reject 'invalid operand' --contract "$tmp/inject"
 reject '--pre' --contract "$contract" --pre 'x0 == 0' --pre 'x0 == 1'
 reject '--pre' --contract "$contract" --pre 'x0 == 0'
 reject 'conflicts' --contract "$contract" --approx 1
@@ -98,7 +123,7 @@ rc=0
 [[ $rc == 1 ]]
 jq -e '.verdict == "not-proved" and .positive_trip_verified != true' "$tmp/zero.report"
 
-prove --contract "$contract" --scope function --property refinement > "$tmp/refinement"
+prove --contract "$contract" --property refinement > "$tmp/refinement"
 jq -e '.proof == "approx-refinement" and .property == "refinement" and .status == "proved"
     and .theorem == "RelCheck.bound_fp_refinement" and .original_run_implies_candidate_run
     and .candidate_return_verified and .termination_verified == false' "$tmp/refinement"

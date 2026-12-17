@@ -10,7 +10,7 @@ import math
 import subprocess
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from run import N, KIND, FLAGS, accepted, contract_bytes, command_for, code_hashes, prove, build, difftest, VARIANTS
+from run import N, KIND, DOMAINS, accepted, contract_bytes, command_for, code_hashes, prove, build, difftest, VARIANTS
 
 
 def matches_record(row):
@@ -30,13 +30,11 @@ def matches_record(row):
                 or row['lanes'] != attempt['lanes'] or row['proof'] != j['proof']
                 or row['assumptions'] != j['assumptions']):
             return False
-        flags = FLAGS[KIND[f]].split()
-        def values(flag):
-            return [value for key, value in zip(flags[::2], flags[1::2]) if key == flag]
+        domain = DOMAINS[KIND[f]]
         expected = dict(left='ref', right='cand', eps=eps, rel=None, fp32=True,
-                        inputs=values('--fp-in'), outputs=values('--fp-out'), near=[],
-                        arrays=values('--fp-array'), aout=next(iter(values('--fp-aout')), None),
-                        trip=values('--fp-trip')[0], multiple=1, gpr=[], zone=0)
+                        inputs=domain.get('inputs', []), outputs=domain.get('outputs', []), near=[],
+                        arrays=domain['arrays'], aout=domain.get('array_output'),
+                        trip=domain['trip'], multiple=1, gpr=[], zone=0)
         spec = j['fp_spec']
         if any(spec[key] != value for key, value in expected.items()):
             return False

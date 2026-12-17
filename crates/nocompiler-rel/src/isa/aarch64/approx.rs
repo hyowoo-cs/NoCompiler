@@ -1087,7 +1087,90 @@ struct ElfContract {
     #[serde(default)]
     witness: Witness,
     function: String,
-    options: String,
+    options: Option<String>,
+    spec: Option<FpSpec>,
+}
+
+/// Function semantics only. Search hints are intentionally not deserializable here.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FpSpec {
+    precision: String,
+    absolute: String,
+    relative: Option<String>,
+    exact_outputs: Vec<String>,
+    #[serde(default)]
+    inputs: Vec<String>,
+    #[serde(default)]
+    outputs: Vec<String>,
+    #[serde(default)]
+    near: Vec<String>,
+    #[serde(default)]
+    arrays: Vec<String>,
+    array_output: Option<String>,
+    trip: Option<String>,
+    trip_multiple: Option<u64>,
+}
+
+impl FpSpec {
+    // Feed the same declaration parser as typed assembly. One JSON value
+    // must produce exactly one operand, never additional declarations.
+    fn declaration(self) -> Result<String, String> {
+        let mut tokens = vec![];
+        match self.precision.as_str() {
+            "f32" => tokens.push("--fp32".to_owned()),
+            "f64" => (),
+            _ => return Err("expected f32 or f64 precision".into()),
+        }
+        let mut add = |key: &str, value: String| -> Result<(), String> {
+            if value.is_empty() || value.chars().any(char::is_whitespace) || value.starts_with("--")
+            {
+                return Err(format!("invalid operand for {key}"));
+            }
+            tokens.extend([key.to_owned(), value]);
+            Ok(())
+        };
+        add("--approx", self.absolute)?;
+        if self
+            .exact_outputs
+            .iter()
+            .any(|r| r == "none" || r.contains(',') || r.is_empty())
+        {
+            return Err("expected individual GPRs in exact_outputs".into());
+        }
+        add(
+            "--outs",
+            if self.exact_outputs.is_empty() {
+                "none".into()
+            } else {
+                self.exact_outputs.join(",")
+            },
+        )?;
+        for (key, value) in [
+            ("--approx-rel", self.relative),
+            ("--fp-trip", self.trip),
+            (
+                "--fp-trip-multiple",
+                self.trip_multiple.map(|n| n.to_string()),
+            ),
+            ("--fp-aout", self.array_output),
+        ] {
+            if let Some(v) = value {
+                add(key, v)?;
+            }
+        }
+        for (key, values) in [
+            ("--fp-in", self.inputs),
+            ("--fp-out", self.outputs),
+            ("--fp-array", self.arrays),
+            ("--fp-near", self.near),
+        ] {
+            for value in values {
+                add(key, value)?;
+            }
+        }
+        Ok(tokens.join(" "))
+    }
 }
 
 fn read_contract(
@@ -1105,23 +1188,32 @@ fn read_contract(
             return Err("--contract needs two named ELF functions".into());
         }
         let data = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
+        let digest = format!("{:x}", Sha256::digest(&data));
+        if let Some(pin) = std::env::var_os("NOCOMPILER_CONTRACT_SHA256") {
+            if pin.to_str() != Some(&digest) {
+                return Err("FP contract does not match NOCOMPILER_CONTRACT_SHA256".into());
+            }
+            res.insert("contract_digest_matched".into(), json!(true));
+        }
         let c: ElfContract = serde_json::from_slice(&data).map_err(|e| format!("{path}: {e}"))?;
+        let options = match (c.spec, c.options) {
+            (Some(spec), None) => spec.declaration()?,
+            (None, Some(legacy)) => legacy,
+            _ => return Err("expected exactly one of spec or legacy options".into()),
+        };
         if c.original_sha256 != l.elf_sha256
             || c.function != l.func
             || c.function.is_empty()
             || c.function.chars().any(char::is_whitespace)
-            || c.options.contains(['\n', '\r'])
+            || options.contains(['\n', '\r'])
         {
             return Err(
                 "FP contract does not match original ELF and function or has invalid syntax".into(),
             );
         }
         a.witness = Some(c.witness);
-        res.insert(
-            "contract_sha256".into(),
-            json!(format!("{:x}", Sha256::digest(data))),
-        );
-        format!("#~ fp {} {}", c.function, c.options)
+        res.insert("contract_sha256".into(), json!(digest));
+        format!("#~ fp {} {}", c.function, options)
     } else if l.src == l.elf {
         String::new()
     } else {
@@ -1347,7 +1439,22 @@ pub fn run(
             "lean_spec":spec, "lean_entry_and_observation":original
         }),
     );
-    let (chk, snd, table) = if o.kernel {
+    let goals = super::load_goals_a64(o, !o.kernel, tmp)?;
+    if goals.iter().any(|g| !g.proof.proved()) {
+        return Err("approximate proof requires all hand goals to be discharged".into());
+    }
+    let search_check = if goals.is_empty() {
+        "ISA.AArch64.Rel.Approx.checkA"
+    } else {
+        "ISA.AArch64.Rel.Approx.checkWithA (decH hand (refutesT X.table X.search))"
+    };
+    let (chk, snd, table) = if !goals.is_empty() {
+        (
+            "ISA.AArch64.Rel.Approx.checkWithA (decH hand (refutesT cert.table cert.search))",
+            "ISA.AArch64.Rel.Approx.checkWithA_sound (X := cert) (decH_sound hand_ok (refutesT_sound cert.table cert.search)) rel_ok",
+            false,
+        )
+    } else if o.kernel {
         (
             "ISA.AArch64.Rel.Approx.checkAV",
             "ISA.AArch64.Rel.Approx.checkAV_sound (X := cert) rel_ok tab_ok",
@@ -1372,6 +1479,11 @@ pub fn run(
         "import NoCompiler.ISA.AArch64.Rel.ApproxLoopInfer\nimport NoCompiler.ISA.AArch64.Rel.ApproxSig\nimport NoCompiler.ISA.AArch64.Rel.ApproxObs\n{}",
         super::header(l, r)
     );
+    let header = if goals.is_empty() {
+        header
+    } else {
+        super::goals_head(&header, &goals)?
+    };
     // whether the signatures give the total theorem (stage 1 reports it)
     let typed_line = |ind: &str| {
         if typed {
@@ -1400,7 +1512,7 @@ pub fn run(
             )
         } else {
             format!(
-                "{ind}IO.println s!\"REL bound {{Rel.Approx.boundStr (Rel.Approx.minEps fun e =>\n{ind}  ISA.AArch64.Rel.Approx.checkA codeL DL eL codeR DR eR X {{ spec with eps := e }} {h})}}\"\n"
+                "{ind}IO.println s!\"REL bound {{Rel.Approx.boundStr (Rel.Approx.minEps fun e =>\n{ind}  {search_check} codeL DL eL codeR DR eR X {{ spec with eps := e }} {h})}}\"\n"
             )
         }
     };
@@ -1422,7 +1534,7 @@ def run1 (two final : Bool) : IO Bool := do
     let t2 ← IO.monoMsNow
     IO.println s!\"REL time {{two}} infer ok {{t2 - t1}}\"
     let X := {wt}
-    let v := ISA.AArch64.Rel.Approx.checkA codeL DL eL codeR DR eR X spec (some H)
+    let v := {search_check} codeL DL eL codeR DR eR X spec (some H)
     let t3 ← IO.monoMsNow
     IO.println s!\"REL time {{two}} check {{v}} {{t3 - t2}}\"
     if v || final then
@@ -1456,7 +1568,7 @@ def run1 (two final : Bool) : IO Bool := do
             "def cert0 : Cert := {cert}
 #eval show IO Unit from do
   let X := {wt}
-  IO.println s!\"REL verdict {{ISA.AArch64.Rel.Approx.checkA codeL DL eL codeR DR eR X spec none}}\"
+  IO.println s!\"REL verdict {{{search_check} codeL DL eL codeR DR eR X spec none}}\"
 {bound_n}{typed_n}  IO.println s!\"REL cert {{X.toLean}}\"
   IO.println \"REL end\"
 ",
@@ -1703,7 +1815,7 @@ theorem total_approx : {prefix}∀ (T : Typed.TokEnv) (s : Arm64.State) (a : Log
     let p = crate::equivalence::prove_module(
         &module,
         theorem,
-        crate::equivalence::relational_policy(o.kernel),
+        crate::equivalence::path_policy(o.kernel, !goals.is_empty()),
         o.kernel,
         tmp,
         res,

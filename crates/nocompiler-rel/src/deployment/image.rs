@@ -1211,7 +1211,13 @@ pub fn verify(
             lean_path: dir
                 .join("RelSHead.olean")
                 .is_file()
-                .then(|| dir.to_path_buf()),
+                .then(|| dir.to_path_buf())
+                .or_else(|| {
+                    module
+                        .lines()
+                        .any(|l| l.trim() == "import NcCheck.Proof")
+                        .then(|| dir.join("hand"))
+                }),
             ..Default::default()
         };
         // the module re-checks the Stage 2 theorem: with native proofs, `lake lean` (the

@@ -16,12 +16,12 @@ KIND = {
     'scale': 'map1s', 'offset': 'map1s', 'add': 'map2', 'mult': 'map2',
     'negate': 'map1', 'abs': 'map1',
 }
-FLAGS = {
-    'reduce2': f'--fp-out x3 --fp-trip x2:{N} --fp-array x0:1 --fp-array x1:1',
-    'stat1': f'--fp-out x2 --fp-trip x1:{N} --fp-array x0:1',
-    'map2': f'--fp-aout x2 --fp-trip x3:{N} --fp-array x0:1 --fp-array x1:1',
-    'map1s': f'--fp-aout x1 --fp-trip x2:{N} --fp-array x0:1 --fp-in s0:1',
-    'map1': f'--fp-aout x1 --fp-trip x2:{N} --fp-array x0:1',
+DOMAINS = {
+    'reduce2': dict(outputs=['x3'], trip=f'x2:{N}', arrays=['x0:1', 'x1:1']),
+    'stat1': dict(outputs=['x2'], trip=f'x1:{N}', arrays=['x0:1']),
+    'map2': dict(array_output='x2', trip=f'x3:{N}', arrays=['x0:1', 'x1:1']),
+    'map1s': dict(array_output='x1', trip=f'x2:{N}', arrays=['x0:1'], inputs=['s0:1']),
+    'map1': dict(array_output='x1', trip=f'x2:{N}', arrays=['x0:1']),
 }
 VARIANTS = ['ref', 'fma', 'unroll', 'o3', 'o3fast', 'neon', 'vec2', 'vec2fast', 'vec4fast']
 CANDS = VARIANTS
@@ -133,8 +133,8 @@ def diagnostic(exc):
 
 
 def contract_bytes(digest, f, eps):
-    flags = f'--approx {eps} --fp32 --outs none {FLAGS[KIND[f]]}'
-    return json.dumps(dict(original_sha256=digest, function='ref', options=flags),
+    spec = dict(precision='f32', absolute=eps, exact_outputs=[], **DOMAINS[KIND[f]])
+    return json.dumps(dict(original_sha256=digest, function='ref', spec=spec),
                       sort_keys=True, separators=(',', ':')).encode()
 
 

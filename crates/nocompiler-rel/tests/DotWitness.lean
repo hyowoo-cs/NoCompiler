@@ -1,4 +1,5 @@
 import Stage2
+import NoCompiler.Deployment.ELF.FilePath
 import Std.Tactic.BVDecide
 
 /- Non-vacuity regression for the same-address fixture. This only
@@ -9,7 +10,7 @@ open NoCompiler.ISA.Armv7EM NoCompiler.ISA.Armv7EM.Typed
 open NoCompiler.ISA.Armv7EM.Rel NoCompiler.Logic NoCompiler.Deployment.Binding
 open NoCompiler.Deployment.Binding.ThumbCanonical
 
-set_option maxRecDepth 8000
+set_option maxRecDepth 200000
 set_option maxHeartbeats 2000000
 
 def placement : Nat := 0x8000878
@@ -24,10 +25,40 @@ def data (x : Addr32) : Byte :=
     BitVec.ofNat 8 (2 * ((x.toNat - 0x30100 + 1) % 2))
   else 0
 
-def image (c : Code) (x : Addr32) : Byte :=
-  let i := (x - c.base).toNat
-  if h : i < (thumbBytes 0 c).bytes.size then (thumbBytes 0 c).bytes[i].toBitVec
-  else data x
+open NoCompiler.Deployment.ELF.Image
+def parsedL := NoCompiler.Deployment.ELF.Image.parse (elf_file @LEFT@)
+def parsedR := NoCompiler.Deployment.ELF.Image.parse (elf_file @RIGHT@)
+theorem parseLeft : parsedL.isSome = true := by native_decide
+def imgL := parsedL.get parseLeft
+theorem parseRight : parsedR.isSome = true := by native_decide
+def imgR := parsedR.get parseRight
+
+def image (img : Image) (x : Addr32) : Byte :=
+  if img.executable x.toNat then ((img.byte x.toNat).getD 0).toBitVec else data x
+
+def bounded (img : Image) := img.loads.all fun p =>
+  !p.executable || decide (0x8000000 ≤ p.vaddr ∧ p.vaddr + p.memsz ≤ 2^32)
+
+private theorem execRange {img : Image} (ok : bounded img = true)
+    {a : Nat} (h : img.executable a = true) : 0x8000000 ≤ a ∧ a < 2^32 := by
+  unfold Image.executable Image.segmentAt at h
+  cases he : img.loads.find? (·.contains a) with
+  | none => simp [he] at h
+  | some p =>
+    simp [he] at h
+    have bound := List.all_eq_true.mp ok p (List.mem_of_find?_eq_some he)
+    have inside := List.find?_some he
+    simp [h] at bound
+    simp [Phdr.contains] at inside
+    omega
+
+private theorem holdsImage {img : Image} (ok : bounded img = true) :
+    Holds img 0 (image img) := by
+  intro a b ex byte
+  simp [image, Nat.mod_eq_of_lt (execRange ok ex).2, ex, byte]
+
+theorem boundsL : bounded imgL = true := by native_decide
+theorem boundsR : bounded imgR = true := by native_decide
 
 def regs (r : Reg4) : Word32 :=
   match r.val with
@@ -40,7 +71,7 @@ def regs (r : Reg4) : Word32 :=
   | _ => 0
 
 def initial : State :=
-  ⟨regs, RelCheck.eL, false, false, false, false, false, 0, image leftCode, false⟩
+  ⟨regs, RelCheck.eL, false, false, false, false, false, 0, image imgL, false⟩
 
 def values : Val := fun
   | 0 => 0x30000
@@ -56,27 +87,10 @@ def args : Val × TokFp32 := (values, footprints)
 abbrev leftSpec := Sig32.spec RelCheck.fnL.sig tok
 abbrev rightSpec := Sig32.spec RelCheck.fnR.sig tok
 
-private theorem placeLoaded {c : Code} (hc : c.base = base)
-    (hs : (thumbBytes 0 c).bytes.size = 108) : c.Loaded (image c) := by
-  apply thumbBytes_loaded (L := 0) (lb := placement)
-  · intro i hi
-    have hil : i < 108 := hs ▸ hi
-    have hidx : ((BitVec.ofNat 32 (placement + 0 + i)) - c.base).toNat = i := by
-      rw [hc]
-      have hlim : i < 2 ^ 32 := by omega
-      rw [Nat.add_zero, BitVec.ofNat_add]
-      change (base + BitVec.ofNat 32 i - base).toNat = i
-      have cancel : ∀ w : Addr32, base + w - base = w := by
-        intro w
-        generalize base = b
-        bv_decide
-      rw [cancel, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlim]
-    change image c (BitVec.ofNat 32 (placement + 0 + i)) = (thumbBytes 0 c).bytes[i].toBitVec
-    simp only [image, hidx, dite_eq_left hi]
-  · simpa [base] using hc
-
-theorem leftLoaded : leftCode.Loaded initial.mem := placeLoaded rfl (by decide)
-theorem rightLoaded : rightCode.Loaded (image rightCode) := placeLoaded rfl (by decide)
+theorem leftLoaded : leftCode.Loaded initial.mem :=
+  (thumbBind_loaded (L := placement) (c := leftCode) (by native_decide) (holdsImage boundsL) rfl).1
+theorem rightLoaded : rightCode.Loaded (image imgR) :=
+  (thumbBind_loaded (L := placement) (c := rightCode) (by native_decide) (holdsImage boundsR) rfl).1
 
 -- The result points at an 8-byte capability. A larger span or a bound
 -- on an unrelated argument must not be inferred from it.
@@ -148,24 +162,23 @@ private theorem leftPerm : leftSpec.perm args initial = allowed := rfl
 private theorem rightPerm : rightSpec.perm args (initial.setPc RelCheck.eR) = allowed := rfl
 
 private theorem unreadableText (x : Addr32)
-    (hx : (x - base).toNat < 108) : ¬ allowed.readable x := by
+    (hx : 0x8000000 ≤ x.toNat) : ¬ allowed.readable x := by
   intro h
   simp [allowed, NoCompiler.Machine.Perm.readable, NoCompiler.Machine.Region.mem,
-    base, placement, BitVec.toNat_sub] at h hx
+    BitVec.toNat_sub] at h hx
   rcases h with h | h | h | h <;> omega
 
-theorem compatible : CompatibleImages leftCode rightCode
-    (rightSpec.perm args (initial.setPc RelCheck.eR)) initial.mem (image rightCode) := by
+theorem compatible : AgreeOnInputs (leftSpec.perm args initial)
+    (rightSpec.perm args (initial.setPc RelCheck.eR)) initial.mem (image imgR) := by
   intro x h
-  by_cases hx : (x - base).toNat < 108
-  · rw [rightPerm]
-    exact ⟨Or.inl hx, unreadableText x hx⟩
-  · exfalso
-    apply h
-    change image leftCode x = image rightCode x
-    have hl : ¬ (x - leftCode.base).toNat < (thumbBytes 0 leftCode).bytes.size := hx
-    have hr : ¬ (x - rightCode.base).toNat < (thumbBytes 0 rightCode).bytes.size := hx
-    simp only [image, dite_eq_right hl, dite_eq_right hr]
+  have high : 0x8000000 ≤ x.toNat := by
+    by_cases l : imgL.executable x.toNat = true
+    · exact (execRange boundsL l).1
+    by_cases r : imgR.executable x.toNat = true
+    · exact (execRange boundsR r).1
+    exact False.elim (h (by change image imgL x = image imgR x; simp [image, l, r]))
+  rw [leftPerm, rightPerm]
+  exact ⟨unreadableText x high, unreadableText x high⟩
 
 private theorem protectAt (c : Code) (hc : c.base = 0 ∨ c.base = base)
     (hs : c.halfwords.size = 54) : Protected c allowed := by
@@ -191,28 +204,32 @@ theorem rightPlacedEntry : Entry (dom base rightCode.halfwords) base
     (shiftPc base (initial.setPc RelCheck.eR)) := by
   constructor <;> decide
 
-theorem differentText : initial.mem (base + 12) ≠ image rightCode (base + 12) := by decide
+theorem differentText : initial.mem (base + 12) ≠ image imgR (base + 12) := by native_decide
 
 theorem nonzeroInput : initial.reg .r2 = 5 ∧
-    readHalf initial.mem 0x30000 = 1 ∧ readHalf initial.mem 0x30100 = 2 := by decide
+    readHalf initial.mem 0x30000 = 1 ∧ readHalf initial.mem 0x30100 = 2 := by native_decide
 
 /-- Instantiate the audited theorem with nonzero data and distinct code at one address. -/
 theorem checked :
+    Holds imgL 0 initial.mem ∧ Holds imgR 0 (image imgR) ∧
+    ((List.range 512).any fun i => decide (108 ≤ i ∧
+      initial.mem (base + BitVec.ofNat 32 i) ≠ image imgR (base + BitVec.ofNat 32 i))) = true ∧
     (initial.reg .r2 = 5 ∧ readHalf initial.mem 0x30000 = 1 ∧ readHalf initial.mem 0x30100 = 2) ∧
-    initial.mem (base + 12) ≠ image rightCode (base + 12) ∧
+    initial.mem (base + 12) ≠ image imgR (base + 12) ∧
     leftSpec.pre args initial ∧
-    CompatibleImages leftCode rightCode (rightSpec.perm args (initial.setPc RelCheck.eR))
-      initial.mem (image rightCode) ∧
-    leftCode.Loaded initial.mem ∧ rightCode.Loaded (image rightCode) ∧
+    AgreeOnInputs (leftSpec.perm args initial) (rightSpec.perm args (initial.setPc RelCheck.eR))
+      initial.mem (image imgR) ∧
+    leftCode.Loaded initial.mem ∧ rightCode.Loaded (image imgR) ∧
     Protected leftCode (leftSpec.perm args initial) ∧
     Protected rightCode (rightSpec.perm args (initial.setPc RelCheck.eR)) ∧
     Entry (dom base leftCode.halfwords) base (shiftPc base initial) ∧
     Entry (dom base rightCode.halfwords) base (shiftPc base (initial.setPc RelCheck.eR)) ∧
     NoCompiler.Core.TotalRefine (HwStep RelCheck.prof) (HwStep RelCheck.prof)
       (InD (dom base leftCode.halfwords)) (InD (dom base rightCode.halfwords))
-      ((obsOf RelCheck.cert).onData initial.mem (image rightCode) initial)
-      (shiftPc base initial) ((shiftPc base (initial.setPc RelCheck.eR)).setMem (image rightCode)) := by
-  refine ⟨nonzeroInput, differentText, originalPre, compatible, leftLoaded, rightLoaded,
+      ((obsOf RelCheck.cert).framedData (leftSpec.perm args initial)
+        (rightSpec.perm args (initial.setPc RelCheck.eR)) initial.mem (image imgR) initial)
+      (shiftPc base initial) ((shiftPc base (initial.setPc RelCheck.eR)).setMem (image imgR)) := by
+  refine ⟨holdsImage boundsL, holdsImage boundsR, by native_decide, nonzeroInput, differentText, originalPre, compatible, leftLoaded, rightLoaded,
     leftProtected, rightProtected, leftPlacedEntry, rightPlacedEntry, ?_⟩
   have hl : Protected RelCheck.codeL (leftSpec.perm args initial) := by
     rw [leftPerm]; exact protectAt _ (Or.inl rfl) (by decide)
@@ -221,6 +238,6 @@ theorem checked :
   have placed := RelCheck.placed_refinement tok args initial leftEntry rightEntry originalPre
     hl hr base base (by decide) (by decide) leftProtected rightProtected
     leftPlacedEntry.retOutside rightPlacedEntry.retOutside
-  exact placed.2.2.2 (image rightCode) compatible leftLoaded rightLoaded
+  exact placed.2.2.2 (image imgR) compatible leftLoaded rightLoaded
 
 end DotWitness

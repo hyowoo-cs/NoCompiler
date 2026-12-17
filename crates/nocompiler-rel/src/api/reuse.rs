@@ -221,6 +221,15 @@ pub fn bind(
     trusted_sha256: &str,
     selectors: [&str; 2],
 ) -> Result<serde_json::Value, String> {
+    bind_with_output(proof, trusted_sha256, selectors, None)
+}
+
+pub fn bind_with_output(
+    proof: &Path,
+    trusted_sha256: &str,
+    selectors: [&str; 2],
+    output: Option<&Path>,
+) -> Result<serde_json::Value, String> {
     use crate::deployment::typed_image::artifact;
     use nocompiler_format::relocatable::Isa;
     use serde_json::json;
@@ -341,6 +350,9 @@ theorem loaded{side} (base : Nat) : realizes{side} base := by
   exact ⟨bytesL, bytesR, loadedL baseL, loadedR baseR, RelCheck.placed_refinement {arguments}⟩"
     )
     .unwrap();
+    if axioms::kernel_only() {
+        source = source.replace("by native_decide", "by decide +kernel");
+    }
     let lean = lean_dir::default_lean_dir();
     let axioms = axioms::run_lean_with_imports(
         &lean,
@@ -349,12 +361,31 @@ theorem loaded{side} (base : Nat) : realizes{side} base := by
         Default::default(),
         Some(tmp.path()),
     )?;
-    Ok(
-        json!({"status":"typed-code-bound","target":target,"theorem":"rebound",
+    let mut report = json!({"status":"typed-code-bound","target":target,"theorem":"rebound",
         "property":"conditional-placed-total-refinement","module_sha256":module_sha256,"bundle_sha256":trusted_sha256,"tool_version":env!("CARGO_PKG_VERSION"),"lean_toolchain":toolchain(),
         "left":reports[0],"right":reports[1],"axioms":axioms,"loaded_memory_verified":false,"conditional_loading_verified":true,
-        "symbol_selection_verified":false,"redistribution_verified":false,"dynamic_relocations_verified":false}),
-    )
+        "symbol_selection_verified":false,"redistribution_verified":false,"dynamic_relocations_verified":false});
+    if let Some(dir) = output {
+        fs::create_dir(dir).map_err(io)?;
+        for (i, path) in paths.iter().enumerate() {
+            let name = if i == 0 { "targetL" } else { "targetR" };
+            source = source.replace(
+                &format!("elf_file {path:?}"),
+                &format!("elf_file \"{name}\""),
+            );
+            fs::copy(path, dir.join(name)).map_err(io)?;
+        }
+        fs::copy(tmp.path().join("Stage2.olean"), dir.join("Stage2.olean")).map_err(io)?;
+        let hand = tmp.path().join("NcCheck/Proof.olean");
+        if hand.is_file() {
+            fs::create_dir(dir.join("NcCheck")).map_err(io)?;
+            fs::copy(hand, dir.join("NcCheck/Proof.olean")).map_err(io)?;
+        }
+        fs::write(dir.join("LinkProof.lean"), source).map_err(io)?;
+        report["proof_source"] = json!(dir.join("LinkProof.lean"));
+        fs::write(dir.join("report.json"), report.to_string()).map_err(io)?;
+    }
+    Ok(report)
 }
 
 fn toolchain() -> String {

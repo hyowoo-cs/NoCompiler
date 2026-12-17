@@ -32,6 +32,9 @@ pub enum ProofCommand {
         proof: PathBuf,
         original: String,
         candidate: String,
+        /// Save the checked link theorem and its inputs in a new directory.
+        #[arg(long)]
+        keep: Option<PathBuf>,
     },
     /// Write Lean definitions for a replacement, whatever the checkers say: the region and the
     /// obligation a hand proof gives; one file (`-o`); or the program's modules (`--modules`).
@@ -415,11 +418,17 @@ impl ProofCommand {
                 proof,
                 original,
                 candidate,
+                keep,
             } => {
                 let result = std::env::var("NOCOMPILER_PROOF_SHA256")
                     .map_err(|_| "missing trusted NOCOMPILER_PROOF_SHA256".to_owned())
                     .and_then(|digest| {
-                        nocompiler_rel::api::reuse::bind(&proof, &digest, [&original, &candidate])
+                        nocompiler_rel::api::reuse::bind_with_output(
+                            &proof,
+                            &digest,
+                            [&original, &candidate],
+                            keep.as_deref(),
+                        )
                     });
                 match result {
                     Ok(report) => {

@@ -5,6 +5,13 @@ use crate::language::syntax::{Annot, SInv, SSig, parse_annot_for};
 use crate::target::Target;
 use std::collections::BTreeMap;
 
+/// Effects of the single-result DSP instructions in PureOp.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DspEffect {
+    Packed,
+    StickyQ,
+}
+
 /// ARMv7E-M condition codes (matching `ISA.Armv7EM.Cond`, 4-bit encoding).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cond {
@@ -167,8 +174,7 @@ pub enum Instr {
     PureOp {
         rd: u8,
         set_flags: bool,
-        dsp: bool,
-        may_set_q: bool,
+        dsp: Option<DspEffect>,
         /// `Some((kind, rn, amount))` for `lsl`/`lsr`/`asr rd, rn, #amount` (`lsl` amounts
         /// `0..32`, `lsr`/`asr` amounts `1..=32`).
         shift_imm: Option<(ShiftKind, u8, u8)>,
@@ -291,7 +297,7 @@ impl Instr {
     pub fn is_dsp(&self) -> bool {
         matches!(
             self,
-            Instr::PureOp { dsp: true, .. } | Instr::MulLong { dsp: true, .. }
+            Instr::PureOp { dsp: Some(_), .. } | Instr::MulLong { dsp: true, .. }
         )
     }
 
@@ -304,7 +310,7 @@ impl Instr {
             | Instr::Strd { .. }
             | Instr::Bl { .. }
             | Instr::MulLong { .. } => 4,
-            Instr::PureOp { dsp: true, .. } => 4,
+            Instr::PureOp { dsp: Some(_), .. } => 4,
             Instr::Load {
                 mode: AddrMode::PreIndex { .. } | AddrMode::PostIndex { .. },
                 ..
@@ -528,6 +534,46 @@ fn encode_it_state(mn: &str, cond: Cond) -> Option<u8> {
     }
     mask |= 1 << (3 - pat.len());
     Some(((cond as u8) << 4) | mask)
+}
+
+/// Classify and validate together so adding a mnemonic cannot silently
+/// give it the generic register-only transfer.
+fn dsp_operands(mn: &str, ops: &[&str]) -> Result<Option<DspEffect>, String> {
+    use DspEffect::*;
+    let (effect, regs) = match mn {
+        "pkhbt" | "sxtab16" => (Packed, 3),
+        "qadd" | "qsub" | "qdadd" | "qdsub" => (StickyQ, 3),
+        "smlabb" | "smlabt" | "smlatb" | "smlatt" => (StickyQ, 4),
+        _ => return Ok(None),
+    };
+    let invalid = || format!("invalid operands for {mn}");
+    let Some(registers) = ops.get(..regs) else {
+        return Err(invalid());
+    };
+    if !registers
+        .iter()
+        .all(|r| matches!(parse_reg(r), Some(0..=12 | 14)))
+    {
+        return Err(invalid());
+    }
+    match &ops[regs..] {
+        [] => (),
+        [shift] if effect == Packed => {
+            let mut tokens = shift.split_whitespace();
+            let kind = tokens.next().ok_or_else(invalid)?.to_ascii_lowercase();
+            let amount = tokens.next().and_then(parse_imm).ok_or_else(invalid)?;
+            if tokens.next().is_some()
+                || !matches!(
+                    (mn, kind.as_str(), amount),
+                    ("pkhbt", "lsl", 0..=31) | ("sxtab16", "ror", 0 | 8 | 16 | 24)
+                )
+            {
+                return Err(invalid());
+            }
+        }
+        _ => return Err(invalid()),
+    }
+    Ok(Some(effect))
 }
 
 fn parse_instr(mn_raw: &str, rest: &str) -> Result<Instr, String> {
@@ -789,58 +835,46 @@ fn parse_instr(mn_raw: &str, rest: &str) -> Result<Instr, String> {
             Instr::Strd { rt, rt2, mode }
         });
     }
-    if matches!(
-        mn,
-        "lsl"
-            | "lsls"
-            | "lsr"
-            | "lsrs"
-            | "asr"
-            | "asrs"
-            | "and"
-            | "ands"
-            | "orr"
-            | "orrs"
-            | "eor"
-            | "eors"
-            | "bic"
-            | "bics"
-            | "mvn"
-            | "mvns"
-            | "mul"
-            | "muls"
-            | "adc"
-            | "pkhbt"
-            | "sxtab16"
-            | "ror"
-            | "mla"
-            | "mls"
-            | "uxtb"
-            | "uxth"
-            | "sxtb"
-            | "sxth"
-            | "ubfx"
-            | "sbfx"
-            | "udiv"
-            | "sdiv"
-            | "qadd"
-            | "qsub"
-            | "qdadd"
-            | "qdsub"
-            | "smlabb"
-            | "smlabt"
-            | "smlatb"
-            | "smlatt"
-    ) && !ops.is_empty()
+    let dsp = dsp_operands(mn, &ops)?;
+    if dsp.is_some()
+        || matches!(
+            mn,
+            "lsl"
+                | "lsls"
+                | "lsr"
+                | "lsrs"
+                | "asr"
+                | "asrs"
+                | "and"
+                | "ands"
+                | "orr"
+                | "orrs"
+                | "eor"
+                | "eors"
+                | "bic"
+                | "bics"
+                | "mvn"
+                | "mvns"
+                | "mul"
+                | "muls"
+                | "adc"
+                | "ror"
+                | "mla"
+                | "mls"
+                | "uxtb"
+                | "uxth"
+                | "sxtb"
+                | "sxth"
+                | "ubfx"
+                | "sbfx"
+                | "udiv"
+                | "sdiv"
+        ) && !ops.is_empty()
     {
         let rd = parse_reg(ops[0]).ok_or_else(|| format!("bad register '{}'", ops[0]))?;
         let set_flags = matches!(
             mn,
             "lsls" | "lsrs" | "asrs" | "ands" | "orrs" | "eors" | "bics" | "mvns" | "muls"
-        );
-        let may_set_q = matches!(
-            mn,
-            "qadd" | "qsub" | "qdadd" | "qdsub" | "smlabb" | "smlabt" | "smlatb" | "smlatt"
         );
         let shift_kind = match mn {
             "lsl" | "lsls" => Some(ShiftKind::Lsl),
@@ -877,8 +911,7 @@ fn parse_instr(mn_raw: &str, rest: &str) -> Result<Instr, String> {
         return Ok(Instr::PureOp {
             rd,
             set_flags,
-            dsp: may_set_q || matches!(mn, "pkhbt" | "sxtab16"),
-            may_set_q,
+            dsp,
             shift_imm,
             divide: matches!(mn, "udiv" | "sdiv"),
             clear_mask: matches!(mn, "bic" | "bics"),
@@ -1038,4 +1071,35 @@ pub fn parse(src: &str) -> Result<Program, ParseError> {
         funcs,
         invs: Vec::new(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dsp_shapes_and_flags() {
+        for (mn, operands, effect) in [
+            ("pkhbt", "r12, r3, r3, lsl #16", DspEffect::Packed),
+            ("sxtab16", "r4, r12, r4, ror #8", DspEffect::Packed),
+            ("qadd", "r0, r0, r1", DspEffect::StickyQ),
+            ("smlabb", "r1, r2, r3, lr", DspEffect::StickyQ),
+        ] {
+            let ins = parse_instr(mn, operands).unwrap();
+            assert!(ins.is_dsp());
+            assert!(matches!(ins, Instr::PureOp { dsp: Some(e), .. } if e == effect));
+        }
+        for (mn, operands) in [
+            ("qadd", "r0, r1"),
+            ("qsub", "r0, r1, #3"),
+            ("smlatt", "r0, r1, r2"),
+            ("qdadd", "r0, r1, r2, r3"),
+            ("pkhbt", "r0, sp, r2"),
+            ("pkhbt", "r0, r1, r2, lsl #32"),
+            ("sxtab16", "r0, r1, r2, ror #7"),
+            ("sxtab16", "r0, r1, r2, lsl #8"),
+        ] {
+            assert!(parse_instr(mn, operands).is_err(), "{mn} {operands}");
+        }
+    }
 }

@@ -1,6 +1,6 @@
 //! Lower the Thumb profile and check it with the shared point walker.
 
-use super::parse::{AddrMode, Cond, Func, Instr, it_conditions};
+use super::parse::{AddrMode, Cond, DspEffect, Func, Instr, it_conditions};
 use crate::checker::cfg::{Step, check_points};
 use crate::checker::diagnostic::{CheckError, Rule};
 use crate::checker::point::{Point, StackSlots, slots_after_write};
@@ -1896,7 +1896,7 @@ pub(super) fn function(
                     Instr::PureOp {
                         rd,
                         set_flags,
-                        dsp: false,
+                        dsp: None,
                         shift_imm: Some((kind, rn, amount)),
                         ..
                     } if (*rd < SP || *rd == LR) && *rn < SP => {
@@ -1926,7 +1926,7 @@ pub(super) fn function(
                     Instr::PureOp {
                         rd,
                         set_flags,
-                        may_set_q: false,
+                        dsp: None | Some(DspEffect::Packed),
                         divide: false,
                         ..
                     } if *rd < SP || *rd == LR => {

@@ -44,7 +44,7 @@ class Reporting(unittest.TestCase):
                     inputs=[], outputs=[], arrays=['x0:1','x1:1'], near=[], trip='x3:1000',
                     aout='x2', multiple=1, gpr=[], zone=0, lean_spec='example',
                     lean_entry_and_observation='entry')
-        report = dict(pre_satisfiability_verified=True, theorem='RelCheck.bound_approx', elf_binding=dict(left=digest, right=digest),
+        report = dict(positive_trip_verified=True, pre_satisfiability_verified=True, theorem='RelCheck.bound_approx', elf_binding=dict(left=digest, right=digest),
                       verdict='accept', status='proved', proof='approx-partial', fp_spec=spec,
                       contract_source='elf-contract', fixed_contract_verified=True, axioms=['propext'],
                       proof_sha256=run.hashlib.sha256(artifact).hexdigest(),
@@ -72,7 +72,19 @@ class Reporting(unittest.TestCase):
                 self.assertEqual(cmd[2:4], [f'{elf}:ref', f'{elf}:cand'])
             self.assertEqual(row['failed_seconds'], row['attempts'][0]['seconds'])
             passed = 'variant passed proof and test'
-            self.assertEqual(table.classification(row), passed)
+            self.assertEqual(table.classification(row), 'consistent record, no independent replay')
+            args.reference_dir = Path(tmp)
+            with patch.object(table, 'code_hashes', side_effect=lambda path, names=None: {'arm_add_f32':'a'} if names else hashes), \
+                    patch.object(table, 'prove', return_value=row['attempts'][-1]) as verify:
+                self.assertEqual(table.classification(row, args), passed)
+                self.assertEqual(verify.call_count, 1)
+                args.eps = '1'
+                self.assertNotEqual(table.classification(row, args), passed)
+                args.eps = '1e-6'
+                verify.return_value = row['attempts'][0]
+                self.assertNotEqual(table.classification(row, args), passed)
+            with patch.object(table, 'code_hashes', return_value=dict(hashes, arm_add_f32='wrong')):
+                self.assertFalse(table.replay(row, args))
             missing = copy.deepcopy(row)
             del missing['attempts'][-1]['report']['pre_satisfiability_verified']
             self.assertEqual(table.classification(missing), 'unverified record')
@@ -81,7 +93,7 @@ class Reporting(unittest.TestCase):
                            dict(eps='0'), dict(trip_max=4), dict(trip_multiple=4), dict(observed_abs=1),
                            dict(observed_abs=float('nan')), dict(observed_abs=-1), dict(assumptions=[]),
                            dict(sha256='bad'), dict(proof_sha256='bad'), dict(axioms=['sorryAx'])):
-                self.assertNotEqual(table.classification(dict(row, **fields)), passed, fields)
+                self.assertNotEqual(table.classification(dict(row, **fields), args), passed, fields)
             for fields in (dict(eps='1'), dict(trip='x3:4'), dict(aout='x4'), dict(left='cand')):
                 changed = copy.deepcopy(row)
                 changed['attempts'][-1]['report']['fp_spec'].update(fields)

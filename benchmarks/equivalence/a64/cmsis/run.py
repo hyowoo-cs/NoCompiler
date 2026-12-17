@@ -105,7 +105,7 @@ def build(args, f, v):
     return elf
 
 
-def code_hashes(elf):
+def code_hashes(elf, names=('ref', 'cand')):
     """Compare the bytes at the two final function symbols in .text."""
     sections = subprocess.check_output(['llvm-readelf', '-SW', elf], text=True)
     text, = [line.split(']', 1)[1].split() for line in sections.splitlines()
@@ -114,7 +114,7 @@ def code_hashes(elf):
     data = elf.read_bytes()[offset:offset + size]
     symbols = subprocess.check_output(['llvm-nm', '-S', '--defined-only', elf], text=True)
     result = {}
-    for name in ('ref', 'cand'):
+    for name in names:
         entry, = [line.split() for line in symbols.splitlines() if line.endswith(' ' + name)]
         start = int(entry[0], 16) - address
         length = int(entry[1], 16)
@@ -186,6 +186,7 @@ def accepted(attempt, digest):
             and report.get('proof') == 'approx-partial'
             and report.get('contract_source') == 'elf-contract'
             and report.get('pre_satisfiability_verified') is True
+            and report.get('positive_trip_verified') is True
             and report.get('fixed_contract_verified') is True
             and isinstance(report.get('assumptions'), list))
 

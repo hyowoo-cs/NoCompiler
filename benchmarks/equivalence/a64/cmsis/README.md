@@ -9,7 +9,8 @@ dir=benchmarks/equivalence/a64/cmsis
 cargo build --locked --release -p nocompiler-rel
 bash "$dir/build.sh" "$CMSIS_DSP" "$CMSIS_CORE_INCLUDE" "$SYSROOT" "$WORK/objects"
 python3 "$dir/run.py" target/release/nocompiler-rel "$WORK/objects" "$SYSROOT" "$WORK/fixed.jsonl" --eps 1e-6
-python3 -B "$dir/table.py" "$WORK/fixed.jsonl"
+python3 -B "$dir/table.py" "$WORK/fixed.jsonl" --eps 1e-6 \
+    --reference-dir "$WORK/objects" --replay-with target/release/nocompiler-rel
 python3 -B "$dir/test_reporting.py"
 ```
 
@@ -55,6 +56,16 @@ the same working directory. Each pair retains its ELF, fixed contract and
 audited Lean module. The table reconstructs the expected command and domain,
 checks both symbol hashes, the ELF, contract and proof digests, the effective
 specification, recorded axioms and measured absolute error. Missing or
-inconsistent evidence cannot count as a pass. This checks consistency of a
-trusted run. It does not authenticate a hostile report or rerun Lean.
+inconsistent evidence cannot count as a pass.
+
+For an independent check, keep the reference objects and checker outside
+the candidate editor's writable workspace. Set the tolerance in the job
+that runs the table. The table compares the linked reference symbol with
+the matching `arm_*_f32` symbol in that trusted object, regenerates the
+contract and replays the proof in a fresh directory. It requires a positive
+trip witness, the same theorem, assumptions, effective specification and
+axioms. A relocated reference whose instruction bytes differ is excluded.
+Without the three replay arguments the table reports consistency only.
+The table never executes commands from the JSONL or runs the candidate.
+The differential measurements still require a trusted QEMU run.
 Performance is unmeasured and deployment remains unverified for every row.

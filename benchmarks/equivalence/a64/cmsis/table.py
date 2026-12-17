@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """Summarize CMSIS JSONL. Keep proof, differential test and baseline counts separate."""
+import argparse
 import collections
+import tempfile
 import json
-import sys
 import hashlib
 import math
 import subprocess
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from run import N, KIND, FLAGS, accepted, contract_bytes, command_for, trip_multiple, code_hashes
+from run import N, KIND, FLAGS, accepted, contract_bytes, command_for, trip_multiple, code_hashes, prove
 
 
 def matches_record(row):
@@ -67,7 +68,36 @@ def matches_record(row):
         return False
 
 
-def classification(row):
+def replay(row, policy):
+    """Recompute the proof using trusted settings. Never run a command from JSON."""
+    f, v = row['func'], row['cand']
+    if f not in KIND or row['eps'] != policy.eps:
+        return False
+    symbol = f'arm_{f}_f32'
+    try:
+        reference = code_hashes(policy.reference_dir / f'{f}.ref.o', [symbol])[symbol]
+        if reference != row['code_sha256']['ref']:
+            return False
+        with tempfile.TemporaryDirectory() as tmp:
+            elf = Path(tmp) / 'test.elf'
+            data = Path(row['elf']).read_bytes()
+            digest = hashlib.sha256(data).hexdigest()
+            if digest != row['sha256']:
+                return False
+            elf.write_bytes(data)
+            elf.with_suffix('.contract').write_bytes(contract_bytes(digest, f, v, policy.eps))
+            lanes = row['lanes']
+            if lanes not in (None, '1:2', '1:4', '1:8'):
+                return False
+            attempt = prove(policy, elf, v, lanes)
+            fresh, prior = attempt['report'], row['attempts'][-1]['report']
+            return (accepted(attempt, digest) and all(fresh[key] == prior[key] for key in
+                    ('fp_spec', 'contract_sha256', 'assumptions', 'theorem', 'axioms')))
+    except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError):
+        return False
+
+
+def classification(row, policy=None):
     if row.get('verdict') != 'accept':
         return 'rejected' if row.get('verdict') == 'reject' else 'error or missing'
     if row.get('mode') == 'exploration':
@@ -83,6 +113,10 @@ def classification(row):
             or type(absolute) not in (int, float) or not 0 <= absolute < math.inf
             or Decimal.from_float(absolute) > Decimal(row['eps'])):
         return 'proof accepted, test failed or missing'
+    if policy is None:
+        return 'consistent record, no independent replay'
+    if not replay(row, policy):
+        return 'reference, tolerance or proof replay failed'
     return 'variant passed proof and test'
 
 
@@ -94,7 +128,7 @@ def cell(value):
     return str(value).replace('|', r'\|').replace('\n', ' ')
 
 
-def table(rows):
+def table(rows, policy=None):
     counts = collections.defaultdict(collections.Counter)
     seen = set()
     print('| function | variant | input domain | tolerance | verdict | run class | test | abs | rel | zero mismatches | sign changes | all s | failed s | inference s | Lean proof s | bound run s | final proof attempt s | assumptions | diagnostic |')
@@ -104,7 +138,7 @@ def table(rows):
         if key in seen:
             raise ValueError(f'duplicate pair {key}')
         seen.add(key)
-        label = classification(row)
+        label = classification(row, policy)
         n, k = row.get('trip_max'), row.get('trip_multiple')
         domain = f'n ≤ {n}, n % {k} = 0' if n and k else 'unspecified domain'
         counts[(domain, row.get('eps'))][label] += 1
@@ -124,5 +158,16 @@ def table(rows):
 
 
 if __name__ == '__main__':
-    with open(sys.argv[1]) as source:
-        table(json.loads(line) for line in source)
+    parser = argparse.ArgumentParser()
+    parser.add_argument('records', type=Path)
+    parser.add_argument('--replay-with', dest='bin', help='trusted nocompiler-rel binary')
+    parser.add_argument('--reference-dir', type=Path, help='trusted reference object directory')
+    parser.add_argument('--eps', help='preselected tolerance for independent replay')
+    parser.add_argument('--timeout', type=int, default=120)
+    parser.set_defaults(explore_bound=False)
+    args = parser.parse_args()
+    supplied = [args.bin, args.reference_dir, args.eps]
+    if any(supplied) and not all(supplied):
+        parser.error('replay needs --replay-with, --reference-dir and --eps together')
+    with args.records.open() as source:
+        table((json.loads(line) for line in source), args if args.bin else None)

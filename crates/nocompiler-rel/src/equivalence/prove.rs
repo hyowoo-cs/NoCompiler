@@ -91,6 +91,7 @@ pub fn prove(o: &Opts) -> Result<(Map<String, Value>, u8), String> {
     };
     std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
     let tmp = tmp.canonicalize().map_err(|e| e.to_string())?;
+    crate::equivalence::invalidate_stage2(&tmp)?;
     let mut checked = o.clone();
     let (l, r, binding) = if let Some([left, right]) = &o.typed_images {
         use crate::deployment::typed_image::annotated;
@@ -110,6 +111,7 @@ pub fn prove(o: &Opts) -> Result<(Map<String, Value>, u8), String> {
             None,
         )
     };
+    let thumb = crate::isa::armv7em::is_thumb(&l);
     let (mut report, mut code) = prove_sides(&checked, tmp, l, r)?;
     if let Some(mut binding) = binding {
         let placed =
@@ -127,6 +129,7 @@ pub fn prove(o: &Opts) -> Result<(Map<String, Value>, u8), String> {
                 "source_entry_required":true,
                 "return_outside_source_and_destination":true,
                 "loaded_memory_verified":false,
+                "hardware_refinement": if thumb { "conditional-on-compatible-loaded-images" } else { "unchecked" },
                 "dynamic_relocations_verified":false,
             });
         }

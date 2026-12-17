@@ -221,19 +221,68 @@ pub(crate) fn run_lean_in(path: &Path, root: &Path, out: Option<&Path>) -> Run {
     compile_module(path, root, out, true, false)
 }
 
-/// Emit the importable proof in the same native invocation as the axiom audit.
-/// A standalone proof directory is output only, never an additional import path.
-pub(crate) fn run_stage2(path: &Path, native: bool, replacement: bool) -> Run {
-    if !native {
-        return run_lean_with_mem(path, false, None, replacement);
+/// Keep compiler output private until the caller accepts the named theorem's audit.
+pub(crate) struct PendingProof {
+    dir: tempfile::TempDir,
+    source: PathBuf,
+}
+
+impl PendingProof {
+    pub(crate) fn publish(
+        self,
+        theorem: &str,
+        axioms: &[String],
+        res: &mut Map<String, Value>,
+    ) -> Result<(), String> {
+        let object = self.dir.path().join("Stage2.olean");
+        let digest = |p: &Path| -> Result<String, String> {
+            let mut file = std::fs::File::open(p).map_err(|e| e.to_string())?;
+            let mut hash = Sha256::new();
+            std::io::copy(&mut file, &mut hash).map_err(|e| e.to_string())?;
+            Ok(format!("{:x}", hash.finalize()))
+        };
+        let receipt = json!({"theorem":theorem, "axioms":axioms,
+            "source_sha256":digest(&self.source)?, "olean_sha256":digest(&object)?});
+        std::fs::rename(object, self.source.with_extension("olean")).map_err(|e| e.to_string())?;
+        res.insert("audited_module".into(), receipt);
+        Ok(())
     }
-    compile_module(
+}
+
+pub(crate) fn invalidate_stage2(dir: &Path) -> Result<(), String> {
+    match std::fs::remove_file(dir.join("Stage2.olean")) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+        _ => Ok(()),
+    }
+}
+
+pub(crate) fn run_stage2(
+    path: &Path,
+    native: bool,
+    replacement: bool,
+    imports: Option<&Path>,
+) -> Result<(Run, Option<PendingProof>), String> {
+    let root = path.parent().ok_or("missing proof workspace")?;
+    invalidate_stage2(root)?;
+    if !native {
+        return Ok((run_lean_with_mem(path, false, None, replacement), None));
+    }
+    let dir = tempfile::tempdir_in(root).map_err(|e| e.to_string())?;
+    let out = dir.path().join("Stage2.olean");
+    let run = compile_module(
         path,
-        path.parent().expect("proof workspace"),
-        Some(&path.with_extension("olean")),
-        false,
+        imports.unwrap_or(root),
+        Some(&out),
+        imports.is_some(),
         replacement,
-    )
+    );
+    Ok((
+        run,
+        Some(PendingProof {
+            dir,
+            source: path.to_owned(),
+        }),
+    ))
 }
 
 fn compile_module(
@@ -389,10 +438,7 @@ pub(crate) fn prove_module_at(
     let f2 = tmp.join("Stage2.lean");
     let evidence = Evidence { theorem, policy };
     std::fs::write(&f2, evidence.module(module)).map_err(|e| e.to_string())?;
-    let run = match root {
-        Some(root) => run_lean_in(&f2, root, Some(&f2.with_extension("olean"))),
-        None => run_stage2(&f2, !kernel, false),
-    };
+    let (run, pending) = run_stage2(&f2, !kernel, false, root)?;
     res.insert("kernel_seconds".into(), json!(run.secs));
     let errs = errors(&run.out);
     let audit = evidence.report(&run).filter(|a| !a.is_empty());
@@ -409,6 +455,9 @@ pub(crate) fn prove_module_at(
         res.insert("error".into(), json!(e));
     }
     let good = evidence.accepts(&run, audit.as_deref()) && errs.is_empty();
+    if good && let Some(proof) = pending {
+        proof.publish(evidence.theorem, audit.as_deref().unwrap_or_default(), res)?;
+    }
     Ok(Proved { good, run, audit })
 }
 
@@ -600,7 +649,7 @@ pub(crate) fn typed_placement<'a>(
             include_str!("../isa/aarch64/placement.lean.in"),
         ),
         Isa::Thumb => (
-            "ThumbCanonical",
+            "ThumbFramed",
             include_str!("../isa/armv7em/placement.lean.in"),
         ),
     };

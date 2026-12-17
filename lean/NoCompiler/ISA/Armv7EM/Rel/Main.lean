@@ -203,7 +203,7 @@ theorem checkV_sound {prof : Profile} {cL cR : Code} {DL DR : Dom32} {eL eR : Ad
 
 /-! ## Lifting partial equivalence with unary termination / permission-checked safety -/
 
-private theorem perm32_le_top (P : Perm32) : P.le NoCompiler.ISA.Armv7EM.Perm32.top :=
+theorem perm32_le_top (P : Perm32) : P.le NoCompiler.ISA.Armv7EM.Perm32.top :=
   ⟨fun x _ => NoCompiler.ISA.Armv7EM.Perm32.top_readable x, fun x _ => NoCompiler.ISA.Armv7EM.Perm32.top_writable x⟩
 
 /-- **Total equivalence from unary `Exec` on both sides.** Combines permission-checked terminating
@@ -263,6 +263,14 @@ def CoversTypedRuns (prof : Profile) (f : Fn) (c : Code) (step : State → State
     Run prof c [(f.entry,f.byteSize)] s t →
     Core.Run step (InD [(f.entry,f.byteSize)]) s t
 
+theorem preAtRight {fL fR : Fn} {T : TokEnv32} {a : Logic.Val × TokFp32} {s : State}
+    (hs : fL.sig = fR.sig) (hin : ∀ p ∈ fL.sig.inRegs, regOfTyped p.1 ≠ Reg4.pc)
+    (hp : (Sig32.spec fL.sig T).pre a s) : (Sig32.spec fR.sig T).pre a (s.setPc fR.entry) := by
+    rw [← hs]
+    refine ⟨?_,hp.2⟩
+    intro p hm
+    simpa [State.reg, State.setPc, hin p hm] using hp.1 p hm
+
 /-- Reuse the relational check under the original Thumb signature. No
 certificate entry assumptions or enlarged private stack are allowed. -/
 theorem typedRefinement {prof : Profile} {cL cR : Code} {fL fR : Fn} {X : Cert}
@@ -292,11 +300,7 @@ theorem typedRefinement {prof : Profile} {cL cR : Code} {fL fR : Fn} {X : Cert}
     (∀ p ∈ fL.sig.outRegs, regOfTyped p.1 ∈ (obsOf X).outs) ∧
     (∃ l r, Core.Run (Step prof cL ((Sig32.spec fL.sig T).perm a s)) (InD [(fL.entry, fL.byteSize)]) s l ∧
       Core.Run (Step prof cR ((Sig32.spec fR.sig T).perm a (s.setPc fR.entry))) (InD [(fR.entry, fR.byteSize)]) (s.setPc fR.entry) r ∧ (obsOf X).Eq s l r) := by
-  have hpR : (Sig32.spec fR.sig T).pre a (s.setPc fR.entry) := by
-    rw [← hs]
-    refine ⟨?_,hp.2⟩
-    intro p hm
-    simpa [State.reg, State.setPc, hin p hm] using hp.1 p hm
+  have hpR := preAtRight (fL := fL) (fR := fR) hs hin hp
   have left := fL.check_sound cL T hL hnL
   have right := fR.check_sound cR T hR hnR
   have hpre : Pre prof X s := fun _ hm => by rw [hempty] at hm; cases hm

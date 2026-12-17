@@ -145,7 +145,16 @@ pub(crate) fn export(s: &mut Side, tag: &str, tmp: &Path) -> Result<(), String> 
         .output()
         .map_err(|e| e.to_string())?;
     if !result.status.success() {
-        return Err(String::from_utf8_lossy(&result.stderr).into_owned());
+        let reason = if result.stderr.is_empty() {
+            &result.stdout
+        } else {
+            &result.stderr
+        };
+        return Err(format!(
+            "{tag} Thumb typed export failed ({}): {}",
+            result.status,
+            String::from_utf8_lossy(reason).trim()
+        ));
     }
     let text = std::fs::read_to_string(file).map_err(|e| e.to_string())?;
     let ns = text
@@ -240,11 +249,12 @@ fn prove_cert(
             &format!("{prefix}\nnamespace RelCheck"),
             1,
         );
+        head = format!("import NoCompiler.ISA.Armv7EM.Rel.Memory\n{head}");
         let coverage = if frame.is_some() {
             head = format!("import NoCompiler.ISA.Armv7EM.Rel.BorrowFrame\n{head}");
             "framed_equiv
-    (coversBorrowedFrame (by nocompiler_kernel) rfl (by nocompiler_kernel))
-    (coversBorrowedFrame (by nocompiler_kernel) rfl (by nocompiler_kernel))"
+    (coversBorrowedFrame typedLeft rfl (by nocompiler_kernel))
+    (coversBorrowedFrame typedRight rfl (by nocompiler_kernel))"
         } else {
             "partial_equiv (fun _ _ _ _ _ _ _ run => run) (fun _ _ _ _ _ _ _ run => run)"
         };
@@ -269,7 +279,7 @@ fn prove_cert(
         policy: crate::equivalence::relational_policy(o.kernel),
     };
     std::fs::write(&f2, evidence.module(&module)).map_err(|e| e.to_string())?;
-    let lr = crate::equivalence::run_stage2(&f2, !o.kernel, false);
+    let (lr, pending) = crate::equivalence::run_stage2(&f2, !o.kernel, false, None)?;
     res.insert("kernel_seconds".into(), json!(lr.secs));
     let errs = crate::equivalence::errors(&lr.out);
     let axs = evidence.report(&lr).filter(|a| !a.is_empty());
@@ -282,6 +292,9 @@ fn prove_cert(
     ax_list.dedup();
     res.insert("axioms".into(), json!(ax_list));
     let good = evidence.accepts(&lr, axs.as_deref()) && errs.is_empty();
+    if good && let Some(proof) = pending {
+        proof.publish(evidence.theorem, axs.as_deref().unwrap_or_default(), res)?;
+    }
     res.insert(
         "proof".into(),
         json!(if !good {

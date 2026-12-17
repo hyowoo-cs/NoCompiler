@@ -246,8 +246,11 @@ placement check to succeed. It transports the typed runs to independent
 aligned offsets using each signature's permissions. For AArch64 and Thumb,
 the new code must also be protected against writes under those permissions.
 The return address must lie outside both the original and relocated domains.
-The theorem assumes shared data memory and does not establish dynamic
-relocation, safety under a new memory map or replacement in a caller.
+Thumb also proves hardware-fetch refinement for separate memories that
+agree outside the code ranges and on bytes accessible under candidate
+permissions. Each image must load and protect its own code. The hardware
+observation excludes only changed text bytes from data comparison. The theorem
+does not establish dynamic relocation or replacement in a caller.
 
 Every successful annotated comparison checks both input snapshots in Lean.
 Ordinary exact and approximate proofs audit `RelCheck.bound_typed`, which
@@ -267,7 +270,10 @@ check that the write misses the active frame. Unsupported addressing modes
 or insufficient capability and stack information fail this check.
 
 Native relational proofs saved with `--keep DIR` include `Stage2.olean`
-beside the generated Lean source. Import the module only from a trusted
+beside the generated Lean source after a successful axiom audit. The
+`audited_module` record names the theorem and lists the axioms and SHA-256
+digests of both files. Check those digests before import. Reusing a proof
+workspace invalidates the previous module. Import only from a trusted
 build and audit the resulting theorem when applying it to another image.
 The module alone provides no guarantee about that image's layout.
 

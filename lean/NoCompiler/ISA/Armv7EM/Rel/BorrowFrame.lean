@@ -70,7 +70,7 @@ def checkedStore (f : Fn) (S : Ty) (F : Nat) : Option Instr → Bool
 
 def checkedStores (f : Fn) (c : ISA.Armv7EM.Code) (F : Nat) : Bool :=
   (List.range f.size).all fun k =>
-    (f.tyAt k).any fun S => checkedStore f S F (c.instr (f.pcOf k))
+    (f.tyAt k).all fun S => checkedStore f S F (c.instr (f.pcOf k))
 
 private theorem store_base {f : Fn} {S : Ty} {F w : Nat} {s : State} {a : Word}
     {c : ISA.Armv7EM.Code} (h : checkedStore f S F (c.instr s.pc) = true)

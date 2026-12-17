@@ -1,5 +1,6 @@
 import NoCompiler.Deployment.Binding.ThumbCanonical
 import NoCompiler.ISA.Armv7EM.Rel.Frame
+import NoCompiler.ISA.Armv7EM.Typed.Checker.Soundness
 
 namespace NoCompiler.Deployment.Binding.ThumbCanonical
 open NoCompiler.ISA.Armv7EM NoCompiler.ISA.Armv7EM.Rel
@@ -28,6 +29,7 @@ private theorem restoreShift (d : Addr32) (s : State) (rs : List Reg4)
       simp [loadRegs, h, comm, ih]
 
 inductive Movable : Instr → Type
+  | link : Movable (.bx Reg4.lr)
   | regular : Safe i → Movable i
   | push : Reg4.pc ∉ regListIndices rl → Movable (.push rl w)
   | pop : Movable (.pop rl w)
@@ -37,6 +39,7 @@ inductive Movable : Instr → Type
       Movable (.smlalxy a b n m u v)
 
 def movable : (i : Instr) → Option (Movable i)
+  | .bx r => if h : r = Reg4.lr then some (h.symm ▸ Movable.link) else none
   | .push rl _ => if h : Reg4.pc ∉ regListIndices rl then some (.push h) else none
   | .pop .. => some .pop
   | .sysUnsupported .. => some .trap
@@ -47,6 +50,7 @@ def movable : (i : Instr) → Option (Movable i)
   | i => (safe i).map .regular
 
 def returns (s : State) : Instr → Bool
+  | .bx _ => !(s.inITBlock && !condHolds s.currentCond s.flagN s.flagZ s.flagC s.flagV)
   | .pop rl _ =>
     !(s.inITBlock && !condHolds s.currentCond s.flagN s.flagZ s.flagC s.flagV) &&
       (loadRegs s s.mem (s.reg Reg4.sp) (regListIndices rl)).2.isSome
@@ -63,6 +67,9 @@ private theorem moveExec (prof : Profile) (d : Addr32) (s : State) {i : Instr}
     rw [execShift prof d s even h]
     have : returns s i = false := by cases h <;> rfl
     rw [this]; rfl
+  case' link =>
+    simp [exec, returns, shiftPc, State.setPc, State.advanceIT, State.inITBlock, State.currentCond,
+      State.lastInITBlock, State.reg, spWriteGuard, itIllegal, Instr.isBranch, swap]
   case' push h =>
     simp only [exec, saveShift d s _ h, returns, show (shiftPc d s).mem = s.mem from rfl, show (shiftPc d s).reg Reg4.sp = s.reg Reg4.sp from rfl]
     simp [shiftPc, State.setPc, State.setMem, State.setReg, State.reg, State.advanceIT,
@@ -83,8 +90,8 @@ private theorem moveExec (prof : Profile) (d : Addr32) (s : State) {i : Instr}
 
   all_goals repeat' (split <;> try simp_all [State.setPc, shiftPc])
 
-private theorem moveOk (prof : Profile) (d : Addr32) (s : State) {i : Instr}
-    (ok : Movable i) (h : InstrOk prof .top i s) : InstrOk prof .top i (shiftPc d s) := by
+private theorem moveOk {P : Perm32} (prof : Profile) (d : Addr32) (s : State) {i : Instr}
+    (ok : Movable i) (h : InstrOk prof P i s) : InstrOk prof P i (shiftPc d s) := by
   cases ok with
   | regular a => exact allowed prof d s a h
   | _ => simpa [InstrOk, access, shiftPc, State.setPc, State.inITBlock,
@@ -175,5 +182,113 @@ theorem placedCalls {prof : Profile} {F : Nat} {l r : Addr32} {wl wr : Array Hal
   rw [xl, show shiftPc (l-x) (s.setPc x) = s.setPc l by simp [shiftPc, State.setPc, xl]] at ll
   rw [yr, show shiftPc (r-y) (s.setPc y) = s.setPc r by simp [shiftPc, State.setPc, yr]] at rr
   exact pair (s.setPc l) a b ⟨rfl,src,hp⟩ ll rr
+
+
+open NoCompiler.ISA.Armv7EM.Typed
+
+private theorem loadTarget (s : State) (m : Addr32 → Machine.Byte) (p : Addr32)
+    (rs : List Reg4) :
+    (loadRegs s m p rs).2.isSome = true ↔ Reg4.pc ∈ rs := by
+  induction rs generalizing s p with
+  | nil => simp [loadRegs]
+  | cons r rs ih =>
+    by_cases h : r = Reg4.pc
+    · simp [loadRegs,h]
+    · simp [loadRegs,h,Ne.symm h,ih]
+
+private theorem returnFlag {c : ISA.Armv7EM.Code} {i : Instr} {s : State}
+    (di : c.instr s.pc = some i) (valid : Movable i) : exitsAt c s = returns s i := by
+  unfold exitsAt
+  rw [di]
+  cases valid with
+  | regular h => cases h <;> simp [returnOp, returns]
+  | pop =>
+    simp only [Option.any_some, returnOp, returns]
+    congr 1
+    apply Bool.eq_iff_iff.mpr
+    rw [loadTarget, Lowering.regListIndices_mem]
+  | _ => simp [returnOp, returns]
+
+/-- Check exactly the points of the typed CFG. This permits unreachable padding
+    without treating a reachable trap as a successful execution. -/
+def movablePoints (f : Fn) (c : ISA.Armv7EM.Code) : Bool :=
+  (List.range f.size).all fun k =>
+    (f.tyAt k).isNone || (c.instr (f.pcOf k)).any fun i => (movable i).isSome
+
+/-- Transport the permitted execution itself. The typed progress proof fixes
+    whether each step stays inside the function or restores the entry link. -/
+theorem moveTypedRun {prof : Profile} {f : Fn} {hs : Array Halfword} {d : Addr32}
+    (ok : f.check prof ⟨f.entry,hs⟩ = true) (leaf : f.callees = [])
+    (size : f.byteSize = hs.size * 2) (checked : movablePoints f ⟨f.entry,hs⟩ = true)
+    (even : d.getLsbD 0 = false)
+    {T : TokEnv32} {a : NoCompiler.Logic.Val × TokFp32} {s t : State}
+    (entry : Entry [(f.entry,f.byteSize)] f.entry s)
+    (pre : (Sig32.spec f.sig T).pre a s)
+    (prot : NoCompiler.ISA.Armv7EM.Protected ⟨f.entry,hs⟩ ((Sig32.spec f.sig T).perm a s))
+    (out : ¬ (dom (f.entry+d) hs).mem (returnPc (s.reg Reg4.lr)))
+    (trace : Core.Run (Step prof ⟨f.entry,hs⟩ ((Sig32.spec f.sig T).perm a s))
+      (InD [(f.entry,f.byteSize)]) s t) :
+    Core.Run (Step prof ⟨f.entry+d,hs⟩ ((Sig32.spec f.sig T).perm a s))
+      (InD (dom (f.entry+d) hs)) (shiftPc d s) t := by
+  have facts := ok
+  unfold Fn.check at facts
+  simp only [Bool.and_eq_true, List.all_eq_true, List.mem_range] at facts
+  have sf := structOk_spec facts.1.1
+  let c : ISA.Armv7EM.Code := ⟨f.entry,hs⟩
+  let D : Dom32 := [(f.entry,f.byteSize)]
+  have domEq : D = dom f.entry hs := by simp [D,dom,size]
+  have inside : InD D s := by
+    refine ⟨?_,entry.live⟩
+    rw [entry.pc]
+    have start := sf.offsetsHead
+    have hk : 0 < f.size := by have := sf.offsetsLen; unfold Fn.size; omega
+    have he : f.pcOf 0 = f.entry := by
+      unfold Fn.pcOf Fn.offOf
+      cases h : f.offsets with
+      | nil => rw [h] at start; cases start
+      | cons x xs => rw [h] at start; cases start; simp
+    exact he ▸ pcOf_mem sf hk
+  suffices ∀ u, Core.Steps (Step prof c Perm32.top) (InD D) s u → InD D u →
+      Core.Run (Step prof c ((Sig32.spec f.sig T).perm a s)) (InD D) u t →
+      Core.Run (Step prof ⟨f.entry+d,hs⟩ ((Sig32.spec f.sig T).perm a s))
+        (InD (dom (f.entry+d) hs)) (shiftPc d u) t from this s (.refl _) inside trace
+  intro u steps active run
+  clear trace
+  induction run with
+  | done h => exact (h active).elim
+  | @step u v t _ one rest ih =>
+    obtain ⟨⟨k,ι⟩, point⟩ :=
+      Fn.reach_inv ok leaf (Machine.Dom.sub_refl _) entry pre prot steps active
+    have top := Step.mono (perm32_le_top _) one
+    have flow := (point_step_flow sf facts.2 leaf (Machine.Dom.sub_refl _) entry pre prot point top).2
+    obtain ⟨hk,pc,S,ty,_⟩ := point
+    have check := List.all_eq_true.mp checked _ (List.mem_range.mpr hk)
+    change u.pc = f.pcOf k at pc
+    change f.tyAt k = some S at ty
+    rw [ty, ← pc] at check
+    have active' := (domShift f.entry d hs u).mpr (domEq ▸ active)
+    have next := steps.trans (.step active top (.refl _))
+    cases one with
+    | @exec i live di permitted acted =>
+      rw [di] at check
+      obtain ⟨valid,_⟩ := Option.isSome_iff_exists.mp (show (movable i).isSome = true from check)
+      have shifted := instrShift f.entry d hs u.pc even
+      rw [di] at shifted
+      have hx := moveExec prof d u even valid
+      rw [acted] at hx
+      unfold CheckedFlow at flow
+      rw [returnFlag di valid] at flow
+      split at flow
+      · rename_i taken
+        rw [ite_eq_left taken] at hx
+        have outside : ¬ InD D v := fun h => entry.retOutside (flow ▸ h.1)
+        cases rest with
+        | step h => exact (outside h).elim
+        | done =>
+          exact .step active' (.exec live shifted (moveOk prof d u valid permitted) hx)
+            (.done fun h => out (flow ▸ h.1))
+      · rename_i skipped
+        rw [ite_eq_right skipped] at hx
+        exact .step active' (.exec live shifted (moveOk prof d u valid permitted) hx) (ih next flow)
 
 end NoCompiler.Deployment.Binding.ThumbCanonical

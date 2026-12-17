@@ -550,7 +550,7 @@ theorem uni_ok : cert.uniOkWith fnL fnR = true := (and5 all_ok).2.2.2.2
             },
         };
         write(&f2, &evidence.module(&module))?;
-        let lr = run_stage2(&f2, !o.kernel, o.replacement);
+        let (lr, pending) = run_stage2(&f2, !o.kernel, o.replacement, None)?;
         res.insert("kernel_seconds".into(), json!(lr.secs));
         if let Some(c) = rel_cert(&lr.out) {
             match crate::certificate::format_certificate(
@@ -606,6 +606,9 @@ theorem uni_ok : cert.uniOkWith fnL fnR = true := (and5 all_ok).2.2.2.2
             json!(if o.kernel { "kernel" } else { "native" }),
         );
         let good = evidence.accepts(&lr, axioms.as_deref()) && errs.is_empty();
+        if good && let Some(proof) = pending {
+            proof.publish(evidence.theorem, axioms.as_deref().unwrap_or_default(), res)?;
+        }
         if let (false, Some(axioms)) = (o.replacement, &axioms) {
             res.insert("axioms".into(), json!(axioms));
         }

@@ -18,6 +18,7 @@ import NoCompiler.ISA.Armv7EM.Model.Machine
 import NoCompiler.ISA.Armv7EM.Rel.Exec
 import NoCompiler.ISA.Armv7EM.Rel.Infer
 import NoCompiler.ISA.Armv7EM.Rel.Main
+import NoCompiler.ISA.Armv7EM.Rel.Memory
 import NoCompiler.ISA.Armv7EM.Rel.Sound
 import NoCompiler.ISA.Armv7EM.Rel.SoundBase
 import NoCompiler.ISA.Armv7EM.Rel.Spec

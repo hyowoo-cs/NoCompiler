@@ -9,7 +9,7 @@ typed_pair() {
     local arch=$1 fn=$2 l=$3 r=$4 kind=$5
     shift 5
     local placed=false
-    if [[ $fn == plus ]]; then placed=true; set -- "$@" --property refinement; fi
+    if [[ $fn == plus || $fn == wide_mac ]]; then placed=true; set -- "$@" --property refinement; fi
     local tag src ext address triple=$arch-none-elf
     if [[ $arch == thumbv7em ]]; then triple=thumbv7em-none-eabi; fi
     for tag in left right; do
@@ -26,7 +26,7 @@ typed_pair() {
     for ext in o a elf so; do
         export NOCOMPILER_ORIGINAL_SHA256=$(sha256sum "$tmp/left.$ext" | cut -d' ' -f1)
         "$tool" equiv prove "$tmp/left.$ext:$fn" "$tmp/right.$ext:$fn" \
-            --annotations "$l,$r" "$@" > "$tmp/$ext.json"
+            --annotations "$l,$r" "$@" --keep "$tmp/keep" > "$tmp/$ext.json"
         address=0
         if [[ $ext == elf || $ext == so ]]; then
             address=$(llvm-nm --defined-only "$tmp/left.$ext" | awk -v fn="$fn" '$3 == fn {print $1}')
@@ -41,6 +41,15 @@ typed_pair() {
                 .artifact_bytes_verified and .symbol_selection_verified == false and .loaded_memory_verified == false) else true end) and
             .redistribution_verified == false and .optimization_verified == false' "$tmp/$ext.json"
     done
+    if [[ $fn == wide_mac ]]; then
+        # Failed validation must never leave an older module available for reuse.
+        [[ -s $tmp/keep/Stage2.olean ]]
+        local rc=0
+        NOCOMPILER_ANNOTATIONS_SHA256=invalid "$tool" equiv prove "$tmp/left.so:$fn" "$tmp/right.so:$fn" \
+            --annotations "$l,$r" "$@" --keep "$tmp/keep" > "$tmp/failed" || rc=$?
+        [[ $rc != 0 && ! -e $tmp/keep/Stage2.olean ]]
+        jq -e '(.error | contains("NOCOMPILER_ANNOTATIONS_SHA256")) and (.audited_module == null)' "$tmp/failed"
+    fi
     if [[ $placed == true ]]; then
         export NOCOMPILER_ORIGINAL_SHA256=$(sha256sum "$tmp/left.a" | cut -d' ' -f1)
         "$tool" equiv prove "$tmp/left.a:$fn" "$tmp/right.so:$fn" --annotations "$l,$r" "$@" |
@@ -86,6 +95,35 @@ clang --target=thumbv7em-none-eabi -c "$mac" -o "$tmp/mac.o"
 ld.lld -e wide_mac "$tmp/mac.o" -o "$tmp/mac.elf"
 "${NOCOMPILER_TYPED:-target/release/nocompiler-typed}" check "$mac" --image "$tmp/mac.elf" \
     --export-lean "$tmp/mac.lean" --prove
+# Exercise typed execution, frame coverage and placement together with
+# a spilled LR used as the high accumulator and a borrowed result.
+sed 's/r4,/r4,r5,r6,/;s/stack 8/stack 16/' "$mac" > "$tmp/saved.s"
+sed 's/mov.w r12/mov.w tmp/;s/mov.w lr/mov.w r12/;s/mov.w tmp/mov.w lr/' "$tmp/saved.s" > "$tmp/swapped.s"
+cat > "$tmp/saved.rel" <<'EOF'
+outs
+zone 16
+frame 16
+cut L wide_mac+0xa R wide_mac+0xa
+  vars x y z
+  fact sp <=u 0xffffffff
+  fact 16 <=u sp
+  L sp = sp - 16
+  R sp = sp - 16
+  slot L 0xffffffff & (sp - 4) 4 = r14
+  slot R 0xffffffff & (sp - 4) 4 = r14
+  L r0 = x
+  R r0 = x
+  L r1 = y
+  R r1 = y
+  L r2 = z
+  R r2 = z
+  L r12 = 0
+  R r12 = 0
+  L r14 = 0
+  R r14 = 0
+EOF
+typed_pair thumbv7em wide_mac "$tmp/saved.s" "$tmp/swapped.s" total-left --cert "$tmp/saved.rel"
+jq -e '.frame_condition_verified and (.assumptions // [] | length == 0)' "$tmp/o.json"
 # Require a specific typed diagnostic, not just a failing exit status.
 reject_mac() {
     local insn=$1 diagnostic=$2

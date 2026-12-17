@@ -38,6 +38,7 @@ struct Section {
     kind: u32,
     flags: u64,
     file: Range<usize>,
+    address: u64,
     index: usize,
     link: usize,
     info: usize,
@@ -77,6 +78,51 @@ pub struct Function<'a> {
     pub bytes: &'a [u8],
     /// All relocations of the containing section, including those outside the function.
     pub relocations: Vec<Relocation>,
+}
+
+/// A defined Thumb function symbol from an object or a linked image.
+#[derive(Clone, Copy, Debug)]
+pub struct ThumbSymbol<'a> {
+    /// ELF symbol name.
+    pub name: &'a str,
+    /// Symbol value after clearing the Thumb-mode bit.
+    pub address: u32,
+    /// Symbol size in bytes.
+    pub size: u32,
+    /// Index of the defining section.
+    pub section: usize,
+}
+
+struct FunctionSymbol<'a> {
+    name: &'a str,
+    value: u64,
+    size: u64,
+    section: usize,
+}
+
+/// A linked little-endian ARM ELF32 executable.
+pub struct LinkedThumb<'a>(Object<'a>);
+
+impl<'a> LinkedThumb<'a> {
+    /// Parse an ARM ELF32 executable.
+    pub fn parse(data: &'a [u8]) -> Result<Self, String> {
+        Object::parse_kind(data, 2).map(Self)
+    }
+
+    /// List defined Thumb function symbols.
+    pub fn functions(&self) -> Result<Vec<ThumbSymbol<'a>>, String> {
+        self.0.thumb_symbols()
+    }
+
+    /// Validate a linked code range and return its file offsets.
+    pub fn code_range(
+        &self,
+        section: usize,
+        address: u32,
+        length: u32,
+    ) -> Result<Range<usize>, String> {
+        self.0.thumb_code_range(section, address, length)
+    }
 }
 
 /// An ELF relocatable object that borrows its input bytes.
@@ -130,11 +176,15 @@ fn intersects(a: &Range<usize>, b: &Range<usize>) -> bool {
 impl<'a> Object<'a> {
     /// Parse ET_REL directly, keeping section offsets and relocation records raw.
     pub fn parse(data: &'a [u8]) -> Result<Self, String> {
+        Self::parse_kind(data, 1)
+    }
+
+    fn parse_kind(data: &'a [u8], file_type: u16) -> Result<Self, String> {
         if data.get(..4) != Some(b"\x7fELF")
             || data.get(5..7) != Some(&[1, 1])
-            || u16_at(data, 16)? != 1
+            || u16_at(data, 16)? != file_type
         {
-            return Err("expected a little-endian ET_REL object".into());
+            return Err("unexpected ELF type or byte order".into());
         }
         let (isa, wide) = match (data[4], u16_at(data, 18)?) {
             (1, 40) => (Isa::Thumb, false),
@@ -142,6 +192,9 @@ impl<'a> Object<'a> {
             (2, 243) => (Isa::Rv64, true),
             _ => return Err("unsupported class or machine for an object".into()),
         };
+        if file_type == 2 && isa != Isa::Thumb {
+            return Err("expected a little-endian ARM ELF32 executable".into());
+        }
         let (start, stride, count, flags) = if wide {
             (
                 size(u64_at(data, 40)?)?,
@@ -195,8 +248,14 @@ impl<'a> Object<'a> {
             if kind != 8 && end > data.len() {
                 return Err("file-backed section extends beyond the object".into());
             }
+            let address = if wide {
+                u64_at(data, at + 16)?
+            } else {
+                u64::from(u32_at(data, at + 12)?)
+            };
             sections.push(Section {
                 kind,
+                address,
                 flags,
                 file: offset..end,
                 index,
@@ -286,9 +345,8 @@ impl<'a> Object<'a> {
         })
     }
 
-    /// Resolve an exact STT_FUNC name (including a named local function).
-    pub fn function(&self, name: &str) -> Result<Option<Function<'a>>, String> {
-        let mut found = None;
+    fn function_symbols(&self) -> Result<Vec<FunctionSymbol<'a>>, String> {
+        let mut symbols = Vec::new();
         let stride = if self.wide { 24 } else { 16 };
         for table in self.sections.iter().filter(|s| s.kind == 2) {
             let strings = self
@@ -302,68 +360,129 @@ impl<'a> Object<'a> {
             }
             for at in table.file.clone().step_by(stride) {
                 let (info, section, offset, length) = self.symbol_fields(at)?;
-                if info & 15 != 2
-                    || section == 0
-                    || cstr(strings, u32_at(self.data, at)? as usize)? != name
-                {
-                    continue;
+                if info & 15 == 2 && section != 0 {
+                    symbols.push(FunctionSymbol {
+                        name: cstr(strings, u32_at(self.data, at)? as usize)?,
+                        value: offset,
+                        size: length,
+                        section: usize::from(section),
+                    });
                 }
-                let symbol_name = cstr(strings, u32_at(self.data, at)? as usize)?;
-                let section = self
-                    .sections
-                    .get(usize::from(section))
-                    .ok_or("invalid function section")?;
-                if section.kind != 1 || section.flags & 4 == 0 || length == 0 {
-                    return Err(format!(
-                        "{name}: expected a nonempty executable PROGBITS function"
-                    ));
-                }
-                let offset = if self.isa == Isa::Thumb {
-                    if offset & 1 == 0 {
-                        return Err(format!("{name}: expected a Thumb-mode function"));
-                    }
-                    offset & !1
-                } else {
-                    offset
-                };
-                let start = section
-                    .file
-                    .start
-                    .checked_add(size(offset)?)
-                    .ok_or("function offset overflow")?;
-                let end = start
-                    .checked_add(size(length)?)
-                    .ok_or("function length overflow")?;
-                let file = start..end;
-                if end > section.file.end
-                    || start < if self.wide { 64 } else { 52 }
-                    || intersects(&file, &self.headers)
-                    || self.sections.iter().any(|s| {
-                        s.index != section.index && s.kind != 8 && intersects(&s.file, &file)
-                    })
-                {
-                    return Err(format!(
-                        "{name}: function overlaps metadata or exceeds its section"
-                    ));
-                }
-                if size(offset)? % self.isa.alignment() != 0
-                    || file.len() % self.isa.alignment() != 0
-                {
-                    return Err(format!("{name}: misaligned function offset or size"));
-                }
-                if found.is_some() {
-                    return Err(format!("{name}: ambiguous defined symbol"));
-                }
-                found = Some(Function {
-                    name: symbol_name,
-                    section: section.index,
-                    offset,
-                    section_align: section.align,
-                    bytes: &self.data[file.clone()],
-                    file,
-                    relocations: self.read_relocations(section.index)?,
-                });
             }
+        }
+        Ok(symbols)
+    }
+
+    /// List defined Thumb-mode function symbols for archive-to-image binding.
+    pub fn thumb_symbols(&self) -> Result<Vec<ThumbSymbol<'a>>, String> {
+        if self.isa != Isa::Thumb {
+            return Err("expected little-endian ARM ELF32".into());
+        }
+        Ok(self
+            .function_symbols()?
+            .into_iter()
+            .filter(|symbol| symbol.section < self.sections.len() && symbol.value & 1 == 1)
+            .map(|symbol| ThumbSymbol {
+                name: symbol.name,
+                address: (symbol.value as u32) & !1,
+                size: symbol.size as u32,
+                section: symbol.section,
+            })
+            .collect())
+    }
+
+    fn code_range(
+        &self,
+        section: &Section,
+        offset: u64,
+        length: u64,
+    ) -> Result<Range<usize>, String> {
+        if section.kind != 1 || section.flags & 4 == 0 {
+            return Err("expected executable PROGBITS".into());
+        }
+        let start = section
+            .file
+            .start
+            .checked_add(size(offset)?)
+            .ok_or("function offset overflow")?;
+        let end = start
+            .checked_add(size(length)?)
+            .ok_or("function length overflow")?;
+        let file = start..end;
+        if end > section.file.end
+            || start < if self.wide { 64 } else { 52 }
+            || intersects(&file, &self.headers)
+            || self
+                .sections
+                .iter()
+                .any(|s| s.index != section.index && s.kind != 8 && intersects(&s.file, &file))
+        {
+            return Err("code overlaps ELF metadata or exceeds its section".into());
+        }
+        Ok(file)
+    }
+
+    /// Locate an ARM ELF32 code range by address within a section.
+    pub fn thumb_code_range(
+        &self,
+        section: usize,
+        address: u32,
+        length: u32,
+    ) -> Result<Range<usize>, String> {
+        if self.isa != Isa::Thumb {
+            return Err("expected little-endian ARM ELF32".into());
+        }
+        let section = self
+            .sections
+            .get(section)
+            .ok_or("invalid function section")?;
+        let offset = u64::from(address)
+            .checked_sub(section.address)
+            .ok_or("code precedes its section")?;
+        self.code_range(section, offset, u64::from(length))
+    }
+
+    /// Resolve an exact STT_FUNC name (including a named local function).
+    pub fn function(&self, name: &str) -> Result<Option<Function<'a>>, String> {
+        let mut found = None;
+        for symbol in self
+            .function_symbols()?
+            .into_iter()
+            .filter(|s| s.name == name)
+        {
+            let section = self
+                .sections
+                .get(symbol.section)
+                .ok_or("invalid function section")?;
+            if symbol.size == 0 {
+                return Err(format!("{name}: expected a nonempty function"));
+            }
+            let offset = if self.isa == Isa::Thumb {
+                if symbol.value & 1 == 0 {
+                    return Err(format!("{name}: expected a Thumb-mode function"));
+                }
+                symbol.value & !1
+            } else {
+                symbol.value
+            };
+            let file = self
+                .code_range(section, offset, symbol.size)
+                .map_err(|err| format!("{name}: {err}"))?;
+            if size(offset)? % self.isa.alignment() != 0 || file.len() % self.isa.alignment() != 0 {
+                return Err(format!("{name}: misaligned function offset or size"));
+            }
+            if found.is_some() {
+                return Err(format!("{name}: ambiguous defined symbol"));
+            }
+            found = Some(Function {
+                name: symbol.name,
+                section: section.index,
+                offset,
+                section_align: section.align,
+                bytes: &self.data[file.clone()],
+                file,
+                relocations: self.read_relocations(section.index)?,
+            });
         }
         Ok(found)
     }
@@ -458,6 +577,36 @@ impl<'a> Object<'a> {
         Ok(function + offset..function + end)
     }
 
+    fn relocation_field(
+        &self,
+        section: usize,
+        relocation: &Relocation,
+    ) -> Result<Option<Range<usize>>, String> {
+        let width = match (self.isa, relocation.kind) {
+            (_, 0) => return Ok(None),
+            (Isa::Rv64, 18 | 19) => 8,
+            (Isa::Rv64, 44 | 45) => 2,
+            (Isa::Rv64, 2) | (Isa::AArch64, 257) => 8,
+            (Isa::AArch64, 259 | 262) => 2,
+            (Isa::Rv64, 1 | 16 | 17 | 23..=28 | 57)
+            | (Isa::AArch64, 258 | 261 | 273..=280 | 282..=286 | 299)
+            | (Isa::Thumb, 2 | 3 | 10 | 28..=30 | 42..=51) => 4,
+            (_, kind) => {
+                return Err(format!(
+                    "unsupported relocation {kind} in the patched section"
+                ));
+            }
+        };
+        let start = size(relocation.offset)?;
+        let finish = start
+            .checked_add(width)
+            .ok_or("relocation field overflow")?;
+        if finish > self.sections[section].file.len() {
+            return Err("relocation field exceeds its section".into());
+        }
+        Ok(Some(start..finish))
+    }
+
     fn window_relocations<'f>(
         &self,
         f: &'f Function<'_>,
@@ -468,29 +617,9 @@ impl<'a> Object<'a> {
         }
         let mut result = Vec::new();
         for relocation in &f.relocations {
-            let width = match (self.isa, relocation.kind) {
-                (_, 0) => continue,
-                (Isa::Rv64, 18 | 19) => 8,
-                (Isa::Rv64, 44 | 45) => 2,
-                (Isa::Rv64, 2) | (Isa::AArch64, 257) => 8,
-                (Isa::AArch64, 259 | 262) => 2,
-                (Isa::Rv64, 1 | 16 | 17 | 23..=28 | 57)
-                | (Isa::AArch64, 258 | 261 | 273..=280 | 282..=286 | 299)
-                | (Isa::Thumb, 2 | 3 | 10 | 28..=30 | 42..=51) => 4,
-                (_, kind) => {
-                    return Err(format!(
-                        "unsupported relocation {kind} in the patched section"
-                    ));
-                }
+            let Some(field) = self.relocation_field(f.section, relocation)? else {
+                continue;
             };
-            let start = size(relocation.offset)?;
-            let finish = start
-                .checked_add(width)
-                .ok_or("relocation field overflow")?;
-            if finish > self.sections[f.section].file.len() {
-                return Err("relocation field exceeds its section".into());
-            }
-            let field = start..finish;
             if intersects(region, &field) {
                 result.push((relocation, field));
             }

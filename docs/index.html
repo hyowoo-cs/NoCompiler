@@ -22,7 +22,7 @@
   <meta property="og:image" content="https://nocompiler.dev/og.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="NoCompiler: Let AI Write and Optimize Typed Assembly. Typed assembly for RISC-V and Arm, memory safety, equivalence, Lean 4.">
+  <meta property="og:image:alt" content="NoCompiler: Let AI Write and Optimize Typed Assembly. Typed assembly for RISC-V and Arm, equivalence, Lean 4.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:image" content="https://nocompiler.dev/og.png">
   <meta name="twitter:title" content="NoCompiler: Let AI Write and Optimize Typed Assembly.">
@@ -247,6 +247,12 @@ body > section { position: relative; padding: 72px var(--gut); border-bottom: 1p
 
 /* code rows: sign column, number, text; tinted by ink weight */
 .sl { display: grid; grid-template-columns: 2.2ch 4.5ch minmax(0, 1fr); min-height: 1.22em; white-space: pre; transition: background-color .5s; }
+.sl.loop-body { box-shadow: inset 2px 0 var(--yellow); background: color-mix(in srgb, var(--yellow) 9%, transparent); }
+.sl.loop-exit { min-height: 0; overflow: hidden; animation: loop-exit .38s ease-in-out both; }
+@keyframes loop-exit {
+  from { max-height: 1.22em; opacity: 1; }
+  to { max-height: 0; opacity: 0; }
+}
 .sl > i { font-style: normal; padding-right: 1.5ch; text-align: right; color: color-mix(in srgb, var(--ink) 24%, transparent); transition: color .5s; }
 .sl > .sx { overflow: hidden; text-overflow: ellipsis; color: color-mix(in srgb, var(--ink) 66%, transparent); }
 .ss { text-align: center; font-weight: 500; }
@@ -279,11 +285,13 @@ body > section { position: relative; padding: 72px var(--gut); border-bottom: 1p
   max-width: 36ch; padding-left: 14px; border-left: 2px solid var(--line2);
   font: 500 clamp(17px, 1.65vw, 24px)/1.4 var(--mono); color: var(--ink);
 }
-.stage[data-phase="editing"] .stage-copy, .stage[data-phase="checking"] .stage-copy, .stage[data-phase="rejected"] .stage-copy { border-left-color: var(--spot); }
+.stage[data-phase="checking"] .stage-copy { border-left-color: var(--ink); }
+.stage[data-phase="editing"] .stage-copy, .stage[data-phase="rejected"] .stage-copy { border-left-color: var(--spot); }
 .stage[data-phase="verified"] .stage-copy { border-left-color: var(--green); }
-.verifier-overlay { position: absolute; inset: 24px 0 0; pointer-events: none; overflow: hidden; z-index: 1; color: var(--spot); opacity: 0; transition: opacity .3s; }
+.verifier-overlay { position: absolute; inset: 24px 0 0; pointer-events: none; overflow: hidden; z-index: 1; color: var(--ink); opacity: 0; transition: opacity .3s; }
 .stage[data-phase="checking"] .verifier-overlay, .stage[data-phase="verified"] .verifier-overlay, .stage[data-phase="rejected"] .verifier-overlay { opacity: 1; }
 .stage[data-phase="verified"] .verifier-overlay { color: var(--green); }
+.stage[data-phase="rejected"] .verifier-overlay { color: var(--spot); }
 .verifier-mark { position: absolute; right: clamp(12px, 4vw, 56px); top: 50%; transform: translateY(-50%); width: clamp(54px, 8vw, 104px); }
 .verifier-beam { position: absolute; inset: 0; width: 100%; height: 100%; }
 .verifier-beam path { fill: none; stroke: currentColor; stroke-width: 1.25; }
@@ -293,15 +301,13 @@ body > section { position: relative; padding: 72px var(--gut); border-bottom: 1p
 .verifier-mark text { fill: currentColor; font: 600 28px var(--mono); }
 .verifier-scan { stroke: currentColor; opacity: 0; }
 .stage[data-phase="checking"] .verifier-scan { animation: verifier-sweep .85s ease-in-out infinite alternate; }
-.stage.paused .verifier-scan { animation-play-state: paused; }
+.stage.paused .verifier-scan, .stage.settling .verifier-scan { animation-play-state: paused; }
 @keyframes verifier-sweep { from { opacity: .1; transform: translateY(-23px); } to { opacity: .85; transform: translateY(23px); } }
 
 .tmux { display: flex; align-items: stretch; height: 28px; border-top: 1px solid var(--line2); background: var(--panel); font-size: 11px; line-height: 28px; white-space: nowrap; overflow: hidden; }
 .tmux-sess { padding: 0 11px; background: var(--spot-solid); color: #fff; font-weight: 500; }
 .tmux-win { padding: 0 12px; border: 0; background: none; cursor: pointer; font: inherit; color: var(--dim); transition: color .15s, background-color .15s; }
 .tmux-win:hover { color: var(--ink); }
-.tmux-win.on { color: var(--ink); background: var(--panel2); }
-.tmux-win.on::after { content: '*'; color: var(--spot); }
 
 .tmux-pause { margin-left: auto; padding: 0 14px; border: 0; border-left: 1px solid var(--line2); background: none; cursor: pointer; font: inherit; letter-spacing: .16em; text-transform: uppercase; color: var(--dim); }
 .tmux-pause:hover { color: var(--ink); background: var(--panel2); }
@@ -349,7 +355,7 @@ body > section { position: relative; padding: 72px var(--gut); border-bottom: 1p
 .stage.paused .eye-ticks { animation-play-state: paused; }
 
 /* ── Three points under a section head ── */
-.framework-points { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px; list-style: none; margin: 34px 0 0; padding: 0; }
+.framework-points { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; list-style: none; margin: 34px 0 0; padding: 0; }
 .framework-points li { border-top: 1px solid var(--line2); padding-top: 18px; }
 .framework-points h3 { display: block; font-family: var(--disp); font-size: 18px; font-weight: 600; color: var(--ink); }
 .framework-points p { margin: 8px 0 0; color: var(--dim); font-size: 14.5px; line-height: 1.65; }
@@ -527,7 +533,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--spot); outline-
     </div>
   </div>
 
-  <figure class="stage" data-act="equiv" data-phase="verified" aria-labelledby="stage-cap">
+  <figure class="stage" data-phase="verified" aria-labelledby="stage-cap">
     <div class="stage-panes" aria-hidden="true">
       <div class="pane pane-code">
         <div class="pane-buf" id="code-buf"></div>
@@ -552,12 +558,11 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--spot); outline-
     </div>
     <div class="tmux">
       <span class="tmux-sess">[nc]</span>
-      <button class="tmux-win on" type="button" data-act="equiv">0:optimize</button>
-      <button class="tmux-win" type="button" data-act="safe">1:memory safety</button>
+      <button class="tmux-win" type="button">Replay</button>
 
       <button class="tmux-pause" type="button" aria-pressed="false">Pause</button>
     </div>
-    <figcaption id="stage-cap" class="sr-only">Two scenes over the disassembly of a compiled summation loop. First, an AI, drawn as an eye, patches the loop's bytes in place into an end-pointer version; the relational checker proves the patched function equivalent to the original, and a second patch that steps by 16 bytes is rejected. Second, the original function is type-checked and proved memory safe; the eye patches a load to read 8 bytes further, and the type checker rejects it.</figcaption>
+    <figcaption id="stage-cap" class="sr-only">An AI agent edits machine code directly. NoCompiler uses Lean 4 to prove an optimization preserves behavior and rejects a later edit that changes the result.</figcaption>
   </figure>
 </section>
 
@@ -623,8 +628,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--spot); outline-
   <p class="section-sub">How do we know the optimizations are correct? NoCompiler uses Lean&nbsp;4 to formally verify the correctness of machine-code transformations.</p>
   <ul class="framework-points">
     <li><h3>Functional Equivalence</h3><p>Prove that the optimized code preserves the original function’s behavior under its contract.</p></li>
-    <li><h3>Memory Safety</h3><p>Prove that the resulting code only accesses memory permitted by its contract.</p></li>
-    <li><h3>Typed Assembly</h3><p>Express function signatures, memory permissions, and loop invariants directly in assembly to support proofs.</p></li>
+    <li><h3>Typed Assembly</h3><p>Express function signatures and loop invariants directly in assembly to support proofs.</p></li>
   </ul>
 </section>
 
@@ -666,12 +670,6 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--spot); outline-
             <td><abbr title="Supported">✓</abbr></td>
           </tr>
           <tr>
-            <th scope="row">Memory safety verification</th>
-            <td><abbr title="Supported">✓</abbr></td>
-            <td><abbr title="Supported">✓</abbr></td>
-            <td><abbr title="Supported">✓</abbr></td>
-          </tr>
-          <tr>
             <th scope="row">Functional equivalence verification</th>
             <td><abbr title="Supported">✓</abbr></td>
             <td><abbr title="Supported">✓</abbr></td>
@@ -691,7 +689,6 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--spot); outline-
       <span>NoCompiler</span>
     </div>
     <nav class="footer-links" aria-label="Footer">
-      <a href="https://nocompiler.dev/paper/nocompiler-memory-paper.pdf">Memory safety paper</a>
       <a href="https://nocompiler.dev/paper/nocompiler-equivalence-paper.pdf">Equivalence paper</a>
       <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/docs/reference/syntax.md">Grammar</a>
       <a href="https://h5i.dev/">h5i</a>
@@ -787,8 +784,8 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--spot); outline-
 
   /* ── the stage ──────────────────────────────────────────────
    * The disassembly of a compiled loop. An AI, drawn as an eye, reads it and
-   * patches the bytes in place; the shell then proves the patch, or refuses it.
-   * Every byte shown is what llvm-mc emits for the files the shell names.
+   * patches the bytes in place; the verifier then checks the patch.
+   * The displayed bytes come from the summation examples.
    */
   var stage = document.querySelector('.stage'), codeBuf = document.getElementById('code-buf');
   var codeFile = document.getElementById('code-file'), codePos = document.getElementById('code-pos'), codeMode = document.getElementById('code-mode');
@@ -817,7 +814,6 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--spot); outline-
                  4: ['13 05 85 00', 'addi', 'a0, a0, 0x8'], 5: ['33 06 d6 00', 'add', 'a2, a2, a3'],
                  6: ['e3 1a b5 fe', 'bne', 'a0, a1, 0xc'] };
   var WRONG = { 4: ['13 05 05 01', 'addi', 'a0, a0, 0x10'] };     // examples/equivalence/sum_wrong.s
-  var UNSAFE = { 2: ['83 36 85 00', 'ld', 'a3, 0x8(a0)'] };       // one word past the borrow
 
   function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
   function ops(s) {
@@ -851,9 +847,9 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--spot); outline-
   }
   function row(k) { return rows[base + k]; }
   function sign(k, cls, ch) { var b = row(k).firstChild; b.className = 'ss ' + cls; b.textContent = ch; }
-  function clearSigns() { insns.forEach(function (_, k) { sign(k, '', ''); row(k).classList.remove('chg', 'bad', 'scan'); }); }
 
   function showPhase(phase, caption) {
+    stage.classList.remove('settling');
     stage.dataset.phase = phase;
     stageCopy.textContent = caption;
   }
@@ -862,7 +858,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--spot); outline-
   var run = 0, paused = false, visible = false;
   function wait(ms, id) {
     return new Promise(function (res, rej) {
-      var left = ms * 1.35, last = performance.now();
+      var left = ms, last = performance.now();
       (function tick() {
         if (id !== run) return rej('cancel');
         var now = performance.now();
@@ -998,6 +994,15 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--spot); outline-
   })();
 
   /* the eye patches one instruction: byte by byte, then the decoded instruction */
+  function finishPatch(k, to) {
+    var instruction = row(k);
+    insns[k] = [insns[k][0], to[0], to[1], to[2]];
+    instruction.querySelector('.sx').innerHTML = insnHTML(to[0], to[1], to[2], null, true);
+    instruction.classList.remove('hot');
+    instruction.classList.add('chg');
+    sign(k, 'ch', '~');
+  }
+
   async function patch(k, to, id, label) {
     var r = row(k), from = insns[k][1].split(' '), nb = to[0].split(' '), cur = from.slice(), hi = [0, 0, 0, 0];
     r.classList.add('hot'); eye.write(r, label || ('patch 0x' + insns[k][0]));
@@ -1009,13 +1014,10 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--spot); outline-
       r.querySelector('.sx').innerHTML = insnHTML(cur.join(' '), insns[k][2], insns[k][3], hi);
       await wait(150, id);
     }
-    insns[k] = [insns[k][0], to[0], to[1], to[2]];
     r.querySelector('.sx').innerHTML = insnHTML(to[0], to[1], to[2], hi, true);
     await wait(380, id);
-    r.querySelector('.sx').innerHTML = insnHTML(to[0], to[1], to[2], null, true);
-    r.classList.remove('hot'); r.classList.add('chg'); sign(k, 'ch', '~');
+    finishPatch(k, to);
     eye.refresh(); eye.done();
-    await wait(260, id);
   }
 
   var verifierMark = stage.querySelector('.verifier-mark');
@@ -1048,6 +1050,13 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--spot); outline-
     instruction.classList.remove('scan');
   }
 
+  async function holdFrame(id) {
+    eye.reset();
+    stage.classList.add('settling');
+    // Allow up to 500 ms for row transitions, then hold the settled frame for 500 ms.
+    await wait(1000, id);
+  }
+
   function beginVerification(caption) {
     eye.reset();
     verifierPath.removeAttribute('d');
@@ -1056,73 +1065,53 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--spot); outline-
     codeMode.textContent = 'VERIFYING';
   }
 
-  var ACTS = {
-    equiv: async function (id) {
+  async function playOptimization(id) {
+    setCode('sum'); eye.reset();
+    showPhase('editing', 'AI directly edits and optimizes the binary.');
+    codePos.textContent = 'Loop body · 5 instructions';
+    for (var line = 2; line <= 6; line++) row(line).classList.add('loop-body');
+    eye.show('sum · clang -O2 · optimize · ');
+    await wait(500, id);
+    codeMode.textContent = 'PATCH';
+    await patch(2, ENDPTR[2], id);
+    for (var k = 3; k <= 6; k++) finishPatch(k, ENDPTR[k]);
+    row(2).classList.remove('loop-body');
+    row(2).classList.add('loop-exit');
+    codePos.textContent = 'Loop body · 5 → 4 instructions';
+    for (line = 3; line <= 6; line++) row(line).classList.remove('loop-body');
+    await holdFrame(id);
+    beginVerification('NoCompiler checks the rewrite’s equivalence in Lean\u00a04.');
+    var visibleInstructions = insns.map(function (_, index) { return index; }).filter(function (index) { return index !== 2; });
+    for (var index of visibleInstructions) await scanInstruction(index, 1500 / visibleInstructions.length, id);
+    await holdFrame(id);
+    insns.forEach(function (_, k) { if (row(k).classList.contains('chg')) { sign(k, 'ok', '✓'); row(k).classList.remove('chg'); } });
+    stage.classList.add('pass'); codeMode.textContent = 'EQUIVALENT';
+    showPhase('verified', 'NoCompiler proves the optimized binary preserves behavior.');
+    await wait(2600, id);
 
-      setCode('sum'); eye.reset();
-      codePos.textContent = '.text · 0x24 bytes';
-      showPhase('editing', 'AI directly edits and optimizes the binary.');
-      eye.show('sum · clang -O2 · optimize · ');
-      await wait(1800, id);
-      codeMode.textContent = 'PATCH';
-      for (var k = 2; k <= 6; k++) await patch(k, ENDPTR[k], id);
-      beginVerification('NoCompiler checks the rewrite’s equivalence in Lean\u00a04.');
-      for (var s = 0; s < insns.length; s++) { await scanInstruction(s, 125, id); }
-      insns.forEach(function (_, k) { if (row(k).classList.contains('chg')) { sign(k, 'ok', '✓'); row(k).classList.remove('chg'); } });
-      stage.classList.add('pass'); codeMode.textContent = 'EQUIVALENT';
-      showPhase('verified', 'NoCompiler proves the optimized binary preserves behavior.');
-      await wait(2600, id);
-
-      stage.classList.remove('pass'); codeMode.textContent = 'PATCH';
-      showPhase('editing', 'AI makes another edit to the binary.');
-      eye.show('sum · optimize · ');
-      await patch(4, WRONG[4], id, 'step by 16?');
-      beginVerification('NoCompiler checks whether the new patch preserves behavior.');
-      await scanInstruction(4, 1800, id);
-      sign(4, 'no', '✗'); row(4).classList.remove('chg'); row(4).classList.add('bad');
-      stage.classList.add('alarm'); codeMode.textContent = 'REJECTED';
-      showPhase('rejected', 'NoCompiler rejects the edit because it changes behavior.');
-      await wait(4200, id);
-    },
-    safe: async function (id) {
-
-      setCode('sum');
-      codePos.textContent = '.text · 0x24 bytes';
-      beginVerification('NoCompiler checks memory safety in Lean\u00a04.');
-      for (var i = 0; i < insns.length; i++) { await scanInstruction(i, 125, id); sign(i, 'ok', '✓'); }
-      stage.classList.add('pass'); codeMode.textContent = 'PROVED';
-      showPhase('verified', 'NoCompiler proves the original code is memory safe.');
-      await wait(2600, id);
-
-      stage.classList.remove('pass'); clearSigns(); codeMode.textContent = 'PATCH';
-      showPhase('editing', 'AI makes an unsafe edit to the binary.');
-      eye.show('sum · borrow ρ ↦ bytes[8n] · ');
-      await patch(2, UNSAFE[2], id, 'load at +8?');
-      beginVerification('NoCompiler checks the modified binary for memory safety.');
-      for (var j = 0; j <= 2; j++) { await scanInstruction(j, 200, id); if (j < 2) sign(j, 'ok', '✓'); }
-      await scanInstruction(2, 1200, id);
-      sign(2, 'no', '✗'); row(2).classList.remove('chg'); row(2).classList.add('bad');
-      stage.classList.add('alarm'); codeMode.textContent = 'REJECTED';
-      showPhase('rejected', 'NoCompiler rejects the unsafe edit.');
-      await wait(4200, id);
-    }
-  };
-  var ORDER = ['equiv', 'safe'];
-
-  var wins = document.querySelectorAll('.tmux-win');
-  function mark(name) {
-    stage.setAttribute('data-act', name);
-    wins.forEach(function (w) { w.classList.toggle('on', w.dataset.act === name); });
+    stage.classList.remove('pass'); codeMode.textContent = 'PATCH';
+    row(2).classList.remove('loop-exit');
+    showPhase('editing', 'AI makes another edit to the binary.');
+    eye.show('sum · optimize · ');
+    await wait(450, id);
+    await patch(4, WRONG[4], id, 'step by 16?');
+    await holdFrame(id);
+    beginVerification('NoCompiler checks whether the new patch preserves behavior.');
+    await scanInstruction(4, 1500, id);
+    await holdFrame(id);
+    sign(4, 'no', '✗'); row(4).classList.remove('chg'); row(4).classList.add('bad');
+    stage.classList.add('alarm'); codeMode.textContent = 'REJECTED';
+    showPhase('rejected', 'NoCompiler rejects the edit because it changes behavior.');
+    await wait(2700, id);
   }
-  async function play(name) {
+
+  async function play() {
     var id = ++run;
     try {
-      for (;;) {
-        mark(name);
-        await ACTS[name](id);
-        name = ORDER[(ORDER.indexOf(name) + 1) % ORDER.length];
-      }
-    } catch (e) { if (e !== 'cancel') throw e; }
+      while (id === run) await playOptimization(id);
+    } catch (e) {
+      if (e !== 'cancel') throw e;
+    }
   }
 
   // the static frame: the patched function, proved equivalent, for readers without motion
@@ -1132,25 +1121,30 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--spot); outline-
     row(k).querySelector('.sx').innerHTML = insnHTML(t[0], t[1], t[2], null, true); sign(k, 'ok', '✓');
   });
   stage.classList.add('pass'); codeMode.textContent = 'EQUIVALENT';
-  mark('equiv');
 
   if (!reduce && 'IntersectionObserver' in window) {
     var started = false;
     new IntersectionObserver(function (es) {
       es.forEach(function (e) {
         visible = e.isIntersecting;
-        if (visible && !started) { started = true; play('equiv'); }
+        if (visible && !started) { started = true; play(); }
       });
     }, { threshold: .2 }).observe(stage);
   }
-  wins.forEach(function (w) { w.addEventListener('click', function () { paused = false; setPause(); visible = true; play(w.dataset.act); }); });
+  var replayBtn = stage.querySelector('.tmux-win');
+  replayBtn.addEventListener('click', function () {
+    paused = false;
+    setPause();
+    visible = true;
+    play();
+  });
   function setPause() {
     stage.classList.toggle('paused', paused);
     pauseBtn.textContent = paused ? 'Play' : 'Pause';
     pauseBtn.setAttribute('aria-pressed', paused ? 'true' : 'false');
   }
   pauseBtn.addEventListener('click', function () { paused = !paused; setPause(); });
-  if (reduce) pauseBtn.style.display = 'none';
+  if (reduce) { pauseBtn.hidden = true; replayBtn.hidden = true; }
 })();
 document.querySelectorAll('.vision-film').forEach(function (fig) {
   var frame = fig.querySelector('.film-screen iframe'), toggle = fig.querySelector('.film-toggle'), playing = false;

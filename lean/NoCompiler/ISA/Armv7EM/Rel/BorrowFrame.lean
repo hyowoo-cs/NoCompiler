@@ -48,24 +48,23 @@ theorem stepF_of_borrow {f : Fn} {E : Env32} {F : Nat} {prof : Profile}
   obtain ⟨a,rfl,hw,limit,active,lower,upper,borrow⟩ := coverage addr w h
   exact borrowDisjoint (f := f) (E := E) pre borrow lower upper limit hw active
 
-def borrowStore (f : Fn) (S : Ty) (F : Nat) (rn : Reg4) (w : Nat) : Bool :=
+def borrowStore (f : Fn) (S : Ty) (F : Nat) (rn : Reg4) (w : Nat) (imm : Int) : Bool :=
   match S.reg rn, S.reg Reg4.sp with
   | some a, some p =>
-    decide (0 < w ∧ w ≤ 2^32 ∧ 0 < F) && f.capCovers S a w 1 true &&
+    decide (0 < w ∧ w ≤ 2^32 ∧ 0 < F) && f.capCovers S (a.add (.lit imm)) w 1 true &&
       (f.stackOffset? S p F 1).isSome
   | _, _ => false
 
 def checkedStore (f : Fn) (S : Ty) (F : Nat) : Option Instr → Bool
   | some (.str mw _ rn mode _) =>
     rn == Reg4.sp || match mode with
-      | .off imm => imm == 0 && borrowStore f S F rn mw.bytes
-      | .post _ => borrowStore f S F rn mw.bytes
+      | .off imm | .pre imm => borrowStore f S F rn mw.bytes imm
+      | .post _ => borrowStore f S F rn mw.bytes 0
       | _ => false
   | some (.strd _ _ rn mode) =>
     rn == Reg4.sp || match mode with
-      | .off imm => imm == 0 && borrowStore f S F rn 8
-      | .post _ => borrowStore f S F rn 8
-      | _ => false
+      | .off imm | .pre imm => borrowStore f S F rn 8 imm
+      | .post _ => borrowStore f S F rn 8 0
   | _ => true
 
 def checkedStores (f : Fn) (c : ISA.Armv7EM.Code) (F : Nat) : Bool :=
@@ -75,7 +74,7 @@ def checkedStores (f : Fn) (c : ISA.Armv7EM.Code) (F : Nat) : Bool :=
 private theorem store_base {f : Fn} {S : Ty} {F w : Nat} {s : State} {a : Word}
     {c : ISA.Armv7EM.Code} (h : checkedStore f S F (c.instr s.pc) = true)
     (wr : frameWr c s = some (a,w)) :
-    ∃ rn, a = (s.reg rn).zeroExtend 64 ∧ borrowStore f S F rn w = true := by
+    ∃ rn imm, a = (s.reg rn + BitVec.ofInt 32 imm).zeroExtend 64 ∧ borrowStore f S F rn w imm = true := by
   unfold frameWr at wr
   cases di : c.instr s.pc with
   | none => simp [di] at wr
@@ -86,12 +85,20 @@ private theorem store_base {f : Fn} {S : Ty} {F w : Nat} {s : State} {a : Word}
       refine ⟨rn, ?_⟩
       by_cases he : rn = Reg4.sp
       · simp [he] at wr
-      cases mode <;> simp [checkedStore, he, evalAddrMode] at h wr <;> simp_all
+      cases mode <;> simp [checkedStore, he, evalAddrMode] at h wr
+      all_goals
+        obtain ⟨rfl,rfl⟩ := wr
+        refine ⟨_, ?_, h⟩
+        simp
     case strd rt rt2 rn mode =>
       refine ⟨rn, ?_⟩
       by_cases he : rn = Reg4.sp
       · simp [he] at wr
-      cases mode <;> simp [checkedStore, he, evalDualMode] at h wr <;> simp_all
+      cases mode <;> simp [checkedStore, he, evalDualMode] at h wr
+      all_goals
+        obtain ⟨rfl,rfl⟩ := wr
+        refine ⟨_, ?_, h⟩
+        simp
 
 theorem coversBorrowedFrame {prof : Profile} {f : Fn} {c : ISA.Armv7EM.Code} {F : Nat}
     (ok : f.check prof c = true) (leaf : f.callees = []) (checked : checkedStores f c F = true) :
@@ -115,7 +122,7 @@ theorem coversBorrowedFrame {prof : Profile} {f : Fn} {c : ISA.Armv7EM.Code} {F 
     rw [ty, ← pc] at chk
     apply stepF_of_borrow (f := f) (E := ⟨T,a.1,a.2,s⟩) pre one
     intro addr w wr
-    obtain ⟨rn,rfl,good⟩ := store_base (S := S) (f := f) (F := F) chk wr
+    obtain ⟨rn,imm,rfl,good⟩ := store_base (S := S) (f := f) (F := F) chk wr
     unfold borrowStore at good
     split at good <;> try contradiction
     rename_i e p ea ep
@@ -123,9 +130,9 @@ theorem coversBorrowedFrame {prof : Profile} {f : Fn} {c : ISA.Armv7EM.Code} {F 
     obtain ⟨⟨⟨hw,limit,hF⟩,cap⟩,offset,stack⟩ := good
     have ha : HasInt32 ι (u.reg rn) e := holds.regs _ (lookup_mem ea)
     have hp : HasInt32 ι (u.reg Reg4.sp) p := holds.regs _ (lookup_mem ep)
-    obtain ⟨_,⟨b,mem,owns,_⟩,_⟩ := capCovers_sound (E := ⟨T,a.1,a.2,s⟩) sf entry pre holds ha hw (by decide : 1 ≥ 1) cap
+    obtain ⟨_,⟨b,mem,owns,_⟩,_⟩ := capCovers_sound (E := ⟨T,a.1,a.2,s⟩) sf entry pre holds (hasInt32_add_int imm ha) hw (by decide : 1 ≥ 1) cap
     obtain ⟨eq,lo,hi,_⟩ := stackOffset_sound sf holds hp stack
-    refine ⟨u.reg rn,rfl,hw,limit,hF,?_,?_,b,mem,owns⟩
+    refine ⟨u.reg rn + BitVec.ofInt 32 imm,rfl,hw,limit,hF,?_,?_,b,mem,owns⟩
     all_goals
       have bound : f.sig.stack ≤ (s.reg Reg4.sp).toNat := pre.2.2.2.2.2
       change u.reg Reg4.sp = s.reg Reg4.sp + BitVec.ofInt 32 offset at eq

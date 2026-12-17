@@ -19,7 +19,7 @@ theorem total_equiv_left (T : TokEnv32) (a : Logic.Val × TokFp32) (s : State)
       Core.Run (Step prof codeR ((Sig32.spec fnR.sig T).perm a (s.setPc eR))) (InD DR) (s.setPc eR) r ∧ (obsOf cert).Eq s l r) := by
   have pair := typedRefinement (fL := fnL) (fR := fnR) (X := cert) (prof := prof)
     typedLeft typedRight rfl rfl rfl
-    @COVERAGE@ (by unfold cert; rfl) (by unfold cert; decide +kernel)
+    @COVERAGE@ (by decide +kernel) (by unfold cert; decide +kernel)
     (by decide +kernel) (by unfold cert; decide +kernel) T a s left right hp hl hr
   refine ⟨pair.1, pair.2.1, ?_, pair.2.2⟩
   exact separateImages (obs := obsOf cert) hl hr pair.2.2

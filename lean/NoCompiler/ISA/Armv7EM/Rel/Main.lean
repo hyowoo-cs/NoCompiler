@@ -271,6 +271,45 @@ theorem preAtRight {fL fR : Fn} {T : TokEnv32} {a : Logic.Val × TokFp32} {s : S
     intro p hm
     simpa [State.reg, State.setPc, hin p hm] using hp.1 p hm
 
+
+/-- Only register bounds entailed by an unconditional entry capability can be
+    imported into a certificate. The byte length must be a positive constant. -/
+def entryBound (σ : NoCompiler.Typed.Sig) (t : Tm) : Bool :=
+  σ.inRegs.any fun (r,e) => decide (r.val < 15) && σ.entryCaps.any fun c =>
+    match c.guard, c.kind with
+    | .tt, .bytes b =>
+      b.base == e && b.len.terms.isEmpty && decide (0 < b.len.const ∧ b.len.const ≤ 2^32) &&
+        t == .bnot (.br .bltu (.lit (BitVec.ofNat 64 (2^32 - b.len.const.toNat))) (.var r.val))
+    | _, _ => false
+
+theorem entryBound_sound {σ : NoCompiler.Typed.Sig} {T : TokEnv32} {a : Logic.Val × TokFp32}
+    {s : State} {t : Tm} (prof : Profile) (hp : (Sig32.spec σ T).pre a s)
+    (h : entryBound σ t = true) : t.B (Gen.entryEnv (M := mach prof) s) = true := by
+  obtain ⟨⟨r,e⟩,mem,ok⟩ := List.any_eq_true.mp h
+  obtain ⟨hr,cs⟩ := Bool.and_eq_true_iff.mp ok
+  have hr : r.val < 15 := of_decide_eq_true hr
+  obtain ⟨c,mc,hc⟩ := List.any_eq_true.mp cs
+  have valid := hp.2.2.1 c mc
+  split at hc <;> try contradiction
+  rename_i b guard kind
+  simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff, decide_eq_true_eq] at hc
+  obtain ⟨⟨⟨base,len⟩,pos,lim⟩,rfl⟩ := hc
+  rw [capValid32_eq,NoCompiler.Typed.CapW.valid,guard,kind] at valid
+  obtain ⟨lo,_,hi,_⟩ := valid rfl
+  rw [base] at hi lo
+  have L : b.len.eval a.1 = b.len.const := by simp [Logic.IExpr.eval,len]
+  rw [L] at hi
+  have val := hp.1 (r,e) mem
+  change ((s.reg (regOfTyped r)).toNat : Int) % 2^32 = e.eval a.1 % 2^32 at val
+  rw [Int.emod_eq_of_lt (by omega) (by have := (s.reg (regOfTyped r)).isLt; omega),
+      Int.emod_eq_of_lt (by omega) (by omega)] at val
+  have hreg : regOfTyped r ≠ Reg4.pc := by
+    simp [regOfTyped,Reg4.pc,Fin.ext_iff]; omega
+  rw [State.reg,ite_eq_right hreg] at val
+  simp [Tm.B,Tm.eval,evalBr,Gen.entryEnv,Gen.regN,mach,regN,hr,show r.val < 32 by omega,
+    BitVec.ult,regOfTyped,Nat.mod_eq_of_lt (show r.val < 16 by omega)] at val ⊢
+  omega
+
 /-- Reuse the relational check under the original Thumb signature. No
 certificate entry assumptions or enlarged private stack are allowed. -/
 theorem typedRefinement {prof : Profile} {cL cR : Code} {fL fR : Fn} {X : Cert}
@@ -283,7 +322,7 @@ theorem typedRefinement {prof : Profile} {cL cR : Code} {fL fR : Fn} {X : Cert}
       (fun s => s.pc = fL.entry ∧ RelEntry [(fL.entry,fL.byteSize)] [(fR.entry,fR.byteSize)]
         (obsOf X).zone s ∧ Pre prof X s) (obsOf X).Eq)
     (coverL : CoversTypedRuns prof fL cL stepL) (coverR : CoversTypedRuns prof fR cR stepR)
-    (hempty : X.pre = [])
+    (bounds : X.pre.all (entryBound fL.sig) = true)
     (hz : (obsOf X).zone ≤ fL.sig.stack)
     (hin : ∀ p ∈ fL.sig.inRegs, regOfTyped p.1 ≠ Reg4.pc)
     (hout : ∀ p ∈ fL.sig.outRegs, regOfTyped p.1 ∈ (obsOf X).outs)
@@ -303,7 +342,8 @@ theorem typedRefinement {prof : Profile} {cL cR : Code} {fL fR : Fn} {X : Cert}
   have hpR := preAtRight (fL := fL) (fR := fR) hs hin hp
   have left := fL.check_sound cL T hL hnL
   have right := fR.check_sound cR T hR hnR
-  have hpre : Pre prof X s := fun _ hm => by rw [hempty] at hm; cases hm
+  have hpre : Pre prof X s := fun _ hm =>
+    entryBound_sound (a := a) prof hp (List.all_eq_true.mp bounds _ hm)
   have partialAt : PartialEquiv prof cL [(fL.entry,fL.byteSize)] fL.entry
       cR [(fR.entry,fR.byteSize)] fR.entry (fun u => u = s) (obsOf X) := by
     rintro u l r ⟨pc, entry, eq⟩ rl rr

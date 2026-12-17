@@ -300,6 +300,9 @@ impl ObjectCommand {
 /// fixed-address equivalence as a placement-independent result.
 #[derive(Args)]
 pub struct ObjectProof {
+    /// The public route sets this only for an explicit function claim.
+    #[arg(skip)]
+    pub function_scope: bool,
     pub original: String,
     pub candidate: String,
     #[arg(long, default_value_t = 0)]
@@ -345,6 +348,7 @@ fn bind_object(
     patched: &[u8],
     member: &std::ops::Range<usize>,
     window: &std::ops::Range<usize>,
+    code_region: &std::ops::Range<usize>,
     isa: Isa,
     section: (usize, u64, RelocationBinding),
 ) -> String {
@@ -369,7 +373,8 @@ fn bind_object(
     let start = member.start;
     let stop = member.end;
     let window_start = window.start;
-    let window_size = window.len();
+    let edit_size = window.len();
+    let window_size = code_region.len();
     let (files, outside) = if nocompiler_proof::axioms::kernel_only() {
         let header = byte_array(&original[..window.start]);
         let trailer = byte_array(&original[window.end..]);
@@ -410,7 +415,7 @@ private theorem sameOutsideConcat (header left right trailer : ByteArray)
             "by native_decide",
         )
     };
-    let file_section_start = window_start - start - offset as usize;
+    let file_section_start = code_region.start - start - offset as usize;
     let (imports, rules, constraints) = match binding {
         RelocationBinding::LocalBranch => (
             "import NoCompiler.Deployment.Binding.LocalBranch",
@@ -510,7 +515,7 @@ def sectionOffset : Nat := {offset}
 {rules}
 
 def FileMatches : Prop :=
-    sameOutside originalFile patchedFile {window_start} {window_size} = true ∧
+    sameOutside originalFile patchedFile {window_start} {edit_size} = true ∧
     parseAt originalMember .{machine} {index} = some ({file_section_start}, originalSection) ∧
     parseAt patchedMember .{machine} {index} = some ({file_section_start}, patchedSection){constraints}
 
@@ -550,6 +555,7 @@ fn canonical_certificate_proof(
     code_r: &[u8],
     cert: Option<&Path>,
     has_hand: bool,
+    function_scope: bool,
 ) -> Result<String, String> {
     use crate::certificate::Target;
     let (target, arch, state, shift, pre, obs, sound, placement) = match isa {
@@ -678,7 +684,11 @@ fn canonical_certificate_proof(
     };
     let (encoding, link, goal) = return_style;
     let has_return = |code: &[u8]| code.chunks_exact(word_size).any(|insn| insn == encoding);
-    let (shape_check, ret_premises, placement) = if has_return(code_l) && has_return(code_r) {
+    let returning = has_return(code_l) && has_return(code_r);
+    if function_scope && !returning {
+        return Err("function replay requires a supported leaf return on both sides".into());
+    }
+    let (shape_check, ret_premises, placement) = if returning {
         (
             "checkedReturns",
             format!(
@@ -694,6 +704,18 @@ fn canonical_certificate_proof(
         ("checkH", " hand", "checkH_sound certificateOK hand_ok")
     } else {
         ("check", "", sound)
+    };
+    // Keep the contract check in the audited theorem. A supplied certificate
+    // may guide alignment, but may neither restrict inputs nor hide outputs.
+    let (fixed, fixed_fact) = if function_scope {
+        (
+            format!(
+                "(certificate.pre.isEmpty = true ∧ certificate.zone = 0 ∧ certificate.entryZone = 0 ∧ certificate.entryMemR = 0 ∧ (List.range {register_count}).all (fun n => certificate.outs.any (fun r => r.val == n)) = true) ∧\n    "
+            ),
+            "(by native_decide), ",
+        )
+    } else {
+        (String::new(), "")
     };
     let left = words(code_l, word_size);
     let right = words(code_r, word_size);
@@ -727,14 +749,14 @@ theorem deployed_equiv (p : Nat) (mL mR : {address} → NoCompiler.Machine.Byte)
     (loadedL : Relocatable.Holds originalSection p mL)
     (loadedR : Relocatable.Holds patchedSection p mR)
     (align : {alignment}) :
-    FileMatches ∧ InMem bytesL p mL ∧ InMem bytesR p mR ∧
+    FileMatches ∧ {fixed}InMem bytesL p mL ∧ InMem bytesR p mR ∧
     (∀ (s l r : {state}), s.pc = placeBase p →
       RelEntry domainL domainR {zone}({shift} (-(placeBase p)) s) →
       {ret_premises}{pre} ({shift} (-(placeBase p)) s) →
       Run {profile}⟨placeBase p, canonicalL.{units}⟩ (dom (placeBase p) canonicalL.{units}) s l →
       Run {profile}⟨placeBase p, canonicalR.{units}⟩ (dom (placeBase p) canonicalR.{units}) s r →
       {obs}.Eq s l r) :=
-  ⟨in_place, Relocatable.inMem boundL loadedL, Relocatable.inMem boundR loadedR,
+  ⟨in_place, {fixed_fact}Relocatable.inMem boundL loadedL, Relocatable.inMem boundR loadedR,
     {placement}⟩
 
 end ObjectProof
@@ -749,7 +771,7 @@ fn terminal_call_proof(
     cert: Option<&Path>,
     has_hand: bool,
 ) -> Result<String, String> {
-    let generated = canonical_certificate_proof(isa, code_l, code_r, cert, has_hand)?;
+    let generated = canonical_certificate_proof(isa, code_l, code_r, cert, has_hand, false)?;
     let (prefix, _) = generated
         .split_once("\ntheorem deployed_equiv")
         .ok_or("missing terminal call prefix proof")?;
@@ -889,7 +911,7 @@ fn terminal_data_proof(
     cert: Option<&Path>,
     has_hand: bool,
 ) -> Result<String, String> {
-    let generated = canonical_certificate_proof(isa, code_l, code_r, cert, has_hand)?;
+    let generated = canonical_certificate_proof(isa, code_l, code_r, cert, has_hand, false)?;
     let (prefix, _) = generated
         .split_once("\ntheorem deployed_equiv")
         .ok_or("missing terminal data prefix proof")?;
@@ -1175,25 +1197,52 @@ impl ObjectProof {
         {
             return Err("object proof range extends beyond the selected function".into());
         }
-        window::check(&left, self.offset..self.offset + size)?;
+        let edit = self.offset..self.offset + size;
+        let domain = if self.function_scope {
+            0..left.function.bytes.len()
+        } else {
+            edit.clone()
+        };
+        // The writable window stays narrow even when the code domain expands.
+        // Check both instruction streams, then let the whole-function checker
+        // follow the prefix, all interior edges and the continuation.
+        let validate = |side: &Located<'_>| {
+            if self.function_scope {
+                side.object
+                    .instruction_starts(&side.function, edit.clone())?;
+            }
+            window::check(side, domain.clone())
+        };
+        validate(&left)?;
         let terminal = left
             .object
-            .terminal_call(&left.function, self.offset, size)?;
+            .terminal_call(&left.function, domain.start, domain.len())?;
         let data = if terminal.is_none() {
             left.object
-                .terminal_data(&left.function, self.offset, size)?
+                .terminal_data(&left.function, domain.start, domain.len())?
         } else {
             None
         };
+        if self.function_scope
+            && (terminal.is_some()
+                || data.is_some()
+                || (left.object.isa == Isa::Rv64 && left.object.flags & 1 != 0))
+        {
+            return Err(
+                "function replay requires a canonical leaf without terminal relocation".into(),
+            );
+        }
         let branches = if terminal.is_some() || data.is_some() {
             Vec::new()
         } else {
             left.object
-                .local_branches(&left.function, self.offset, size)?
+                .local_branches(&left.function, domain.start, domain.len())?
         };
         let local = !branches.is_empty();
         let isa = left.object.isa;
-        let begin = left.member_offset + left.function.file.start + self.offset;
+        let base = left.member_offset + left.function.file.start;
+        let code_region = base + domain.start..base + domain.end;
+        let begin = base + self.offset;
         let window = begin..begin + size;
         let mut patched = original.clone();
         if let Some(path) = &self.patched {
@@ -1215,7 +1264,7 @@ impl ObjectProof {
             if terminal.is_none() && data.is_none() {
                 right
                     .object
-                    .local_branches(&right.function, self.offset, size)?;
+                    .local_branches(&right.function, domain.start, domain.len())?;
             }
             if right.object.isa != isa
                 || right.member_offset != left.member_offset
@@ -1232,12 +1281,9 @@ impl ObjectProof {
         {
             return Err("files differ outside the selected region".into());
         }
-        window::check(
-            &locate(&patched, &selected)?,
-            self.offset..self.offset + size,
-        )?;
-        let mut old_code = original[window.clone()].to_vec();
-        let mut new_code = patched[window.clone()].to_vec();
+        validate(&locate(&patched, &selected)?)?;
+        let mut old_code = original[code_region.clone()].to_vec();
+        let mut new_code = patched[code_region.clone()].to_vec();
         for branch in &branches {
             branch.normalize(&mut old_code)?;
             branch.normalize(&mut new_code)?;
@@ -1245,8 +1291,8 @@ impl ObjectProof {
         let (old_code, new_code) = (old_code.as_slice(), new_code.as_slice());
         let canonical_supported = isa == Isa::Thumb
             || ((isa == Isa::AArch64 || (isa == Isa::Rv64 && left.object.flags & 1 == 0))
-                && (left.function.offset + self.offset as u64) % 4 == 0
-                && size % 4 == 0);
+                && (left.function.offset + domain.start as u64) % 4 == 0
+                && domain.len() % 4 == 0);
         let mut canonical = self.cert.is_some();
         let mut mixed_block = false;
         let semantic = if let Some(raw) = terminal {
@@ -1282,21 +1328,42 @@ impl ObjectProof {
                         .into(),
                 );
             }
-            canonical_certificate_proof(isa, old_code, new_code, Some(cert), self.lemmas.is_some())?
+            canonical_certificate_proof(
+                isa,
+                old_code,
+                new_code,
+                Some(cert),
+                self.lemmas.is_some(),
+                self.function_scope,
+            )?
         } else if local && canonical_supported {
             canonical = true;
-            canonical_certificate_proof(isa, old_code, new_code, None, self.lemmas.is_some())?
+            canonical_certificate_proof(
+                isa,
+                old_code,
+                new_code,
+                None,
+                self.lemmas.is_some(),
+                self.function_scope,
+            )?
         } else if local {
             if isa != Isa::Rv64 || left.object.flags & 1 == 0 {
                 return Err("unsupported instruction alignment for a local relocation".into());
             }
             mixed_block = true;
             rvc_block_proof(old_code, new_code)
-        } else if old_code == new_code {
+        } else if old_code == new_code && !self.function_scope {
             unchanged_proof(isa, old_code)
         } else if canonical_supported {
             canonical = true;
-            canonical_certificate_proof(isa, old_code, new_code, None, self.lemmas.is_some())?
+            canonical_certificate_proof(
+                isa,
+                old_code,
+                new_code,
+                None,
+                self.lemmas.is_some(),
+                self.function_scope,
+            )?
         } else if isa == Isa::Rv64 && left.object.flags & 1 != 0 {
             mixed_block = true;
             rvc_block_proof(old_code, new_code)
@@ -1320,10 +1387,11 @@ impl ObjectProof {
             &patched,
             &member_range,
             &window,
+            &code_region,
             isa,
             (
                 left.function.section,
-                left.function.offset + self.offset as u64,
+                left.function.offset + domain.start as u64,
                 if terminal.is_some() {
                     RelocationBinding::TerminalCall
                 } else if data.is_some() {
@@ -1348,7 +1416,7 @@ impl ObjectProof {
         if mixed_block {
             module.insert_str(0, RVC_BLOCK_IMPORTS);
         }
-        let mut semantic = semantic.replace("WINDOW_SIZE", &size.to_string());
+        let mut semantic = semantic.replace("WINDOW_SIZE", &domain.len().to_string());
         if local {
             for (section, rules) in [("originalSection", "localL"), ("patchedSection", "localR")] {
                 for binding in ["check", "Holds"] {
@@ -1414,12 +1482,13 @@ impl ObjectProof {
         if let Some(path) = &self.patched {
             write_new(path, &patched)?;
         }
+        let contextual = self.function_scope && canonical && original != patched;
         println!(
             "{}",
             json!({
-                "status": if original == patched { "unchanged" } else if terminal.is_some() { "proved-boundary" } else { "region-proved" },
+                "status": if original == patched { "unchanged" } else if terminal.is_some() { "proved-boundary" } else if contextual { "function-proved" } else { "region-proved" },
                 "optimization_verified": false,
-                "scope": if terminal.is_some() { "relocatable-call-boundary" } else { "relocatable-region" },
+                "scope": if terminal.is_some() { "relocatable-call-boundary" } else if contextual { "relocatable-function" } else { "relocatable-region" },
                 "isa": format!("{isa:?}"),
                 "member": left.member, "function": selected.function, "offset": self.offset, "size": size,
                 "resolved_local_relocations": branches.len(),
@@ -1430,8 +1499,9 @@ impl ObjectProof {
                 "checker": if canonical { "relational-path" } else if mixed_block { "relational-mixed-block" }
                     else { "reflexive" },
                 "total_function_equivalence": false,
-                "entry_and_live_out_verified": false,
-                "covers_whole_function": self.offset == 0 && size == left.function.bytes.len(),
+                "entry_and_live_out_verified": contextual,
+                "proof_domain": [domain.start,domain.end],
+                "covers_whole_function": domain.start == 0 && domain.end == left.function.bytes.len(),
                 "theorem": "ObjectProof.deployed_equiv", "theorem_statement": statement, "axioms": axioms,
                 "sha256": format!("{:x}", Sha256::digest(&patched)),
             })

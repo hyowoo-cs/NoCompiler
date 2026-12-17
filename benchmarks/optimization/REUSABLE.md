@@ -26,6 +26,17 @@ The AArch64 shared libraries have linked ET_DYN in-place L2 proofs.
 | `libcmsis-nn-patched.so` | 3 | `4782162f497cc25d3f4fbc353ba4b8fcba5f60b6ed522f1ac3a7ef94e3a9a7a3` |
 | `libtflm-reference-patched.so` | 3 | `b73ac1d5b6f22c8b56cc3e5e25f51d5c3544d58a65261424e56c6b31f6f68ed8` |
 
+## Checking a patch in its function
+
+For supported leaf functions, add `--scope function` to a direct
+`equiv prove --in-place` object or archive comparison. Keep the original
+`--object-offset` and `--object-size`. A successful replay reports
+`function-proved` with the full symbol in `proof_domain` and the narrower
+edit in `offset` and `size`. This compares finished runs under the modeled
+entry and placement assumptions. It does not establish termination, prove
+other patches in the archive or certify an arbitrary firmware link.
+The historical counts below do not include this stronger check.
+
 ## Thumb patch regions
 
 These tables inventory patches in the linked firmware. Offsets are relative to

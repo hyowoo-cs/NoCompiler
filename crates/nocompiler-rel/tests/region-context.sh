@@ -47,3 +47,33 @@ printf "exit 0x%x\n" "$((addr+8))" > "$tmp/slice.rel"
 pair original original --full-observations --cert "$tmp/slice.rel" | jq -e '
     .status == "region-proved" and .scope == "region" and
     .entry_and_live_out_verified == false and .optimization_verified == false' >/dev/null
+
+# For ET_REL the writable bytes and the proof domain must stay distinct.
+llvm-ar rcsD "$tmp/library.a" "$tmp/original.o"
+printf 'mov x2,#2\n' > "$tmp/good.s"
+printf 'mov x2,#4\n' > "$tmp/bad.s"
+printf 'outs x0\npre x1 == 0\n' > "$tmp/narrow.rel"
+object_pair() {
+    local file=$1 snippet=$2 output=$3
+    shift 3
+    "$tool" equiv prove "$tmp/$file:sample" "$tmp/$snippet.s" --in-place \
+        --scope function --object-offset 4 --object-size 4 --patched "$tmp/$output" "$@"
+}
+for file in original.o library.a; do
+    object_pair "$file" good "patched-$file" | jq -e '
+        .status == "function-proved" and .scope == "relocatable-function" and
+        .offset == 4 and .size == 4 and .proof_domain == [0,16] and
+        .checker == "relational-path" and .entry_and_live_out_verified and
+        .total_function_equivalence == false and .redistribution_verified == false' >/dev/null
+    test -s "$tmp/patched-$file"
+done
+reject_object() {
+    local rc=0
+    object_pair "$@" > "$tmp/result" 2>&1 || rc=$?
+    test "$rc" = 1
+    test ! -e "$tmp/rejected.o"
+    grep -q 'evaluated that the proposition' "$tmp/result"
+}
+reject_object original.o bad rejected.o
+reject_object other.o good rejected.o
+reject_object original.o good rejected.o --cert "$tmp/narrow.rel"

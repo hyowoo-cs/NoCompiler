@@ -418,7 +418,7 @@ impl EquivArgs {
                 })
                 .or_else(|| {
                     [
-                        ("--scope", self.scope.is_some()),
+                        ("--scope", self.scope.is_some_and(|s| s != Scope::Function)),
                         ("--property", self.property.is_some()),
                         ("--function", self.function.is_some()),
                         ("--infer", self.infer.is_some()),
@@ -518,6 +518,7 @@ impl EquivArgs {
                     );
                 }
                 super::object::ObjectProof {
+                    function_scope: self.scope == Some(Scope::Function),
                     original: self.orig,
                     candidate: self.cand,
                     offset: self.object_offset.unwrap_or(0),
@@ -679,6 +680,7 @@ impl EquivArgs {
         report.insert("schema_version".into(), json!(1));
         let mut scope = Scope::Function;
         let mut status = status;
+        let mut code = code;
         if range {
             let contextual = contextual_region
                 && status == "proved"
@@ -691,7 +693,13 @@ impl EquivArgs {
             if !contextual {
                 scope = Scope::Region;
             }
-            if status == "proved" {
+            if contextual_region && !contextual && code == 0 && o.proves() {
+                // Never let another successful route satisfy a function claim.
+                report.insert("verdict".into(), json!("not-proved"));
+                report.insert("error".into(), json!("missing contextual function proof"));
+                status = "not-proved";
+                code = 1;
+            } else if status == "proved" {
                 status = if contextual {
                     "function-proved"
                 } else {
@@ -908,9 +916,12 @@ mod tests {
     fn object_route_rejects_ignored_options() {
         let base = "prove o.o:f c.o:f --in-place";
         assert_eq!(route(base), Ok(Route::Object));
+        assert_eq!(
+            route(&format!("{base} --scope function")),
+            Ok(Route::Object)
+        );
         for flag in [
             "--scope deployment",
-            "--scope function",
             "--property refinement",
             "--outs r0",
             "--pre x0",

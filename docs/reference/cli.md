@@ -321,15 +321,18 @@ nocompiler proof bind proof-dir original.a:f edited.so:f
 ```
 
 Pass `--keep LINK-DIR` to save the checked `LinkProof.lean`, binary snapshots,
-pinned imported modules, and `report.json` in a new directory. To rebuild the
-link theorem, put that directory on `LEAN_PATH` and compile `LinkProof.lean`
-with the reported Lean toolchain and matching NoCompiler library. The
-verifier must establish trust in the imported proof digest independently.
+pinned imported modules, their manifest, and `report.json` in a new directory.
+The saved directory can serve as the proof input to another `proof bind`
+invocation with the same approved digest. To rebuild the link theorem directly,
+add the directory and its `hand/` subdirectory to `LEAN_PATH` and compile
+`LinkProof.lean` with the reported Lean toolchain and matching NoCompiler
+library. The verifier establishes trust in the imported proof digest
+independently.
 
 
 The same command accepts RV64, AArch64 and Thumb functions in objects, archives,
 executables and shared objects. Keep the proof directory intact. The trusted
-pin covers Stage2 and any associated HandGoal module. Source the pin
+pin covers Stage2 and its recorded proof dependencies. Source the pin
 from an independent verifier. Reading it from an untrusted submission allows
 the submitter to choose the contract and import arbitrary Lean code.
 

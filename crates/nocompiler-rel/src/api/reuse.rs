@@ -104,7 +104,7 @@ pub(crate) fn dependency_digest(module: &str, dependencies: &[(String, String)])
 }
 
 // Only import snapshots covered by the caller's pin, never the prover's directory.
-fn stage_import(proof: &Path, trusted: &str, tmp: &Path) -> Result<String, String> {
+fn stage_import(proof: &Path, trusted: &str, tmp: &Path) -> Result<(String, Vec<String>), String> {
     let io = |e: std::io::Error| e.to_string();
     let module = fs::read(proof).map_err(io)?;
     let digest = format!("{:x}", Sha256::digest(&module));
@@ -112,7 +112,16 @@ fn stage_import(proof: &Path, trusted: &str, tmp: &Path) -> Result<String, Strin
     let dependencies = match manifest {
         Ok(bytes) => serde_json::from_slice::<Vec<String>>(&bytes).map_err(|e| e.to_string())?,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound && digest == trusted => Vec::new(),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => vec!["NcCheck/Proof.olean".into()],
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            if !proof
+                .with_file_name("hand")
+                .join("NcCheck/Proof.olean")
+                .is_file()
+            {
+                return Err("unexpected Stage2 module digest".into());
+            }
+            vec!["NcCheck/Proof.olean".into()]
+        }
         Err(e) => return Err(io(e)),
     };
     {
@@ -134,8 +143,8 @@ fn stage_import(proof: &Path, trusted: &str, tmp: &Path) -> Result<String, Strin
         }
         let mut snapshots = Vec::new();
         let mut hashes = Vec::new();
-        for name in dependencies {
-            let bytes = fs::read(dependency_path(root, &name)).map_err(io)?;
+        for name in &dependencies {
+            let bytes = fs::read(dependency_path(root, name)).map_err(io)?;
             hashes.push((name.clone(), format!("{:x}", Sha256::digest(&bytes))));
             snapshots.push((name, bytes));
         }
@@ -149,7 +158,7 @@ fn stage_import(proof: &Path, trusted: &str, tmp: &Path) -> Result<String, Strin
         }
     }
     fs::write(tmp.join("Stage2.olean"), module).map_err(io)?;
-    Ok(digest)
+    Ok((digest, dependencies))
 }
 
 /// Recheck object bytes and executable segments without rerunning the
@@ -162,7 +171,7 @@ pub fn thumb_refinement(
 ) -> Result<LinkReport, String> {
     let io = |e: std::io::Error| e.to_string();
     let tmp = tempfile::tempdir().map_err(io)?;
-    let module_sha256 = stage_import(proof, trusted_sha256, tmp.path())?;
+    let (module_sha256, _) = stage_import(proof, trusted_sha256, tmp.path())?;
     let mut module = String::from(
         "import Stage2\nimport NoCompiler.ISA.Armv7EM.Rel.Memory\nimport NoCompiler.Deployment.Binding.ThumbFramed\nimport NoCompiler.Deployment.Binding.ThumbObject\nimport NoCompiler.Deployment.ELF.FilePath\n\
         open NoCompiler NoCompiler.Deployment.Binding NoCompiler.Deployment.Binding.ThumbCanonical NoCompiler.ISA.Armv7EM RelCheck\n\
@@ -317,7 +326,8 @@ pub fn bind_with_output(
     use serde_json::json;
     let io = |e: std::io::Error| e.to_string();
     let tmp = tempfile::tempdir().map_err(io)?;
-    let module_sha256 = stage_import(&proof.join("Stage2.olean"), trusted_sha256, tmp.path())?;
+    let (module_sha256, dependencies) =
+        stage_import(&proof.join("Stage2.olean"), trusted_sha256, tmp.path())?;
     let paths = ["L", "R"].map(|s| tmp.path().join(format!("target{s}")));
     let l = artifact(selectors[0], "L", &paths[0])?;
     let r = artifact(selectors[1], "R", &paths[1])?;
@@ -457,26 +467,38 @@ theorem loaded{side} (base : Nat) : realizes{side} base := by
             );
             fs::copy(path, dir.join(name)).map_err(io)?;
         }
-        fs::copy(tmp.path().join("Stage2.olean"), dir.join("Stage2.olean")).map_err(io)?;
-        let named = tmp.path().join("NcCheck/Proof.olean");
-        if named.is_file() {
-            fs::create_dir(dir.join("NcCheck")).map_err(io)?;
-            fs::copy(named, dir.join("NcCheck/Proof.olean")).map_err(io)?;
-        }
-        for entry in fs::read_dir(tmp.path()).map_err(io)? {
-            let entry = entry.map_err(io)?;
-            let name = entry.file_name();
-            if name.to_str().is_some_and(|s| {
-                (s.starts_with("NcAutoGoal_") || s.starts_with("RelS")) && s.ends_with(".olean")
-            }) {
-                fs::copy(entry.path(), dir.join(name)).map_err(io)?;
-            }
-        }
+        save_stage_bundle(proof, tmp.path(), dir, &dependencies)?;
         fs::write(dir.join("LinkProof.lean"), source).map_err(io)?;
         report["proof_source"] = json!(dir.join("LinkProof.lean"));
         fs::write(dir.join("report.json"), report.to_string()).map_err(io)?;
     }
     Ok(report)
+}
+
+// The saved bundle uses the same layout as the proof produced by equiv prove.
+fn save_stage_bundle(
+    proof: &Path,
+    verified: &Path,
+    output: &Path,
+    dependencies: &[String],
+) -> Result<(), String> {
+    let io = |e: std::io::Error| e.to_string();
+    fs::copy(verified.join("Stage2.olean"), output.join("Stage2.olean")).map_err(io)?;
+    for name in dependencies {
+        let dest = dependency_path(output, name);
+        fs::create_dir_all(dest.parent().expect("dependency has a parent")).map_err(io)?;
+        fs::copy(verified.join(name), &dest).map_err(io)?;
+        let source = dependency_path(proof, name).with_extension("lean");
+        if source.is_file() {
+            fs::copy(source, dest.with_extension("lean")).map_err(io)?;
+        }
+    }
+    fs::write(
+        output.join("Stage2.imports.json"),
+        serde_json::to_vec(dependencies).map_err(|e| e.to_string())?,
+    )
+    .map_err(io)?;
+    Ok(())
 }
 
 fn toolchain() -> String {
@@ -517,7 +539,15 @@ mod tests {
         let module = format!("{:x}", Sha256::digest(b"stage"));
         let pin = dependency_digest(&module, &hashes);
         let snapshot = tempfile::tempdir().unwrap();
-        assert_eq!(stage_import(&stage, &pin, snapshot.path()).unwrap(), module);
+        let (digest, imports) = stage_import(&stage, &pin, snapshot.path()).unwrap();
+        assert_eq!(digest, module);
+        let saved = tempfile::tempdir().unwrap();
+        save_stage_bundle(directory, snapshot.path(), saved.path(), &imports).unwrap();
+        let restored = tempfile::tempdir().unwrap();
+        assert_eq!(
+            stage_import(&saved.path().join("Stage2.olean"), &pin, restored.path()).unwrap(),
+            (module.clone(), imports)
+        );
         assert!(stage_import(&stage, &module, snapshot.path()).is_err());
         fs::write(dependency_path(directory, &dependencies[0]), b"changed").unwrap();
         assert!(stage_import(&stage, &pin, snapshot.path()).is_err());

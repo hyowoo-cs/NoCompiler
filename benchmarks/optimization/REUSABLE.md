@@ -61,6 +61,16 @@ The first 42 failures precede certificate checking. The other three are
 whole-function selections. A failed default proof leaves equivalence open.
 The linked proofs and emulator tests have separate scopes.
 
+### Replaying framed certificates after linking
+
+Run `NOCOMPILER=path/to/nocompiler bash benchmarks/optimization/test_thumb_relinked.sh OUT_DIR`
+to extract the original and patched members for `arm_dot_prod_q15`,
+`arm_power_q15` and `arm_s8_to_s16_unordered_with_offset`. Each pair is linked
+at the firmware function address and at `0x40000`. The same symbol-relative
+certificate is checked afresh at both addresses, including its stack frame.
+These six L2 checks apply to the isolated linked images. They leave the
+direct archive count above unchanged and give no guarantee for other links.
+
 ### cmsis-nn
 
 | Function | Member | Object file offset | Bytes | Scope |

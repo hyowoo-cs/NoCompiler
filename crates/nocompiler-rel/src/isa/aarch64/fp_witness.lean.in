@@ -1,0 +1,21 @@
+open NoCompiler.ISA.AArch64.Rel NoCompiler.ISA.AArch64.Rel.Approx NoCompiler.Rel.Approx
+private theorem hasRange (x : Option Rat) (r : Range)
+    (h : x = some (x.getD 0) ∧ r.lo ≤ x.getD 0 ∧ x.getD 0 ≤ r.hi) :
+    ∃ v, x = some v ∧ r.Mem v := ⟨_, h⟩
+private theorem hasGap (x y : Option Rat) (d : Rat)
+    (h : x = some (x.getD 0) ∧ y = some (y.getD 0) ∧ (x.getD 0 - y.getD 0).abs ≤ d) :
+    ∃ v w, x = some v ∧ y = some w ∧ (v - w).abs ≤ d := ⟨_, _, h⟩
+def witness : Arm64.State := WITNESS_STATE
+def Satisfiable : Prop := ∃ s : Arm64.State, s.pc = eL ∧ RelEntry DL DR s ∧ originalPre s ∧ spec.Pre s
+theorem pre_satisfiable : Satisfiable := by
+  refine ⟨witness, rfl, ⟨rfl, ?_, ?_, ?_⟩, ?_, ?_⟩
+  all_goals try decide +kernel
+  all_goals simp [originalPre, spec, ASpec.Pre, RangesOk, ProxOk, ALoopSpec.Pre]
+  all_goals repeat' apply And.intro
+  all_goals first
+    | rfl
+    | decide +kernel
+    | exact Or.inl rfl
+    | exact fun i hi => False.elim (Nat.not_lt_zero i hi)
+    | apply hasRange; decide +kernel
+    | apply hasGap; decide +kernel

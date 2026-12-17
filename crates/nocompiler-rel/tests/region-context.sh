@@ -39,7 +39,7 @@ for cases in 'other unsound' 'original changed' 'original outside'; do
     rc=0
     pair "$left" "$right" --scope function > "$tmp/result" || rc=$?
     test "$rc" = 1
-    jq -e '.verdict == "not-proved" and .entry_and_live_out_verified == false and
+    jq -e '.verdict == "not-proved" and .checker_verdict != "accept" and .entry_and_live_out_verified == false and
         (.error | contains("evaluated that the proposition"))' "$tmp/result" >/dev/null
 done
 # A local proof must remain local, even when its entire observation matches.

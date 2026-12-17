@@ -39,12 +39,12 @@ class Reporting(unittest.TestCase):
         args = SimpleNamespace(eps='1e-6', explore_bound=False, timeout=5, bin='rel')
         digest = run.hashlib.sha256(b'fixture').hexdigest()
         contract = run.contract_bytes(digest, 'add', 'fma', args.eps)
-        artifact = b'def spec : ISA.AArch64.Rel.Approx.ASpec := example\nentry\ntheorem bound_approx (m : Nat)\n'
+        artifact = 'def spec : ISA.AArch64.Rel.Approx.ASpec := example\nentry\ntheorem pre_satisfiable : Satisfiable := by\ntheorem bound_approx (m : Nat)\nSatisfiable ∧ ISA.AArch64.Rel.Approx.ApproxEquiv\n'.encode()
         spec = dict(left='ref', right='cand', eps=args.eps, rel=None, fp32=True,
                     inputs=[], outputs=[], arrays=['x0:1','x1:1'], near=[], trip='x3:1000',
                     aout='x2', multiple=1, gpr=[], zone=0, lean_spec='example',
                     lean_entry_and_observation='entry')
-        report = dict(theorem='RelCheck.bound_approx', elf_binding=dict(left=digest, right=digest),
+        report = dict(pre_satisfiability_verified=True, theorem='RelCheck.bound_approx', elf_binding=dict(left=digest, right=digest),
                       verdict='accept', status='proved', proof='approx-partial', fp_spec=spec,
                       contract_source='elf-contract', fixed_contract_verified=True, axioms=['propext'],
                       proof_sha256=run.hashlib.sha256(artifact).hexdigest(),
@@ -73,6 +73,9 @@ class Reporting(unittest.TestCase):
             self.assertEqual(row['failed_seconds'], row['attempts'][0]['seconds'])
             passed = 'variant passed proof and test'
             self.assertEqual(table.classification(row), passed)
+            missing = copy.deepcopy(row)
+            del missing['attempts'][-1]['report']['pre_satisfiability_verified']
+            self.assertEqual(table.classification(missing), 'unverified record')
             for fields in (dict(cand='ref'), dict(identical_code=True), dict(mode='exploration'),
                            dict(test='error'), dict(observed_error='crash'), dict(test='exceeds tolerance'),
                            dict(eps='0'), dict(trip_max=4), dict(trip_multiple=4), dict(observed_abs=1),

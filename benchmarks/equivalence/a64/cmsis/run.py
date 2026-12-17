@@ -185,6 +185,7 @@ def accepted(attempt, digest):
             and report.get('elf_binding') == {'left': digest, 'right': digest}
             and report.get('proof') == 'approx-partial'
             and report.get('contract_source') == 'elf-contract'
+            and report.get('pre_satisfiability_verified') is True
             and report.get('fixed_contract_verified') is True
             and isinstance(report.get('assumptions'), list))
 

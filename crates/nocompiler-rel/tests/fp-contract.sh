@@ -34,8 +34,18 @@ prove --contract "$contract" --keep "$tmp/proof" > "$tmp/report"
 jq -e --arg contract "$(sha256sum "$contract" | cut -c1-64)" \
     --arg proof "$(sha256sum "$tmp/proof/Stage2.lean" | cut -c1-64)" '
     .verdict == "accept" and .contract_sha256 == $contract and .proof_sha256 == $proof and
-    .fixed_contract_verified and .fp_spec.eps == "1e-6" and .fp_spec.outputs == ["d0"] and
+    .fixed_contract_verified and .pre_satisfiability_verified and .fp_spec.eps == "1e-6" and .fp_spec.outputs == ["d0"] and
     .optimization_verified == false and .original_run_implies_candidate_run == false' "$tmp/report"
+# A zero witness fails the singleton predicate. Supplying the raw bits for
+# binary64 1.0 discharges the same predicate without changing the spec.
+jq '.options |= sub("d0:1 ";"d0:1..1 ")' "$contract" > "$tmp/one"
+rc=0
+prove --contract "$tmp/one" > "$tmp/failed" || rc=$?
+[[ $rc == 1 ]]
+jq -e '.verdict == "not-proved" and .pre_satisfiability_verified != true' "$tmp/failed"
+jq '.witness = {simd:[[0,4607182418800017408,0]]}' "$tmp/one" > "$tmp/nonzero"
+prove --contract "$tmp/nonzero" > "$tmp/pass"
+jq -e '.verdict == "accept" and .pre_satisfiability_verified' "$tmp/pass"
 reject() {
     local diagnostic=$1 rc=0
     shift

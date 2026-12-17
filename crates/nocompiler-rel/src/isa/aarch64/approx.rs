@@ -19,6 +19,7 @@ use crate::equivalence::{Opts, Side};
 #[derive(Clone, Debug, Default)]
 pub struct ApproxArgs {
     pub contract_file: Option<String>,
+    pub(crate) witness: Option<String>,
     /// The absolute error bound.
     pub eps: String,
     pub outs: Vec<String>,
@@ -265,6 +266,7 @@ pub fn contract(a: &mut ApproxArgs, src: &str, func: &str) -> Result<Vec<String>
         bound: cli.bound,
         require_same_inputs: cli.require_same_inputs,
         contract_file: cli.contract_file,
+        witness: cli.witness,
         ..declared
     };
     Ok(toks)
@@ -989,10 +991,45 @@ pub fn spec(a: &ApproxArgs) -> Result<String, String> {
     ))
 }
 
+/// Concrete raw bits for the *existence* obligation only. The equivalence
+/// theorem still quantifies over every state satisfying the original predicate.
+#[derive(Default, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Witness {
+    gpr: Vec<(u8, u64)>,
+    simd: Vec<(u8, u64, u64)>,
+    bytes: Vec<(u64, u8)>,
+}
+
+impl Witness {
+    fn lean(&self) -> Result<String, String> {
+        let mut mem = "Arm64.Memory.empty".to_string();
+        for (address, byte) in &self.bytes {
+            mem = format!("({mem}.write8 {address}#64 {byte}#8)");
+        }
+        let mut state = format!("({{ pc := eL, mem := {mem} }} : Arm64.State)");
+        for &(r, v) in &self.gpr {
+            if r >= 31 {
+                return Err("expected witness x0..x30".into());
+            }
+            state = format!("({state}.writeReg64 (.gpr {r}#5) {v}#64)");
+        }
+        for &(r, lo, hi) in &self.simd {
+            if r >= 32 {
+                return Err("expected witness v0..v31".into());
+            }
+            state = format!("({state}.writeVReg128 {r}#5 ({hi}#64 ++ {lo}#64))");
+        }
+        Ok(state)
+    }
+}
+
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ElfContract {
     original_sha256: String,
+    #[serde(default)]
+    witness: Witness,
     function: String,
     options: String,
 }
@@ -1023,6 +1060,7 @@ fn read_contract(
                 "FP contract does not match original ELF and function or has invalid syntax".into(),
             );
         }
+        a.witness = Some(c.witness.lean()?);
         res.insert(
             "contract_sha256".into(),
             json!(format!("{:x}", Sha256::digest(data))),
@@ -1497,6 +1535,12 @@ theorem total_approx (T : Typed.TokEnv) (s : Arm64.State) (a : Logic.Val × Type
         if total {
             return Err("ELF binding for typed total approximation is unavailable".into());
         }
+        let (claim, derivation) = if let Some(witness) = &a.witness {
+            thms += &include_str!("fp_witness.lean.in").replace("WITNESS_STATE", witness);
+            ("Satisfiable ∧ ", "⟨pre_satisfiable, approx_equiv⟩")
+        } else {
+            ("", "approx_equiv")
+        };
         thms += &super::bound_statement(
             l,
             r,
@@ -1506,8 +1550,10 @@ theorem total_approx (T : Typed.TokEnv) (s : Arm64.State) (a : Logic.Val × Type
                 "native_decide"
             },
             "bound_approx",
-            "ISA.AArch64.Rel.Approx.ApproxEquiv codeL DL eL codeR DR eR originalPre originalObs spec",
-            "approx_equiv",
+            &format!(
+                "{claim}ISA.AArch64.Rel.Approx.ApproxEquiv codeL DL eL codeR DR eR originalPre originalObs spec"
+            ),
+            derivation,
         )?;
         (
             "import NoCompiler.Deployment.Replacement.InPlace.L2\n",
@@ -1535,6 +1581,10 @@ theorem total_approx (T : Typed.TokEnv) (s : Arm64.State) (a : Logic.Val × Type
         res.insert(
             "proof_sha256".into(),
             json!(format!("{:x}", Sha256::digest(artifact))),
+        );
+        res.insert(
+            "pre_satisfiability_verified".into(),
+            json!(linked && a.witness.is_some()),
         );
         res.insert("termination_verified".into(), json!(total));
         res.insert("original_run_implies_candidate_run".into(), json!(total));

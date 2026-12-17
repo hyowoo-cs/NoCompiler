@@ -52,6 +52,8 @@ def matches_record(row):
         source = proof.decode().splitlines()
         if (f"def spec : ISA.AArch64.Rel.Approx.ASpec := {spec['lean_spec']}" not in source
                 or not all(line in source for line in spec['lean_entry_and_observation'].splitlines())
+                or 'theorem pre_satisfiable : Satisfiable := by' not in source
+                or not any('Satisfiable ∧ ISA.AArch64.Rel.Approx.ApproxEquiv' in line for line in source)
                 or not any(line.startswith('theorem bound_approx ') for line in source)):
             return False
         axioms = j['axioms']

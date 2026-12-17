@@ -206,6 +206,18 @@ The CLI reports the effective `fp_spec`, contract source and, for a file,
 `contract_sha256`. Keep the audited `Stage2.lean` with `--keep DIR` to check
 `proof_sha256`. CLI-only specifications remain available for exploration.
 
+The audited ELF contract theorem also requires a concrete state satisfying
+the entry and FP predicates. The default uses zero registers and bytes at
+the original entry PC. For a nonzero input you can add, for example,
+`"witness":{"simd":[[0,4607182418800017408,0]],"gpr":[[1,8]],"bytes":[[8,1]]}`.
+SIMD triples give the register number and low and high 64-bit words. The
+other pairs assign a register or byte address and an unsigned value.
+A failed witness leaves the proof unverified. It does not establish that the
+domain is empty. The witness does not constrain the equivalence theorem.
+For loops the generator supports zero-trip witnesses, which give no evidence
+of positive-trip coverage. This check concerns the modeled entry predicates
+and does not prove reachability from the ELF loader.
+
 The checker rejects known overlapping scalar loads at distinct offsets.
 This conservative check can reject compatible overlaps and does not establish
 joint satisfiability for arbitrary typed memory predicates. A partial proof

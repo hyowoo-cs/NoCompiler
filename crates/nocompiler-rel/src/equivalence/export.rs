@@ -134,7 +134,11 @@ pub(crate) fn record_proof_failure(
         Completion::Success if audit.is_none() => ("missing-axiom-audit", 1),
         Completion::Success => ("theorem-not-established", 1),
     };
-    res.insert("checker_verdict".into(), json!("accept"));
+    // Some routes run the checker only inside the audited theorem. A failed
+    // or interrupted proof supplies no separate checker verdict in that case.
+    if res.get("verdict").and_then(Value::as_str) == Some("accept") {
+        res.insert("checker_verdict".into(), json!("accept"));
+    }
     res.insert("verdict".into(), json!("not-proved"));
     res.insert(
         "proof_failure".into(),

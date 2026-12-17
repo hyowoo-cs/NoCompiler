@@ -61,6 +61,15 @@ pub enum EquivCommand {
 
 #[derive(Subcommand)]
 pub enum DevCommand {
+    /// Audit ELF layout outside the union of the selected ranges. No semantic claim.
+    Layout {
+        original: String,
+        patched: String,
+        #[arg(long)]
+        keep: String,
+        #[arg(required = true)]
+        regions: Vec<String>,
+    },
     /// Produce an untrusted RV64 segment derivation for Lean replay.
     Segment(crate::composition::segment::SegmentArgs),
     /// Assemble and link a function and print ELF:ENTRY:SIZE.
@@ -688,6 +697,7 @@ impl EquivArgs {
                 .or_else(|| f.contract.as_ref().map(|_| String::new()))
                 .map(|eps| crate::isa::aarch64::approx::ApproxArgs {
                     contract_file: f.contract,
+                    witness: None,
                     eps,
                     outs: f.fp_out,
                     ins: f.fp_in,
@@ -887,6 +897,17 @@ impl EquivCommand {
 impl DevCommand {
     pub fn run(self) -> ExitCode {
         match self {
+            Self::Layout {
+                original,
+                patched,
+                keep,
+                regions,
+            } => {
+                let (report, code) =
+                    crate::deployment::inplace_multi::layout(&original, &patched, regions, &keep);
+                println!("{}", Value::Object(report));
+                ExitCode::from(code)
+            }
             Self::Segment(args) => args.run(),
             Self::Link { source, dir, tag } => {
                 let mut args = vec![source, dir];

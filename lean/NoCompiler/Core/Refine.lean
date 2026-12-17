@@ -141,6 +141,15 @@ theorem Exec.run {step : σ → σ → Prop} {inD Q : σ → Prop} {s : σ} (h :
 section
 variable {stepL stepR : σ → σ → Prop} {inL inR : σ → Prop}
 
+/-- Combine total executions under the actual permissions with a relational
+result about their finished runs. No determinism or particular ISA is required. -/
+theorem TotalRefine.of_exec {obs : σ → σ → Prop} {l0 r0 : σ} {QL QR : σ → Prop}
+    (left : Exec stepL inL QL l0) (right : Exec stepR inR QR r0)
+    (agree : ∀ l r, Run stepL inL l0 l → Run stepR inR r0 r → obs l r) :
+    TotalRefine stepL stepR inL inR obs l0 r0 := by
+  obtain ⟨l, run, _⟩ := left.run
+  exact ⟨fun r hr => ⟨l, run, agree l r run hr⟩, fun _ => right.mono (fun _ _ => trivial)⟩
+
 theorem CondTotalRefine.termPres {obs : σ → σ → Prop} {l0 r0 : σ}
     (h : CondTotalRefine stepL stepR inL inR obs l0 r0) : TermPres stepL stepR inL inR l0 r0 :=
   fun hl => (h hl).mono (fun _ _ => trivial)

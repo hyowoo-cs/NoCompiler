@@ -1,7 +1,40 @@
 //! Adapt normalized relocatable code to the relational checker and transport
 //! its theorem. Object parsing, patching and file equality stay in the caller.
-use nocompiler_format::relocatable::Isa;
+use nocompiler_format::relocatable::{self, Isa, Located};
 use std::{fs, path::Path};
+
+pub(crate) struct Selector<'a> {
+    pub(crate) file: &'a str,
+    pub(crate) member: Option<&'a str>,
+    pub(crate) function: &'a str,
+}
+
+pub(crate) fn selector(input: &str) -> Option<Selector<'_>> {
+    let (file, rest) = input.split_once(':')?;
+    let path = Path::new(file);
+    if !matches!(path.extension().and_then(|e| e.to_str()), Some("o" | "a")) {
+        return None;
+    }
+    let (member, function) = match rest.split_once(':') {
+        Some((m, f)) if path.extension().is_some_and(|ext| ext == "a") => (Some(m), f),
+        Some(_) => return None,
+        None => (None, rest),
+    };
+    (!function.is_empty() && member.is_none_or(|m| !m.is_empty())).then_some(Selector {
+        file,
+        member,
+        function,
+    })
+}
+
+pub(crate) fn read(file: &str) -> Result<Vec<u8>, String> {
+    fs::read(file).map_err(|e| format!("{file}: {e}"))
+}
+
+pub(crate) fn locate<'a>(data: &'a [u8], selector: &Selector<'_>) -> Result<Located<'a>, String> {
+    relocatable::locate(data, selector.member, selector.function)
+        .map_err(|e| format!("{}: {e}", selector.file))
+}
 
 pub(crate) struct ImagePair<'a> {
     pub isa: Isa,

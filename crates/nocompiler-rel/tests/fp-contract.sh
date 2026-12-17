@@ -40,7 +40,7 @@ ld.lld -e ref "$tmp/sample.o" -o "$elf"
 digest=$(sha256sum "$elf" | cut -c1-64)
 contract=$tmp/ref.contract
 jq -n --arg sha "$digest" '{original_sha256:$sha, function:"ref",
-    options:"--approx 1e-6 --fp-in d0:1 --fp-in d1:1 --fp-in d2:1 --fp-out d0"}' > "$contract"
+    options:"--outs none --approx 1e-6 --fp-in d0:1 --fp-in d1:1 --fp-in d2:1 --fp-out d0"}' > "$contract"
 prove() {
     "$tool" equiv prove "$elf:ref" "$elf:cand" "$@"
 }
@@ -116,3 +116,25 @@ rc=0
 status_pair status1 --outs "" > "$tmp/drop" || rc=$?
 [[ $rc == 3 ]]
 jq -e '.error | contains("matching GPR outputs")' "$tmp/drop"
+
+# A positive trip and finite FP inputs alone do not witness a typed theorem.
+examples=examples/equivalence/a64
+for condition in valid alias unmapped; do
+    case $condition in
+        valid) cp "$examples/fp_typed_c.s" "$tmp/dot.s" ;;
+        alias) sed 's/\[3,4096\]/[3,0]/' "$examples/fp_typed_c.s" > "$tmp/dot.s" ;;
+        unmapped) sed 's/\[4096,4\]/[4096,3]/' "$examples/fp_typed_c.s" > "$tmp/dot.s" ;;
+    esac
+    rc=0
+    "$tool" equiv prove "$tmp/dot.s:dotf" "$examples/fp_typed_r.s:dotf" \
+        --require-typed --outs "" --approx 1e-2 > "$tmp/dot.json" || rc=$?
+    if [[ $condition == valid ]]; then
+        [[ $rc == 0 ]]
+        jq -e '.proof == "approx-total" and .positive_trip_verified and
+            .typed_pre_satisfiability_verified and .fixed_contract_verified' "$tmp/dot.json"
+    else
+        [[ $rc == 1 ]]
+        jq -e '.verdict == "not-proved" and .pre_satisfiability_verified != true and
+            .positive_trip_verified != true and .fixed_contract_verified != true' "$tmp/dot.json"
+    fi
+done

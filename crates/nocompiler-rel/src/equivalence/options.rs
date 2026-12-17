@@ -88,6 +88,7 @@ pub struct Opts {
     pub target: Option<String>,
     pub(crate) replacement: bool,
     pub(crate) require_typed: bool,
+    pub(crate) typed_images: Option<[String; 2]>,
     /// `--approx EPS`: error-bounded equivalence of the declared floating-point outputs (AArch64).
     pub approx: Option<crate::isa::aarch64::approx::ApproxArgs>,
     pub(crate) full_observations: bool,
@@ -133,6 +134,7 @@ impl Default for Opts {
             target: None,
             replacement: false,
             require_typed: false,
+            typed_images: None,
             approx: None,
             full_observations: false,
             contextual_region: false,

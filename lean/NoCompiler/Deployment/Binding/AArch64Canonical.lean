@@ -352,6 +352,21 @@ private theorem keepReturnRegister {i : Arm64.Instr} (s : Arm64.State)
 private theorem returnExec (s : Arm64.State) :
     exec returnInstr s = s.setPC (NoCompiler.ISA.AArch64.reg s Reg.x30) := by rfl
 
+private theorem classify {base : Word} {ws : Array (BitVec 32)} {s : Arm64.State}
+    (checked : checkedReturns ws = true) {i : Arm64.Instr} (h : instrAt ⟨base, ws⟩ s.pc = some i) :
+      nonSystem i = true ∧
+      ((returnWitness i).isSome || ((safe i).isSome && keepsLink i &&
+        stays (ws.size * 4) (s.pc-base) i)) = true := by
+    unfold instrAt at h
+    cases wfound : (⟨base, ws⟩ : Code).fetch s.pc with
+    | none => simp [wfound] at h
+    | some w =>
+      obtain ⟨j, jfound, valid⟩ := checkedReturnWord checked wfound
+      rw [wfound] at h
+      change Arm64.decode w = some i at h
+      cases Option.some.inj (jfound.symm.trans h)
+      exact valid
+
 set_option maxHeartbeats 350000 in
 private theorem returningStep (dest : Word) {base : Word} {ws : Array (BitVec 32)} {s t : Arm64.State}
     (checked : checkedReturns ws = true) (one : Step ⟨base, ws⟩ .top s t) :
@@ -368,22 +383,9 @@ private theorem returningStep (dest : Word) {base : Word} {ws : Array (BitVec 32
     rw [zero] at bound
     rw [bound]
     exact h
-  have classify {i : Arm64.Instr} (h : instrAt ⟨base, ws⟩ s.pc = some i) :
-      nonSystem i = true ∧
-      ((returnWitness i).isSome || ((safe i).isSome && keepsLink i &&
-        stays (ws.size * 4) (s.pc-base) i)) = true := by
-    unfold instrAt at h
-    cases wfound : (⟨base, ws⟩ : Code).fetch s.pc with
-    | none => simp [wfound] at h
-    | some w =>
-      obtain ⟨j, jfound, valid⟩ := checkedReturnWord checked wfound
-      rw [wfound] at h
-      change Arm64.decode w = some i at h
-      cases Option.some.inj (jfound.symm.trans h)
-      exact valid
   cases one with
   | @exec i alive decoded permitted ran =>
-    have verified := (classify decoded).2
+    have verified := (classify (s := s) checked decoded).2
     rcases Bool.or_eq_true_iff.mp verified with hret | hregular
     · obtain ⟨⟨h⟩, _⟩ := Option.isSome_iff_exists.mp hret
       rw [h] at ran decoded ⊢
@@ -419,7 +421,7 @@ private theorem returningStep (dest : Word) {base : Word} {ws : Array (BitVec 32
       simp only [decodeAll, known] at decoded
       contradiction
   | svc alive decoded permitted returned =>
-    have invalid := (classify (i := .system false 0#16) decoded).1
+    have invalid := (classify (s := s) (i := .system false 0#16) checked decoded).1
     change false = true at invalid
     contradiction
 
@@ -467,73 +469,184 @@ theorem placedReturns {wl wr : Array (BitVec 32)} {pre : Arm64.State → Prop} {
   exact canonical (shiftPc (-base) s) l r ⟨pc0, relEntry, hp⟩ l0 (rightEntry.symm ▸ r0)
 
 
-private theorem toCanonical {w : Array (BitVec 32)} {a : Word} {s t : Arm64.State}
+private theorem toCanonical {w : Array (BitVec 32)} {a src : Word} {s t : Arm64.State}
     (ok : checkedReturns w = true) (nonempty : 0 < w.size)
     (pc : s.pc = a) (live : s.status = .Running)
     (ret : ¬ (dom a w).mem (NoCompiler.ISA.AArch64.reg s Reg.x30))
-    (retZero : ¬ (dom 0 w).mem (NoCompiler.ISA.AArch64.reg s Reg.x30))
-    (run : Run ⟨a, w⟩ (dom a w) s t) : Run ⟨0, w⟩ (dom 0 w) (s.setPC 0) t := by
+    (retSource : ¬ (dom src w).mem (NoCompiler.ISA.AArch64.reg s Reg.x30))
+    (run : Run ⟨a, w⟩ (dom a w) s t) : Run ⟨src, w⟩ (dom src w) (s.setPC src) t := by
   have inside : (dom a w).mem s.pc := by
     simp [pc, dom, NoCompiler.Machine.Dom.mem, nonempty, -BitVec.toNat_sub]
-  have left := returningRun 0 ok ⟨inside, live⟩ ret retZero run
-  have shift : shiftPc (0 - a) s = s.setPC 0 := by
+  have left := returningRun src ok ⟨inside, live⟩ ret retSource run
+  have shift : shiftPc (src - a) s = s.setPC src := by
     simp [shiftPc, Arm64.State.setPC, pc]; bv_omega
   exact shift ▸ left
 
-def PlacedEquivalence (wl wr : Array (BitVec 32)) (a b : Word) : Prop :=
+def PlacedEquivalence (wl wr : Array (BitVec 32)) (a b : Word) (srcL srcR : Word := 0) : Prop :=
   ∀ s l r : Arm64.State, s.pc = a → RelEntry (dom a wl) (dom b wr) s →
-    RelEntry (dom 0 wl) (dom 0 wr) (s.setPC 0) →
+    RelEntry (dom srcL wl) (dom srcR wr) (s.setPC srcL) →
     Run ⟨a, wl⟩ (dom a wl) s l → Run ⟨b, wr⟩ (dom b wr) (s.setPC b) r →
-    ExactVec.ObsEq ExactVec.fixedObs ExactVec.allHalves (s.setPC 0) l r
+    ExactVec.ObsEq ExactVec.fixedObs ExactVec.allHalves (s.setPC srcL) l r
 
-theorem placeEquivalence {wl wr : Array (BitVec 32)}
+theorem placeEquivalence {wl wr : Array (BitVec 32)} {srcL srcR : Word}
     (okL : checkedReturns wl = true) (okR : checkedReturns wr = true)
     (hl : 0 < wl.size) (hr : 0 < wr.size)
-    (canonical : ExactVec.FixedEquivalence ⟨0, wl⟩ (dom 0 wl) 0 ⟨0, wr⟩ (dom 0 wr) 0)
-    (a b : Word) : PlacedEquivalence wl wr a b := by
-  intro s l r pc entry zero left right
-  exact canonical (s.setPC 0) l r ⟨rfl, zero⟩
-    (toCanonical okL hl pc entry.live entry.retL zero.retL left)
-    (toCanonical (s := s.setPC b) okR hr rfl entry.live entry.retR zero.retR right)
+    (canonical : ExactVec.FixedEquivalence ⟨srcL, wl⟩ (dom srcL wl) srcL ⟨srcR, wr⟩ (dom srcR wr) srcR)
+    (a b : Word) : PlacedEquivalence wl wr a b srcL srcR := by
+  intro s l r pc entry source left right
+  exact canonical (s.setPC srcL) l r ⟨rfl, source⟩
+    (toCanonical okL hl pc entry.live entry.retL source.retL left)
+    (toCanonical (s := s.setPC b) okR hr rfl entry.live entry.retR source.retR right)
 
-/-- Independent section placements. The return address must be outside both
-physical domains and the canonical domains used by the path certificate. -/
-def PlacedRefinement (wl wr : Array (BitVec 32)) (a b : Word) : Prop :=
-  Core.Refines (Run ⟨a, wl⟩ (dom a wl)) (fun s => Run ⟨b, wr⟩ (dom b wr) (s.setPC b))
-    (fun s => s.pc = a ∧ RelEntry (dom a wl) (dom b wr) s ∧
-      RelEntry (dom 0 wl) (dom 0 wr) (s.setPC 0))
-    (fun s l r => ExactVec.ObsEq ExactVec.fixedObs ExactVec.allHalves (s.setPC 0) l r ∧
-      l.fpsr = r.fpsr ∧ r.pc = NoCompiler.ISA.AArch64.reg s Reg.x30 ∧ r.status = .Running)
+private theorem checkedDet {w : Array (BitVec 32)} {a : Word}
+    (ok : checkedReturns w = true) : Core.Det (Step ⟨a, w⟩ Perm.top) (InD (dom a w)) := by
+  intro s l r _ left right
+  cases left with
+  | exec _ hi perm _ => exact (Step.upstream hi perm right).1.symm
+  | ext _ hi _ _ =>
+    unfold extAt at hi
+    cases h : (⟨a, w⟩ : Code).fetch s.pc with
+    | none => simp [h] at hi
+    | some b =>
+      obtain ⟨i, dec, _⟩ := checkedReturnWord ok h
+      simp [h, decodeAll, dec] at hi
+  | svc _ hi _ _ =>
+    unfold instrAt at hi
+    cases h : (⟨a, w⟩ : Code).fetch s.pc with
+    | none => simp [h] at hi
+    | some b =>
+      obtain ⟨i, dec, good, _⟩ := checkedReturnWord ok h
+      rw [h] at hi
+      change Arm64.decode b = some _ at hi
+      cases Option.some.inj (dec.symm.trans hi)
+      contradiction
 
-theorem placeRefinement {wl wr : Array (BitVec 32)}
+private theorem memExec (s : Arm64.State) (m : Arm64.Memory) {i : Arm64.Instr}
+    (good : Safe i) :
+    exec i (s.setMem m) = (exec i s).setMem m ∧ (exec i s).mem = s.mem := by
+  have read (w : Arm64.Width) (r : Arm64.Reg) :
+      (s.setMem m).readReg w r = s.readReg w r := by cases w <;> cases r <;> rfl
+  have write (w : Arm64.Width) (r : Arm64.Reg) (v : Word) :
+      (s.setMem m).writeReg w r v = (s.writeReg w r v).setMem m := by
+    cases w <;> cases r <;> rfl
+  have keep (w : Arm64.Width) (r : Arm64.Reg) (v : Word) :
+      (s.writeReg w r v).mem = s.mem := by cases w <;> cases r <;> rfl
+  have ps : (s.setMem m).pstate = s.pstate := rfl
+  cases good <;>
+    simp only [exec, Arm64.execInstWithSvc, Arm64.execAddSubImm, Arm64.execMoveWide,
+      Arm64.execLogicalShift, read, write, ps, Arm64.State.advancePC,
+      Arm64.State.setPC, Arm64.State.setPState, true_and, and_true] <;>
+    repeat' first | rfl | exact ⟨rfl, rfl⟩ | split | (constructor <;> first | rfl | exact keep _ _ _)
+
+private theorem memStep {w : Array (BitVec 32)} {a : Word} {s t : Arm64.State}
+    (ok : checkedReturns w = true) (m : Arm64.Memory) (one : Step ⟨a, w⟩ .top s t) :
+    Step ⟨a, w⟩ .top (s.setMem m) (t.setMem m) ∧ t.mem = s.mem := by
+  cases one with
+  | @exec i alive decoded perm ran =>
+    have verified := (classify (s := s) ok decoded).2
+    rcases Bool.or_eq_true_iff.mp verified with hret | hregular
+    · obtain ⟨⟨h⟩, _⟩ := Option.isSome_iff_exists.mp hret
+      subst i
+      exact ⟨.exec (i := returnInstr) alive decoded trivial ran, rfl⟩
+    · obtain ⟨safeI, _⟩ := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hregular).1
+      obtain ⟨valid, _⟩ := Option.isSome_iff_exists.mp safeI
+      obtain ⟨same, keep⟩ := memExec s m valid
+      refine ⟨?_, keep⟩
+      rw [← same]
+      exact .exec alive decoded (allowed valid _) (by rw [same]; exact ran)
+  | ext _ hi _ _ =>
+    unfold extAt at hi
+    cases h : (⟨a, w⟩ : Code).fetch s.pc with
+    | none => simp [h] at hi
+    | some b =>
+      obtain ⟨i, dec, _⟩ := checkedReturnWord ok h
+      simp [h, decodeAll, dec] at hi
+  | svc _ hi _ _ =>
+    unfold instrAt at hi
+    cases h : (⟨a, w⟩ : Code).fetch s.pc with
+    | none => simp [h] at hi
+    | some b =>
+      obtain ⟨i, dec, good, _⟩ := checkedReturnWord ok h
+      rw [h] at hi
+      change Arm64.decode b = some _ at hi
+      cases Option.some.inj (dec.symm.trans hi)
+      contradiction
+
+private theorem memRun {w : Array (BitVec 32)} {a : Word} {s t : Arm64.State}
+    (ok : checkedReturns w = true) (m : Arm64.Memory)
+    (run : Run ⟨a, w⟩ (dom a w) s t) :
+    Run ⟨a, w⟩ (dom a w) (s.setMem m) (t.setMem m) ∧ t.mem = s.mem := by
+  induction run with
+  | done h => exact ⟨.done h, rfl⟩
+  | step h st _ ih =>
+    obtain ⟨next, keep⟩ := memStep ok m st
+    exact ⟨.step h next ih.1, ih.2.trans keep⟩
+
+private theorem placeLeaf {w : Array (BitVec 32)} {a src : Word} (ok : checkedReturns w = true)
+    (ne : 0 < w.size) (leaf : ExactVec.Leaf ⟨src, w⟩ (dom src w) src)
+    (s : Arm64.State) (live : s.status = .Running)
+    (ret : ¬ (dom a w).mem (NoCompiler.ISA.AArch64.reg s Reg.x30))
+    (source : ¬ (dom src w).mem (NoCompiler.ISA.AArch64.reg s Reg.x30)) :
+    ∃ t, Run ⟨a, w⟩ (dom a w) (s.setPC a) t ∧ t.fpsr = s.fpsr ∧
+      t.pc = NoCompiler.ISA.AArch64.reg s Reg.x30 ∧ t.status = .Running := by
+  obtain ⟨t, run, fpsr, pc, status, _⟩ := leaf (s.setPC src) rfl live source
+  have inside : (dom src w).mem src := by
+    simp [dom, NoCompiler.Machine.Dom.mem, ne, -BitVec.toNat_sub]
+  have placed := returningRun (s := s.setPC src) a ok ⟨inside, live⟩ source ret run
+  have shift : shiftPc (a - src) (s.setPC src) = s.setPC a := by
+    simp [shiftPc, Arm64.State.setPC]; bv_omega
+  rw [shift] at placed
+  exact ⟨t, placed, fpsr rfl, pc, status⟩
+
+def PlacedRefinement (wl wr : Array (BitVec 32)) (a b : Word) (srcL srcR : Word := 0) : Prop :=
+  ∀ s : Arm64.State, s.pc = a → RelEntry (dom a wl) (dom b wr) s →
+    RelEntry (dom srcL wl) (dom srcR wr) (s.setPC srcL) →
+    Core.TotalRefine (Step ⟨a, wl⟩ Perm.top) (Step ⟨b, wr⟩ Perm.top)
+      (InD (dom a wl)) (InD (dom b wr))
+      (fun l r => ExactVec.ObsEq ExactVec.fixedObs ExactVec.allHalves (s.setPC srcL) l r ∧
+        l.fpsr = r.fpsr ∧ r.pc = NoCompiler.ISA.AArch64.reg s Reg.x30 ∧ r.status = .Running)
+      s (s.setPC b)
+
+theorem placeRefinement {wl wr : Array (BitVec 32)} {srcL srcR : Word}
     (okL : checkedReturns wl = true) (okR : checkedReturns wr = true)
     (hl : 0 < wl.size) (hr : 0 < wr.size)
-    (canonical : ExactVec.FixedRefinement ⟨0, wl⟩ (dom 0 wl) 0 ⟨0, wr⟩ (dom 0 wr) 0)
-    (a b : Word) : PlacedRefinement wl wr a b := by
-  intro s h l run
-  obtain ⟨pc, entry, zero⟩ := h
-  have left := toCanonical okL hl pc entry.live entry.retL zero.retL run
-  obtain ⟨r, right, obs, fpsr⟩ := canonical.2.2 (s.setPC 0) ⟨rfl, zero⟩ l left
-  obtain ⟨u, _, _, ret, live, unique⟩ := canonical.2.1 (s.setPC 0) rfl entry.live zero.retR
-  have insideR : (dom 0 wr).mem 0 := by
-    simp [dom, NoCompiler.Machine.Dom.mem, hr, -BitVec.toNat_sub]
-  have placed := returningRun (s := (s.setPC 0).setPC 0) b okR ⟨insideR, entry.live⟩ zero.retR entry.retR right
-  have shiftR : shiftPc (b - 0) ((s.setPC 0).setPC 0) = s.setPC b := by
-    simp [shiftPc, Arm64.State.setPC]
-  rw [shiftR] at placed
-  exact ⟨r, placed, obs, fpsr, by rw [unique r right]; exact ret, by rw [unique r right]; exact live⟩
+    (canonical : ExactVec.FixedRefinement ⟨srcL, wl⟩ (dom srcL wl) srcL ⟨srcR, wr⟩ (dom srcR wr) srcR)
+    (a b : Word) : PlacedRefinement wl wr a b srcL srcR := by
+  intro s pc entry source
+  obtain ⟨l, left, fl, _⟩ := placeLeaf okL hl canonical.1 s entry.live entry.retL source.retL
+  obtain ⟨r, right, fr, ret, live⟩ := placeLeaf okR hr canonical.2.1 s entry.live entry.retR source.retR
+  have eq : s.setPC a = s := by rw [← pc]; rfl
+  rw [eq] at left
+  refine ⟨?_, fun _ => Core.Run.exec (checkedDet okR) right trivial⟩
+  intro u ru
+  have same := Core.Run.det (checkedDet okR) ru right
+  subst u
+  exact ⟨l, left, placeEquivalence okL okR hl hr canonical.2.2.1 a b s l r pc entry source left right,
+    fl.trans fr.symm, ret, live⟩
 
+/-- Compare the executions in their own loaded memories. The checked register-only
+profile leaves each memory unchanged. Normalize only that preserved component
+when applying the common observation relation. -/
+def LoadedRefinement (wl wr : Array (BitVec 32)) (a b : Word) (mL mR : Arm64.Memory) (srcL srcR : Word := 0) : Prop :=
+  ∀ s : Arm64.State, s.mem = mL → s.pc = a → RelEntry (dom a wl) (dom b wr) s →
+    RelEntry (dom srcL wl) (dom srcR wr) (s.setPC srcL) →
+    Core.TotalRefine (Step ⟨a, wl⟩ Perm.top) (Step ⟨b, wr⟩ Perm.top)
+      (InD (dom a wl)) (InD (dom b wr))
+      (fun l r => l.mem = mL ∧ r.mem = mR ∧
+        ExactVec.ObsEq ExactVec.fixedObs ExactVec.allHalves (s.setPC srcL) l (r.setMem mL) ∧
+        l.fpsr = r.fpsr ∧ r.pc = NoCompiler.ISA.AArch64.reg s Reg.x30 ∧ r.status = .Running)
+      s ((s.setPC b).setMem mR)
 
 /-- Reuse a canonical proof on two linked images. The executable bytes at
 the selected virtual addresses must still match. Load biases may differ.
 This makes no assertion about the rest of the link or symbol resolution. -/
-theorem linkRefinement {wl wr : Array (BitVec 32)}
+theorem linkRefinement {wl wr : Array (BitVec 32)} {srcL srcR : Word}
     (okL : checkedReturns wl = true) (okR : checkedReturns wr = true)
     (hl : 0 < wl.size) (hr : 0 < wr.size)
-    (canonical : ExactVec.FixedRefinement ⟨0, wl⟩ (dom 0 wl) 0 ⟨0, wr⟩ (dom 0 wr) 0)
+    (canonical : ExactVec.FixedRefinement ⟨srcL, wl⟩ (dom srcL wl) srcL ⟨srcR, wr⟩ (dom srcR wr) srcR)
     {imgL imgR : ELF.Image.Image} {vaL vaR : Nat}
-    (bytesL : bindCheck imgL (rvBytes vaL ⟨0, wl⟩) = true)
-    (bytesR : bindCheck imgR (rvBytes vaR ⟨0, wr⟩) = true)
+    (bytesL : bindCheck imgL (rvBytes vaL ⟨srcL, wl⟩) = true)
+    (bytesR : bindCheck imgR (rvBytes vaR ⟨srcR, wr⟩) = true)
     {lbL lbR : Nat} {mL mR : Arm64.Memory}
     (loadedL : Holds imgL lbL (NoCompiler.ISA.AArch64.Rel.view mL))
     (execL : HoldsExec imgL lbL mL)
@@ -543,11 +656,24 @@ theorem linkRefinement {wl wr : Array (BitVec 32)}
     (alignR : aligned (BitVec.ofNat 64 (lbR + vaR)) 4) :
     Code.LoadedA ⟨BitVec.ofNat 64 (lbL + vaL), wl⟩ mL ∧
     Code.LoadedA ⟨BitVec.ofNat 64 (lbR + vaR), wr⟩ mR ∧
-    PlacedRefinement wl wr (BitVec.ofNat 64 (lbL + vaL)) (BitVec.ofNat 64 (lbR + vaR)) :=
-  ⟨a64Bind_loaded (L := vaL) (Bool.and_eq_true_iff.mpr ⟨decide_eq_true alignL, bytesL⟩)
+    LoadedRefinement wl wr (BitVec.ofNat 64 (lbL + vaL)) (BitVec.ofNat 64 (lbR + vaR)) mL mR srcL srcR := by
+  refine ⟨a64Bind_loaded (L := vaL) (Bool.and_eq_true_iff.mpr ⟨decide_eq_true alignL, bytesL⟩)
       loadedL execL rfl,
     a64Bind_loaded (L := vaR) (Bool.and_eq_true_iff.mpr ⟨decide_eq_true alignR, bytesR⟩)
       loadedR execR rfl,
-    placeRefinement okL okR hl hr canonical _ _⟩
+    ?_⟩
+  intro s mem pc entry source
+  have placed := placeRefinement okL okR hl hr canonical _ _ s pc entry source
+  constructor
+  · intro r run
+    obtain ⟨back, keep⟩ := memRun okR mL run
+    have init : (((s.setPC (BitVec.ofNat 64 (lbR + vaR))).setMem mR).setMem mL) = s.setPC (BitVec.ofNat 64 (lbR + vaR)) := by
+      rw [← mem]; rfl
+    rw [init] at back
+    obtain ⟨l, left, obs⟩ := placed.1 _ back
+    exact ⟨l, left, ((memRun okL mR left).2.trans mem), keep, obs⟩
+  · intro term
+    obtain ⟨r, run, _⟩ := Core.Exec.run (placed.2 term)
+    exact Core.Run.exec (checkedDet okR) (memRun okR mR run).1 trivial
 
 end NoCompiler.Deployment.Binding.AArch64Canonical

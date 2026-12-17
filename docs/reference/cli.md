@@ -69,8 +69,8 @@ Usage errors exit **2**; `--help` exits **0**.
 
 **`equiv prove`**: one versioned JSON object.
 - Explicit ELF ranges give `region-proved` for a successful slice proof. This is conditional evidence at the selected entry, with no guarantee about the continuation.
-- For two matching linked AArch64 ranges or named functions in exact mode, `--scope function` replays the enclosing function under the fixed register, SIMD, NZCV and memory observation contract. Each selection must identify one enclosing function. The two functions may differ in size and address. Add `--in-place` to require matching placement and size and agreement outside the original range. A successful replay reports `function-proved` for changed code and `unchanged` otherwise. The theorem compares finished runs from the function entry. It does not establish termination, memory safety or whole-program correctness.
-- For straight-line AArch64 leaf functions, request `--scope function --property refinement` on two linked function symbols or matching edit windows. Lean checks the same fixed observations, the decoded steps from each entry through a return via x30, and exact FPSR preservation. The resulting `RelCheck.contextual_refinement` theorem includes a matching candidate execution for every finished original execution. Both sides must terminate under the modeled common entry and unrestricted memory permissions. A failed return proof cannot fall back to partial equivalence. This route requires each intermediate step to advance by four bytes and preserve x30 and FPSR. It excludes loops and calls. It does not certify memory safety, timing or redistribution.
+- For two matching linked AArch64 ranges or named functions in exact mode, `--scope function` replays the enclosing function under the fixed register, SIMD, NZCV and memory observation contract. Each selection must identify one enclosing function. Named functions may differ in size and address unless `--in-place` is requested. Explicit address ranges always require matching placement and size and agreement outside the selected window. A successful replay reports `function-proved` for changed code and `unchanged` otherwise. The theorem compares finished runs from the function entry. It does not establish termination, memory safety or whole-program correctness.
+- For straight-line AArch64 leaf functions, request `--scope function --property refinement` on two linked function symbols or matching edit windows. Lean checks the same fixed observations, the decoded steps from each entry through a return via x30, and exact FPSR preservation. The resulting `RelCheck.contextual_refinement` theorem includes a matching candidate execution for every finished original execution. Both sides must terminate under the modeled common entry and unrestricted memory permissions. A failed return proof cannot fall back to partial equivalence. This route requires each intermediate step to advance by four bytes and preserve x30 and FPSR. The placement checker currently accepts register-only operations and returns. Its theorem quantifies over independent aligned load biases and separate loaded memories. The return address must lie outside both link-time and runtime function domains. Loops, calls and data accesses are unsupported here. Memory safety, timing and redistribution remain unverified.
 - For relocation-free AArch64 leaf functions in `.o` and regular `.a` files,
   combine `--in-place --scope function --property refinement`. The path
   checker verifies the canonical function once. Lean transports its runs
@@ -80,6 +80,8 @@ Usage errors exit **2**; `--help` exits **0**.
   With `--keep DIR`, the proof module exposes `ObjectProof.canonical`.
   The Lean theorem `AArch64Canonical.linkRefinement` applies it to linked
   executable bytes at independent virtual addresses and load biases.
+  Each execution starts with its own loaded memory. The checked instruction
+  subset preserves each memory separately. The result uses `Core.TotalRefine`.
   See `crates/nocompiler-rel/tests/region-context.sh` for a two-ELF and shared
   object example. A successful object proof alone certifies no final link.
   Dynamic symbol resolution and whole-library redistribution remain unverified.
@@ -205,6 +207,31 @@ nocompiler equiv check examples/equivalence/sum.s examples/equivalence/sum_wrong
 | `--target riscv64\|aarch64\|thumb` | force the target (otherwise from the ELF or the source) |
 | `--keep DIR`, `--mem`, `--timeout` | keep generated files; limits (each checker stage gets a share of `--timeout`) |
 
+#### Typed function comparisons on binary inputs
+
+```sh
+nocompiler equiv prove original.a:kernel.o:sum candidate.so:sum \
+  --require-typed=original.s,candidate.s --strategy path
+```
+
+The two assembly sources supply the signatures and invariants. Use trusted
+sources and pin the original source digest independently. The usual typed
+pipeline checks both signatures and the relational certificate. It must
+prove the result from the original signature. RV64 and AArch64 support
+this comparison on standalone, sized functions. AArch64 also supports
+`--approx` with a fixed assembly contract and a joint witness. Object
+sections with unresolved relocations are rejected. Plain `--require-typed`
+continues to require exports from the supplied assembly inputs.
+
+The status `typed-source-proved` identifies a Lean proof at the addresses
+of the assembled sources. The separate `typed_image_binding` records
+both source hashes, file hashes and function byte hashes. Its status
+`tool-checked` means that the reader compared the complete instruction
+bytes and target of each selected symbol. This does not validate placement,
+data references, dynamic relocation or replacement in a caller. For a
+placement proof use the separate object or linked refinement described
+in section 5. The typed comparison rejects patch and deployment options.
+
 #### Fixed FP contracts
 
 For example, use `nocompiler equiv prove left.elf:f right.elf:f --contract f.contract`.
@@ -213,7 +240,7 @@ original ELF digest alone cannot authenticate the choice of specification.
 Replace the example digest with the lowercase SHA-256 of the entire original ELF.
 
 ```json
-{"original_sha256":"<64 hex digits>","function":"f","options":"--fp-in d0:1 --fp-out d0 --approx 1e-6"}
+{"original_sha256":"<64 hex digits>","function":"f","options":"--outs none --fp-in d0:1 --fp-out d0 --approx 1e-6"}
 ```
 
 The file fixes the inputs, output set, precision, tolerances and loop domain.
@@ -222,7 +249,7 @@ Use `--fp-array xR:B` and `--fp-trip xR:N`. Typed assembly may use
 `--fp-trip xR:sig` and named regions. Inference of the input domain via
 `--fp-elem` or a bare trip limit is restricted to exploratory CLI runs.
 Use `--outs x0,x1` inside the contract for exact integer results or
-`--outs none` for no additional integer outputs. Memory and array outputs
+`--outs none` for no additional integer outputs. All fixed FP contracts
 require this explicit choice. Preserved registers remain exact. Repeated
 CLI declarations must agree. Mixed input precisions and relative tolerance
 on array outputs are unsupported.
@@ -246,6 +273,14 @@ the entry and FP predicates. The default starts at the original entry PC with ze
 registers and bytes, except for the trip counter described below. For a nonzero input you can add, for example,
 `"witness":{"simd":[[0,4607182418800017408,0]],"gpr":[[1,8]],"bytes":[[8,1]]}`.
 Assembly accepts the same witness object after `#~ witness FUNCTION`.
+For typed contracts, `"maps":[[0,4],[4096,4]]` maps two four-byte writable
+ranges in the witness before byte assignments. Lean checks both entries,
+the original signature, both mappings and code protections, the floating-point
+inputs and any positive trip requirement together. The witness valuation
+uses the value of register n for parameter n and empty token footprints.
+Provide explicit register values for disjoint buffers. Signatures needing a
+different valuation or nontrivial tokens may fail this witness check.
+The signature checker requires all declared integer results even with `--outs none`.
 SIMD triples give the register number and low and high 64-bit words. The
 other pairs assign a register or byte address and an unsigned value.
 A failed witness leaves the proof unverified. It does not establish that the

@@ -1,3 +1,4 @@
+import NoCompiler.Core.Refine
 import NoCompiler.ISA.AArch64.Typed.Checker.Soundness.Point
 import NoCompiler.Rel.Checker.TypedPointView
 import NoCompiler.Rel.Checker.TypeGuided
@@ -742,5 +743,27 @@ theorem equiv_of_sigU_left {cL cR : Code} {fL fR : Fn} {T : TokEnv} {X : Rel.Cer
   equiv_of_sigU hL hR hnL hnR hpe huni hpre hout s a a heL hpL hmL heR
     (sigWeaker_sound hw hpL fR.entry) (mapped_weaker hw hpL fR.entry hmL) hkL
     (protected_weaker hw hpL fR.entry hkR)
+
+end NoCompiler.ISA.AArch64.Rel
+
+
+namespace NoCompiler.ISA.AArch64.Rel
+
+private theorem permissionRun {c : Code} {P : Perm} {D : Dom} {s t : Arm64.State}
+    (h : Core.Run (Step c P) (InD D) s t) : Run c D s t := by
+  induction h with
+  | done h => exact .done h
+  | step h st _ ih => exact .step h (step_top st) ih
+
+/-- The typed checker provides executions with signature permissions. A
+relational proof may compare their results using any observation policy. -/
+theorem typedRefinement {cL cR : Code} {DL DR : Dom} {l0 r0 : Arm64.State}
+    {PL PR : Perm} {QL QR : Arm64.State → Prop} {obs : Arm64.State → Arm64.State → Prop}
+    (left : NoCompiler.ISA.AArch64.Exec cL PL DL QL l0)
+    (right : NoCompiler.ISA.AArch64.Exec cR PR DR QR r0)
+    (agree : ∀ l r, Run cL DL l0 l → Run cR DR r0 r → obs l r) :
+    Core.TotalRefine (Step cL PL) (Step cR PR) (InD DL) (InD DR) obs l0 r0 :=
+  Core.TotalRefine.of_exec left right fun l r hl hr =>
+    agree l r (permissionRun hl) (permissionRun hr)
 
 end NoCompiler.ISA.AArch64.Rel

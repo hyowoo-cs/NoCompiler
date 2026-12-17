@@ -606,8 +606,8 @@ theorem uni_ok : cert.uniOkWith fnL fnR = true := (and5 all_ok).2.2.2.2
             // an earlier attempt's error (the fast route) does not describe this theorem
             res.remove("error");
         }
-        if good && o.replacement {
-            res.insert("theorem".into(), json!(REPLACEMENT));
+        if good && (o.replacement || o.typed_images.is_some()) {
+            res.insert("theorem".into(), json!(theorem));
         }
         res.insert(
             "proof".into(),

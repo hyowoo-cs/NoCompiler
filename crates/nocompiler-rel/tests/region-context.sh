@@ -29,7 +29,7 @@ pair() {
     "$tool" equiv prove "$tmp/$left.elf:$window" \
         "$tmp/$right.elf:$window" "$@"
 }
-pair original valid --scope function --in-place | jq -e '
+pair original valid --scope function | jq -e '
     .status == "function-proved" and .scope == "function" and
     .entry_and_live_out_verified and .context.symbol == "sample" and
     .theorem == "RelCheck.contextual_equiv" and .observations.nzcv == "all" and
@@ -37,7 +37,7 @@ pair original valid --scope function --in-place | jq -e '
 for cases in 'other unsound' 'original changed' 'original outside'; do
     read -r left right <<< "$cases"
     rc=0
-    pair "$left" "$right" --scope function --in-place > "$tmp/result" || rc=$?
+    pair "$left" "$right" --scope function > "$tmp/result" || rc=$?
     test "$rc" = 1
     jq -e '.verdict == "not-proved" and .checker_verdict != "accept" and .entry_and_live_out_verified == false and
         (.error | contains("evaluated that the proposition"))' "$tmp/result" >/dev/null
@@ -122,6 +122,12 @@ for base in 10000 20000; do
 done
 ld.lld -e sample -Ttext=0x30000 -z max-page-size=256 "$tmp/original.o" -o "$tmp/source"
 ld.lld -shared -u sample -Ttext=0x40000 -z max-page-size=256 "$tmp/refined.a" -o "$tmp/link-40000"
+# A direct comparison of two linked images carries the same memory and
+# placement obligations as reuse of the relocatable proof below.
+"$tool" equiv prove "$tmp/source:sample" "$tmp/link-40000:sample" \
+    --scope function --property refinement | jq -e '
+    .status == "function-proved" and .context.independent_load_biases and
+    .context.separate_loaded_memories and .redistribution_verified == false' >/dev/null
 # Compile the audited module once. All three link checks import the same declaration.
 (
     cd "$(dirname "$0")/../../../lean"
@@ -146,8 +152,8 @@ theorem linked (lbL lbR : Nat) (mL mR : Arm64.Memory)
     linkedL.isSome ∧ linkedR.isSome ∧
     Code.LoadedA ⟨BitVec.ofNat 64 (lbL + 0x30000), canonicalL.words⟩ mL ∧
     Code.LoadedA ⟨BitVec.ofNat 64 (lbR + 0x$base), canonicalR.words⟩ mR ∧
-    PlacedRefinement canonicalL.words canonicalR.words
-      (BitVec.ofNat 64 (lbL + 0x30000)) (BitVec.ofNat 64 (lbR + 0x$base)) :=
+    LoadedRefinement canonicalL.words canonicalR.words
+      (BitVec.ofNat 64 (lbL + 0x30000)) (BitVec.ofNat 64 (lbR + 0x$base)) mL mR :=
   ⟨by decide +kernel, by decide +kernel,
     linkRefinement wordsL wordsR (by decide) (by decide) canonical
       (vaL := 0x30000) (vaR := 0x$base) (by decide +kernel) (by decide +kernel)

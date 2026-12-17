@@ -1,5 +1,6 @@
 //! Inspect and patch relocatable ELF objects and ordinary archives.
 mod window;
+pub(super) use crate::deployment::relocatable::{Selector, locate, read, selector};
 
 use std::{
     fs,
@@ -42,39 +43,6 @@ pub struct Patch {
     /// Write to a new file. The archive index and all other members are preserved.
     #[arg(long)]
     patched: PathBuf,
-}
-
-pub(super) struct Selector<'a> {
-    pub(super) file: &'a str,
-    pub(super) member: Option<&'a str>,
-    pub(super) function: &'a str,
-}
-
-pub(super) fn selector(input: &str) -> Option<Selector<'_>> {
-    let (file, rest) = input.split_once(':')?;
-    let path = Path::new(file);
-    if !matches!(path.extension().and_then(|e| e.to_str()), Some("o" | "a")) {
-        return None;
-    }
-    let (member, function) = match rest.split_once(':') {
-        Some((m, f)) if path.extension().is_some_and(|ext| ext == "a") => (Some(m), f),
-        Some(_) => return None,
-        None => (None, rest),
-    };
-    (!function.is_empty() && member.is_none_or(|m| !m.is_empty())).then_some(Selector {
-        file,
-        member,
-        function,
-    })
-}
-
-pub(super) fn read(file: &str) -> Result<Vec<u8>, String> {
-    fs::read(file).map_err(|e| format!("{file}: {e}"))
-}
-
-pub(super) fn locate<'a>(data: &'a [u8], selector: &Selector<'_>) -> Result<Located<'a>, String> {
-    relocatable::locate(data, selector.member, selector.function)
-        .map_err(|e| format!("{}: {e}", selector.file))
 }
 
 fn inspect(input: &str) -> Result<(), String> {
@@ -303,6 +271,7 @@ pub struct ObjectProof {
     /// The public route sets this only for an explicit function claim.
     #[arg(skip)]
     pub function_scope: bool,
+    #[arg(skip)]
     pub refinement: bool,
     pub original: String,
     pub candidate: String,

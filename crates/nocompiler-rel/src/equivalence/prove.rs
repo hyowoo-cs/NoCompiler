@@ -93,6 +93,45 @@ pub fn prove(o: &Opts) -> Result<(Map<String, Value>, u8), String> {
     let tmp = tmp.canonicalize().map_err(|e| e.to_string())?;
     let l = side(&o.left, "left", &tmp)?;
     let r = side(&o.right, "right", &tmp)?;
+    let binding = if let Some([left, right]) = &o.typed_images {
+        Some(json!({"status":"tool-checked", "placement_verified":false,
+            "left":crate::deployment::typed_image::check(left,&l)?,
+            "right":crate::deployment::typed_image::check(right,&r)?}))
+    } else {
+        None
+    };
+    let (mut report, mut code) = prove_sides(o, tmp, l, r)?;
+    if let Some(binding) = binding {
+        report.insert("typed_image_binding".into(), binding);
+        report.insert("redistribution_verified".into(), json!(false));
+        let typed_total = match report.get("proof").and_then(Value::as_str) {
+            Some("total-left") => true,
+            Some("total") => {
+                report.get("theorem").and_then(Value::as_str) == Some(TOTAL_EQUIV_LEFT)
+            }
+            Some("approx-total") => {
+                report.get("typed_pre_satisfiability_verified") == Some(&Value::Bool(true))
+            }
+            _ => false,
+        };
+        if code == 0 && !typed_total {
+            report.insert("verdict".into(), json!("not-proved"));
+            report.insert(
+                "error".into(),
+                json!("a total proof from the original signature is required"),
+            );
+            code = 1;
+        }
+    }
+    Ok((report, code))
+}
+
+fn prove_sides(
+    o: &Opts,
+    tmp: PathBuf,
+    l: Side,
+    r: Side,
+) -> Result<(Map<String, Value>, u8), String> {
     let a64 = crate::isa::aarch64::is_a64(&l) || crate::isa::aarch64::is_a64(&r);
     let thumb = crate::isa::armv7em::is_thumb(&l) || crate::isa::armv7em::is_thumb(&r);
     match o.target.as_deref() {

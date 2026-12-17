@@ -265,13 +265,8 @@ pub fn contract(a: &mut ApproxArgs, src: &str, func: &str) -> Result<Vec<String>
             ));
         }
     }
-    if declared.exact_outputs.is_none()
-        && (declared.aout.is_some()
-            || contract_outs
-                .iter()
-                .any(|key| matches!(key, OutputOperand::Memory(_))))
-    {
-        return Err("memory output contracts must declare --outs x0,... or --outs none".into());
+    if declared.exact_outputs.is_none() {
+        return Err("fixed FP contracts must declare --outs x0,... or --outs none".into());
     }
     if declared.eps.is_empty() {
         if needs_eps || declared.aout.is_some() {
@@ -1043,6 +1038,7 @@ pub(crate) struct Witness {
     gpr: Vec<(u8, u64)>,
     simd: Vec<(u8, u64, u64)>,
     bytes: Vec<(u64, u8)>,
+    maps: Vec<(u64, u64)>,
 }
 
 impl Witness {
@@ -1060,6 +1056,9 @@ impl Witness {
             }
         }
         let mut mem = "Arm64.Memory.empty".to_string();
+        for (address, len) in &self.maps {
+            mem = format!("({mem}.mapZero {address}#64 {len})");
+        }
         for (address, byte) in &self.bytes {
             mem = format!("({mem}.write8 {address}#64 {byte}#8)");
         }
@@ -1570,6 +1569,8 @@ def run1 (two final : Bool) : IO Bool := do
         }
     }
     if total {
+        let claim = super::typed_total("ISA.AArch64.Rel.Approx.ObsEq originalObs spec.toF s", "a");
+        let finish = super::typed_finish("a", "(ISA.AArch64.Rel.sigWeaker_sound weaker_ok hpL eR)");
         let (prefix, start) = if a.witness.is_some() {
             ("Satisfiable ∧ ", "refine ⟨pre_satisfiable, ?_⟩")
         } else {
@@ -1595,15 +1596,13 @@ theorem total_approx : {prefix}∀ (T : Typed.TokEnv) (s : Arm64.State) (a : Log
     (∀ sR, ISA.AArch64.Rel.Run codeR DR (s.setPC eR) sR → (ISA.AArch64.Typed.Sig.spec sigR T).Done a (s.setPC eR) sR) ∧
     (∀ sL sR, ISA.AArch64.Rel.Run codeL DL s sL → ISA.AArch64.Rel.Run codeR DR (s.setPC eR) sR →
       ISA.AArch64.Rel.Approx.ObsEq originalObs spec.toF s sL sR) ∧
-    Core.RefinesAt (ISA.AArch64.Rel.Run codeL DL s) (ISA.AArch64.Rel.Run codeR DR (s.setPC eR))
-      (ISA.AArch64.Rel.Approx.ObsEq originalObs spec.toF s) := by
+    {claim} := by
   {start}
   intro T s a heL hpL hmL heR hmR hkL hkR hfp
   have h := ISA.AArch64.Rel.Approx.approx_of_sig (X := cert) (ISA.AArch64.Typed.Fn.check_sound fnL codeL T chkL)
     (ISA.AArch64.Typed.Fn.check_sound fnR codeR T chkR) approx_equiv typed_ok s a a heL hpL hmL heR
     (ISA.AArch64.Rel.sigWeaker_sound weaker_ok hpL eR) hmR hkL hkR hfp
-  obtain ⟨_, r, _, hr⟩ := h.1
-  exact ⟨h.1, h.2.1, h.2.2.1, h.2.2.2, fun l hl => ⟨r, hr, h.2.2.2 l r hl hr⟩⟩
+  {finish}
 ");
     }
     // the hints (not part of the statement: `approx_equiv` mentions `spec` only)
@@ -1614,7 +1613,16 @@ theorem total_approx : {prefix}∀ (T : Typed.TokEnv) (s : Arm64.State) (a : Log
     let linked = crate::deployment::image::is_elf_pair(&o.left, &o.right);
     let witnessed = a.witness.is_some();
     if let Some(witness) = &a.witness {
-        let entry = include_str!("fp_witness.lean.in").replace("WITNESS_STATE", &witness.lean(a)?);
+        let entry = if total {
+            let (_, ns, id) = l.export.as_ref().ok_or("missing typed signature")?;
+            include_str!("fp_typed_witness.lean.in").replace(
+                "ORIGINAL_SIG",
+                &format!("{}.sig_{id}", super::side_ns(l, ns)),
+            )
+        } else {
+            include_str!("fp_witness.lean.in").to_owned()
+        }
+        .replace("WITNESS_STATE", &witness.lean(a)?);
         thms = format!("{entry}\n{thms}");
         if !linked && !total {
             thms += "\ntheorem fixed_approx : Satisfiable ∧ ISA.AArch64.Rel.Approx.ApproxEquiv codeL DL eL codeR DR eR originalPre originalObs spec := ⟨pre_satisfiable, approx_equiv⟩\n";
@@ -1694,6 +1702,10 @@ theorem total_approx : {prefix}∀ (T : Typed.TokEnv) (s : Arm64.State) (a : Log
             "proof_sha256".into(),
             json!(format!("{:x}", Sha256::digest(artifact))),
         );
+        res.insert(
+            "typed_pre_satisfiability_verified".into(),
+            json!(witnessed && total),
+        );
         res.insert("pre_satisfiability_verified".into(), json!(witnessed));
         res.insert(
             "positive_trip_verified".into(),
@@ -1708,7 +1720,7 @@ theorem total_approx : {prefix}∀ (T : Typed.TokEnv) (s : Arm64.State) (a : Log
             "candidate_return_verified".into(),
             json!(o.require_refinement),
         );
-        res.insert("fixed_contract_verified".into(), json!(fixed));
+        res.insert("fixed_contract_verified".into(), json!(fixed && witnessed));
     }
     if p.good && linked {
         super::check_elf_hashes(l, r)?;
@@ -1787,12 +1799,13 @@ mod tests {
         use super::{ApproxArgs, contract};
         for invalid in [
             "#~ fp f",
-            "#~ fp f --fp-out d0@0 --fp-trip 16",
+            "#~ fp f --fp-out d0@0",
+            "#~ fp f --outs none --fp-out d0@0 --fp-trip 16",
             "#~ fp f --fp-out x3@0 --fp-trip x2:16 --fp-elem 1",
         ] {
             assert!(contract(&mut ApproxArgs::default(), invalid, "f").is_err());
         }
-        let source = "#~ fp f --fp-in d0:1 --fp-in [x1+8]:2 --fp-out d0@0.000001";
+        let source = "#~ fp f --outs none --fp-in d0:1 --fp-in [x1+8]:2 --fp-out d0@0.000001";
         let args = |v: &str| ApproxArgs {
             ins: vec![v.into()],
             ..Default::default()

@@ -354,6 +354,27 @@ fn with_same_dom(head: &str, same: &[u64]) -> String {
     out
 }
 
+// The type checker supplies the same permission-bounded execution evidence
+// for exact and approximate observations.
+fn typed_total(obs: &str, right: &str) -> String {
+    format!(
+        "Core.TotalRefine
+      (ISA.AArch64.Step codeL ((ISA.AArch64.Typed.Sig.spec sigL T).perm a s))
+      (ISA.AArch64.Step codeR ((ISA.AArch64.Typed.Sig.spec sigR T).perm {right} (s.setPC eR)))
+      (ISA.AArch64.InD DL) (ISA.AArch64.InD DR)
+      ({obs}) s (s.setPC eR)"
+    )
+}
+
+fn typed_finish(right: &str, pre: &str) -> String {
+    format!(
+        "have xl := ISA.AArch64.Typed.Fn.check_sound fnL codeL T chkL rfl rfl a s heL hpL hmL hkL
+  have xr := ISA.AArch64.Typed.Fn.check_sound fnR codeR T chkR rfl rfl {right} (s.setPC eR) heR
+    {pre} hmR hkR
+  exact ⟨h.1, h.2.1, h.2.2.1, h.2.2.2, ISA.AArch64.Rel.typedRefinement xl xr h.2.2.2⟩"
+    )
+}
+
 /// Stage 2: the theorem. `Ok(true)` when proved with acceptable axioms.
 #[allow(clippy::too_many_arguments)]
 fn prove_cert(
@@ -518,7 +539,11 @@ fn prove_cert(
     }
     if typed(l, r) {
         let dec = "nocompiler_kernel";
-        let (uni_thms, total, total_left) = if uni {
+        let exact = "(ISA.AArch64.Rel.obsOf cert).Eq s";
+        let both = typed_total(exact, "b");
+        let left = typed_total(exact, "a");
+        let finish = typed_finish("b", "hpR");
+        let (uni_thms, total) = if uni {
             (
                 format!(
                     "theorem uni_ok : ISA.AArch64.Rel.uniOkWith fnL fnR cert = true := by {dec}
@@ -528,16 +553,14 @@ theorem leafR : ISA.AArch64.Rel.typedLeafOk fnR codeR = true := by {dec}
                 ),
                 "ISA.AArch64.Rel.equiv_of_sigU leafL leafR rfl rfl partial_equiv uni_ok pre_ok outs_ok s a b heL hpL
     hmL heR hpR hmR hkL hkR",
-                "ISA.AArch64.Rel.equiv_of_sigU_left leafL leafR rfl rfl partial_equiv uni_ok pre_ok outs_ok weaker_ok
-    s a heL hpL hmL heR hkL hkR",
+
             )
         } else {
             (
                 String::new(),
                 "ISA.AArch64.Rel.equiv_of_sig (ISA.AArch64.Typed.Fn.check_sound fnL codeL T chkL) (ISA.AArch64.Typed.Fn.check_sound fnR codeR T chkR)
     partial_equiv pre_ok outs_ok s a b heL hpL hmL heR hpR hmR hkL hkR",
-                "ISA.AArch64.Rel.equiv_of_sig_left (ISA.AArch64.Typed.Fn.check_sound fnL codeL T chkL) (ISA.AArch64.Typed.Fn.check_sound fnR codeR T chkR)
-    partial_equiv pre_ok outs_ok weaker_ok s a heL hpL hmL heR hkL hkR",
+
             )
         };
         thms += &format!(
@@ -559,8 +582,10 @@ theorem total_equiv (T : Typed.TokEnv) (s : Arm64.State) (a b : Logic.Val × Typ
     (∀ sL, ISA.AArch64.Rel.Run codeL DL s sL → (ISA.AArch64.Typed.Sig.spec sigL T).Done a s sL) ∧
     (∀ sR, ISA.AArch64.Rel.Run codeR DR (s.setPC eR) sR → (ISA.AArch64.Typed.Sig.spec sigR T).Done b (s.setPC eR) sR) ∧
     (∀ sL sR, ISA.AArch64.Rel.Run codeL DL s sL → ISA.AArch64.Rel.Run codeR DR (s.setPC eR) sR →
-      (ISA.AArch64.Rel.obsOf cert).Eq s sL sR) :=
-  {total}
+      (ISA.AArch64.Rel.obsOf cert).Eq s sL sR) ∧
+    {both} := by
+  have h := {total}
+  {finish}
 "
         );
         if weaker {
@@ -578,8 +603,11 @@ theorem total_equiv_left (T : Typed.TokEnv) (s : Arm64.State) (a : Logic.Val × 
     (∀ sL, ISA.AArch64.Rel.Run codeL DL s sL → (ISA.AArch64.Typed.Sig.spec sigL T).Done a s sL) ∧
     (∀ sR, ISA.AArch64.Rel.Run codeR DR (s.setPC eR) sR → (ISA.AArch64.Typed.Sig.spec sigR T).Done a (s.setPC eR) sR) ∧
     (∀ sL sR, ISA.AArch64.Rel.Run codeL DL s sL → ISA.AArch64.Rel.Run codeR DR (s.setPC eR) sR →
-      (ISA.AArch64.Rel.obsOf cert).Eq s sL sR) :=
-  {total_left}
+      (ISA.AArch64.Rel.obsOf cert).Eq s sL sR) ∧
+    {left} :=
+  total_equiv T s a a heL hpL hmL heR (ISA.AArch64.Rel.sigWeaker_sound weaker_ok hpL eR)
+    (ISA.AArch64.Rel.mapped_weaker weaker_ok hpL eR hmL) hkL
+    (ISA.AArch64.Rel.protected_weaker weaker_ok hpL eR hkR)
 "
             );
         }
@@ -787,14 +815,7 @@ fn check_elf_hashes(l: &Side, r: &Side) -> Result<(), String> {
     Ok(())
 }
 
-fn bound_statement(
-    l: &Side,
-    r: &Side,
-    tactic: &str,
-    name: &str,
-    claim: &str,
-    proof: &str,
-) -> Result<String, String> {
+fn image_bindings(l: &Side, r: &Side, tactic: &str) -> Result<String, String> {
     let mut binding = String::new();
     for (side, input) in [("L", l), ("R", r)] {
         let path = std::path::absolute(&input.elf).map_err(|e| e.to_string())?;
@@ -809,6 +830,56 @@ theorem bound{side} : Binding.rvBind img{side} {base} code{side} = true := by {t
 "
             );
     }
+    Ok(binding)
+}
+
+/// Use the same placement theorem as an imported object proof. The ordinary
+/// fixed checker works at the original virtual addresses, so its labels and
+/// certificate do not need any rebasing.
+fn linked_refinement(
+    l: &Side,
+    r: &Side,
+    tactic: &str,
+    claim: &str,
+    proof: &str,
+    window: bool,
+) -> Result<String, String> {
+    let binding = image_bindings(l, r, tactic)?;
+    let (a, b) = (l.base, r.base);
+    let fact = if window { "checked.1" } else { "checked" };
+    Ok(format!(
+        "open NoCompiler.Deployment NoCompiler.Deployment.Binding.AArch64Canonical
+{binding}
+theorem checked : {claim} := {proof}
+theorem contextual_refinement (lbL lbR : Nat) (mL mR : Arm64.Memory)
+    (hL : Binding.Holds imgL lbL (ISA.AArch64.Rel.view mL)) (xL : Binding.HoldsExec imgL lbL mL)
+    (hR : Binding.Holds imgR lbR (ISA.AArch64.Rel.view mR)) (xR : Binding.HoldsExec imgR lbR mR)
+    (aL : aligned (BitVec.ofNat 64 (lbL + {a})) 4)
+    (aR : aligned (BitVec.ofNat 64 (lbR + {b})) 4) :
+    ELF.Image.parse bytesL = some imgL ∧ ELF.Image.parse bytesR = some imgR ∧
+    ({claim}) ∧
+    Code.LoadedA ⟨BitVec.ofNat 64 (lbL + {a}), codeL.words⟩ mL ∧
+    Code.LoadedA ⟨BitVec.ofNat 64 (lbR + {b}), codeR.words⟩ mR ∧
+    LoadedRefinement codeL.words codeR.words (BitVec.ofNat 64 (lbL + {a}))
+      (BitVec.ofNat 64 (lbR + {b})) mL mR eL eR :=
+  ⟨parsedL, parsedR, checked,
+    linkRefinement (wl := codeL.words) (wr := codeR.words) (srcL := eL) (srcR := eR)
+      (by {tactic}) (by {tactic}) (by decide) (by decide) {fact}
+      (vaL := {a}) (vaR := {b}) (Bool.and_eq_true_iff.mp boundL).2
+      (Bool.and_eq_true_iff.mp boundR).2 hL xL hR xR aL aR⟩
+"
+    ))
+}
+
+fn bound_statement(
+    l: &Side,
+    r: &Side,
+    tactic: &str,
+    name: &str,
+    claim: &str,
+    proof: &str,
+) -> Result<String, String> {
+    let binding = image_bindings(l, r, tactic)?;
     Ok(format!(
         "open NoCompiler.Deployment\n{binding}
 theorem {name} (mL mR : Arm64.Memory)
@@ -897,7 +968,7 @@ fn prove_full_observations(
         return Ok(1);
     }
     let header = format!(
-        "import NoCompiler.ISA.AArch64.Rel.Leaf\nimport NoCompiler.Deployment.ELF.ImageZones\nimport NoCompiler.Deployment.Replacement.InPlace.L2\n{}",
+        "import NoCompiler.Deployment.Binding.AArch64Canonical\nimport NoCompiler.Deployment.ELF.ImageZones\nimport NoCompiler.Deployment.Replacement.InPlace.L2\n{}",
         header(l, r)
     );
     let header = if goals.is_empty() {
@@ -949,7 +1020,11 @@ fn prove_full_observations(
         } else {
             (relation, checked)
         };
-        bound_statement(l, r, tactic, name, &claim, &derivation)?
+        if o.require_refinement {
+            linked_refinement(l, r, tactic, &claim, &derivation, o.bind_window)?
+        } else {
+            bound_statement(l, r, tactic, name, &claim, &derivation)?
+        }
     } else if linked {
         bound_statement(l, r, tactic, "full_observations", &relation, &checked)?
     } else {
@@ -991,6 +1066,8 @@ end RelCheck\n"
             res.insert(
                 "context".into(),
                 json!({
+                    "independent_load_biases":o.require_refinement,
+                    "separate_loaded_memories":o.require_refinement,
                     "method":"whole-function-replay", "symbol":l.func,
                     "function":[l.entry,l.entry+l.size], "window":[window.0,window.1],
                     "candidate_symbol":r.func,"candidate_function":[r.entry,r.entry+r.size],

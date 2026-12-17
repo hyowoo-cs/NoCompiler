@@ -704,7 +704,14 @@ function_pair() {
         ld.lld -e sample "$prefix-$side.o" -o "$prefix-$side.elf"
         ld.lld -shared "$prefix-$side.o" -o "$prefix-$side.so"
     done
-    : > "$prefix.rel"
+    # Pin every GPR and a zero stack exclusion for all four inputs.
+    local regs
+    case "$arch" in
+        thumb*) regs=$(printf ' r%s' {0..14}) ;;
+        aarch64*) regs="$(printf ' x%s' {0..30}) sp" ;;
+        riscv*) regs=$(printf ' x%s' {0..31}) ;;
+    esac
+    printf 'outs%s\nzone 0\n' "$regs" > "$prefix.rel"
     "$tool" equiv prove "$prefix-l.o:sample" "$prefix-r.o:sample" \
         --cert "$prefix.rel" --scope function --in-place |
         jq -e '.status == "function-proved" and .independent_placements and
@@ -715,16 +722,45 @@ function_pair() {
         jq -e '.status == "function-proved" and .independent_placements and
             .redistribution_verified == false' >/dev/null
     for ext in elf so; do
-        "$tool" equiv prove "$prefix-l.$ext:sample" "$prefix-r.$ext:sample" --cert "$prefix.rel" |
+        "$tool" equiv prove "$prefix-l.$ext:sample" "$prefix-r.$ext:sample" --scope function --cert "$prefix.rel" |
             jq -e '.verdict == "accept"' >/dev/null
     done
+    # Both bad translations use supported instructions and preserve size.
+    # A parse error, timeout, crash or unsupported route is not a rejection.
+    local saved changed ext rc
+    case "$arch" in
+        thumb*) saved='mov r4,r0' ;;
+        aarch64*) saved='add x19,x19,#1' ;;
+        riscv*) saved='addi s1,s1,1' ;;
+    esac
+    for changed in "${right/$'1\n'/$'3\n'}" "${right/nop/$saved}"; do
+        [[ $changed != "$right" ]]
+        asm_source "$arch" "$changed" > "$prefix-bad.s"
+        assemble "$arch" "$prefix-bad" "$@"
+        ld.lld -e sample "$prefix-bad.o" -o "$prefix-bad.elf"
+        ld.lld -shared "$prefix-bad.o" -o "$prefix-bad.so"
+        for ext in o a elf so; do
+            local orig="$prefix-l.$ext" cand="$prefix-bad.$ext" args=()
+            case "$ext" in
+                o) args=(--in-place) ;;
+                a) orig="$prefix.a"; cand="$prefix-bad.o"; args=(--in-place --patched "$prefix-bad.a") ;;
+            esac
+            rc=0
+            "$tool" equiv prove "$orig:sample" "$cand:sample" --scope function --cert "$prefix.rel" \
+                "${args[@]}" > "$out/reject.log" 2>&1 || rc=$?
+            if [[ $rc != 1 ]] || ! grep -Eq 'evaluated that the proposition|"(not-proved|reject)"|result register [0-9]+;' "$out/reject.log"; then
+                cat "$out/reject.log" >&2
+                return 1
+            fi
+        done
+    done
 }
-function_pair riscv64-unknown-elf $'addi a0,a0,1\naddi a1,a1,2\nret' \
-    $'addi a1,a1,2\naddi a0,a0,1\nret' -march=rv64g -mno-relax
-function_pair aarch64-none-elf $'add x0,x0,#1\nadd x1,x1,#2\nret' \
-    $'add x1,x1,#2\nadd x0,x0,#1\nret'
-function_pair thumbv7em-none-eabi $'movs r0,#1\nmovs r1,#2\nbx lr' \
-    $'movs r1,#2\nmovs r0,#1\nbx lr' -mcpu=cortex-m7
+function_pair riscv64-unknown-elf $'addi a0,a0,1\naddi a1,a1,2\nnop\nret' \
+    $'addi a1,a1,2\naddi a0,a0,1\nnop\nret' -march=rv64g -mno-relax
+function_pair aarch64-none-elf $'add x0,x0,#1\nadd x1,x1,#2\nnop\nret' \
+    $'add x1,x1,#2\nadd x0,x0,#1\nnop\nret'
+function_pair thumbv7em-none-eabi $'movs r0,#1\nmovs r1,#2\nnop\nbx lr' \
+    $'movs r1,#2\nmovs r0,#1\nnop\nbx lr' -mcpu=cortex-m7
 
 # An ARM-mode function in an ELF32 shared object must not enter Thumb decoding.
 asm_source armv7a-none-eabi $'mov r0,#1\nbx lr' > "$out/arm.s"

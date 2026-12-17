@@ -351,6 +351,14 @@ jobs:
           CARGO_PROFILE_RELEASE_LTO: "false"
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "256"
           REL_MEM: 4G
+      - name: Typed image comparisons, FP contracts and linked refinement
+        run: |
+          bash crates/nocompiler-rel/tests/typed-images.sh target/release/nocompiler
+          bash crates/nocompiler-rel/tests/fp-contract.sh target/release/nocompiler
+          bash crates/nocompiler-rel/tests/region-context.sh target/release/nocompiler
+        env:
+          NOCOMPILER_TYPED: ${{ github.workspace }}/target/release/nocompiler-typed
+          REL_MEM: 4G
 
   # The required check of the old single job: passes when every part of it passed or was
   # skipped by `changes` (a failed job fails it; a job skipped because the one it needs failed

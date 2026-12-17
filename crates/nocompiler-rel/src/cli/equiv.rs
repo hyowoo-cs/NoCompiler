@@ -317,9 +317,9 @@ pub struct DevOptions {
     /// replacement route.
     #[arg(long, hide = true)]
     kernel: bool,
-    /// Require typed exports before running the RV64 equivalence checker.
-    #[arg(long, hide = true)]
-    require_typed: bool,
+    /// Require typed exports. For binary selectors, supply both typed assembly files.
+    #[arg(long, num_args=0..=1, require_equals=true, default_missing_value="", value_name="LEFT.s,RIGHT.s")]
+    require_typed: Option<String>,
     /// Report the linked images and label mappings instead of checking.
     #[arg(long, hide = true)]
     sides: bool,
@@ -407,7 +407,7 @@ impl DevOptions {
         [
             ("--paths", self.paths),
             ("--kernel", self.kernel),
-            ("--require-typed", self.require_typed),
+            ("--require-typed", self.require_typed.is_some()),
             ("--sides", self.sides),
         ]
         .into_iter()
@@ -517,7 +517,33 @@ impl EquivArgs {
         Ok(Route::Replacement { left, right })
     }
 
-    pub fn run(self, mode: VerificationMode) -> ExitCode {
+    pub fn run(mut self, mode: VerificationMode) -> ExitCode {
+        let mut typed_images = None;
+        if let Some(pair) = self.dev.require_typed.as_deref().filter(|s| !s.is_empty()) {
+            if mode != VerificationMode::Prove
+                || self.function.is_some()
+                || self.scope.is_some_and(|scope| scope != Scope::Function)
+                || self.property.is_some()
+                || self.replacement.given().next().is_some()
+                || self.functions.contract.is_some()
+                || self.functions.full_observations
+                || self.dev.sides
+            {
+                return usage("typed source binding only supports a function comparison");
+            }
+            let Some((left, right)) = pair.split_once(',') else {
+                return usage("expected --require-typed=LEFT.s,RIGHT.s");
+            };
+            let source = crate::deployment::typed_image::source;
+            match (source(&self.orig, left), source(&self.cand, right)) {
+                (Ok(l), Ok(r)) => {
+                    typed_images = Some([self.orig, self.cand]);
+                    self.orig = l;
+                    self.cand = r;
+                }
+                (Err(e), _) | (_, Err(e)) => return usage(e),
+            }
+        }
         let route = match self.route() {
             Ok(r) => r,
             Err(e) => return usage(e),
@@ -528,7 +554,7 @@ impl EquivArgs {
             let _ = crate::equivalence::observe::LOG.set(f.clone());
         }
         match route {
-            Route::Functions => self.run_functions(mode),
+            Route::Functions => self.run_functions(mode, typed_images),
             Route::Object => {
                 if mode != VerificationMode::Prove || !self.replacement.in_place {
                     return usage(
@@ -640,7 +666,7 @@ impl EquivArgs {
             || crate::deployment::image::contains_range(&self.cand)
     }
 
-    fn run_functions(self, mode: VerificationMode) -> ExitCode {
+    fn run_functions(self, mode: VerificationMode, typed_images: Option<[String; 2]>) -> ExitCode {
         if mode == VerificationMode::Export {
             return usage("two functions have no modules to export: use `equiv prove`");
         }
@@ -687,7 +713,8 @@ impl EquivArgs {
             goal_secs: f.goal_secs,
             goal_rounds: f.goal_rounds.unwrap_or(0),
             kernel: d.kernel || nocompiler_proof::axioms::kernel_only(),
-            require_typed: d.require_typed,
+            require_typed: d.require_typed.is_some(),
+            typed_images,
             strategy: match crate::deployment::inplace_multi::plain_strategy(f.strategy.as_deref())
             {
                 Ok(s) => s.unwrap_or(Strategy::Auto),
@@ -705,7 +732,7 @@ impl EquivArgs {
             full_observations: f.full_observations || contextual_region,
             contextual_region,
             require_refinement,
-            bind_window: self.replacement.in_place,
+            bind_window: self.replacement.in_place || range,
             approx: f
                 .approx
                 .or_else(|| f.contract.as_ref().map(|_| String::new()))
@@ -789,6 +816,9 @@ impl EquivArgs {
                     "region-proved"
                 };
             }
+        }
+        if o.typed_images.is_some() && status == "proved" {
+            status = "typed-source-proved";
         }
         report.insert("status".into(), json!(status));
         report.insert("scope".into(), json!(scope.as_str()));

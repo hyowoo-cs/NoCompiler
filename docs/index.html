@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>NoCompiler: Let AI Write and Optimize Typed Assembly.</title>
+  <title>NoCompiler: Let AI Directly Edit and Optimize Binaries.</title>
   <meta name="description" content="NoCompiler enables AI agents to directly edit and optimize binaries, with formal verification of their correctness in Lean 4.">
   <meta name="author" content="nocompiler-dev">
   <meta name="theme-color" content="#D21C1C">
@@ -15,7 +15,7 @@
 
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="NoCompiler">
-  <meta property="og:title" content="NoCompiler: Let AI Write and Optimize Typed Assembly.">
+  <meta property="og:title" content="NoCompiler: Let AI Directly Edit and Optimize Binaries.">
   <meta property="og:description" content="NoCompiler enables AI agents to directly edit and optimize binaries, with formal verification of their correctness in Lean 4.">
   <meta property="og:locale" content="en_US">
   <meta property="og:url" content="https://nocompiler.dev/">
@@ -25,7 +25,7 @@
   <meta property="og:image:alt" content="NoCompiler: Let AI Write and Optimize Typed Assembly. Typed assembly for RISC-V and Arm, equivalence, Lean 4.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:image" content="https://nocompiler.dev/og.png">
-  <meta name="twitter:title" content="NoCompiler: Let AI Write and Optimize Typed Assembly.">
+  <meta name="twitter:title" content="NoCompiler: Let AI Directly Edit and Optimize Binaries.">
   <meta name="twitter:description" content="NoCompiler enables AI agents to directly edit and optimize binaries, with formal verification of their correctness in Lean 4.">
 
   <script type="application/ld+json">
@@ -248,8 +248,8 @@ body > section { position: relative; padding: 72px var(--gut); border-bottom: 1p
 /* code rows: sign column, number, text; tinted by ink weight */
 .sl { display: grid; grid-template-columns: 2.2ch 4.5ch minmax(0, 1fr); min-height: 1.22em; white-space: pre; transition: background-color .5s; }
 .sl.loop-body { box-shadow: inset 2px 0 var(--yellow); background: color-mix(in srgb, var(--yellow) 9%, transparent); }
-.sl.loop-exit { min-height: 0; overflow: hidden; animation: loop-exit .38s ease-in-out both; }
-@keyframes loop-exit {
+.sl.folded { min-height: 0; overflow: hidden; animation: fold-row .38s ease-in-out both; }
+@keyframes fold-row {
   from { max-height: 1.22em; opacity: 1; }
   to { max-height: 0; opacity: 0; }
 }
@@ -355,10 +355,31 @@ body > section { position: relative; padding: 72px var(--gut); border-bottom: 1p
 .stage.paused .eye-ticks { animation-play-state: paused; }
 
 /* ── Three points under a section head ── */
-.framework-points { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; list-style: none; margin: 34px 0 0; padding: 0; }
-.framework-points li { border-top: 1px solid var(--line2); padding-top: 18px; }
-.framework-points h3 { display: block; font-family: var(--disp); font-size: 18px; font-weight: 600; color: var(--ink); }
-.framework-points p { margin: 8px 0 0; color: var(--dim); font-size: 14.5px; line-height: 1.65; }
+.verification-flow { margin-top: 26px; }
+.verification-proof, .verification-code { min-width: 0; border: 1px solid var(--line2); background: #0b0b0a; }
+.verification-proofs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.verification-links { display: block; width: 100%; height: 58px; color: var(--green); }
+.verification-links path { fill: none; stroke: currentColor; stroke-width: 1.25; vector-effect: non-scaling-stroke; }
+.verification-links .safety-link { stroke-dasharray: 4 3; }
+.verification-scope { display: none; }
+.verification-flow h3 {
+  padding: 7px 14px; border-bottom: 1px solid var(--line2); background: var(--panel2);
+  color: var(--ink); font: 500 12px/1.4 var(--mono);
+}
+.verification-code-pair {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: stretch; gap: 12px 20px;
+}
+.verification-code pre, .verification-proof pre { color: var(--ink); font: 400 clamp(13px, 1.1vw, 15px)/1.55 var(--mono); }
+.verification-code pre { padding: 10px 14px; white-space: pre-wrap; }
+.verification-code del { color: var(--spot); }
+.verification-edit { align-self: center; display: grid; justify-items: center; gap: 4px; color: var(--spot); font: 600 17px/1.4 var(--mono); }
+.verification-edit svg { width: 34px; height: 30px; }
+.verification-edit span { font-size: 20px; line-height: 1; }
+.verification-edit .arrow-down { display: none; }
+.verification-proof pre { padding: 12px 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.verification-proof .lean-keyword { color: var(--spot); }
+.verification-proof .lean-proposition { color: var(--green); }
 
 /* ── Close ── */
 .cta-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 48px; margin-top: 26px; }
@@ -446,7 +467,6 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--spot); outline-
   body { font-size: 15.5px; }
   .nav-links { display: none; }
   .nav-menu { display: inline-flex; }
-  .framework-points { grid-template-columns: minmax(0, 1fr); gap: 18px; }
   #hero, body > section { padding: 48px var(--gut); }
   .optimization-grid, .cta-grid { grid-template-columns: minmax(0, 1fr); gap: 28px; }
 }
@@ -456,6 +476,14 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--spot); outline-
   .pane-code .pane-buf { height: 170px; flex: none; }
 }
 @media (max-width: 620px) {
+  .verification-code-pair, .verification-proofs { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .verification-proofs { margin-top: 16px; }
+  .verification-links { display: none; }
+  .verification-scope { display: block; padding: 7px 14px 0; color: var(--green); font: 400 12px/1.4 var(--mono); }
+  .verification-edit { display: flex; justify-content: flex-start; gap: 8px; }
+  .verification-edit svg { width: 34px; height: 30px; }
+  .verification-edit .arrow-right { display: none; }
+  .verification-edit .arrow-down { display: inline; }
   .optimization-flow { gap: 8px; }
   .flow-action { column-gap: 12px; }
   .flow-agent svg { display: none; }
@@ -512,7 +540,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--spot); outline-
   <div class="hero-top">
     <div class="hero-lead">
       <div class="hero-badge">Not only Compiler</div>
-      <h1 class="hero-title">Let AI Write and Optimize<br><em>Typed Assembly.</em></h1>
+      <h1 class="hero-title">Let <em>AI</em> Directly Edit and<br>Optimize <em>Binaries.</em></h1>
       <p class="hero-sub">NoCompiler enables AI agents to directly edit and optimize binaries, with formal verification of their correctness in Lean&nbsp;4.</p>
     </div>
     <div class="hero-side">
@@ -625,12 +653,52 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--spot); outline-
 </section>
 
 <section id="verification">
-  <h2 class="section-title">Formally Verified</h2>
-  <p class="section-sub">How do we know the optimizations are correct? NoCompiler uses Lean&nbsp;4 to formally verify the correctness of machine-code transformations.</p>
-  <ul class="framework-points">
-    <li><h3>Functional Equivalence</h3><p>Prove that the optimized code preserves the original function’s behavior under its contract.</p></li>
-    <li><h3>Typed Assembly</h3><p>Express function signatures and loop invariants directly in assembly to support proofs.</p></li>
-  </ul>
+  <h2 class="section-title">Formal Verification in Lean&nbsp;4</h2>
+  <p class="section-sub">How do we know the optimizations are correct? NoCompiler uses Lean&nbsp;4 to prove that a rewrite preserves the original behavior.</p>
+  <figure class="verification-flow" aria-label="Binary optimization and Lean 4 verification">
+    <div class="verification-code-pair">
+      <div class="verification-code">
+        <h3>Original assembly</h3>
+        <pre><code><del>mul  a0, a0, a0</del>
+andi a0, a0, 1
+ret</code></pre>
+      </div>
+      <p class="verification-edit">
+        <svg aria-hidden="true" focusable="false"><use href="#flow-icon-ai-agent"></use></svg>
+        AI optimizes
+        <span class="arrow-right" aria-hidden="true">→</span><span class="arrow-down" aria-hidden="true">↓</span>
+      </p>
+      <div class="verification-code">
+        <h3>Optimized assembly</h3>
+        <pre><code>andi a0, a0, 1
+ret</code></pre>
+      </div>
+    </div>
+    <svg class="verification-links" viewBox="0 0 1000 58" preserveAspectRatio="none" role="img" aria-label="Equivalence proves a relation between the original and optimized assembly. Memory safety checks the optimized assembly.">
+      <path d="M250 58V5 M245 11l5-6 5 6 M250 31H730V5 M725 11l5-6 5 6"/>
+      <path class="safety-link" d="M750 58V5"/>
+      <path d="M745 11l5-6 5 6"/>
+    </svg>
+    <div class="verification-proofs">
+      <div class="verification-proof">
+        <h3>Lean 4 · Functional equivalence</h3>
+        <p class="verification-scope">↑ Original and optimized assembly</p>
+        <pre aria-label="Excerpt from the Lean 4 proof"><code><span class="lean-keyword">theorem</span> parity_equiv :
+  <span class="lean-proposition">PartialEquiv</span> codeL DL eL codeR DR eR
+    … := <span class="lean-keyword">by</span>
+  nocompiler_equiv cert assuming [hg_low_bit]
+  …</code></pre>
+      </div>
+      <div class="verification-proof">
+        <h3>Lean 4 · Memory safety goal</h3>
+        <p class="verification-scope">↑ Optimized assembly</p>
+        <pre aria-label="Illustrative memory-safety theorem"><code><span class="lean-keyword">theorem</span> optimized_meets_contract (T : TokEnv) :
+  <span class="lean-proposition">Meets</span> codeR DR eR T sig := <span class="lean-keyword">by</span>
+  nocompiler_safe fn
+  …</code></pre>
+      </div>
+    </div>
+  </figure>
 </section>
 
 <section id="start">
@@ -1076,13 +1144,14 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--spot); outline-
     codeMode.textContent = 'PATCH';
     await patch(2, ENDPTR[2], id);
     for (var k = 3; k <= 6; k++) finishPatch(k, ENDPTR[k]);
-    row(2).classList.remove('loop-body');
-    row(2).classList.add('loop-exit');
-    codePos.textContent = 'Loop body · 5 → 4 instructions';
-    for (line = 3; line <= 6; line++) row(line).classList.remove('loop-body');
+    // Fold the setup, including the instruction moved out of the loop.
+    var foldedInstructions = [0, 1, 2];
+    for (var index of foldedInstructions) row(index).classList.add('folded');
+    codePos.textContent = 'Loop 5 → 4 · setup folded';
+    for (line = 2; line <= 6; line++) row(line).classList.remove('loop-body');
     await holdFrame(id);
     beginVerification('NoCompiler checks the rewrite’s equivalence in Lean\u00a04.');
-    var visibleInstructions = insns.map(function (_, index) { return index; }).filter(function (index) { return index !== 2; });
+    var visibleInstructions = insns.map(function (_, index) { return index; }).filter(function (index) { return !foldedInstructions.includes(index); });
     for (var index of visibleInstructions) await scanInstruction(index, 1500 / visibleInstructions.length, id);
     await holdFrame(id, 1000);
     insns.forEach(function (_, k) { if (row(k).classList.contains('chg')) { sign(k, 'ok', '✓'); row(k).classList.remove('chg'); } });
@@ -1091,7 +1160,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--spot); outline-
     await wait(2600, id);
 
     stage.classList.remove('pass'); codeMode.textContent = 'PATCH';
-    row(2).classList.remove('loop-exit');
+    for (var index of foldedInstructions) row(index).classList.remove('folded');
     showPhase('editing', 'AI makes another edit to the binary.');
     eye.show('sum · optimize · ');
     await wait(450, id);

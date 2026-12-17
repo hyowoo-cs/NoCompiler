@@ -612,6 +612,21 @@ impl InferArgs {
 }
 
 pub(crate) fn validate_prove_inputs(o: &equivalence::Opts, target: Target) -> Result<(), String> {
+    if o.approx.is_some() {
+        if target != Target::Aarch64 {
+            return Err("FP contracts require AArch64".into());
+        }
+        if !o.pre.is_empty()
+            || o.entry_zone != 0
+            || o.cert.is_some()
+            || !o.region.is_empty()
+            || o.lemmas.is_some()
+        {
+            return Err(
+                "FP proofs do not accept --pre, --entry-zone, --cert, --region or --lemmas".into(),
+            );
+        }
+    }
     if o.full_observations {
         if target != Target::Aarch64 || !o.proves() {
             return Err("--full-observations requires an AArch64 prove request".into());

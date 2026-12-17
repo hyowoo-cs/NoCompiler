@@ -467,7 +467,7 @@ for empty in 0.1..0.1 2^-1100..2^-1099; do
     run cert-error fp_lip_l.s:g fp_lip_r.s:g --target aarch64 --outs "" --approx 1 --fp-out d0 --fp-in "d0:$empty"
 done
 run approx-total fp_recip_l.s:recip fp_recip_r.s:recip --target aarch64 --outs "" --approx 1e-6
-run reject fp_recip_l.s:recip fp_recip_r.s:recip --target aarch64 --outs "" --approx 3e-7
+run cert-error fp_recip_l.s:recip fp_recip_r.s:recip --target aarch64 --outs "" --approx 3e-7
 run reject fp_recip_z.s:recip fp_recip_r.s:recip --target aarch64 --outs "" --approx 1
 # a Lipschitz-style contract: g against g on a perturbed argument (|d0 - d1| <= 1/1000, lipDiff:
 # bound 5e-3 = K·δ, K = 5); below it, and without the gap, rejected

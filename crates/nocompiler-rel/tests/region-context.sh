@@ -77,3 +77,15 @@ reject_object() {
 reject_object original.o bad rejected.o
 reject_object other.o good rejected.o
 reject_object original.o good rejected.o --cert "$tmp/narrow.rel"
+
+pair original original --scope function | jq -e '
+    .status == "unchanged" and .code_changed == false and .optimization_verified == false' >/dev/null
+named() {
+    "$tool" equiv prove "$tmp/original.elf:sample" "$tmp/valid.elf:sample" --scope function "$@"
+}
+named | jq -e '.status == "function-proved" and .theorem == "RelCheck.contextual_equiv" and
+    .observations.nzcv == "all" and .original_run_implies_candidate_run == false' >/dev/null
+rc=0
+named --outs x0 > "$tmp/named" || rc=$?
+test "$rc" = 3
+jq -e '.error | contains("fixed input and output contract")' "$tmp/named" >/dev/null

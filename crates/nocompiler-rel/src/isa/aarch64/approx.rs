@@ -10,6 +10,7 @@
 //! is assumed at most N and the bound grows with it (`ALoop`). Binary64 unless `--fp32`.
 
 use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
 use std::path::Path;
 
 use crate::equivalence::{Opts, Side};
@@ -17,6 +18,7 @@ use crate::equivalence::{Opts, Side};
 /// The options of an approximate check.
 #[derive(Clone, Debug, Default)]
 pub struct ApproxArgs {
+    pub contract_file: Option<String>,
     /// The absolute error bound.
     pub eps: String,
     pub outs: Vec<String>,
@@ -72,6 +74,9 @@ pub fn contract(a: &mut ApproxArgs, src: &str, func: &str) -> Result<Vec<String>
         }
     }
     if toks.is_empty() {
+        if a.contract_file.is_some() {
+            return Err("empty FP contract".into());
+        }
         output_tolerances(&a.outs, a.fp32)?;
         return Ok(toks);
     }
@@ -86,7 +91,7 @@ pub fn contract(a: &mut ApproxArgs, src: &str, func: &str) -> Result<Vec<String>
     });
     let cli_outs = output_tolerances(&a.outs, fp32)?;
     let mut contract_outs = std::collections::HashSet::new();
-    let mut missing_outs = Vec::new();
+    let mut needs_eps = false;
     let mut i = 0;
     let conflict = |k: &str, cli: &str, c: &str| {
         format!("{k} {cli} conflicts with the contract's {k} {c} (#~ fp {func})")
@@ -140,8 +145,15 @@ pub fn contract(a: &mut ApproxArgs, src: &str, func: &str) -> Result<Vec<String>
                 match cli_outs.get(&operand) {
                     Some((text, cli_tol)) if *cli_tol != tol => return Err(conflict(k, text, &v)),
                     Some(_) => {}
-                    None => missing_outs.push(v),
+                    None => {}
                 }
+                needs_eps |= tol.is_none();
+                declared.outs.push(v);
+            }
+            "--approx" if declared.eps.is_empty() => declared.eps = v,
+            "--approx-rel" if declared.rel.is_none() => declared.rel = Some(v),
+            "--fp-trip-multiple" if declared.trip_mul.is_none() => {
+                declared.trip_mul = Some(v.parse().map_err(|_| "invalid trip multiple")?);
             }
             "--fp-in" => declared.ins.push(v),
             "--fp-array" => declared.arrays.push(v),
@@ -162,7 +174,11 @@ pub fn contract(a: &mut ApproxArgs, src: &str, func: &str) -> Result<Vec<String>
         }
         i += 2;
     }
-    if cli.fp32 && !fp32 || cli.trip_mul.is_some_and(|m| m != 1) {
+    if cli.fp32 && !fp32
+        || cli
+            .trip_mul
+            .is_some_and(|m| m != declared.trip_mul.unwrap_or(1))
+    {
         return Err(format!(
             "precision or trip multiple conflicts with #~ fp {func}"
         ));
@@ -210,22 +226,47 @@ pub fn contract(a: &mut ApproxArgs, src: &str, func: &str) -> Result<Vec<String>
             }
         }
     }
-    a.ins = declared.ins;
-    a.near = declared.near;
-    a.arrays = declared.arrays;
-    a.elem = declared.elem;
-    a.trip = declared.trip;
-    a.aout = declared.aout;
-    if !contract_outs.is_empty() {
-        for (operand, (text, _)) in cli_outs {
-            if !contract_outs.contains(&operand) {
-                return Err(format!(
-                    "--fp-out {text}: output not declared by #~ fp {func}"
-                ));
-            }
+    for (operand, (text, _)) in cli_outs {
+        if !contract_outs.contains(&operand) {
+            return Err(format!(
+                "--fp-out {text}: output not declared by #~ fp {func}"
+            ));
         }
     }
-    a.outs.extend(missing_outs);
+    if declared.eps.is_empty() {
+        if needs_eps || declared.aout.is_some() {
+            return Err(format!(
+                "#~ fp {func}: declare --approx for outputs using the default tolerance"
+            ));
+        }
+        declared.eps = "0".into();
+    }
+    let same = |left: &str, right: &str| -> Result<bool, String> {
+        rat(left)?;
+        rat(right)?;
+        Ok(compare_rationals(&rational_value(left)?, &rational_value(right)?).is_eq())
+    };
+    if !cli.eps.is_empty() && !same(&cli.eps, &declared.eps)? {
+        return Err(conflict("--approx", &cli.eps, &declared.eps));
+    }
+    if let Some(r) = &cli.rel {
+        let expected = declared.rel.as_deref().unwrap_or("0");
+        if !same(r, expected)? {
+            return Err(conflict("--approx-rel", r, expected));
+        }
+    }
+    // Construct the claim from the original alone. Only search controls cross
+    // this boundary, even if the CLI repeats an equivalent spelling.
+    *a = ApproxArgs {
+        fp32,
+        acc: cli.acc,
+        lanes: cli.lanes,
+        unroll: cli.unroll,
+        bound: cli.bound,
+        require_same_inputs: cli.require_same_inputs,
+        contract_file: cli.contract_file,
+        ..declared
+    };
     Ok(toks)
 }
 
@@ -805,7 +846,47 @@ pub fn loop_req(a: &ApproxArgs) -> Result<Option<String>, String> {
 }
 
 /// The `ASpec` term.
+// A byte cannot be treated as an independent choice in two different
+// floating-point words. Normalize each address modulo the machine word size,
+// including unaligned accesses and the high bytes of a wrapping load.
+fn check_input_bytes(a: &ApproxArgs) -> Result<(), String> {
+    use crate::symbolic::{
+        arithmetic::norm::norm,
+        term::{ROp, lit, rop},
+    };
+    let mut bytes = std::collections::HashMap::new();
+    let width = if a.fp32 { 4 } else { 8 };
+    let mut occupy = |key: OutputOperand| -> Result<(), String> {
+        let OutputOperand::Memory(base) = key else {
+            return Ok(());
+        };
+        for i in 0..width {
+            let byte = norm(&rop(ROp::Add, &base, &lit(i)));
+            if bytes
+                .insert(byte, base.clone())
+                .is_some_and(|old| old != base)
+            {
+                return Err("overlapping FP input words require a joint memory witness".into());
+            }
+        }
+        Ok(())
+    };
+    for x in &a.ins {
+        if let Some((t, _)) = x.rsplit_once(':') {
+            occupy(input_key(t, a.fp32)?)?;
+        }
+    }
+    for x in &a.near {
+        if let [l, r, _] = x.split(':').collect::<Vec<_>>().as_slice() {
+            occupy(input_key(l, a.fp32)?)?;
+            occupy(input_key(r, a.fp32)?)?;
+        }
+    }
+    Ok(())
+}
+
 pub fn spec(a: &ApproxArgs) -> Result<String, String> {
+    check_input_bytes(a)?;
     if a.outs.is_empty() && a.aout.is_none() {
         return Err("--approx: give the outputs with --fp-out ADDR (or --fp-aout xR)".into());
     }
@@ -908,6 +989,69 @@ pub fn spec(a: &ApproxArgs) -> Result<String, String> {
     ))
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ElfContract {
+    original_sha256: String,
+    function: String,
+    options: String,
+}
+
+fn read_contract(
+    o: &Opts,
+    a: &mut ApproxArgs,
+    l: &Side,
+    res: &mut Map<String, Value>,
+) -> Result<Vec<String>, String> {
+    let src = if let Some(path) = &a.contract_file {
+        if !crate::deployment::image::is_elf_pair(&o.left, &o.right)
+            || [&o.left, &o.right]
+                .iter()
+                .any(|s| crate::deployment::image::contains_range(s))
+        {
+            return Err("--contract needs two named ELF functions".into());
+        }
+        let data = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
+        let c: ElfContract = serde_json::from_slice(&data).map_err(|e| format!("{path}: {e}"))?;
+        if c.original_sha256 != l.elf_sha256
+            || c.function != l.func
+            || c.function.is_empty()
+            || c.function.chars().any(char::is_whitespace)
+            || c.options.contains(['\n', '\r'])
+        {
+            return Err(
+                "FP contract does not match original ELF and function or has invalid syntax".into(),
+            );
+        }
+        res.insert(
+            "contract_sha256".into(),
+            json!(format!("{:x}", Sha256::digest(data))),
+        );
+        format!("#~ fp {} {}", c.function, c.options)
+    } else if l.src == l.elf {
+        String::new()
+    } else {
+        std::fs::read_to_string(&l.src).map_err(|e| format!("{}: {e}", l.src))?
+    };
+    let options = contract(a, &src, &l.func)?;
+    if !options.is_empty() {
+        if o.zone.unwrap_or(0) != 0 || o.outs.as_deref().is_some_and(|v| !v.is_empty()) {
+            return Err("fixed FP contract requires zone zero and no extra GPR outputs".into());
+        }
+        if a.contract_file.is_some()
+            && (a.elem.is_some()
+                || a.trip
+                    .as_ref()
+                    .is_some_and(|v| !v.contains(':') || v.ends_with(":sig")))
+        {
+            return Err(
+                "ELF contracts require explicit array bases and trip register/bound".into(),
+            );
+        }
+    }
+    Ok(options)
+}
+
 /// The approximate check: stage 1 runs `checkA` (compiled), stage 2 proves `ApproxEquiv`.
 #[allow(clippy::too_many_arguments)]
 pub fn run(
@@ -929,8 +1073,8 @@ pub fn run(
     res.insert("zone".into(), json!(zone));
     let mut filled = a.clone();
     // the left file's floating-point contract (`#~ fp`), merged with the options
-    let src = std::fs::read_to_string(&l.src).unwrap_or_default();
-    match contract(&mut filled, &src, &l.func) {
+    res.insert("optimization_verified".into(), json!(false));
+    match read_contract(o, &mut filled, l, res) {
         Ok(c) if !c.is_empty() => {
             res.insert("fp_contract".into(), json!(c.join(" ")));
         }
@@ -941,6 +1085,19 @@ pub fn run(
             return Ok(2);
         }
     }
+    let fixed = res.contains_key("fp_contract");
+    let (outs, zone) = if fixed { (&[][..], 0) } else { (outs, zone) };
+    res.insert("zone".into(), json!(zone));
+    res.insert(
+        "contract_source".into(),
+        json!(if filled.contract_file.is_some() {
+            "elf-contract"
+        } else if fixed {
+            "assembly"
+        } else {
+            "cli"
+        }),
+    );
     match fill(&mut filled, l, r) {
         Ok(inf) if !inf.is_empty() => {
             res.insert("inferred".into(), Value::Object(inf));
@@ -1032,13 +1189,6 @@ pub fn run(
         }
     };
     let mut pre = Vec::new();
-    for p in &o.pre {
-        pre.push(if p.trim_start().starts_with('(') {
-            p.clone()
-        } else {
-            addr(p).map_err(|e| format!("--pre {e}"))?
-        });
-    }
     // the trip count at most N (as in the loop's `ALoop.Pre`, for a signed exit test: the vector
     // side's, a map loop's empty case) and a multiple of `--fp-trip-multiple` (the specification's,
     // never the lanes')
@@ -1070,16 +1220,30 @@ pub fn run(
         "{{ outs := [{outs_l}], zone := {zone}, pre := [{}] }}",
         pre.join(", ")
     );
+    let original = format!(
+        "def originalPre (s : Arm64.State) : Prop := ∀ f ∈ ([{}] : List Tm), f.B (Rel.Gen.entryEnv (M := ISA.AArch64.Rel.mach) s) = true\n\
+         def originalObs : ISA.AArch64.Rel.Obs := ⟨[{outs_l}], {zone}⟩",
+        pre.join(", ")
+    );
+    res.insert(
+        "fp_spec".into(),
+        json!({
+            "left":l.func, "right":r.func, "eps":a.eps, "rel":a.rel, "fp32":a.fp32,
+            "inputs":a.ins, "outputs":a.outs, "near":a.near, "arrays":a.arrays,
+            "aout":a.aout, "trip":a.trip, "multiple":mul, "gpr":outs, "zone":zone,
+            "lean_spec":spec, "lean_entry_and_observation":original
+        }),
+    );
     let (chk, snd, table) = if o.kernel {
         (
             "ISA.AArch64.Rel.Approx.checkAV",
-            "ISA.AArch64.Rel.Approx.checkAV_sound rel_ok tab_ok",
+            "ISA.AArch64.Rel.Approx.checkAV_sound (X := cert) rel_ok tab_ok",
             true,
         )
     } else {
         (
             "ISA.AArch64.Rel.Approx.checkA",
-            "ISA.AArch64.Rel.Approx.checkA_sound rel_ok",
+            "ISA.AArch64.Rel.Approx.checkA_sound (X := cert) rel_ok",
             false,
         )
     };
@@ -1266,7 +1430,7 @@ def run1 (two final : Bool) : IO Bool := do
             "\ndef cert : Cert := {main}\n\ntheorem tab_ok : TableOk cert.table := by nocompiler_table\n"
         );
     } else {
-        thms += &format!("@[irreducible] def cert : Cert := {cert}\n\n");
+        thms += &format!("def cert : Cert := {cert}\n\n");
     }
     thms += &format!(
         "theorem rel_ok : {chk} codeL DL eL codeR DR eR cert spec hint = true := by nocompiler_kernel\n\
@@ -1274,7 +1438,7 @@ def run1 (two final : Bool) : IO Bool := do
          within their bounds end alike, except that each declared output need only be a finite float\n    \
          within `spec.eps` of the other side's. -/\n\
          theorem approx_equiv : ISA.AArch64.Rel.Approx.ApproxEquiv codeL DL eL codeR DR eR\n    \
-         (ISA.AArch64.Rel.Pre cert) (ISA.AArch64.Rel.obsOf cert) spec := {snd}\n"
+         originalPre originalObs spec := {snd}\n"
     );
     if typed {
         res.insert("typed_total".into(), json!(total));
@@ -1312,10 +1476,15 @@ theorem total_approx (T : Typed.TokEnv) (s : Arm64.State) (a : Logic.Val × Type
     (∀ sL, ISA.AArch64.Rel.Run codeL DL s sL → (ISA.AArch64.Typed.Sig.spec sigL T).Done a s sL) ∧
     (∀ sR, ISA.AArch64.Rel.Run codeR DR (s.setPC eR) sR → (ISA.AArch64.Typed.Sig.spec sigR T).Done a (s.setPC eR) sR) ∧
     (∀ sL sR, ISA.AArch64.Rel.Run codeL DL s sL → ISA.AArch64.Rel.Run codeR DR (s.setPC eR) sR →
-      ISA.AArch64.Rel.Approx.ObsEq (ISA.AArch64.Rel.obsOf cert) spec.toF s sL sR) :=
-  ISA.AArch64.Rel.Approx.approx_of_sig (ISA.AArch64.Typed.Fn.check_sound fnL codeL T chkL)
+      ISA.AArch64.Rel.Approx.ObsEq originalObs spec.toF s sL sR) ∧
+    (∀ sL, ISA.AArch64.Rel.Run codeL DL s sL →
+      ∃ sR, ISA.AArch64.Rel.Run codeR DR (s.setPC eR) sR ∧
+        ISA.AArch64.Rel.Approx.ObsEq originalObs spec.toF s sL sR) := by
+  have h := ISA.AArch64.Rel.Approx.approx_of_sig (X := cert) (ISA.AArch64.Typed.Fn.check_sound fnL codeL T chkL)
     (ISA.AArch64.Typed.Fn.check_sound fnR codeR T chkR) approx_equiv typed_ok s a a heL hpL hmL heR
     (ISA.AArch64.Rel.sigWeaker_sound weaker_ok hpL eR) hmR hkL hkR hfp
+  obtain ⟨_, r, _, hr⟩ := h.1
+  exact ⟨h.1, h.2.1, h.2.2.1, h.2.2.2, fun l hl => ⟨r, hr, h.2.2.2 l r hl hr⟩⟩
 ";
     }
     // the hints (not part of the statement: `approx_equiv` mentions `spec` only)
@@ -1337,7 +1506,7 @@ theorem total_approx (T : Typed.TokEnv) (s : Arm64.State) (a : Logic.Val × Type
                 "native_decide"
             },
             "bound_approx",
-            "ISA.AArch64.Rel.Approx.ApproxEquiv codeL DL eL codeR DR eR (ISA.AArch64.Rel.Pre cert) (ISA.AArch64.Rel.obsOf cert) spec",
+            "ISA.AArch64.Rel.Approx.ApproxEquiv codeL DL eL codeR DR eR originalPre originalObs spec",
             "approx_equiv",
         )?;
         (
@@ -1348,7 +1517,7 @@ theorem total_approx (T : Typed.TokEnv) (s : Arm64.State) (a : Logic.Val × Type
         ("", approx_theorem(total))
     };
     let module = format!(
-        "{imports}{header}def spec : ISA.AArch64.Rel.Approx.ASpec := {spec}\n\
+        "{imports}{header}{original}\ndef spec : ISA.AArch64.Rel.Approx.ASpec := {spec}\n\
          def hint : Option ISA.AArch64.Rel.Approx.AHint := {hint}\n{thms}\nend RelCheck\n"
     );
 
@@ -1361,6 +1530,16 @@ theorem total_approx (T : Typed.TokEnv) (s : Arm64.State) (a : Logic.Val × Type
         tmp,
         res,
     )?;
+    if p.good {
+        let artifact = std::fs::read(tmp.join("Stage2.lean")).map_err(|e| e.to_string())?;
+        res.insert(
+            "proof_sha256".into(),
+            json!(format!("{:x}", Sha256::digest(artifact))),
+        );
+        res.insert("termination_verified".into(), json!(total));
+        res.insert("original_run_implies_candidate_run".into(), json!(total));
+        res.insert("fixed_contract_verified".into(), json!(fixed));
+    }
     if p.good && linked {
         super::check_elf_hashes(l, r)?;
         res.insert(
@@ -1388,6 +1567,49 @@ theorem total_approx (T : Typed.TokEnv) (s : Arm64.State) (a : Logic.Val × Type
 #[cfg(test)]
 mod tests {
     use super::rat;
+
+    #[test]
+    fn fixed_claim_cannot_be_relaxed() {
+        use super::{ApproxArgs, contract, spec};
+        let src = "#~ fp f --fp32 --fp-aout x2 --fp-trip x1:32 --approx 1e-6";
+        for mut a in [
+            ApproxArgs {
+                eps: "1".into(),
+                ..Default::default()
+            },
+            ApproxArgs {
+                rel: Some("0.1".into()),
+                ..Default::default()
+            },
+            ApproxArgs {
+                outs: vec!["x4".into()],
+                ..Default::default()
+            },
+        ] {
+            assert!(contract(&mut a, src, "f").is_err());
+        }
+        let mut a = ApproxArgs {
+            eps: "0.0000010".into(),
+            ..Default::default()
+        };
+        contract(&mut a, src, "f").unwrap();
+        assert_eq!(a.eps, "1e-6");
+        assert!(contract(&mut a, "#~ fp f --fp-out d0", "f").is_err());
+        for (fp32, width) in [(true, 4), (false, 8)] {
+            let mut a = ApproxArgs {
+                fp32,
+                eps: "0".into(),
+                outs: vec!["x3".into()],
+                ..Default::default()
+            };
+            for off in 1..=width {
+                a.ins = vec!["[x0]:1..1".into(), format!("[{off}+x0]:0..0")];
+                assert_eq!(spec(&a).is_ok(), off == width);
+            }
+            a.ins = vec!["[x0-1]:1..1".into(), "[x0]:0..0".into()];
+            assert!(spec(&a).is_err());
+        }
+    }
 
     #[test]
     fn fixed_input_contract() {

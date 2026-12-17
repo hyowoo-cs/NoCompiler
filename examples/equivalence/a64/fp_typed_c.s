@@ -1,5 +1,5 @@
 # fp_typed_l.s with its floating-point contract in the file (`#~ fp`, read by nocompiler-rel only):
-#~ fp dotf --fp32 --fp-out x3 --fp-elem 1 --fp-trip sig
+#~ fp dotf --fp32 --fp-out x3 --fp-elem 1 --fp-trip sig --approx 1e-2
 # Typed binary32 dot product (fp_typed_r.s with fmadd), the trip count bounded by the signature: fmul + fadd per element, result at ω.
 #: fn dotf [ρ, σ, n, ω]
 #:   in     x0: int(ρ), x1: int(σ), x2: int(n), x3: int(ω)

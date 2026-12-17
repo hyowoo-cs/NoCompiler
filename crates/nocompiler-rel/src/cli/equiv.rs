@@ -221,6 +221,9 @@ pub struct FunctionOptions {
     /// differ by at most EPS (N, N/M, 1e-9, 2^-30), everything else stays exact.
     #[arg(long, value_name = "EPS")]
     approx: Option<String>,
+    /// Fixed FP specification bound to the original ELF digest and function (JSON).
+    #[arg(long, value_name = "FILE")]
+    contract: Option<String>,
     /// With --approx: a floating-point output, its address over the entry registers or a register
     /// `dJ` (`sJ` with --fp32) or a lane `vJ.I`, e.g. d0 for a returned double (repeatable);
     /// `OUT@ABS` or `OUT@ABS,REL` gives it its own tolerance `|L - R| <= ABS + REL·|L|`.
@@ -360,6 +363,7 @@ impl FunctionOptions {
             ("--no-cap", self.no_cap),
             ("--target", self.target.is_some()),
             ("--approx", self.approx.is_some()),
+            ("--contract", self.contract.is_some()),
             ("--full-observations", self.full_observations),
         ]
         .into_iter()
@@ -448,10 +452,10 @@ impl EquivArgs {
         }
         // A function claim about a patch requires replay from the enclosing
         // symbol, including its continuation. Do not silently downgrade it.
-        if self.scope == Some(Scope::Function) && self.has_range() {
+        if self.contextual() {
             if self.function.is_some()
-                || !crate::deployment::image::contains_range(&self.orig)
-                || !crate::deployment::image::contains_range(&self.cand)
+                || crate::deployment::image::contains_range(&self.orig)
+                    != crate::deployment::image::contains_range(&self.cand)
                 || self.replacement.given().any(|arg| arg != "--in-place")
             {
                 return Err(
@@ -587,6 +591,35 @@ impl EquivArgs {
         }
     }
 
+    // An explicit exact AArch64 ELF function claim uses the same observation
+    // policy for a name and a window. Only the writable interval differs.
+    fn contextual(&self) -> bool {
+        use std::io::Read;
+        if self.scope != Some(Scope::Function) {
+            return false;
+        }
+        if self.has_range() {
+            return true;
+        }
+        if self.functions.approx.is_some()
+            || self.functions.contract.is_some()
+            || self.function.is_some()
+        {
+            return false;
+        }
+        [&self.orig, &self.cand].iter().all(|side| {
+            let Some((path, name)) = side.split_once(':') else {
+                return false;
+            };
+            let mut head = [0; 20];
+            !name.is_empty()
+                && std::fs::File::open(path)
+                    .and_then(|mut f| f.read_exact(&mut head))
+                    .is_ok()
+                && Target::of_elf(&head) == Some(Target::Aarch64)
+        })
+    }
+
     fn has_range(&self) -> bool {
         crate::deployment::image::contains_range(&self.orig)
             || crate::deployment::image::contains_range(&self.cand)
@@ -608,10 +641,10 @@ impl EquivArgs {
             );
         }
         let range = self.has_range();
-        let contextual_region = range && self.scope == Some(Scope::Function);
+        let contextual_region = self.contextual();
         let f = self.functions;
         // the floating-point options only mean something under --approx: never ignore them
-        if f.approx.is_none() {
+        if f.approx.is_none() && f.contract.is_none() {
             let given = f.fp_given().collect::<Vec<_>>();
             if !given.is_empty() {
                 return usage(format!("{} need --approx EPS", given.join(", ")));
@@ -650,27 +683,31 @@ impl EquivArgs {
             replacement: false,
             full_observations: f.full_observations || contextual_region,
             contextual_region,
-            approx: f.approx.map(|eps| crate::isa::aarch64::approx::ApproxArgs {
-                eps,
-                outs: f.fp_out,
-                ins: f.fp_in,
-                near: f.fp_near,
-                fp32: f.fp32,
-                trip: f.fp_trip,
-                arrays: f.fp_array,
-                acc: f.fp_acc,
-                lanes: f.fp_lanes,
-                aout: f.fp_aout,
-                elem: f.fp_elem,
-                trip_mul: f.fp_trip_multiple,
-                bound: f.approx_bound,
-                rel: f.approx_rel,
-                unroll: f.fp_unroll,
-                require_same_inputs: self.property == Some(Property::Equivalence),
-                ctr_r: None,
-                two_entry: false,
-                ctr_l: None,
-            }),
+            approx: f
+                .approx
+                .or_else(|| f.contract.as_ref().map(|_| String::new()))
+                .map(|eps| crate::isa::aarch64::approx::ApproxArgs {
+                    contract_file: f.contract,
+                    eps,
+                    outs: f.fp_out,
+                    ins: f.fp_in,
+                    near: f.fp_near,
+                    fp32: f.fp32,
+                    trip: f.fp_trip,
+                    arrays: f.fp_array,
+                    acc: f.fp_acc,
+                    lanes: f.fp_lanes,
+                    aout: f.fp_aout,
+                    elem: f.fp_elem,
+                    trip_mul: f.fp_trip_multiple,
+                    bound: f.approx_bound,
+                    rel: f.approx_rel,
+                    unroll: f.fp_unroll,
+                    require_same_inputs: self.property == Some(Property::Equivalence),
+                    ctr_r: None,
+                    two_entry: false,
+                    ctr_l: None,
+                }),
         };
         let (mut report, code) = prove_functions(&o, f.target);
         let (status, code) = cli::prove_result(&report, code, o.proves(), o.kernel);
@@ -681,12 +718,13 @@ impl EquivArgs {
         let mut scope = Scope::Function;
         let mut status = status;
         let mut code = code;
-        if range {
+        report.insert("optimization_verified".into(), json!(false));
+        if range || contextual_region {
             let contextual = contextual_region
                 && status == "proved"
                 && report.get("theorem").and_then(Value::as_str)
                     == Some("RelCheck.contextual_equiv");
-            report.insert("optimization_verified".into(), json!(false));
+            report.insert("original_run_implies_candidate_run".into(), json!(false));
             report.insert("entry_and_live_out_verified".into(), json!(contextual));
             report.insert("total_function_equivalence".into(), json!(false));
             report.insert("redistribution_verified".into(), json!(false));
@@ -700,7 +738,9 @@ impl EquivArgs {
                 status = "not-proved";
                 code = 1;
             } else if status == "proved" {
-                status = if contextual {
+                status = if contextual && report.get("code_changed") == Some(&Value::Bool(false)) {
+                    "unchanged"
+                } else if contextual {
                     "function-proved"
                 } else {
                     "region-proved"

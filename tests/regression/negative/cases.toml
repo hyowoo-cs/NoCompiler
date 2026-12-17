@@ -752,3 +752,10 @@ id = "equiv-scope-function-flag-on-named-input"
 label = "semantic-negative"
 what = "--function when ORIG already names its code: usage error"
 run = ["{bin}/nocompiler", "equiv", "prove", "examples/deployment/rv64-add3_l.elf:add3", "tests/regression/negative/identity/shorter.s", "--function", "add3"]
+
+[[case]]
+id = "a64-fixed-fp-contract"
+label = "positive"
+what = "ELF-bound FP proof rejects extra predicates, tolerance changes, overlapping words, changed observations and wrong bindings"
+run = ["bash", "crates/nocompiler-rel/tests/fp-contract.sh", "{bin}/nocompiler"]
+timeout = 180

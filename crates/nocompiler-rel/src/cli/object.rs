@@ -1500,6 +1500,7 @@ impl ObjectProof {
                     else { "reflexive" },
                 "total_function_equivalence": false,
                 "entry_and_live_out_verified": contextual,
+                "original_run_implies_candidate_run": false,
                 "proof_domain": [domain.start,domain.end],
                 "covers_whole_function": domain.start == 0 && domain.end == left.function.bytes.len(),
                 "theorem": "ObjectProof.deployed_equiv", "theorem_statement": statement, "axioms": axioms,

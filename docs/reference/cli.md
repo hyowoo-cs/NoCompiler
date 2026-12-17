@@ -69,7 +69,7 @@ Usage errors exit **2**; `--help` exits **0**.
 
 **`equiv prove`**: one versioned JSON object.
 - Explicit ELF ranges give `region-proved` for a successful slice proof. This is conditional evidence at the selected entry, with no guarantee about the continuation.
-- For two matching linked AArch64 ranges, `--scope function` replays the enclosing function under the fixed register, SIMD, NZCV and memory observation contract. It requires one matching sized function symbol on each side. Lean checks the loaded code and agreement of the images outside the original range. Only a successful replay gives `function-proved`. The theorem compares finished runs from the function entry. It does not establish termination, memory safety or whole-program correctness.
+- For two matching linked AArch64 ranges or named functions in exact mode, `--scope function` replays the enclosing function under the fixed register, SIMD, NZCV and memory observation contract. It requires one matching sized function symbol on each side. Lean checks the loaded code and agreement of the images outside the original range. A successful replay reports `function-proved` for changed code and `unchanged` otherwise. The theorem compares finished runs from the function entry. It does not establish termination, memory safety or whole-program correctness.
 - For a relocatable object or archive, use `equiv prove original.a:f edited.a:f --in-place --object-offset 4 --object-size 4 --scope function`. The offset and size restrict the writable bytes. The proof covers the entire symbol, including the prefix and continuation. The canonical checker supports a subset of AArch64, uncompressed RV64 and Thumb leaf functions with a modeled return. The certificate must observe all general-purpose registers and memory, with no added input conditions. The return address must lie outside the function. The guarantee is partial and conditional on the modeled placement and entry state. It does not certify a final link or redistribution.
 - Read `status` first: `proved` means a Lean theorem; `checker-accepted` means checker evidence only (that is `equiv check`).
 - `scope` (`function`, `region`, `program`, `deployment`) and `property` (`equivalence`, `refinement`) say what the theorem is about ([scopes](#9-equivalence-scopes)); the proof class (`partial`, `total`, `total-left`) and the `mode` (`native` or `kernel`) say how. With `--kernel-only` a theorem not in kernel mode is `proof-mode-mismatch`.
@@ -168,7 +168,8 @@ nocompiler equiv check examples/equivalence/sum.s examples/equivalence/sum_wrong
 | `--fp32` | with `--approx`: binary32 values (`s0`) instead of binary64 |
 | `--fp-trip xR:N` | with `--approx`: one reduction loop; its trip-count register, assumed at most `N` (the bound grows with `N`) |
 | `--fp-trip sig` (or `xR:sig`) | a typed pair: `N` is the bound the left signature's precondition gives the trip-count register's value (`where n ≤ 256`); the proof checks that the signature entails it (report: `trip_from_sig`) |
-| `#~ fp FUNC OPTIONS` (in the left file) | the function's floating-point contract in the options' syntax, and FP refinement types: `sJ:f32[LO,HI]` (an input, `--fp-in sJ:LO..HI`), `ρ:f32[LO,HI]` (the elements of the signature's borrowed region `ρ`, the array its `in` register points to: `--fp-array xR:LO..HI`) (`--fp-in`, `--fp-out`, `--fp-array`, `--fp-elem`, `--fp-aout`, `--fp-trip`, `--fp32`; the type checker ignores the line): an option not given on the command line is taken from it, one that is given must agree with it (else `cert-error`); report: `fp_contract` |
+| `--contract FILE` | Use the FP contract bound to a named original ELF function. See below. |
+| `#~ fp FUNC OPTIONS` | Fixed specification in the original assembly. Include `--approx EPS` for any default tolerance, including array outputs. The relative default is zero. Typed bounds such as `s0:f32[-1,1]` and `ρ:f32[-1,1]` are supported. |
 | `--full-observations` | AArch64 exact path proof with every general register, NZCV, all SIMD bits, and all memory observed at exit. The common entry conditions are fixed. A certificate can provide cuts. For linked inputs the theorem also binds the ELF bytes under the reported loading conditions. The report marks the fixed contract as verified for changed, ELF-bound code. |
 | `--fp-near A:B:DELTA` | with `--approx`, straight-line code: the left reads input `A`, the right `B`, `|A − B| ≤ DELTA` (repeatable): a Lipschitz-style contract of a function against itself on a perturbed argument (`lipDiff`, the two terms compared operation by operation); report: `approximate-input-perturbation` property and `input gap` assumptions |
 | `--fp-array xR:B` or `xR:LO..HI` | with `--fp-trip`: an array the loop reads (base register), each element a finite float of magnitude at most `B` (in `[LO, HI]`) (repeatable) |
@@ -182,6 +183,36 @@ nocompiler equiv check examples/equivalence/sum.s examples/equivalence/sum_wrong
 | `--sext REGS`, `--range r:lo:hi` | sign-extended 32-bit arguments; signed entry ranges |
 | `--target riscv64\|aarch64\|thumb` | force the target (otherwise from the ELF or the source) |
 | `--keep DIR`, `--mem`, `--timeout` | keep generated files; limits (each checker stage gets a share of `--timeout`) |
+
+#### Fixed FP contracts
+
+For example, use `nocompiler equiv prove left.elf:f right.elf:f --contract f.contract`.
+An independent reviewer or CI policy must pin the contract file's digest. The
+original ELF digest alone cannot authenticate the choice of specification.
+Replace the example digest with the lowercase SHA-256 of the entire original ELF.
+
+```json
+{"original_sha256":"<64 hex digits>","function":"f","options":"--fp-in d0:1 --fp-out d0 --approx 1e-6"}
+```
+
+The file fixes the inputs, output set, precision, tolerances and loop domain.
+Use explicit `--fp-array` bases and `--fp-trip xR:N` in ELF contracts.
+Registers preserved by the FP checker stay exact, with no additional GPR
+outputs or ignored stack bytes. Repeated CLI declarations must agree.
+`--fp-acc`, `--fp-lanes`, `--fp-unroll` and `--approx-bound` guide search.
+FP proofs reject `--pre` and external certificates. The audited theorem uses
+the original entry predicate and observations independently of inferred cuts.
+The CLI reports the effective `fp_spec`, contract source and, for a file,
+`contract_sha256`. Keep the audited `Stage2.lean` with `--keep DIR` to check
+`proof_sha256`. CLI-only specifications remain available for exploration.
+
+The checker rejects known overlapping scalar loads at distinct offsets.
+This conservative check can reject compatible overlaps and does not establish
+joint satisfiability for arbitrary typed memory predicates. A partial proof
+compares finished runs. Only the typed total FP theorem also constructs a
+matching candidate run for each original run, subject to its entry, signature
+and memory assumptions. Neither result measures speed or certifies deployment.
+
 
 Certificates: `equiv cert infer` (propose one for two linked ranges), `equiv cert explore CERT --elf ELF --side L|R [--block N] [--exit-cert C2]` (run one side of a replay certificate), `equiv cert replay` (a replay bundle for a linked range, checked in Lean), `equiv cert explain FILE`, `equiv cert convert --to lean|text FILE`, `equiv cert refute FILE`. Developer tools are under the hidden `equiv dev` (`segment`, `link`, `sig`, `solvers`, `lemmas`, `fn-mask`, `addr-origins`, `check-ranges`).
 

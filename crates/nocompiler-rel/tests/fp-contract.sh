@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Bind the input contract to a real ELF. Mutations must fail before proof search.
+set -euo pipefail
+tool=${1:-target/debug/nocompiler}
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+cat > "$tmp/sample.s" <<'ASM'
+.text
+.globl ref
+.type ref,%function
+ref:
+fmul d0,d0,d1
+fadd d0,d0,d2
+ret
+.size ref,.-ref
+.globl cand
+.type cand,%function
+cand:
+fmadd d0,d0,d1,d2
+ret
+.size cand,.-cand
+ASM
+elf=$tmp/sample.elf
+clang --target=aarch64-none-elf -c "$tmp/sample.s" -o "$tmp/sample.o"
+ld.lld -e ref "$tmp/sample.o" -o "$elf"
+digest=$(sha256sum "$elf" | cut -c1-64)
+contract=$tmp/ref.contract
+jq -n --arg sha "$digest" '{original_sha256:$sha, function:"ref",
+    options:"--approx 1e-6 --fp-in d0:1 --fp-in d1:1 --fp-in d2:1 --fp-out d0"}' > "$contract"
+prove() {
+    "$tool" equiv prove "$elf:ref" "$elf:cand" "$@"
+}
+prove --contract "$contract" --keep "$tmp/proof" > "$tmp/report"
+jq -e --arg contract "$(sha256sum "$contract" | cut -c1-64)" \
+    --arg proof "$(sha256sum "$tmp/proof/Stage2.lean" | cut -c1-64)" '
+    .verdict == "accept" and .contract_sha256 == $contract and .proof_sha256 == $proof and
+    .fixed_contract_verified and .fp_spec.eps == "1e-6" and .fp_spec.outputs == ["d0"] and
+    .optimization_verified == false and .original_run_implies_candidate_run == false' "$tmp/report"
+reject() {
+    local diagnostic=$1 rc=0
+    shift
+    prove "$@" > "$tmp/rejection" || rc=$?
+    [[ $rc == 2 || $rc == 3 ]]
+    jq -e --arg diagnostic "$diagnostic" '(.error | contains($diagnostic)) and .verdict != "accept"' "$tmp/rejection"
+}
+reject '--pre' --contract "$contract" --pre 'x0 == 0' --pre 'x0 == 1'
+reject '--pre' --contract "$contract" --pre 'x0 == 0'
+reject 'conflicts' --contract "$contract" --approx 1
+reject 'conflicts' --contract "$contract" --approx-rel 1
+reject 'overlapping' --fp32 --approx 0 --fp-in '[x0]:1..1' --fp-in '[x0+1]:0..0' --fp-out s0
+jq '.options = "--fp32 --approx 0 --fp-aout x2 --fp-trip x1:16"' "$contract" > "$tmp/array"
+reject 'not declared' --contract "$tmp/array" --fp-out x4
+jq '.original_sha256 = "bad"' "$contract" > "$tmp/bad"
+reject 'does not match' --contract "$tmp/bad"
+jq '.function = "cand"' "$contract" > "$tmp/wrong"
+reject 'does not match' --contract "$tmp/wrong"

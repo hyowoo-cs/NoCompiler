@@ -1051,11 +1051,11 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--spot); outline-
     instruction.classList.remove('scan');
   }
 
-  async function holdFrame(id) {
+  async function holdFrame(id, pause = 500) {
     eye.reset();
     stage.classList.add('settling');
-    // Allow up to 500 ms for row transitions, then hold the settled frame for 500 ms.
-    await wait(1000, id);
+    // Allow up to 500 ms for row transitions before holding the settled frame.
+    await wait(500 + pause, id);
   }
 
   function beginVerification(caption) {
@@ -1084,7 +1084,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--spot); outline-
     beginVerification('NoCompiler checks the rewrite’s equivalence in Lean\u00a04.');
     var visibleInstructions = insns.map(function (_, index) { return index; }).filter(function (index) { return index !== 2; });
     for (var index of visibleInstructions) await scanInstruction(index, 1500 / visibleInstructions.length, id);
-    await holdFrame(id);
+    await holdFrame(id, 1000);
     insns.forEach(function (_, k) { if (row(k).classList.contains('chg')) { sign(k, 'ok', '✓'); row(k).classList.remove('chg'); } });
     stage.classList.add('pass'); codeMode.textContent = 'EQUIVALENT';
     showPhase('verified', 'NoCompiler proves the optimized binary preserves behavior.');

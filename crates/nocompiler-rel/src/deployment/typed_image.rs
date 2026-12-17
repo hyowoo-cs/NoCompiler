@@ -1,6 +1,4 @@
-//! An explicitly supplied typed source is checked by the normal assembly
-//! pipeline. This adapter only compares instruction bytes. In particular,
-//! matching bytes are not a transport proof to a different placement.
+//! Decode the selected function at its link address or a section-relative entry.
 use crate::{
     deployment::{image, relocatable as object},
     equivalence::Side,
@@ -20,7 +18,7 @@ pub(crate) fn source(selector: &str, file: &str) -> Result<String, String> {
         name
     };
     if !file.ends_with(".s") || file.contains([':', ',']) || name.contains([',', ':']) {
-        return Err("expected --require-typed=LEFT.s,RIGHT.s".into());
+        return Err("expected --annotations LEFT.s,RIGHT.s".into());
     }
     Ok(format!("{file}:{name}"))
 }
@@ -28,6 +26,12 @@ pub(crate) fn source(selector: &str, file: &str) -> Result<String, String> {
 fn bytes(s: &Side) -> Result<Vec<u8>, String> {
     if s.size == 0 || !s.callees.is_empty() {
         return Err("typed image comparison requires a nonempty standalone function".into());
+    }
+    if !s.halfwords.is_empty() {
+        if s.base != s.entry || s.size != s.halfwords.len() as u64 * 2 {
+            return Err("unexpected Thumb extent".into());
+        }
+        return Ok(s.halfwords.iter().flat_map(|h| h.to_le_bytes()).collect());
     }
     let start = s.entry.checked_sub(s.base).ok_or("invalid entry")?;
     let end = start.checked_add(s.size).ok_or("function range overflow")?;
@@ -41,17 +45,42 @@ fn bytes(s: &Side) -> Result<Vec<u8>, String> {
     Ok(words.iter().flat_map(|w| w.to_le_bytes()).collect())
 }
 
-pub(crate) fn check(selector: &str, s: &Side) -> Result<Value, String> {
+pub(crate) fn annotated(
+    selector: &str,
+    annotations: &str,
+    tag: &str,
+    tmp: &std::path::Path,
+    approx: bool,
+) -> Result<(Side, Value), String> {
+    let (file, name) = annotations
+        .rsplit_once(':')
+        .ok_or("expected annotation selector")?;
+    let source = object::read(file)?;
+    let digest_source = format!("{:x}", Sha256::digest(&source));
+    if tag == "left"
+        && std::env::var("NOCOMPILER_ANNOTATIONS_SHA256").as_ref() != Ok(&digest_source)
+    {
+        return Err("missing or mismatched trusted NOCOMPILER_ANNOTATIONS_SHA256".into());
+    }
+    let snapshot = tmp.join(format!("{tag}-annotations.s"));
+    std::fs::write(&snapshot, &source).map_err(|e| e.to_string())?;
+    let mut s = crate::equivalence::side(&format!("{}:{name}", snapshot.display()), tag, tmp)?;
+
+    if crate::isa::armv7em::is_thumb(&s) {
+        crate::isa::armv7em::export(&mut s, tag, tmp)?;
+    }
     if s.export.is_none() {
         return Err(format!("{selector}: missing typed export for {}", s.src));
     }
-    let expected = bytes(s)?;
-    let machine = if crate::isa::aarch64::is_a64(s) {
+    let expected = bytes(&s)?;
+    let machine = if crate::isa::armv7em::is_thumb(&s) {
+        Isa::Thumb
+    } else if crate::isa::aarch64::is_a64(&s) {
         Isa::AArch64
     } else {
         Isa::Rv64
     };
-    let digest = if let Some(obj) = object::selector(selector) {
+    let (digest, entry, code) = if let Some(obj) = object::selector(selector) {
         let data = object::read(obj.file)?;
         let found = object::locate(&data, &obj)?;
         if !found.function.relocations.is_empty() {
@@ -63,28 +92,78 @@ pub(crate) fn check(selector: &str, s: &Side) -> Result<Value, String> {
         {
             return Err(format!("{selector}: typed function bytes or target differ"));
         }
-        format!("{:x}", Sha256::digest(data))
+        (
+            format!("{:x}", Sha256::digest(&data)),
+            0,
+            found.function.bytes.to_vec(),
+        )
     } else {
         let selected = image::elf_side(selector).ok_or("expected a named ELF function")??;
-        let found = image::enclosing_function(&selected)?;
-        if selected.entry != found.entry
-            || selected.size != found.size
-            || selected.func != found.func
-        {
-            return Err(format!("{selector}: expected the complete named function"));
+        let thumb = crate::isa::armv7em::is_thumb(&selected);
+        if !thumb {
+            let found = image::enclosing_function(&selected)?;
+            if selected.entry != found.entry
+                || selected.size != found.size
+                || selected.func != found.func
+            {
+                return Err(format!("{selector}: expected the complete named function"));
+            }
         }
-        if found.func != s.func
-            || crate::isa::armv7em::is_thumb(&found)
-            || crate::isa::aarch64::is_a64(&found) != (machine == Isa::AArch64)
-            || bytes(&found)? != expected
+        let code = bytes(&selected)?;
+        if selected.func != s.func
+            || thumb != (machine == Isa::Thumb)
+            || crate::isa::aarch64::is_a64(&selected) != (machine == Isa::AArch64)
+            || code != expected
         {
             return Err(format!("{selector}: typed function bytes or target differ"));
         }
-        found.elf_sha256
+        (selected.elf_sha256, selected.entry, code)
     };
-    let source = object::read(&s.src)?;
-    Ok(
-        json!({"selector":selector, "typed_source_sha256":format!("{:x}",Sha256::digest(source)), "sha256":digest, "function_sha256":format!("{:x}",Sha256::digest(&expected)),
-        "typed_source":s.src, "proof_entry":s.entry, "size":s.size}),
-    )
+    if tag == "left" && std::env::var("NOCOMPILER_ORIGINAL_SHA256").as_ref() != Ok(&digest) {
+        return Err("missing or mismatched trusted NOCOMPILER_ORIGINAL_SHA256".into());
+    }
+    let width = if machine == Isa::Thumb { 2 } else { 4 };
+    if entry % width != 0
+        || entry.checked_add(s.size).is_none()
+        || (machine == Isa::Thumb && entry + s.size > u32::MAX as u64)
+    {
+        return Err("invalid typed code placement".into());
+    }
+    let previous = s.entry;
+    s.labels.retain(|_, pc| {
+        if let Some(off) = pc.checked_sub(previous).filter(|v| *v <= s.size) {
+            *pc = entry + off;
+            true
+        } else {
+            false
+        }
+    });
+    s.entry = entry;
+    s.base = entry;
+    if machine == Isa::Thumb {
+        s.halfwords = code
+            .chunks_exact(2)
+            .map(|h| u16::from_le_bytes([h[0], h[1]]))
+            .collect();
+    } else {
+        s.words = code
+            .chunks_exact(4)
+            .map(|b| u32::from_le_bytes(b.try_into().unwrap()))
+            .collect();
+    }
+    // Integer typed observations do not compare vector or FP results.
+    if !approx
+        && s.words.iter().any(|w| match machine {
+            Isa::AArch64 => {
+                matches!((w >> 25) & 15, 7 | 15) || ((w >> 25) & 5 == 4 && (w >> 26) & 1 == 1)
+            }
+            Isa::Rv64 => matches!(w & 127, 7 | 39 | 67 | 71 | 75 | 79 | 83 | 87),
+            _ => true,
+        })
+    {
+        return Err("typed integer observation does not cover FP/SIMD instructions".into());
+    }
+    let binding = json!({"selector":selector,"typed_source_sha256":digest_source,"sha256":digest,"function_sha256":format!("{:x}",Sha256::digest(&code)),
+        "typed_source":file,"proof_entry":entry,"size":s.size});
+    Ok((s, binding))
 }

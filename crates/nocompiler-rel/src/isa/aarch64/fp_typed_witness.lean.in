@@ -2,7 +2,7 @@ open NoCompiler.ISA.AArch64.Rel NoCompiler.ISA.AArch64.Rel.Approx NoCompiler.Rel
 def witness : Arm64.State := WITNESS_STATE
 def tokens : Typed.TokEnv := fun _ => { inv := fun _ _ => False, local_ := by intros; contradiction }
 def valuation : Logic.Val × Typed.TokFp :=
-  (fun n => (ISA.AArch64.reg witness (Fin.ofNat 32 n)).toNat, fun _ => [])
+  (fun n => (LOGICAL_VALUES : List Nat)[n]?.getD 0, fun _ => [])
 def Satisfiable : Prop :=
   ∃ (T : Typed.TokEnv) (s : Arm64.State) (a : Logic.Val × Typed.TokFp),
     ISA.AArch64.Entry DL eL s ∧

@@ -115,11 +115,13 @@ fn code_def(name: &str, s: &Side) -> String {
             let ns = side_ns(s, ns);
             let ws: Vec<String> = s.words.iter().map(|w| format!("0x{w:08x}#32")).collect();
             format!(
-                "open {ns} in\ndef sig{name} : Typed.Sig := sig_{id}\nopen {ns} in\ndef fn{name} : ISA.AArch64.Typed.Fn := fn_{id}\n\
+                "open {ns} in\ndef sig{name} : Typed.Sig := sig_{id}\nopen {ns} in\ndef fn{name} : ISA.AArch64.Typed.Fn := {{ fn_{id} with entry := 0x{entry:x}#64, size := {count} }}\n\
                  def code{name} : Code := ⟨0x{:x}#64, #[{}]⟩\n\
                  def D{name} : Dom := [(fn{name}.entry, 4 * fn{name}.size)]\ndef e{name} : Word := fn{name}.entry\n",
                 s.base,
-                ws.join(", ")
+                ws.join(", "),
+                entry = s.entry,
+                count = s.size / 4
             )
         }
         None => {
@@ -619,6 +621,13 @@ theorem total_equiv_left (T : Typed.TokEnv) (s : Arm64.State) (a : Logic.Val × 
     } else {
         crate::equivalence::TOTAL_EQUIV
     };
+    let (head, theorem) = crate::equivalence::typed_placement(
+        o,
+        nocompiler_format::relocatable::Isa::AArch64,
+        head,
+        &mut thms,
+        theorem,
+    )?;
     // a native proof's hand-proved goals may use bv_decide
     let policy = if hand && !o.kernel {
         nocompiler_proof::axioms::AxiomPolicy::Native(&["native_decide", "bv_decide"])
@@ -648,6 +657,9 @@ theorem total_equiv_left (T : Typed.TokEnv) (s : Arm64.State) (a : Logic.Val × 
         }
     };
     let good = p.good;
+    if good && o.typed_images.is_some() {
+        res.insert("theorem".into(), json!(theorem));
+    }
     let hyps = same_hypotheses(cert);
     if !hyps.is_empty() {
         res.insert("hypotheses".into(), json!(hyps));

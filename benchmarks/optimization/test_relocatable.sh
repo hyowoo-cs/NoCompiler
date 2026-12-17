@@ -748,7 +748,7 @@ function_pair() {
             rc=0
             "$tool" equiv prove "$orig:sample" "$cand:sample" --scope function --cert "$prefix.rel" \
                 "${args[@]}" > "$out/reject.log" 2>&1 || rc=$?
-            if [[ $rc != 1 ]] || ! grep -Eq 'evaluated that the proposition|"(not-proved|reject)"|result register [0-9]+;' "$out/reject.log"; then
+            if [[ $rc != 1 ]] || ! grep -Eq 'evaluated that the proposition|result register [0-9]+;' "$out/reject.log"; then
                 cat "$out/reject.log" >&2
                 return 1
             fi

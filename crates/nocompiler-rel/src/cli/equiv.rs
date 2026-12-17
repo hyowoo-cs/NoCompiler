@@ -317,9 +317,12 @@ pub struct DevOptions {
     /// replacement route.
     #[arg(long, hide = true)]
     kernel: bool,
-    /// Require typed exports. For binary selectors, supply both typed assembly files.
-    #[arg(long, num_args=0..=1, require_equals=true, default_missing_value="", value_name="LEFT.s,RIGHT.s")]
-    require_typed: Option<String>,
+    /// Require typed exports.
+    #[arg(long)]
+    require_typed: bool,
+    /// Typed annotation sources for named binary functions.
+    #[arg(long, value_name = "LEFT.s,RIGHT.s")]
+    annotations: Option<String>,
     /// Report the linked images and label mappings instead of checking.
     #[arg(long, hide = true)]
     sides: bool,
@@ -407,7 +410,7 @@ impl DevOptions {
         [
             ("--paths", self.paths),
             ("--kernel", self.kernel),
-            ("--require-typed", self.require_typed.is_some()),
+            ("--require-typed", self.require_typed),
             ("--sides", self.sides),
         ]
         .into_iter()
@@ -418,6 +421,9 @@ impl DevOptions {
 impl EquivArgs {
     /// The route the inputs and options select (`Err`: a usage error).
     fn route(&self) -> Result<Route, String> {
+        if self.dev.annotations.is_some() {
+            return Ok(Route::Functions);
+        }
         if super::object::selector(&self.orig).is_some() {
             let unsupported = self
                 .functions
@@ -517,13 +523,14 @@ impl EquivArgs {
         Ok(Route::Replacement { left, right })
     }
 
-    pub fn run(mut self, mode: VerificationMode) -> ExitCode {
+    pub fn run(self, mode: VerificationMode) -> ExitCode {
         let mut typed_images = None;
-        if let Some(pair) = self.dev.require_typed.as_deref().filter(|s| !s.is_empty()) {
+        if let Some(pair) = self.dev.annotations.as_deref() {
             if mode != VerificationMode::Prove
                 || self.function.is_some()
                 || self.scope.is_some_and(|scope| scope != Scope::Function)
-                || self.property.is_some()
+                || self.object_size.is_some()
+                || self.object_offset.is_some()
                 || self.replacement.given().next().is_some()
                 || self.functions.contract.is_some()
                 || self.functions.full_observations
@@ -532,14 +539,12 @@ impl EquivArgs {
                 return usage("typed source binding only supports a function comparison");
             }
             let Some((left, right)) = pair.split_once(',') else {
-                return usage("expected --require-typed=LEFT.s,RIGHT.s");
+                return usage("expected --annotations LEFT.s,RIGHT.s");
             };
             let source = crate::deployment::typed_image::source;
             match (source(&self.orig, left), source(&self.cand, right)) {
                 (Ok(l), Ok(r)) => {
-                    typed_images = Some([self.orig, self.cand]);
-                    self.orig = l;
-                    self.cand = r;
+                    typed_images = Some([l, r]);
                 }
                 (Err(e), _) | (_, Err(e)) => return usage(e),
             }
@@ -636,7 +641,7 @@ impl EquivArgs {
     // policy for a name and a window. Only the writable interval differs.
     fn contextual(&self) -> bool {
         use std::io::Read;
-        if self.scope != Some(Scope::Function) {
+        if self.dev.annotations.is_some() || self.scope != Some(Scope::Function) {
             return false;
         }
         if self.has_range() {
@@ -681,12 +686,12 @@ impl EquivArgs {
             && self.scope == Some(Scope::Function)
             && !range;
         if require_refinement
-            && (!contextual_region && !fp_refinement
+            && (!contextual_region && !fp_refinement && typed_images.is_none()
                 || mode != VerificationMode::Prove
                 || (!fp_refinement && self.functions.approx.is_some()))
         {
             return usage(
-                "--property refinement on two functions requires equiv prove --scope function on linked AArch64 functions with a fixed exact or ELF FP contract",
+                "--property refinement on two functions requires equiv prove --scope function on linked AArch64 functions with a fixed exact or ELF FP contract, or an exact comparison with --annotations",
             );
         }
         let f = self.functions;
@@ -713,7 +718,7 @@ impl EquivArgs {
             goal_secs: f.goal_secs,
             goal_rounds: f.goal_rounds.unwrap_or(0),
             kernel: d.kernel || nocompiler_proof::axioms::kernel_only(),
-            require_typed: d.require_typed.is_some(),
+            require_typed: d.require_typed || typed_images.is_some(),
             typed_images,
             strategy: match crate::deployment::inplace_multi::plain_strategy(f.strategy.as_deref())
             {
@@ -818,7 +823,10 @@ impl EquivArgs {
             }
         }
         if o.typed_images.is_some() && status == "proved" {
-            status = "typed-source-proved";
+            status = "typed-code-proved";
+            if require_refinement {
+                report.insert("property".into(), json!(Property::Refinement.as_str()));
+            }
         }
         report.insert("status".into(), json!(status));
         report.insert("scope".into(), json!(scope.as_str()));
@@ -892,6 +900,22 @@ fn prove_functions(o: &Opts, target: Option<Target>) -> (Map<String, Value>, u8)
         equivalence::set_setting("REL_TARGET", target.as_str().into());
     }
     let preflight = [(&o.left, "left"), (&o.right, "right")].map(|(spec, side)| {
+        use crate::deployment::relocatable;
+        if o.typed_images.is_some()
+            && let Some(obj) = relocatable::selector(spec)
+        {
+            let data = relocatable::read(obj.file)?;
+            let isa = relocatable::locate(&data, &obj)?.object.isa;
+            let detected = match isa {
+                nocompiler_format::relocatable::Isa::AArch64 => Target::Aarch64,
+                nocompiler_format::relocatable::Isa::Rv64 => Target::Riscv64,
+                nocompiler_format::relocatable::Isa::Thumb => Target::Thumb,
+            };
+            if requested_target.is_some_and(|t| t != detected) {
+                return Err("typed object target mismatch".into());
+            }
+            return Ok(detected);
+        }
         if let Some(elf_path) = crate::deployment::image::elf_path(spec) {
             return std::fs::read(elf_path)
                 .map_err(|e| format!("{side}: {elf_path}: {e}"))

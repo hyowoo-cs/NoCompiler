@@ -68,11 +68,11 @@ pub fn header(l: &Side, r: &Side, typed: bool, import: &str) -> String {
         let (_, nr, ir) = r.export.as_ref().unwrap();
         parts.push(format!("open {nl} in\ndef sigL : Typed.Sig := sig_{il}"));
         parts.push(format!(
-            "open {nl} in\ndef fnL : ISA.RV64.Typed.Fn := fn_{il}"
+            "open {nl} in\ndef fnL : ISA.RV64.Typed.Fn := {{ fn_{il} with entry := 0x{:x}#64, size := {} }}", l.entry,l.size/4
         ));
         parts.push(format!("open {nr} in\ndef sigR : Typed.Sig := sig_{ir}"));
         parts.push(format!(
-            "open {nr} in\ndef fnR : ISA.RV64.Typed.Fn := fn_{ir}"
+            "open {nr} in\ndef fnR : ISA.RV64.Typed.Fn := {{ fn_{ir} with entry := 0x{:x}#64, size := {} }}", r.entry,r.size/4
         ));
     }
     parts.push(code_def("L", l, typed));
@@ -180,6 +180,7 @@ pub(crate) fn lean_diagnostic(out: &str) -> &str {
 
 pub(crate) const PARTIAL_EQUIV: &str = "RelCheck.partial_equiv";
 pub(crate) const TOTAL_EQUIV: &str = "RelCheck.total_equiv";
+pub(crate) const PLACED_REFINEMENT: &str = "RelCheck.placed_refinement";
 pub(crate) const TOTAL_EQUIV_LEFT: &str = "RelCheck.total_equiv_left";
 
 pub(crate) fn relational_policy(kernel: bool) -> AxiomPolicy<'static> {
@@ -534,4 +535,41 @@ pub(crate) fn sig_inputs(s: &Side) -> Vec<String> {
     b.iter()
         .map(|((r, o), m)| format!("({r}, {o}#64, {m})"))
         .collect()
+}
+
+/// The input container has already been decoded. Extend only a proof from
+/// the original signature, and audit the transported theorem in its place.
+pub(crate) fn typed_placement<'a>(
+    opts: &Opts,
+    isa: nocompiler_format::relocatable::Isa,
+    head: &'a str,
+    thms: &mut String,
+    theorem: &'static str,
+) -> Result<(std::borrow::Cow<'a, str>, &'static str), String> {
+    use nocompiler_format::relocatable::Isa;
+    if !opts.require_refinement || opts.typed_images.is_none() {
+        return Ok((head.into(), theorem));
+    }
+    if theorem != TOTAL_EQUIV_LEFT {
+        return Err("placement requires an original-signature proof".into());
+    }
+    let (module, proof) = match isa {
+        Isa::Rv64 => (
+            "RV64Canonical",
+            include_str!("../isa/rv64/placement.lean.in"),
+        ),
+        Isa::AArch64 => (
+            "AArch64Canonical",
+            include_str!("../isa/aarch64/placement.lean.in"),
+        ),
+        Isa::Thumb => (
+            "ThumbCanonical",
+            include_str!("../isa/armv7em/placement.lean.in"),
+        ),
+    };
+    thms.push_str(proof);
+    Ok((
+        format!("import NoCompiler.Deployment.Binding.{module}\n{head}").into(),
+        PLACED_REFINEMENT,
+    ))
 }

@@ -749,12 +749,6 @@ end NoCompiler.ISA.AArch64.Rel
 
 namespace NoCompiler.ISA.AArch64.Rel
 
-private theorem permissionRun {c : Code} {P : Perm} {D : Dom} {s t : Arm64.State}
-    (h : Core.Run (Step c P) (InD D) s t) : Run c D s t := by
-  induction h with
-  | done h => exact .done h
-  | step h st _ ih => exact .step h (step_top st) ih
-
 /-- The typed checker provides executions with signature permissions. A
 relational proof may compare their results using any observation policy. -/
 theorem typedRefinement {cL cR : Code} {DL DR : Dom} {l0 r0 : Arm64.State}
@@ -764,6 +758,6 @@ theorem typedRefinement {cL cR : Code} {DL DR : Dom} {l0 r0 : Arm64.State}
     (agree : ∀ l r, Run cL DL l0 l → Run cR DR r0 r → obs l r) :
     Core.TotalRefine (Step cL PL) (Step cR PR) (InD DL) (InD DR) obs l0 r0 :=
   Core.TotalRefine.of_exec left right fun l r hl hr =>
-    agree l r (permissionRun hl) (permissionRun hr)
+    agree l r (hl.liftStep step_top) (hr.liftStep step_top)
 
 end NoCompiler.ISA.AArch64.Rel

@@ -651,8 +651,11 @@ pub(crate) fn validate_prove_inputs(o: &equivalence::Opts, target: Target) -> Re
             return Err("--full-observations requires the exact path checker with a fixed input and output contract".into());
         }
     }
-    if o.require_typed && !matches!(target, Target::Riscv64 | Target::Aarch64) {
-        return Err("--require-typed is only supported for RV64 and AArch64".into());
+    if o.require_typed
+        && o.typed_images.is_none()
+        && !matches!(target, Target::Riscv64 | Target::Aarch64)
+    {
+        return Err("Thumb typed proofs require --annotations".into());
     }
     for p in &o.pre {
         crate::certificate::pre_term(p, target)?;

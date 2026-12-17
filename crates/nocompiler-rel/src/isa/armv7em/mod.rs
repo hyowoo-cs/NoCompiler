@@ -129,6 +129,48 @@ fn header(l: &Side, r: &Side) -> String {
     )
 }
 
+/// Use the existing Thumb type checker to produce indexed proof records.
+pub(crate) fn export(s: &mut Side, tag: &str, tmp: &Path) -> Result<(), String> {
+    let file = tmp.join(format!("{tag}.export.lean"));
+    if file.exists() {
+        std::fs::remove_file(&file).map_err(|e| e.to_string())?;
+    }
+    let result = crate::equivalence::typed_command()?
+        .arg("check")
+        .arg(&s.src)
+        .arg("--image")
+        .arg(&s.elf)
+        .arg("--export-lean")
+        .arg(&file)
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !result.status.success() {
+        return Err(String::from_utf8_lossy(&result.stderr).into_owned());
+    }
+    let text = std::fs::read_to_string(file).map_err(|e| e.to_string())?;
+    let ns = text
+        .lines()
+        .find_map(|l| l.strip_prefix("namespace "))
+        .ok_or("invalid Thumb export")?;
+    let body = text
+        .lines()
+        .filter(|l| !l.starts_with("import "))
+        .collect::<Vec<_>>()
+        .join("\n");
+    s.export = Some((body, ns.to_owned(), s.func.clone()));
+    s.signed = true;
+    Ok(())
+}
+
+fn typed_header(name: &str, s: &Side) -> Result<String, String> {
+    let (_, ns, id) = s.export.as_ref().ok_or("missing Thumb typed record")?;
+    let namespace = format!("{ns}_{name}");
+
+    Ok(format!(
+        "\nopen {namespace} in\ndef fn{name} : ISA.Armv7EM.Typed.Fn := {{ fn_{id} with entry := e{name} }}\n"
+    ))
+}
+
 /// Stage 2: prove `RelCheck.partial_equiv` by the library tactics, in the kernel (`--kernel`) or
 /// by `native_decide`.
 fn prove_cert(
@@ -175,13 +217,42 @@ fn prove_cert(
              (ISA.Armv7EM.Rel.obsOf cert) := ISA.Armv7EM.Rel.{snd}\n"
         );
     }
-    let module = format!(
-        "{}{thms}\nend RelCheck\n",
-        hand.map_or_else(|| header(l, r), str::to_string)
-    );
+    let typed = o.typed_images.is_some();
+    let mut head = hand.map_or_else(|| header(l, r), str::to_string);
+    if typed {
+        if frame.is_some() || hand.is_some() {
+            return Err("typed Thumb requires an ordinary path certificate".into());
+        }
+        let mut prefix = String::new();
+        for (name, side) in [("L", l), ("R", r)] {
+            let (body, ns, _) = side.export.as_ref().ok_or("missing Thumb export")?;
+            prefix += &body.replace(ns, &format!("{ns}_{name}"));
+            prefix.push('\n');
+            head += &typed_header(name, side)?;
+        }
+        head = head.replacen(
+            "namespace RelCheck",
+            &format!("{prefix}\nnamespace RelCheck"),
+            1,
+        );
+        thms += include_str!("typed.lean.in");
+    }
+    let base = if typed {
+        crate::equivalence::TOTAL_EQUIV_LEFT
+    } else {
+        crate::equivalence::PARTIAL_EQUIV
+    };
+    let (head, theorem) = crate::equivalence::typed_placement(
+        o,
+        nocompiler_format::relocatable::Isa::Thumb,
+        &head,
+        &mut thms,
+        base,
+    )?;
+    let module = format!("{head}{thms}\nend RelCheck\n");
     let f2 = tmp.join("Stage2.lean");
     let evidence = Evidence {
-        theorem: crate::equivalence::PARTIAL_EQUIV,
+        theorem,
         policy: crate::equivalence::relational_policy(o.kernel),
     };
     std::fs::write(&f2, evidence.module(&module)).map_err(|e| e.to_string())?;
@@ -200,8 +271,15 @@ fn prove_cert(
     let good = evidence.accepts(&lr, axs.as_deref()) && errs.is_empty();
     res.insert(
         "proof".into(),
-        json!(if good { "partial" } else { "failed" }),
+        json!(if !good {
+            "failed"
+        } else if typed {
+            "total-left"
+        } else {
+            "partial"
+        }),
     );
+    res.insert("theorem".into(), json!(evidence.theorem));
     res.insert("module".into(), json!(f2.to_string_lossy()));
     if let Some(e) = errs.first() {
         res.insert("error".into(), json!(e));
@@ -229,7 +307,13 @@ pub fn general(
         frame_bytes(l).max(frame_bytes(r))
     };
     res.insert("zone".into(), json!(zone));
-    res.insert("typed".into(), json!(false));
+    if o.require_typed && o.typed_images.is_none() {
+        return Err("Thumb typed proof requires binary annotations".into());
+    }
+    if o.approx.is_some() {
+        return Err("Thumb does not support approximate proofs".into());
+    }
+    res.insert("typed".into(), json!(o.typed_images.is_some()));
     res.insert(
         "profile".into(),
         json!(if l.thumb_dsp || r.thumb_dsp {

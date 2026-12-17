@@ -211,26 +211,43 @@ nocompiler equiv check examples/equivalence/sum.s examples/equivalence/sum_wrong
 
 ```sh
 nocompiler equiv prove original.a:kernel.o:sum candidate.so:sum \
-  --require-typed=original.s,candidate.s --strategy path
+  --annotations original.s,candidate.s --strategy path
 ```
 
-The two assembly sources supply the signatures and invariants. Use trusted
-sources and pin the original source digest independently. The usual typed
+Before optimization the evaluator must set `NOCOMPILER_ORIGINAL_SHA256`
+to the digest of the complete original file and `NOCOMPILER_ANNOTATIONS_SHA256`
+to the digest of the approved original assembly including its signature
+and FP contract. Both are lowercase hex SHA-256. Supply these values from
+trusted configuration outside the candidate workspace. A digest chosen by
+the optimizer establishes no approval. The two assembly snapshots supply
+signatures, invariants and labels. Their machine bytes must match the
+selected functions. The usual typed
 pipeline checks both signatures and the relational certificate. It must
-prove the result from the original signature. RV64 and AArch64 support
-this comparison on standalone, sized functions. AArch64 also supports
+prove the result from the original signature. RV64, AArch64 and Thumb-2 support
+this comparison on standalone, sized functions. Thumb-2 uses halfwords
+so that narrow and wide instructions can occur in the same function. AArch64 also supports
 `--approx` with a fixed assembly contract and a joint witness. Object
 sections with unresolved relocations are rejected. Plain `--require-typed`
 continues to require exports from the supplied assembly inputs.
 
-The status `typed-source-proved` identifies a Lean proof at the addresses
-of the assembled sources. The separate `typed_image_binding` records
+The status `typed-code-proved` identifies a Lean proof over instruction
+bytes extracted from the selected files. Both typed and relational checks
+use each linked symbol's virtual address or entry zero for a relocatable
+function. The integer comparison rejects FP/SIMD instructions. For AArch64
+approximation, only the approved contract's FP outputs and the checker's
+preserved state are observed. Exact signature satisfiability is unchecked. The separate `typed_image_binding` records
 both source hashes, file hashes and function byte hashes. Its status
 `tool-checked` means that the reader compared the complete instruction
-bytes and target of each selected symbol. This does not validate placement,
-data references, dynamic relocation or replacement in a caller. For a
-placement proof use the separate object or linked refinement described
-in section 5. The typed comparison rejects patch and deployment options.
+bytes and target of each selected symbol. The typed comparison rejects patch and deployment options.
+
+For integer functions add `--property refinement` to the annotated
+comparison to audit `RelCheck.placed_refinement`. This requires the ISA's
+placement check to succeed. It transports the typed runs to independent
+aligned offsets under unrestricted permissions. The return address must
+lie outside both the original and relocated domains. The typed permission
+guarantee applies at the proof addresses. The placement theorem assumes
+shared data memory and does not establish dynamic relocation, safety under
+a new memory map or replacement in a caller.
 
 #### Fixed FP contracts
 
@@ -276,10 +293,9 @@ Assembly accepts the same witness object after `#~ witness FUNCTION`.
 For typed contracts, `"maps":[[0,4],[4096,4]]` maps two four-byte writable
 ranges in the witness before byte assignments. Lean checks both entries,
 the original signature, both mappings and code protections, the floating-point
-inputs and any positive trip requirement together. The witness valuation
-uses the value of register n for parameter n and empty token footprints.
-Provide explicit register values for disjoint buffers. Signatures needing a
-different valuation or nontrivial tokens may fail this witness check.
+inputs and any positive trip requirement together. The `valuation` array specifies logical parameters by index independently
+of `gpr`. Omitted parameters default to zero. Token footprints are empty.
+Signatures requiring nontrivial tokens may fail this witness check.
 The signature checker requires all declared integer results even with `--outs none`.
 SIMD triples give the register number and low and high 64-bit words. The
 other pairs assign a register or byte address and an unsigned value.

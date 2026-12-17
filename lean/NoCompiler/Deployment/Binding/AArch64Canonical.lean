@@ -425,7 +425,7 @@ private theorem returningStep (dest : Word) {base : Word} {ws : Array (BitVec 32
     change false = true at invalid
     contradiction
 
-private theorem returningRun (dest : Word) {base : Word} {ws : Array (BitVec 32)} {s t : Arm64.State}
+theorem returningRun (dest : Word) {base : Word} {ws : Array (BitVec 32)} {s t : Arm64.State}
     (checked : checkedReturns ws = true) (inside : InD (dom base ws) s)
     (outside : ¬ (dom base ws).mem (NoCompiler.ISA.AArch64.reg s Reg.x30))
     (outsideDest : ¬ (dom dest ws).mem (NoCompiler.ISA.AArch64.reg s Reg.x30))
@@ -498,7 +498,7 @@ theorem placeEquivalence {wl wr : Array (BitVec 32)} {srcL srcR : Word}
     (toCanonical okL hl pc entry.live entry.retL source.retL left)
     (toCanonical (s := s.setPC b) okR hr rfl entry.live entry.retR source.retR right)
 
-private theorem checkedDet {w : Array (BitVec 32)} {a : Word}
+theorem checkedDet {w : Array (BitVec 32)} {a : Word}
     (ok : checkedReturns w = true) : Core.Det (Step ⟨a, w⟩ Perm.top) (InD (dom a w)) := by
   intro s l r _ left right
   cases left with

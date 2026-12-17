@@ -1,0 +1,27 @@
+
+open NoCompiler.Deployment.Binding.ThumbCanonical
+theorem placed_refinement (T : TokEnv32) (a : Logic.Val × TokFp32) (s : State)
+    (left : Entry DL eL s) (right : Entry DR eR (s.setPc eR))
+    (hp : (Sig32.spec fnL.sig T).pre a s)
+    (hl : Protected codeL ((Sig32.spec fnL.sig T).perm a s))
+    (hr : Protected codeR ((Sig32.spec fnR.sig T).perm a (s.setPc eR)))
+    (x y : Addr32) (hx : x.getLsbD 0 = false) (hy : y.getLsbD 0 = false)
+    (ol : ¬ (dom (eL+x) codeL.halfwords).mem (returnPc (s.reg Reg4.lr)))
+    (oright : ¬ (dom (eR+y) codeR.halfwords).mem (returnPc (s.reg Reg4.lr))) :
+    Core.TotalRefine (Step prof ⟨eL+x,codeL.halfwords⟩ .top)
+      (Step prof ⟨eR+y,codeR.halfwords⟩ .top)
+      (InD (dom (eL+x) codeL.halfwords)) (InD (dom (eR+y) codeR.halfwords))
+      ((obsOf cert).Eq s) (shiftPc x s) (shiftPc y (s.setPc eR)) := by
+  obtain ⟨l,r,rl,rr,agree⟩ := (total_equiv_left T a s left right hp hl hr).2.2
+  have il : InD (dom eL codeL.halfwords) s :=
+    ⟨by rw [left.pc]; decide +kernel, left.live⟩
+  have ir : InD (dom eR codeR.halfwords) (s.setPc eR) :=
+    ⟨by change (dom eR codeR.halfwords).mem eR; decide +kernel, right.live⟩
+  have runL := returningRunAt (prof := prof) (base := eL) (hs := codeL.halfwords)
+    rfl (by decide +kernel) hx (by nocompiler_kernel) il left.itClear left.lrThumb
+    left.lrNotExc left.retOutside ol rl
+  have runR := returningRunAt (prof := prof) (base := eR) (hs := codeR.halfwords)
+    rfl (by decide +kernel) hy (by nocompiler_kernel) ir right.itClear right.lrThumb
+    right.lrNotExc right.retOutside oright rr
+  exact Core.TotalRefine.of_matched_runs (fun _ _ _ _ => Step.det)
+    (fun _ _ _ _ => Step.det) runL runR agree

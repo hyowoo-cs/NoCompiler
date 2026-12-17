@@ -525,7 +525,14 @@ theorem uni_ok : cert.uniOkWith fnL fnR = true := (and5 all_ok).2.2.2.2
         } else {
             PARTIAL_EQUIV
         };
-        let module = format!("{}{thms}\nend RelCheck\n", self.head);
+        let (head, theorem) = typed_placement(
+            o,
+            nocompiler_format::relocatable::Isa::Rv64,
+            &self.head,
+            &mut thms,
+            theorem,
+        )?;
+        let module = format!("{head}{thms}\nend RelCheck\n");
         let module = if o.replacement {
             format!(
                 "import NoCompiler.Rel.Replacement\nimport NoCompiler.ISA.RV64.Rel.Replacement.Spec\n{module}"

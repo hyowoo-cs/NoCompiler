@@ -8,36 +8,96 @@ trap 'rm -rf "$tmp"' EXIT
 typed_pair() {
     local arch=$1 fn=$2 l=$3 r=$4 kind=$5
     shift 5
-    local tag src ext
+    local placed=false
+    if [[ $fn == plus ]]; then placed=true; set -- "$@" --property refinement; fi
+    local tag src ext address triple=$arch-none-elf
+    if [[ $arch == thumbv7em ]]; then triple=thumbv7em-none-eabi; fi
     for tag in left right; do
         src=$l
         if [[ $tag == right ]]; then src=$r; fi
         local flags=()
         if [[ $arch == riscv64 ]]; then flags=(-march=rv64g -mno-relax); fi
-        clang --target="$arch-none-elf" "${flags[@]}" -c "$src" -o "$tmp/$tag.o"
+        clang --target="$triple" "${flags[@]}" -c "$src" -o "$tmp/$tag.o"
         llvm-ar rcsD "$tmp/$tag.a" "$tmp/$tag.o"
         ld.lld -shared "$tmp/$tag.o" -o "$tmp/$tag.so"
         ld.lld -e "$fn" "$tmp/$tag.o" -o "$tmp/$tag.elf"
     done
+    export NOCOMPILER_ANNOTATIONS_SHA256=$(sha256sum "$l" | cut -d' ' -f1)
     for ext in o a elf so; do
+        export NOCOMPILER_ORIGINAL_SHA256=$(sha256sum "$tmp/left.$ext" | cut -d' ' -f1)
         "$tool" equiv prove "$tmp/left.$ext:$fn" "$tmp/right.$ext:$fn" \
-            --require-typed="$l,$r" "$@" > "$tmp/$ext.json"
-        jq -e --arg kind "$kind" '.status == "typed-source-proved" and
-            .proof == $kind and .typed_image_binding.status == "tool-checked" and
-            .typed_image_binding.placement_verified == false and
+            --annotations "$l,$r" "$@" > "$tmp/$ext.json"
+        address=0
+        if [[ $ext == elf || $ext == so ]]; then
+            address=$(llvm-nm --defined-only "$tmp/left.$ext" | awk -v fn="$fn" '$3 == fn {print $1}')
+            [[ -n $address ]]
+            address=$((16#$address))
+        fi
+        jq -e --argjson placed "$placed" --argjson address "$address" --arg kind "$kind" '.status == "typed-code-proved" and
+            .typed_image_binding.left.proof_entry == $address and .proof == $kind and .typed_image_binding.status == "tool-checked" and
+            .typed_image_binding.placement_verified == $placed and
+            (if $placed then .theorem == "RelCheck.placed_refinement" else true end) and
             .redistribution_verified == false and .optimization_verified == false' "$tmp/$ext.json"
     done
+    if [[ $placed == true ]]; then
+        export NOCOMPILER_ORIGINAL_SHA256=$(sha256sum "$tmp/left.a" | cut -d' ' -f1)
+        "$tool" equiv prove "$tmp/left.a:$fn" "$tmp/right.so:$fn" --annotations "$l,$r" "$@" |
+            jq -e '.theorem == "RelCheck.placed_refinement" and .typed_image_binding.placement_verified
+                and .typed_image_binding.left.proof_entry != .typed_image_binding.right.proof_entry'
+    fi
+    jq -e '.typed_image_binding.left.function_sha256 != .typed_image_binding.right.function_sha256' "$tmp/o.json"
     jq -se 'map([.typed_image_binding.left.function_sha256,
         .typed_image_binding.right.function_sha256, .proof, .fp_spec]) | unique | length == 1' "$tmp/"*.json
 }
 
+cat > "$tmp/add.s" <<'EOF'
+#: fn plus [x]
+#:   in a0: int(x)
+#:   out a0: int(x + 2)
+#:   stack 0
+.text
+.globl plus
+.type plus,@function
+plus:
+  addi a0,a0,1
+  addi a0,a0,1
+  ret
+.size plus, .-plus
+EOF
+awk '/addi/ { if (!count++) print "  addi a0,a0,2"; next } { print }' "$tmp/add.s" > "$tmp/fused.s"
+typed_pair riscv64 plus "$tmp/add.s" "$tmp/fused.s" total --strategy path
+for src in add fused; do
+    { echo '#! target aarch64'; sed 's/a0/x0/g;s/addi/add/g;s/,1/,#1/;s/,2/,#2/' "$tmp/$src.s"; } > "$tmp/$src-a64.s"
+done
+typed_pair aarch64 plus "$tmp/add-a64.s" "$tmp/fused-a64.s" total-left --strategy path
+
 ex=examples/equivalence
-typed_pair riscv64 sum "$ex/sum.s" "$ex/sum.s" total --strategy path
+# Two encodings of adds followed by bx lr. The right symbol is six bytes.
+thumb=tests/corpus/typed/thumb/plus.s
+sed 's/adds r0/adds.w r0/' "$thumb" > "$tmp/wide.s"
+typed_pair thumbv7em plus "$thumb" "$tmp/wide.s" total-left --strategy path
+jq -e '.typed_image_binding.left.size == 4 and .typed_image_binding.right.size == 6' "$tmp/o.json"
+sed 's/a2, a3, a2/a2, a2, a3/' "$ex/sum.s" > "$tmp/commute.s"
+typed_pair riscv64 sum "$ex/sum.s" "$tmp/commute.s" total --strategy path
 typed_pair aarch64 sum "$ex/a64/sum.s" "$ex/a64/sum_idx.s" total-left --strategy path
 # Swap the source but retain the candidate archive.
+export NOCOMPILER_ORIGINAL_SHA256=$(sha256sum "$tmp/left.o" | cut -d' ' -f1)
 rc=0
 "$tool" equiv prove "$tmp/left.o:sum" "$tmp/right.a:sum" \
-    --require-typed="$ex/a64/sum.s,$ex/a64/sum.s" > "$tmp/mismatch" || rc=$?
+    --annotations "$ex/a64/sum.s,$ex/a64/sum.s" > "$tmp/mismatch" || rc=$?
 [[ $rc != 0 ]]
 jq -e '(.error | contains("typed function bytes")) and .verdict != "accept"' "$tmp/mismatch"
 typed_pair aarch64 dotf "$ex/a64/fp_typed_c.s" "$ex/a64/fp_typed_r.s" approx-total --approx 1e-2 --outs ""
+
+# A change confined to original annotations leaves machine bytes untouched.
+sed 's/n ≤ 256/n ≤ 0/' "$ex/a64/fp_typed_c.s" > "$tmp/narrow.s"
+rc=0
+"$tool" equiv prove "$tmp/left.so:dotf" "$tmp/right.so:dotf" \
+    --annotations "$tmp/narrow.s,$ex/a64/fp_typed_r.s" --approx 1e-2 --outs "" > "$tmp/pin" || rc=$?
+[[ $rc != 0 ]]
+jq -e '.error | contains("NOCOMPILER_ANNOTATIONS_SHA256")' "$tmp/pin"
+rc=0
+"$tool" equiv prove "$tmp/left.so:dotf" "$tmp/right.so:dotf" \
+    --annotations "$ex/a64/fp_typed_c.s,$ex/a64/fp_typed_r.s" > "$tmp/simd" || rc=$?
+[[ $rc != 0 ]]
+jq -e '.error | contains("FP/SIMD")' "$tmp/simd"

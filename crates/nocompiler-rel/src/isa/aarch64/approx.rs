@@ -1035,6 +1035,7 @@ pub fn spec(a: &ApproxArgs) -> Result<String, String> {
 #[derive(Clone, Debug, Default, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct Witness {
+    valuation: Vec<u64>,
     gpr: Vec<(u8, u64)>,
     simd: Vec<(u8, u64, u64)>,
     bytes: Vec<(u64, u8)>,
@@ -1610,7 +1611,8 @@ theorem total_approx : {prefix}∀ (T : Typed.TokEnv) (s : Arm64.State) (a : Log
         Some(t) if req.is_some() => format!("some {}", t.trim()),
         _ => "none".to_string(),
     };
-    let linked = crate::deployment::image::is_elf_pair(&o.left, &o.right);
+    let linked =
+        o.typed_images.is_none() && crate::deployment::image::is_elf_pair(&o.left, &o.right);
     let witnessed = a.witness.is_some();
     if let Some(witness) = &a.witness {
         let entry = if total {
@@ -1622,7 +1624,8 @@ theorem total_approx : {prefix}∀ (T : Typed.TokEnv) (s : Arm64.State) (a : Log
         } else {
             include_str!("fp_witness.lean.in").to_owned()
         }
-        .replace("WITNESS_STATE", &witness.lean(a)?);
+        .replace("WITNESS_STATE", &witness.lean(a)?)
+        .replace("LOGICAL_VALUES", &format!("{:?}", witness.valuation));
         thms = format!("{entry}\n{thms}");
         if !linked && !total {
             thms += "\ntheorem fixed_approx : Satisfiable ∧ ISA.AArch64.Rel.Approx.ApproxEquiv codeL DL eL codeR DR eR originalPre originalObs spec := ⟨pre_satisfiable, approx_equiv⟩\n";

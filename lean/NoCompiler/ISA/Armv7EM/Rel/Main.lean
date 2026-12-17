@@ -1,3 +1,4 @@
+import NoCompiler.Core.Refine
 import NoCompiler.Rel.Checker.TypedPointView
 import NoCompiler.Rel.Checker.TypeGuided
 import NoCompiler.ISA.Armv7EM.Typed.Checker.Soundness.Point
@@ -250,6 +251,47 @@ theorem equiv_of_meets {prof : Profile} {cL cR : Code} {DL DR : Dom32} {eL eR : 
     ⟨heL.live, heL.itClear, heL.lrThumb, heL.lrNotExc, heL.retOutside,
       by simpa [State.setPc, State.reg] using heR.retOutside, hsp⟩
   exact equiv_of_exec hpe s xL xR heL.pc hent hpre
+
+/-- Reuse the relational check under the original Thumb signature. No
+certificate entry assumptions or enlarged private stack are allowed. -/
+theorem typedRefinement {prof : Profile} {cL cR : Code} {fL fR : Fn} {X : Cert}
+    (hL : fL.check prof cL = true) (hR : fR.check prof cR = true)
+    (hnL : fL.callees = []) (hnR : fR.callees = [])
+    (hs : fL.sig = fR.sig)
+    (hpe : PartialEquiv prof cL [(fL.entry, fL.byteSize)] fL.entry
+      cR [(fR.entry, fR.byteSize)] fR.entry (Pre prof X) (obsOf X))
+    (hempty : X.pre = [])
+    (hz : (obsOf X).zone ≤ fL.sig.stack)
+    (hin : ∀ p ∈ fL.sig.inRegs, regOfTyped p.1 ≠ Reg4.pc)
+    (hout : ∀ p ∈ fL.sig.outRegs, regOfTyped p.1 ∈ (obsOf X).outs)
+    (T : TokEnv32) (a : Logic.Val × TokFp32) (s : State)
+    (heL : Entry [(fL.entry, fL.byteSize)] fL.entry s)
+    (heR : Entry [(fR.entry, fR.byteSize)] fR.entry (s.setPc fR.entry))
+    (hp : (Sig32.spec fL.sig T).pre a s)
+    (hkL : Protected cL ((Sig32.spec fL.sig T).perm a s))
+    (hkR : Protected cR ((Sig32.spec fR.sig T).perm a (s.setPc fR.entry))) :
+    Core.TotalRefine (Step prof cL ((Sig32.spec fL.sig T).perm a s))
+      (Step prof cR ((Sig32.spec fR.sig T).perm a (s.setPc fR.entry)))
+      (InD [(fL.entry, fL.byteSize)]) (InD [(fR.entry, fR.byteSize)])
+      ((obsOf X).Eq s) s (s.setPc fR.entry) ∧
+    (∀ p ∈ fL.sig.outRegs, regOfTyped p.1 ∈ (obsOf X).outs) ∧
+    (∃ l r, Run prof cL [(fL.entry, fL.byteSize)] s l ∧
+      Run prof cR [(fR.entry, fR.byteSize)] (s.setPc fR.entry) r ∧ (obsOf X).Eq s l r) := by
+  have hpR : (Sig32.spec fR.sig T).pre a (s.setPc fR.entry) := by
+    rw [← hs]
+    refine ⟨?_,hp.2⟩
+    intro p hm
+    simpa [State.reg, State.setPc, hin p hm] using hp.1 p hm
+  have left := fL.check_sound cL T hL hnL
+  have right := fR.check_sound cR T hR hnR
+  have hpre : Pre prof X s := fun _ hm => by rw [hempty] at hm; cases hm
+  have pair := equiv_of_meets left right hpe s a a heL hp hkL heR hpR hkR
+    (Nat.le_trans hz hp.2.2.2.2.2) hpre
+  have agree := pair.2.2.2
+  obtain ⟨l,r,hl,hr⟩ := pair.1
+  refine ⟨Core.TotalRefine.of_exec (left a s heL hp hkL) (right a _ heR hpR hkR) ?_, hout, l, r, hl, hr, agree l r hl hr⟩
+  exact fun l r hl hr => agree l r (hl.liftStep (Step.mono (perm32_le_top _)))
+    (hr.liftStep (Step.mono (perm32_le_top _)))
 
 end NoCompiler.ISA.Armv7EM.Rel
 

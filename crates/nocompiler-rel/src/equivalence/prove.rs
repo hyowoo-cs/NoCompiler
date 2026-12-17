@@ -91,28 +91,52 @@ pub fn prove(o: &Opts) -> Result<(Map<String, Value>, u8), String> {
     };
     std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
     let tmp = tmp.canonicalize().map_err(|e| e.to_string())?;
-    let l = side(&o.left, "left", &tmp)?;
-    let r = side(&o.right, "right", &tmp)?;
-    let binding = if let Some([left, right]) = &o.typed_images {
-        Some(json!({"status":"tool-checked", "placement_verified":false,
-            "left":crate::deployment::typed_image::check(left,&l)?,
-            "right":crate::deployment::typed_image::check(right,&r)?}))
+    let (l, r, binding) = if let Some([left, right]) = &o.typed_images {
+        use crate::deployment::typed_image::annotated;
+        let (l, bl) = annotated(&o.left, left, "left", &tmp, o.approx.is_some())?;
+        let (r, br) = annotated(&o.right, right, "right", &tmp, o.approx.is_some())?;
+        (
+            l,
+            r,
+            Some(json!({"status":"tool-checked", "placement_verified":false,
+            "left":bl,"right":br})),
+        )
     } else {
-        None
+        (
+            side(&o.left, "left", &tmp)?,
+            side(&o.right, "right", &tmp)?,
+            None,
+        )
     };
     let (mut report, mut code) = prove_sides(o, tmp, l, r)?;
-    if let Some(binding) = binding {
+    if let Some(mut binding) = binding {
+        let placed =
+            report.get("theorem").and_then(Value::as_str) == Some(PLACED_REFINEMENT) && code == 0;
+        binding["placement_verified"] = json!(placed);
+        if placed {
+            binding["placement_conditions"] = json!({
+                "independent_offsets":true,
+                "source_entry_required":true,
+                "return_outside_source_and_destination":true,
+                "loaded_memory_verified":false,
+                "dynamic_relocations_verified":false,
+            });
+        }
         report.insert("typed_image_binding".into(), binding);
         report.insert("redistribution_verified".into(), json!(false));
-        let typed_total = match report.get("proof").and_then(Value::as_str) {
-            Some("total-left") => true,
-            Some("total") => {
-                report.get("theorem").and_then(Value::as_str) == Some(TOTAL_EQUIV_LEFT)
+        let typed_total = if o.require_refinement {
+            placed
+        } else {
+            match report.get("proof").and_then(Value::as_str) {
+                Some("total-left") => true,
+                Some("total") => {
+                    report.get("theorem").and_then(Value::as_str) == Some(TOTAL_EQUIV_LEFT)
+                }
+                Some("approx-total") => {
+                    report.get("typed_pre_satisfiability_verified") == Some(&Value::Bool(true))
+                }
+                _ => false,
             }
-            Some("approx-total") => {
-                report.get("typed_pre_satisfiability_verified") == Some(&Value::Bool(true))
-            }
-            _ => false,
         };
         if code == 0 && !typed_total {
             report.insert("verdict".into(), json!("not-proved"));

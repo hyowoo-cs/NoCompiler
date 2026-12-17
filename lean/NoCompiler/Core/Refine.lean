@@ -70,6 +70,14 @@ theorem Steps.reach_eq {step : σ → σ → Prop} {inD : σ → Prop} {s t : σ
 namespace Run
 variable {step : σ → σ → Prop} {inD : σ → Prop}
 
+/-- A run is preserved when every individual step is permitted. -/
+theorem liftStep {larger : σ → σ → Prop} {s t : σ}
+    (incl : ∀ {x y}, step x y → larger x y) (run : Run step inD s t) :
+    Run larger inD s t := by
+  induction run with
+  | done h => exact .done h
+  | step h st _ ih => exact .step h (incl st) ih
+
 /-- A deterministic machine has at most one finished run. -/
 theorem det (hd : Det step inD) {s a b : σ} (ha : Run step inD s a) (hb : Run step inD s b) :
     a = b := by
@@ -149,6 +157,17 @@ theorem TotalRefine.of_exec {obs : σ → σ → Prop} {l0 r0 : σ} {QL QR : σ 
     TotalRefine stepL stepR inL inR obs l0 r0 := by
   obtain ⟨l, run, _⟩ := left.run
   exact ⟨fun r hr => ⟨l, run, agree l r run hr⟩, fun _ => right.mono (fun _ _ => trivial)⟩
+
+/-- Reuse a pair of matching finished runs after transporting each execution.
+Determinism ensures these runs describe all behaviours of the placed code. -/
+theorem TotalRefine.of_matched_runs {obs : σ → σ → Prop} {l0 r0 l r : σ}
+    (dl : Det stepL inL) (dr : Det stepR inR)
+    (left : Run stepL inL l0 l) (right : Run stepR inR r0 r) (agree : obs l r) :
+    TotalRefine stepL stepR inL inR obs l0 r0 := by
+  apply TotalRefine.of_exec (left.exec dl (Q := fun _ => True) trivial)
+    (right.exec dr (Q := fun _ => True) trivial)
+  intro x y hx hy
+  rwa [Run.det dl hx left, Run.det dr hy right]
 
 theorem CondTotalRefine.termPres {obs : σ → σ → Prop} {l0 r0 : σ}
     (h : CondTotalRefine stepL stepR inL inR obs l0 r0) : TermPres stepL stepR inL inR l0 r0 :=

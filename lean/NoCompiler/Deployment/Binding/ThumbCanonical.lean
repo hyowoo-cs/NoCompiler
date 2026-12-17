@@ -610,20 +610,22 @@ private theorem returnEffect (prof : Profile) (s : State) (clear : s.itState = 0
   simp [exec, returnInstr, itIllegal, Instr.isBranch, State.inITBlock, clear, feature,
     spWriteGuard, bxWritePC, thumb, Nat.not_le_of_lt exc, State.setPc, State.advanceIT, returnPc]
 
-private theorem returningStep {prof : Profile} {base : Addr32} {hs : Array Halfword} {s t : State}
-    (even : (-base).getLsbD 0 = false) (checked : checkedReturns hs = true)
+private theorem returningStep {prof : Profile} {base d dst : Addr32} (offset : base+d = dst) (normal : (-base).getLsbD 0 = false) {hs : Array Halfword} {s t : State}
+    (even : (d).getLsbD 0 = false) (checked : checkedReturns hs = true)
     (inside : (dom base hs).mem s.pc) (it : s.itState = 0)
     (thumb : (s.reg Reg4.lr).getLsbD 0 = true) (exc : (s.reg Reg4.lr).toNat < 0xF0000000)
     (one : Step prof ⟨base, hs⟩ .top s t) :
-    (t.pc = returnPc (s.reg Reg4.lr) ∧ Step prof ⟨0, hs⟩ .top (shiftPc (-base) s) t) ∨
+    (t.pc = returnPc (s.reg Reg4.lr) ∧ Step prof ⟨dst, hs⟩ .top (shiftPc d s) t) ∨
     (InD (dom base hs) t ∧ t.reg Reg4.lr = s.reg Reg4.lr ∧ t.itState = 0 ∧
-      Step prof ⟨0, hs⟩ .top (shiftPc (-base) s) (shiftPc (-base) t)) := by
+      Step prof ⟨dst, hs⟩ .top (shiftPc d s) (shiftPc d t)) := by
   have zero : base + -base = 0 := by bv_omega
   have toOffset : s.pc + -base = s.pc-base := by bv_omega
   cases one with
   | @exec i live di permitted acted =>
-    have normalized := instrShift base (-base) hs s.pc even
+    have normalized := instrShift base (-base) hs s.pc normal
     rw [zero, di] at normalized
+    have relocated := instrShift base d hs s.pc even
+    rw [offset,di] at relocated
     have qOffset : (s.pc-base).toNat < hs.size * 2 := by
       simpa [dom, NoCompiler.Machine.Dom.mem, -BitVec.toNat_sub] using inside
     have index : BitVec.ofNat 32 (s.pc-base).toNat = s.pc-base := by
@@ -644,7 +646,7 @@ private theorem returningStep {prof : Profile} {base : Addr32} {hs : Array Halfw
       have final := returnEffect prof s it thumb exc feature
       rw [final] at acted
       cases Option.some.inj acted
-      refine .inl ⟨rfl, .exec live normalized ?_ ?_⟩
+      refine .inl ⟨rfl, .exec live relocated ?_ ?_⟩
       · simpa [InstrOk, access, shiftPc, State.setPc, State.inITBlock, State.lastInITBlock,
           State.currentCond, returnInstr] using permitted
       · exact returnEffect prof _ it thumb exc feature
@@ -653,31 +655,30 @@ private theorem returningStep {prof : Profile} {base : Addr32} {hs : Array Halfw
       obtain ⟨valid, _⟩ := Option.isSome_iff_exists.mp safeI
       obtain ⟨active, link, clear, alive⟩ := execLocalInside valid noLink it both.2 acted
       refine .inr ⟨⟨active, alive.trans live⟩, link, clear,
-        .exec live normalized (allowed prof (-base) s valid permitted) ?_⟩
+        .exec live relocated (allowed prof d s valid permitted) ?_⟩
       rw [execShift prof _ s even valid, acted]
       rfl
 
-private theorem returningRun {prof : Profile} {base : Addr32} {hs : Array Halfword} {s t : State}
-    (even : (-base).getLsbD 0 = false) (checked : checkedReturns hs = true)
+theorem returningRunAt {prof : Profile} {base d dst : Addr32} (offset : base+d = dst) {hs : Array Halfword} {s t : State}
+    (normal : (-base).getLsbD 0 = false) (even : d.getLsbD 0 = false) (checked : checkedReturns hs = true)
     (inside : InD (dom base hs) s) (it : s.itState = 0)
     (thumb : (s.reg Reg4.lr).getLsbD 0 = true) (exc : (s.reg Reg4.lr).toNat < 0xF0000000)
     (out : ¬ (dom base hs).mem (returnPc (s.reg Reg4.lr)))
-    (outZero : ¬ (dom 0 hs).mem (returnPc (s.reg Reg4.lr)))
+    (outDest : ¬ (dom dst hs).mem (returnPc (s.reg Reg4.lr)))
     (run : Run prof ⟨base, hs⟩ (dom base hs) s t) :
-    Run prof ⟨0, hs⟩ (dom 0 hs) (shiftPc (-base) s) t := by
-  have zero : base + -base = 0 := by bv_omega
+    Run prof ⟨dst, hs⟩ (dom dst hs) (shiftPc d s) t := by
   induction run with
   | done done => exact False.elim (done inside)
   | @step s u t active one tail transfer =>
-    have activeZero : InD (dom 0 hs) (shiftPc (-base) s) :=
-      zero ▸ (domShift base (-base) hs _).mpr active
-    rcases returningStep even checked active.1 it thumb exc one with
+    have activeDest : InD (dom dst hs) (shiftPc d s) :=
+      offset ▸ (domShift base d hs _).mpr active
+    rcases returningStep offset normal even checked active.1 it thumb exc one with
       ⟨pc, step⟩ | ⟨next, link, clear, step⟩
     · cases tail with
-      | done _ => exact .step activeZero step (.done fun active' => outZero (pc ▸ active'.1))
+      | done _ => exact .step activeDest step (.done fun active' => outDest (pc ▸ active'.1))
       | step active' _ _ => exact False.elim (out (pc ▸ active'.1))
-    · exact .step activeZero step
-        (transfer next clear (link ▸ thumb) (link ▸ exc) (link ▸ out) (link ▸ outZero))
+    · exact .step activeDest step
+        (transfer next clear (link ▸ thumb) (link ▸ exc) (link ▸ out) (link ▸ outDest))
 
 theorem placedReturns {wl wr : Array Halfword} {pre : State → Prop} {obs : Obs}
     (prof : Profile) (base : Addr32) (even : (-base).getLsbD 0 = false)
@@ -700,9 +701,9 @@ theorem placedReturns {wl wr : Array Halfword} {pre : State → Prop} {obs : Obs
     simp [dom, NoCompiler.Machine.Dom.mem, entry, nonemptyL, -BitVec.toNat_sub]
   have insideR : (dom dest wr).mem dest := by
     simp [dom, NoCompiler.Machine.Dom.mem, nonemptyR, -BitVec.toNat_sub]
-  have l0 := returningRun even okL ⟨insideL, relEntry.live⟩ relEntry.itClear
+  have l0 := returningRunAt (show base + -base = 0 by bv_omega) even even okL ⟨insideL, relEntry.live⟩ relEntry.itClear
     relEntry.lrThumb relEntry.lrNotExc retL relEntry.retL left
-  have r0 := returningRun (s := s.setPc dest) evenR okR ⟨insideR, relEntry.live⟩ relEntry.itClear
+  have r0 := returningRunAt (s := s.setPc dest) (show dest + -dest = 0 by bv_omega) evenR evenR okR ⟨insideR, relEntry.live⟩ relEntry.itClear
     relEntry.lrThumb relEntry.lrNotExc retR relEntry.retR right
   rw [rightEntry] at r0
   exact canonical (shiftPc (-base) s) l r ⟨pc0, relEntry, hp⟩ l0 r0

@@ -19,7 +19,7 @@ use crate::equivalence::{Opts, Side};
 #[derive(Clone, Debug, Default)]
 pub struct ApproxArgs {
     pub contract_file: Option<String>,
-    pub(crate) witness: Option<String>,
+    pub(crate) witness: Option<Witness>,
     /// The absolute error bound.
     pub eps: String,
     pub outs: Vec<String>,
@@ -60,7 +60,7 @@ pub struct ApproxArgs {
 
 /// The left file's floating-point contract for function `func`: `#~ fp FUNC OPTIONS` lines (read
 /// by this tool only; the type checker ignores them), in the options' syntax (`--fp-in`,
-/// `--fp-out`, `--fp-array`, `--fp-elem`, `--fp-aout`, `--fp-trip`, `--fp32`). An option the
+/// `--fp-out`, `--fp-array`, `--fp-aout`, `--fp-trip`, `--fp32`). An option the
 /// command line leaves out is taken from the contract; one it gives must agree with it (a
 /// conflict is an error). Returns the contract's options, for the report.
 pub fn contract(a: &mut ApproxArgs, src: &str, func: &str) -> Result<Vec<String>, String> {
@@ -71,6 +71,9 @@ pub fn contract(a: &mut ApproxArgs, src: &str, func: &str) -> Result<Vec<String>
         };
         let mut it = rest.split_whitespace();
         if it.next() == Some(func) {
+            if it.clone().next().is_none() {
+                return Err("empty FP contract".into());
+            }
             toks.extend(it.map(str::to_owned));
         }
     }
@@ -159,11 +162,17 @@ pub fn contract(a: &mut ApproxArgs, src: &str, func: &str) -> Result<Vec<String>
             "--fp-in" => declared.ins.push(v),
             "--fp-array" => declared.arrays.push(v),
             "--fp-near" => declared.near.push(v),
-            "--fp-elem" | "--fp-aout" | "--fp-trip" => {
-                let slot = match k {
-                    "--fp-elem" => &mut declared.elem,
-                    "--fp-aout" => &mut declared.aout,
-                    _ => &mut declared.trip,
+            "--fp-elem" => {
+                return Err("fixed FP contracts require explicit --fp-array bases".into());
+            }
+            "--fp-trip" if !v.contains(':') => {
+                return Err("fixed FP contracts require an explicit trip register".into());
+            }
+            "--fp-aout" | "--fp-trip" => {
+                let slot = if k == "--fp-aout" {
+                    &mut declared.aout
+                } else {
+                    &mut declared.trip
                 };
                 match slot {
                     Some(x) if *x != v => return Err(conflict(k, x, &v)),
@@ -993,22 +1002,34 @@ pub fn spec(a: &ApproxArgs) -> Result<String, String> {
 
 /// Concrete raw bits for the *existence* obligation only. The equivalence
 /// theorem still quantifies over every state satisfying the original predicate.
-#[derive(Default, serde::Deserialize)]
+#[derive(Clone, Debug, Default, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
-struct Witness {
+pub(crate) struct Witness {
     gpr: Vec<(u8, u64)>,
     simd: Vec<(u8, u64, u64)>,
     bytes: Vec<(u64, u8)>,
 }
 
 impl Witness {
-    fn lean(&self) -> Result<String, String> {
+    fn lean(&self, a: &ApproxArgs) -> Result<String, String> {
+        let mut gpr = self.gpr.clone();
+        if let Some((reg, limit)) = a.trip.as_deref().and_then(|t| t.split_once(':')) {
+            let reg = xreg(reg)? as u8;
+            let limit = limit.parse::<u64>().map_err(|_| "invalid loop limit")?;
+            let multiple = trip_mul(a)?;
+            if multiple > limit {
+                return Err("fixed FP contract admits no positive trip count".into());
+            }
+            if !gpr.iter().any(|&(r, _)| r == reg) {
+                gpr.push((reg, multiple));
+            }
+        }
         let mut mem = "Arm64.Memory.empty".to_string();
         for (address, byte) in &self.bytes {
             mem = format!("({mem}.write8 {address}#64 {byte}#8)");
         }
         let mut state = format!("({{ pc := eL, mem := {mem} }} : Arm64.State)");
-        for &(r, v) in &self.gpr {
+        for &(r, v) in &gpr {
             if r >= 31 {
                 return Err("expected witness x0..x30".into());
             }
@@ -1060,7 +1081,7 @@ fn read_contract(
                 "FP contract does not match original ELF and function or has invalid syntax".into(),
             );
         }
-        a.witness = Some(c.witness.lean()?);
+        a.witness = Some(c.witness);
         res.insert(
             "contract_sha256".into(),
             json!(format!("{:x}", Sha256::digest(data))),
@@ -1076,12 +1097,7 @@ fn read_contract(
         if o.zone.unwrap_or(0) != 0 || o.outs.as_deref().is_some_and(|v| !v.is_empty()) {
             return Err("fixed FP contract requires zone zero and no extra GPR outputs".into());
         }
-        if a.contract_file.is_some()
-            && (a.elem.is_some()
-                || a.trip
-                    .as_ref()
-                    .is_some_and(|v| !v.contains(':') || v.ends_with(":sig")))
-        {
+        if a.contract_file.is_some() && a.trip.as_ref().is_some_and(|v| v.ends_with(":sig")) {
             return Err(
                 "ELF contracts require explicit array bases and trip register/bound".into(),
             );
@@ -1536,7 +1552,7 @@ theorem total_approx (T : Typed.TokEnv) (s : Arm64.State) (a : Logic.Val × Type
             return Err("ELF binding for typed total approximation is unavailable".into());
         }
         let (claim, derivation) = if let Some(witness) = &a.witness {
-            thms += &include_str!("fp_witness.lean.in").replace("WITNESS_STATE", witness);
+            thms += &include_str!("fp_witness.lean.in").replace("WITNESS_STATE", &witness.lean(a)?);
             ("Satisfiable ∧ ", "⟨pre_satisfiable, approx_equiv⟩")
         } else {
             ("", "approx_equiv")
@@ -1585,6 +1601,10 @@ theorem total_approx (T : Typed.TokEnv) (s : Arm64.State) (a : Logic.Val × Type
         res.insert(
             "pre_satisfiability_verified".into(),
             json!(linked && a.witness.is_some()),
+        );
+        res.insert(
+            "positive_trip_verified".into(),
+            json!(linked && a.witness.is_some() && a.trip.is_some()),
         );
         res.insert("termination_verified".into(), json!(total));
         res.insert("original_run_implies_candidate_run".into(), json!(total));
@@ -1664,6 +1684,13 @@ mod tests {
     #[test]
     fn fixed_input_contract() {
         use super::{ApproxArgs, contract};
+        for invalid in [
+            "#~ fp f",
+            "#~ fp f --fp-out d0@0 --fp-trip 16",
+            "#~ fp f --fp-out x3@0 --fp-trip x2:16 --fp-elem 1",
+        ] {
+            assert!(contract(&mut ApproxArgs::default(), invalid, "f").is_err());
+        }
         let source = "#~ fp f --fp-in d0:1 --fp-in [x1+8]:2 --fp-out d0@0.000001";
         let args = |v: &str| ApproxArgs {
             ins: vec![v.into()],

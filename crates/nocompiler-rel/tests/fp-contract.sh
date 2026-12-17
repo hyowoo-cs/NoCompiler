@@ -75,4 +75,11 @@ jq -n --arg sha "$(sha256sum "$tmp/add.elf" | cut -c1-64)" '{original_sha256:$sh
     function:"adds", options:"--fp32 --approx 0 --fp-aout x2 --fp-trip x3:1000 --fp-array x0:1 --fp-array x1:1 --fp-trip-multiple 2"}' > "$tmp/add.contract"
 "$tool" equiv prove "$tmp/add.elf:adds" "$tmp/add.elf:addd" --contract "$tmp/add.contract" \
     --fp-lanes 1:2 > "$tmp/add.report"
-jq -e '.verdict == "accept" and .pre_satisfiability_verified' "$tmp/add.report"
+jq -e '.verdict == "accept" and .pre_satisfiability_verified and .positive_trip_verified' "$tmp/add.report"
+# A witness restricted to zero iterations must not discharge the new obligation.
+jq '.witness = {gpr:[[3,0]]}' "$tmp/add.contract" > "$tmp/zero.contract"
+rc=0
+"$tool" equiv prove "$tmp/add.elf:adds" "$tmp/add.elf:addd" --contract "$tmp/zero.contract" \
+    --fp-lanes 1:2 > "$tmp/zero.report" || rc=$?
+[[ $rc == 1 ]]
+jq -e '.verdict == "not-proved" and .positive_trip_verified != true' "$tmp/zero.report"

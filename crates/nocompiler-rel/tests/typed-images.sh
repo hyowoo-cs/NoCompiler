@@ -35,7 +35,7 @@ typed_pair() {
         fi
         jq -e --argjson placed "$placed" --argjson address "$address" --arg kind "$kind" '.status == "typed-code-proved" and
             .typed_image_binding.left.proof_entry == $address and .proof == $kind and .typed_image_binding.status == "tool-checked" and
-            .typed_image_binding.placement_verified == $placed and
+            .typed_image_binding.artifact_bytes_verified and .typed_image_binding.placement_verified == $placed and
             (if $placed then .theorem == "RelCheck.placed_refinement" and
                 (.typed_image_binding.placement_conditions | .signature_permissions and
                 .artifact_bytes_verified and .symbol_selection_verified == false and .loaded_memory_verified == false) else true end) and
@@ -71,6 +71,7 @@ typed_pair riscv64 plus "$tmp/add.s" "$tmp/fused.s" total --strategy path
 for src in add fused; do
     { echo '#! target aarch64'; sed 's/a0/x0/g;s/addi/add/g;s/,1/,#1/;s/,2/,#2/' "$tmp/$src.s"; } > "$tmp/$src-a64.s"
 done
+sed -i "s/stack 0/stack 16/" "$tmp/add-a64.s"
 typed_pair aarch64 plus "$tmp/add-a64.s" "$tmp/fused-a64.s" total-left --strategy path
 
 ex=examples/equivalence

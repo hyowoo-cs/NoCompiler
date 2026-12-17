@@ -1685,6 +1685,15 @@ theorem total_approx : {prefix}∀ (T : Typed.TokEnv) (s : Arm64.State) (a : Log
             },
         )
     };
+    let (imports, theorem) = if o.typed_images.is_some() && total {
+        crate::equivalence::bind_typed(o, &mut thms, theorem);
+        (
+            crate::equivalence::BIND_IMPORTS,
+            crate::equivalence::BOUND_TYPED,
+        )
+    } else {
+        (imports, theorem)
+    };
     let module = format!(
         "import NoCompiler.ISA.AArch64.Rel.ApproxWitness\n{imports}{header}{original}\ndef spec : ISA.AArch64.Rel.Approx.ASpec := {spec}\n\
          def hint : Option ISA.AArch64.Rel.Approx.AHint := {hint}\n{thms}\nend RelCheck\n"

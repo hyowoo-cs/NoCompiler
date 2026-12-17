@@ -5,7 +5,7 @@ theorem placed_refinement (T : Typed.TokEnv) (s : Arm64.State) (a : Logic.Val ×
     (hm : ISA.AArch64.Mapped ((ISA.AArch64.Typed.Sig.spec sigL T).perm a s) s.mem)
     (right : ISA.AArch64.Entry DR eR (s.setPC eR))
     (hl : ISA.AArch64.Protected codeL ((ISA.AArch64.Typed.Sig.spec sigL T).perm a s))
-    (hr : ISA.AArch64.Protected codeR ((ISA.AArch64.Typed.Sig.spec sigR T).perm a (s.setPC eR)))
+    (hr : ISA.AArch64.Protected codeR ((ISA.AArch64.Typed.Sig.spec sigL T).perm a s))
     (x y : Word)
     (_alignedL : (eL+x).toNat % 4 = 0) (_alignedR : (eR+y).toNat % 4 = 0)
     (_protectL : ISA.AArch64.Protected ⟨eL+x,codeL.words⟩ ((ISA.AArch64.Typed.Sig.spec sigL T).perm a s))

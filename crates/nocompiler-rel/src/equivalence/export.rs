@@ -537,8 +537,16 @@ pub(crate) fn sig_inputs(s: &Side) -> Vec<String> {
         .collect()
 }
 
-/// The input container has already been decoded. Extend only a proof from
-/// the original signature, and audit the transported theorem in its place.
+/// Audit both artifact checks together with the original typed theorem.
+pub(crate) const BOUND_TYPED: &str = "RelCheck.bound_typed";
+pub(crate) const BIND_IMPORTS: &str =
+    "import NoCompiler.Deployment.ELF.FilePath\nimport NoCompiler.Deployment.Binding.ObjectCode\n";
+
+pub(crate) fn bind_typed(opts: &Opts, thms: &mut String, theorem: &str) {
+    thms.push_str(&opts.artifact_checks);
+    thms.push_str(&format!("\ntheorem bound_typed : bindsL = true ∧ bindsR = true ∧ (type_of% {theorem}) := ⟨by nocompiler_kernel, by nocompiler_kernel, {theorem}⟩\n"));
+}
+
 pub(crate) fn typed_placement<'a>(
     opts: &Opts,
     isa: nocompiler_format::relocatable::Isa,
@@ -547,11 +555,15 @@ pub(crate) fn typed_placement<'a>(
     theorem: &'static str,
 ) -> Result<(std::borrow::Cow<'a, str>, &'static str), String> {
     use nocompiler_format::relocatable::Isa;
-    if !opts.require_refinement || opts.typed_images.is_none() {
+    if opts.typed_images.is_none() {
         return Ok((head.into(), theorem));
     }
     if theorem != TOTAL_EQUIV_LEFT {
-        return Err("placement requires an original-signature proof".into());
+        return Err("typed image binding requires an original-signature proof".into());
+    }
+    if !opts.require_refinement {
+        bind_typed(opts, thms, theorem);
+        return Ok((format!("{BIND_IMPORTS}{head}").into(), BOUND_TYPED));
     }
     let (module, proof) = match isa {
         Isa::Rv64 => (

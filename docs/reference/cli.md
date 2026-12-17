@@ -249,7 +249,11 @@ The return address must lie outside both the original and relocated domains.
 The theorem assumes shared data memory and does not establish dynamic
 relocation, safety under a new memory map or replacement in a caller.
 
-The placed theorem also checks both input snapshots in Lean. For linked
+Every successful annotated comparison checks both input snapshots in Lean.
+Ordinary exact and approximate proofs audit `RelCheck.bound_typed`, which
+pairs both byte checks with the original theorem. The report records
+`typed_image_binding.artifact_bytes_verified` independently of placement.
+For linked
 files it checks executable bytes at the symbol address with `rvBind` or
 `thumbBind`. For a relocatable object it parses the selected member's
 section and checks that the bytes match outside relocation fields. Rust

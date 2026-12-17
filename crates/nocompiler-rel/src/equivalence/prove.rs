@@ -114,6 +114,9 @@ pub fn prove(o: &Opts) -> Result<(Map<String, Value>, u8), String> {
     if let Some(mut binding) = binding {
         let placed =
             report.get("theorem").and_then(Value::as_str) == Some(PLACED_REFINEMENT) && code == 0;
+        let bound = placed
+            || (code == 0 && report.get("theorem").and_then(Value::as_str) == Some(BOUND_TYPED));
+        binding["artifact_bytes_verified"] = json!(bound);
         binding["placement_verified"] = json!(placed);
         if placed {
             binding["placement_conditions"] = json!({
@@ -129,20 +132,21 @@ pub fn prove(o: &Opts) -> Result<(Map<String, Value>, u8), String> {
         }
         report.insert("typed_image_binding".into(), binding);
         report.insert("redistribution_verified".into(), json!(false));
-        let typed_total = if o.require_refinement {
-            placed
-        } else {
-            match report.get("proof").and_then(Value::as_str) {
-                Some("total-left") => true,
-                Some("total") => {
-                    report.get("theorem").and_then(Value::as_str) == Some(TOTAL_EQUIV_LEFT)
+        let typed_total = bound
+            && if o.require_refinement {
+                placed
+            } else {
+                match report.get("proof").and_then(Value::as_str) {
+                    Some("total-left") => true,
+                    Some("total") => {
+                        report.get("theorem").and_then(Value::as_str) == Some(BOUND_TYPED)
+                    }
+                    Some("approx-total") => {
+                        report.get("typed_pre_satisfiability_verified") == Some(&Value::Bool(true))
+                    }
+                    _ => false,
                 }
-                Some("approx-total") => {
-                    report.get("typed_pre_satisfiability_verified") == Some(&Value::Bool(true))
-                }
-                _ => false,
-            }
-        };
+            };
         if code == 0 && !typed_total {
             report.insert("verdict".into(), json!("not-proved"));
             report.insert(

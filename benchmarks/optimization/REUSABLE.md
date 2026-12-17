@@ -63,9 +63,14 @@ The linked proofs and emulator tests have separate scopes.
 
 ### Replaying framed certificates after linking
 
+Typed whole-function proofs cover four of the 45 recorded patches.
+Three patches span entire functions. The fourth edits part of
+`arm_mult_q15` and rechecks the surrounding code. The remaining 41
+patches have no such guarantee from this replay.
+
 Run `NOCOMPILER=path/to/nocompiler bash benchmarks/optimization/test_thumb_relinked.sh OUT_DIR`
 to extract the original and patched members for `arm_dot_prod_q15`,
-`arm_power_q15` and `arm_s8_to_s16_unordered_with_offset`. Each pair uses a
+`arm_power_q15`, `arm_mult_q15` and `arm_s8_to_s16_unordered_with_offset`. Each pair uses a
 symbol-relative frame certificate. The script proves
 `RelCheck.placed_refinement` once per pair on the two standalone objects
 at reference entry zero. The test fixes the original annotations and
@@ -75,10 +80,11 @@ of the optimizer and protect the evaluator.
 | Function | Borrowed data | Length contract | Private stack |
 | --- | --- | --- | --- |
 | [arm_dot_prod_q15](https://github.com/ARM-software/CMSIS-DSP/blob/9f64ba31591e527c505951943b4b95b0eb2f834b/Source/BasicMathFunctions/arm_dot_prod_q15.c) | Two readable arrays of 2n bytes, writable 8-byte result | unsigned 32-bit | 16 bytes |
+| [arm_mult_q15](cmsis-dsp/test/mult_original.s) | Two readable arrays of 2n bytes, writable array of 2n bytes | unsigned 32-bit | 20 bytes |
 | [arm_power_q15](https://github.com/ARM-software/CMSIS-DSP/blob/9f64ba31591e527c505951943b4b95b0eb2f834b/Source/StatisticsFunctions/arm_power_q15.c) | Readable array of 2n bytes, writable 8-byte result | unsigned 32-bit | 8 bytes |
 | [arm_s8_to_s16_unordered_with_offset](https://github.com/ARM-software/CMSIS-NN/blob/v8.0.0/Source/NNSupportFunctions/arm_s8_to_s16_unordered_with_offset.c) | Readable array of n bytes, writable array of 2n bytes | nonnegative signed 32-bit | 16 bytes |
 
-All three contracts require 4-byte aligned pointers for the word accesses
+All four contracts require 4-byte aligned pointers for the word accesses
 of these Cortex-M7 builds. The source APIs do not state this restriction
 on the input arrays. In particular a naturally aligned Q15 pointer can
 fall outside the proof. All regions must fit the address space and miss
@@ -86,6 +92,14 @@ the stack. Writable regions must be separate from the inputs. Read-only
 inputs may overlap. The loop rank counts remaining groups and the proof
 includes scalar remainders. For power, Lean derives the certificate's
 unsigned output address bound from the fixed-size result capability.
+
+The `arm_mult_q15` patch covers 22 bytes starting at offset `0x32`.
+The [whole-function certificate](cmsis-dsp/certs/mult_typed.rel)
+covers all 174 bytes, including the scalar tail and both returns.
+Cuts isolate the saturating shifts from the loads and stores. The contract
+requires a separate destination and excludes in-place array multiplication.
+The return observation compares caller-visible memory and preserved
+registers. It makes no claim about the final sticky APSR.Q flag.
 
 The type checker proves permitted accesses, saved register restoration,
 return and termination. Reachable point types justify frame separation at
@@ -121,11 +135,13 @@ the reference and destination placements. These conditions limit reuse
 to compatible layouts. They do not certify the caller, arbitrary symbol
 resolution, or the rest of the archive.
 
-CI runs `test_thumb_relinked.sh --fixtures` on these three functions.
+CI runs `test_thumb_relinked.sh --fixtures` on these four functions.
 It checks rejection of a nondecreasing loop, damaged saved registers,
 incorrect return, a branch into UDF padding and an ELF with the wrong code.
 Replacing a dual product with a single product passes the type checker
-but leaves a relational obligation on r12 unresolved. These targeted
+but leaves a relational obligation on r12 unresolved. Changing a fused
+saturating shift from 15 to 14 similarly fails the r1 obligation at
+offset `0x32` in `arm_mult_q15`. These targeted
 proofs are separate from the historical default-certificate survey.
 
 `DotWitness.lean` imports the checked module and applies its hardware

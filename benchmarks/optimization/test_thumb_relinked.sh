@@ -23,15 +23,33 @@ reject_dot() {
     grep -Fq "$2" "$tmp/reason"
 }
 
+# Check the same pinned contract against a type-safe arithmetic mutation.
+# Uses the current replay's function, signature and certificate.
+reject_arithmetic() {
+    clang --target=thumbv7em-none-eabi -mcpu=cortex-m7 -c "$tmp/wrong.s" -o "$tmp/wrong.o"
+    ld.lld -Ttext=0x40000 -e "$fn" "$tmp/wrong.o" -o "$tmp/wrong.elf"
+    "${NOCOMPILER_TYPED:-$(dirname "$tool")/nocompiler-typed}" check "$tmp/wrong.s" \
+        --image "$tmp/wrong.elf" --export-lean "$tmp/wrong.lean"
+    local rc=0
+    NOCOMPILER_ANNOTATIONS_SHA256="$signature" \
+    NOCOMPILER_ORIGINAL_SHA256=$(sha256sum "$tmp/input.o" | cut -d' ' -f1) \
+        "$tool" equiv prove "$tmp/input.o:$fn" "$tmp/wrong.o:$fn" \
+        --annotations "$original,$tmp/wrong.s" --property refinement \
+        --cert "$here/$cert.rel" > "$tmp/wrong.json" || rc=$?
+    [[ $rc == 1 ]]
+    jq -e --arg what "$1" --arg seg "$2" '.typed and .status == "unknown" and .first_failure.what == $what and
+        .first_failure.seg == $seg and .optimization_verified == false' "$tmp/wrong.json"
+}
+
 replay() {
     local lib=$1 fn=$2 cert=$3 member address suffix proof
     if [[ $# == 5 ]]; then
         member=$4
         address=$5
     else
-        member=$(jq -er --arg f "$fn" '[.regions[] | select(.function == $f and .scope == "whole-function")] |
+        member=$(jq -er --arg f "$fn" '[.regions[] | select(.function == $f)] |
         select(length == 1) | .[0].member' "$archive/$lib.json")
-        address=$(jq -er --arg f "$fn" '.regions[] | select(.function == $f and .scope == "whole-function") | .firmware_start' "$archive/$lib.json")
+        address=$(jq -er --arg f "$fn" '.regions[] | select(.function == $f) | .firmware_start - .section_offset' "$archive/$lib.json")
     fi
     for suffix in '' -patched; do
         llvm-ar p "$archive/lib$lib$suffix.a" "$member" > "$tmp/input$suffix.o"
@@ -51,6 +69,11 @@ replay() {
             dot_candidate > "$candidate"
             signature=519fe648b0b9b5ab278ba1215c18450415975a114beb834bb745eb80dbcab58f
             text=0954e022d47066a27556d5fb8970980c4a005b482b9dbba5228785b705223c34 ;;
+        arm_mult_q15)
+            original="$here/cmsis-dsp/test/mult_original.s"
+            candidate="$here/cmsis-dsp/test/mult_candidate.s"
+            signature=69f1808c33b36f431569bb755d7e67af72eda51d597db59c74509fd59bb44f15
+            text=e86691e265fe794ce7f3d12d948452afa8657e0dc51af82e3638566e33c5dc6c ;;
         arm_power_q15)
             original="$here/cmsis-dsp/test/power_original.s"
             candidate="$here/cmsis-dsp/test/power_candidate.s"
@@ -104,7 +127,16 @@ replay() {
         REUSE_ELF_L="$tmp/original.so" REUSE_ELF_R="$tmp/relinked.so" \
             REUSE_REPORT="$proof/link-shared.json" REUSE_L="$absolute/lib$lib.a" REUSE_R="$absolute/lib$lib-patched.a" "${test[@]}"
     )
-    if [[ $archive != "$tmp" ]]; then
+    if [[ $archive == "$tmp" ]]; then
+        case "$fn" in
+            arm_dot_prod_q15)
+                sed '0,/smlald/s//smlalbb/' "$candidate" > "$tmp/wrong.s"
+                reject_arithmetic "right register 12" "cut 0x10" ;;
+            arm_mult_q15)
+                sed 's/ssat r1, #16, r5, asr #15/ssat r1, #16, r5, asr #14/' "$candidate" > "$tmp/wrong.s"
+                reject_arithmetic "right register 1" "cut 0x32" ;;
+        esac
+    else
         cp "$tmp/report.json" "$proof/report.json"
         printf 'Reused audited module in %s\n' "$proof"
     fi
@@ -131,21 +163,6 @@ if [[ $archive == --dot-only || $archive == --fixtures ]]; then
         llvm-ar rcsD "$tmp/libcmsis-dsp$suffix.a" "$tmp/$fn.o"
     done
     replay cmsis-dsp "$fn" cmsis-dsp/certs/dot_prod_q15 "$fn.o" 0x8000878
-    # The mutated function is safe and returns, but drops the upper product.
-    sed '0,/smlald/s//smlalbb/' "$tmp/patched.s" > "$tmp/wrong.s"
-    clang --target=thumbv7em-none-eabi -mcpu=cortex-m7 -c "$tmp/wrong.s" -o "$tmp/wrong.o"
-    ld.lld -Ttext=0x40000 -e "$fn" "$tmp/wrong.o" -o "$tmp/wrong.elf"
-    "${NOCOMPILER_TYPED:-$(dirname "$tool")/nocompiler-typed}" check "$tmp/wrong.s" \
-        --image "$tmp/wrong.elf" --export-lean "$tmp/wrong.lean"
-    rc=0
-    NOCOMPILER_ANNOTATIONS_SHA256=519fe648b0b9b5ab278ba1215c18450415975a114beb834bb745eb80dbcab58f \
-    NOCOMPILER_ORIGINAL_SHA256=$(sha256sum "$tmp/input.o" | cut -d' ' -f1) \
-        "$tool" equiv prove "$tmp/input.o:$fn" "$tmp/wrong.o:$fn" \
-        --annotations "$here/cmsis-dsp/test/dot_original.s,$tmp/wrong.s" --property refinement \
-        --cert "$here/cmsis-dsp/certs/dot_prod_q15.rel" > "$tmp/wrong.json" || rc=$?
-    [[ $rc == 1 ]]
-    jq -e '.typed and .status == "unknown" and .first_failure.what == "right register 12" and
-        .first_failure.seg == "cut 0x10" and .optimization_verified == false' "$tmp/wrong.json"
     if [[ $1 == --fixtures ]]; then
         fixture() {
             local lib=$1 fn=$2 base=$3 cert=$4 suffix src
@@ -157,6 +174,7 @@ if [[ $archive == --dot-only || $archive == --fixtures ]]; then
             done
             replay "$lib" "$fn" "$cert" "$fn.o" 0x8001000
         }
+        fixture cmsis-dsp arm_mult_q15 cmsis-dsp/test/mult cmsis-dsp/certs/mult_typed
         fixture cmsis-dsp arm_power_q15 cmsis-dsp/test/power cmsis-dsp/certs/power_typed
         fixture cmsis-nn arm_s8_to_s16_unordered_with_offset cmsis-nn/cortex-m/test/s8 \
             cmsis-nn/cortex-m/certs/s8_to_s16_unordered_with_offset
@@ -166,3 +184,4 @@ fi
 replay cmsis-nn arm_s8_to_s16_unordered_with_offset cmsis-nn/cortex-m/certs/s8_to_s16_unordered_with_offset
 replay cmsis-dsp arm_dot_prod_q15 cmsis-dsp/certs/dot_prod_q15
 replay cmsis-dsp arm_power_q15 cmsis-dsp/certs/power_typed
+replay cmsis-dsp arm_mult_q15 cmsis-dsp/certs/mult_typed

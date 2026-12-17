@@ -654,7 +654,9 @@ cat > "$out/thumb-hand.lem" <<'LEMMAS'
 LEMMAS
 "$tool" equiv prove "$out/thumb-hand.o:sample" "$out/thumb-hand-right.s" \
     --in-place --cert "$out/thumb-hand.rel" --lemmas "$out/thumb-hand.lem" \
-    --patched "$out/thumb-hand-patched.o"
+    --patched "$out/thumb-hand-patched.o" --keep "$out/thumb-hand-proof"
+test -s "$out/thumb-hand-proof/ObjectProof.lean"
+test -s "$out/thumb-hand-proof/NcCheck/Proof.lean"
 sed 's/false, true/true, true/' "$out/thumb-hand.lem" > "$out/thumb-hand-bad.lem"
 reject 'type mismatch|Type mismatch' "$tool" equiv prove "$out/thumb-hand.o:sample" "$out/thumb-hand-right.s" \
     --in-place --cert "$out/thumb-hand.rel" --lemmas "$out/thumb-hand-bad.lem" \

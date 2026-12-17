@@ -98,6 +98,14 @@ run_cmd do
     !untrustedRoots.contains m && (t.contains m || trustedPrefixes.any (·.isPrefixOf m))
   let u := all.toList.filter (!trusted ·)
   let uset := u.foldl (·.insert ·) ({} : NameSet)
+  let axioms ← match theoremName with
+    | some thm =>
+      let saved ← getEnv
+      setEnv env
+      let axioms ← if (env.find? thm).isSome then collectAxioms thm else pure #[]
+      setEnv saved
+      pure axioms
+    | none => pure #[]
   let mut violations : Array Json := #[]
   let mut equations : Array (Name × Expr) := #[]
   for m in u do
@@ -119,7 +127,8 @@ run_cmd do
         let args := ax.type.getAppArgs
         if ax.type.isAppOfArity ``Eq 3 && args[0]!.isConstOf ``Bool &&
             args[2]!.isConstOf ``Bool.true && !args[1]!.hasLooseBVars then
-          equations := equations.push (c, args[1]!)
+          if theoremName.isNone || axioms.contains c then
+            equations := equations.push (c, args[1]!)
         else
           violations := violations.push <| Json.mkObj
             [("module", str m), ("invalid_native_axiom", str c)]
@@ -148,10 +157,6 @@ run_cmd do
   if let some thm := theoremName then
     match env.find? thm with
     | some (.thmInfo v) =>
-      let saved ← getEnv
-      setEnv env
-      let axioms ← collectAxioms thm
-      setEnv saved
       let tset := (env.header.moduleNames.filter trusted).foldl (·.insert ·) ({} : NameSet)
       let bad := stmtDeps env tset uset v.type.getUsedConstants.toList {} #[]
       fields := fields ++

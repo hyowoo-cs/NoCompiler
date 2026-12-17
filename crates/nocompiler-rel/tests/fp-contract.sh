@@ -79,15 +79,25 @@ NOCOMPILER_CONTRACT_SHA256="$pin" prove --contract "$contract" > "$tmp/changed" 
 [[ $rc != 0 ]]
 jq -e '.error | contains("NOCOMPILER_CONTRACT_SHA256")' "$tmp/changed"
 jq -se '.[1].verdict == "accept" and .[0].fp_spec == .[1].fp_spec' "$tmp/report" "$tmp/structured"
+# Independent verification requires an evaluator-approved contract digest.
+(
+    unset NOCOMPILER_CONTRACT_SHA256
+    NOCOMPILER_AUDIT_HAND=1 reject 'independent verification requires trusted NOCOMPILER_CONTRACT_SHA256' --contract "$tmp/spec"
+)
 # A native-looking declaration does not authorize a user axiom.
 cat > "$tmp/helper.lean.in" <<'EOF'
 axiom forged._native.native_decide.ax_1_1 : (1 == (2 : Nat)) = true
 hand_goal taut := by have h := forged._native.native_decide.ax_1_1; simp at h
 EOF
 rc=0
-NOCOMPILER_AUDIT_HAND=1 prove --contract "$tmp/spec" --lemmas "$tmp/helper.lem" > "$tmp/forged" || rc=$?
+NOCOMPILER_CONTRACT_SHA256="$pin" NOCOMPILER_AUDIT_HAND=1 prove --contract "$tmp/spec" --lemmas "$tmp/helper.lem" > "$tmp/forged" || rc=$?
 [[ $rc == 6 ]]
 jq -e '(.error | contains("invalid_native_axiom")) and .verdict != "accept"' "$tmp/forged"
+# The same declaration requires no Boolean replay when the theorem does not use it.
+sed -i 's/^hand_goal taut .*/hand_goal taut := by goal_unfold; simp_all/' "$tmp/helper.lean.in"
+NOCOMPILER_CONTRACT_SHA256="$pin" NOCOMPILER_AUDIT_HAND=1 \
+    prove --contract "$tmp/spec" --lemmas "$tmp/helper.lem" > "$tmp/unused"
+jq -e '.verdict == "accept" and .hand_proof_check == "independent"' "$tmp/unused"
 jq '.spec.unroll = 4' "$tmp/spec" > "$tmp/search"
 reject 'unknown field' --contract "$tmp/search"
 jq '.spec.inputs[0] = "d0:1 --fp-in d3:0"' "$tmp/spec" > "$tmp/inject"

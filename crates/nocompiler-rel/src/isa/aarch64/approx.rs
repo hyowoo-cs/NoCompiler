@@ -1194,6 +1194,10 @@ fn read_contract(
                 return Err("FP contract does not match NOCOMPILER_CONTRACT_SHA256".into());
             }
             res.insert("contract_digest_matched".into(), json!(true));
+        } else if std::env::var_os("NOCOMPILER_AUDIT_HAND").is_some() {
+            return Err(
+                "independent verification requires trusted NOCOMPILER_CONTRACT_SHA256".into(),
+            );
         }
         let c: ElfContract = serde_json::from_slice(&data).map_err(|e| format!("{path}: {e}"))?;
         let options = match (c.spec, c.options) {

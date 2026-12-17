@@ -769,6 +769,17 @@ impl ObjectProof {
         module.push_str(&semantic_for_mode);
         if let Some(dir) = &self.keep {
             fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+            if module
+                .lines()
+                .any(|line| line.trim() == "import NcCheck.Proof")
+                && let Some(tmp) = &hand_workspace
+            {
+                let relative = "NcCheck/Proof.lean";
+                fs::create_dir_all(dir.join("NcCheck")).map_err(|e| e.to_string())?;
+                let source =
+                    fs::read(tmp.path().join("hand").join(relative)).map_err(|e| e.to_string())?;
+                write_new(&dir.join(relative), &source)?;
+            }
             write_new(&dir.join("ObjectProof.lean"), module.as_bytes())?;
         }
         let lean_dir = self

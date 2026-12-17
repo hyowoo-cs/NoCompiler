@@ -337,7 +337,9 @@ of the whole library are outside this result.
 
 For example, use `nocompiler equiv prove left.elf:f right.elf:f --contract f.contract`.
 An independent reviewer or CI policy must pin the contract file's digest.
-Set `NOCOMPILER_CONTRACT_SHA256` in the evaluator to require that exact file
+Independent verification with `NOCOMPILER_AUDIT_HAND=1` requires
+`NOCOMPILER_CONTRACT_SHA256` for an external FP contract. The evaluator sets it
+to the digest of the approved file
 for the invocation. Missing or changed contracts then fail before proof search. The
 original ELF digest alone cannot authenticate the choice of specification.
 Replace the example digest with the lowercase SHA-256 of the entire original ELF.

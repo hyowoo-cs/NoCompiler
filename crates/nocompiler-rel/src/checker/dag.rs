@@ -401,6 +401,8 @@ pub(crate) fn check_dagn(
     } else {
         (vec![], String::new(), vec![])
     };
+    let module_root = tmp.join("hand");
+    std::fs::create_dir_all(&module_root).map_err(|e| e.to_string())?;
     let mut auto = Vec::new();
     let mut open = Vec::new();
     let mut how = Map::new();
@@ -409,7 +411,7 @@ pub(crate) fn check_dagn(
             how.insert(ri.name.clone(), json!("named Lean proof"));
             continue;
         }
-        match auto_lemma(&ri.name, &ri.prop, tmp)? {
+        match auto_lemma(&ri.name, &ri.prop, &module_root)? {
             Ok((thm, tac)) => {
                 auto.push(thm);
                 how.insert(ri.name.clone(), json!(tac));
@@ -499,7 +501,7 @@ theorem partial_equiv : PartialEquiv codeL DL eL codeR DR eR (PreN C) ⟨C.outs,
             Some(safe_secs()),
             false,
             lean_runtime::Extra {
-                lean_path: Some(tmp.to_owned()),
+                lean_path: Some(module_root.clone()),
                 ..Default::default()
             },
         );
@@ -547,7 +549,7 @@ theorem partial_equiv : PartialEquiv codeL DL eL codeR DR eR (PreN C) ⟨C.outs,
         None,
         false,
         lean_runtime::Extra {
-            lean_path: Some(tmp.to_owned()),
+            lean_path: Some(module_root.clone()),
             ..Default::default()
         },
     );
@@ -624,10 +626,17 @@ mod compiled_lemma_tests {
         let (import, _) = auto_lemma("commute", "∀ x y : BitVec 8, x + y = y + x", tmp.path())
             .unwrap()
             .unwrap();
+        let named = tmp.path().join("NcCheck/Proof.lean");
+        std::fs::create_dir_all(named.parent().unwrap()).unwrap();
+        write(&named, "theorem named : True := trivial\n").unwrap();
+        let run = run_lean_in(&named, tmp.path(), Some(&named.with_extension("olean")));
+        assert!(run.success(), "{}", run.diagnostic());
         let consumer = tmp.path().join("Consumer.lean");
         write(
             &consumer,
-            &format!("{import}\nexample := RelLemma.commute\n"),
+            &format!(
+                "{import}\nimport NcCheck.Proof\nexample := RelLemma.commute\nexample := named\n"
+            ),
         )
         .unwrap();
         let run = run_lean_in(&consumer, tmp.path(), None);

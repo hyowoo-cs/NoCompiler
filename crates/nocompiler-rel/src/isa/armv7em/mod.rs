@@ -279,7 +279,7 @@ fn prove_cert(
     let (lr, pending) = crate::equivalence::run_stage2(&f2, !o.kernel, false, None)?;
     res.insert("kernel_seconds".into(), json!(lr.secs));
     let errs = crate::equivalence::errors(&lr.out);
-    let axs = evidence.report(&lr).filter(|a| !a.is_empty());
+    let axs = evidence.report(&lr);
     res.insert(
         "mode".into(),
         json!(if o.kernel { "kernel" } else { "native" }),

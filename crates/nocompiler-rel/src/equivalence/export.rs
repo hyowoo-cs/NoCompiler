@@ -246,7 +246,7 @@ pub(crate) fn prove_module(
 /// A native run of the module `path` whose imports are also looked up under `root` (the
 /// modules of a split proof), its `.olean` written to `out` if given.
 pub(crate) fn run_lean_in(path: &Path, root: &Path, out: Option<&Path>) -> Run {
-    compile_module(path, root, out, true, false)
+    compile_module(path, root, out, true, false, Mode::Build)
 }
 
 /// Keep compiler output private until the caller accepts the named theorem's audit.
@@ -319,9 +319,6 @@ pub(crate) fn run_stage2(
     {
         return Err(e.to_string());
     }
-    if !native {
-        return Ok((run_lean_with_mem(path, false, None, replacement), None));
-    }
     let dir = tempfile::tempdir_in(root).map_err(|e| e.to_string())?;
     let out = dir.path().join("Stage2.olean");
     let run = compile_module(
@@ -330,6 +327,7 @@ pub(crate) fn run_stage2(
         Some(&out),
         imports.is_some(),
         replacement,
+        if native { Mode::Build } else { Mode::Env },
     );
     Ok((
         run,
@@ -351,6 +349,7 @@ fn compile_module(
     out: Option<&Path>,
     split: bool,
     replacement: bool,
+    mode: Mode,
 ) -> Run {
     let memory = env_or("REL_MEM", if replacement { "4G" } else { "8G" });
     let wall: u64 = env_or("REL_TIMEOUT", "3600").parse().unwrap_or(3600);
@@ -364,7 +363,7 @@ fn compile_module(
     lean_runtime::run_with(
         &lean_dir(),
         path,
-        Mode::Build,
+        mode,
         Limits {
             wall_secs: (wall != 0).then_some(wall),
             scope_secs: Some(wall).filter(|&s| s != 0),
@@ -510,7 +509,7 @@ pub(crate) fn prove_module_at(
     let (run, pending) = run_stage2(&f2, !kernel, false, root)?;
     res.insert("kernel_seconds".into(), json!(run.secs));
     let errs = errors(&run.out);
-    let audit = evidence.report(&run).filter(|a| !a.is_empty());
+    let audit = evidence.report(&run);
     res.insert(
         "mode".into(),
         json!(if kernel { "kernel" } else { "native" }),
@@ -728,4 +727,30 @@ pub(crate) fn typed_placement<'a>(
         format!("import NoCompiler.Deployment.ELF.FilePath\nimport NoCompiler.Deployment.Binding.ObjectCode\nimport NoCompiler.Deployment.Binding.{module}\n{head}").into(),
         PLACED_REFINEMENT,
     ))
+}
+
+#[cfg(test)]
+mod stage2_tests {
+    use super::*;
+
+    #[test]
+    fn kernel_stage2_publishes_a_compiled_module() {
+        if std::env::var_os("NOCOMPILER_LEAN_TESTS").as_deref() != Some("1".as_ref()) {
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let mut report = Map::new();
+        let result = prove_module(
+            "import Lean\ntheorem verified : True := trivial\n",
+            "verified",
+            AxiomPolicy::Kernel,
+            true,
+            tmp.path(),
+            &mut report,
+        )
+        .unwrap();
+        assert!(result.good, "{}", result.run.diagnostic());
+        assert!(tmp.path().join("Stage2.olean").is_file());
+        assert!(report["audited_module"]["bundle_sha256"].is_string());
+    }
 }

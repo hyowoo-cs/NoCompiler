@@ -168,6 +168,7 @@ pub enum Instr {
         rd: u8,
         set_flags: bool,
         dsp: bool,
+        may_set_q: bool,
         /// `Some((kind, rn, amount))` for `lsl`/`lsr`/`asr rd, rn, #amount` (`lsl` amounts
         /// `0..32`, `lsr`/`asr` amounts `1..=32`).
         shift_imm: Option<(ShiftKind, u8, u8)>,
@@ -837,18 +838,9 @@ fn parse_instr(mn_raw: &str, rest: &str) -> Result<Instr, String> {
             mn,
             "lsls" | "lsrs" | "asrs" | "ands" | "orrs" | "eors" | "bics" | "mvns" | "muls"
         );
-        let dsp = matches!(
+        let may_set_q = matches!(
             mn,
-            "pkhbt"
-                | "sxtab16"
-                | "qadd"
-                | "qsub"
-                | "qdadd"
-                | "qdsub"
-                | "smlabb"
-                | "smlabt"
-                | "smlatb"
-                | "smlatt"
+            "qadd" | "qsub" | "qdadd" | "qdsub" | "smlabb" | "smlabt" | "smlatb" | "smlatt"
         );
         let shift_kind = match mn {
             "lsl" | "lsls" => Some(ShiftKind::Lsl),
@@ -885,7 +877,8 @@ fn parse_instr(mn_raw: &str, rest: &str) -> Result<Instr, String> {
         return Ok(Instr::PureOp {
             rd,
             set_flags,
-            dsp,
+            dsp: may_set_q || matches!(mn, "pkhbt" | "sxtab16"),
+            may_set_q,
             shift_imm,
             divide: matches!(mn, "udiv" | "sdiv"),
             clear_mask: matches!(mn, "bic" | "bics"),

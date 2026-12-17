@@ -1926,6 +1926,7 @@ pub(super) fn function(
                     Instr::PureOp {
                         rd,
                         set_flags,
+                        may_set_q: false,
                         divide: false,
                         ..
                     } if *rd < SP || *rd == LR => {

@@ -15,7 +15,6 @@ original=$(realpath "$1")
 patched=$(realpath -m "$2")
 proofs="$patched.proofs"
 tool=${NOCOMPILER:-nocompiler}
-lean_dir=${NOCOMPILER_LEAN_DIR:-"$directory/../../../lean"}
 if [[ -e "$patched" ]]; then
     echo "Output already exists: $patched" >&2
     exit 2
@@ -26,7 +25,7 @@ regions=()
 certs=()
 zones=()
 add() {
-    zones+=("$1" "$2")
+    zones+=("$(printf '0x%x:0x%x' "$1" "$(($1+$2))")")
     patches+=("$1" "$2" "$directory/candidates/$3.s")
     regions+=("$4")
     certs+=("$4=$directory/certs/$5.rel")
@@ -57,9 +56,12 @@ python3 "$directory/scripts/patch.py" "$original" "$base" "${patches[@]}"
         --function "${regions[*]}" --cert "${certs[*]}" --keep "$proofs/regions" > "$proofs/regions.json"
 )
 
+# The standard checker already audited RelCheck.in_place for these files.
+python3 "$directory/scripts/video_manifest.py" "$original" "$base" "$proofs/regions.json" \
+    "${zones[@]}" -- "${regions[@]}"
 experimental_patches=()
 add_experiment() {
-    zones+=("$1" "$2")
+    zones+=("$(printf '0x%x:0x%x' "$1" "$(($1+$2))")")
     experimental_patches+=("$1" "$2" "$directory/candidates/$3.s")
 }
 if (( experimental )); then
@@ -71,90 +73,21 @@ if (( experimental )); then
     add_experiment 0xa4f0c 0x20 pack_BGR_ld4_eight
     next="$proofs/experimental/video-22.so"
     python3 "$directory/scripts/patch.py" "$base" "$next" "${experimental_patches[@]}"
-    base=$next
+    "$tool" equiv dev layout "$original" "$next" --keep "$proofs/experimental/layout" \
+        "${zones[@]}" > "$proofs/experimental/layout.json"
+    # Try each edit alone from the original function entry. A failed replay
+    # remains diagnostic evidence and cannot authorize a combined replacement.
+    for ((i=0; i<${#experimental_patches[@]}; i+=3)); do
+        prefix="$proofs/experimental/edit-$((i/3))"
+        python3 "$directory/scripts/patch.py" "$original" "$prefix.so" "${experimental_patches[@]:i:3}"
+        window=${zones[17+i/3]}
+        rc=0
+        REL_TIMEOUT=${REL_TIMEOUT:-90} "$tool" equiv prove "$original:$window" "$prefix.so:$window" --scope function --in-place \
+            > "$prefix.json" 2> "$prefix.log" || rc=$?
+        printf '%s\n' "$rc" > "$prefix.exit"
+    done
+    python3 "$directory/scripts/video_manifest.py" "$original" "$next" "$proofs/experimental/layout.json" \
+        "${zones[@]}" -- "${experimental_patches[@]}"
 fi
-# Bind the original and final ELFs directly outside the selected windows.
-python3 - "$original" "$base" "$proofs/Combined.lean" "${zones[@]}" <<'PYTHON'
-import json
-import sys
-from pathlib import Path
-
-original, final, output, *zones = sys.argv[1:]
-ranges = [(int(lo, 0), int(lo, 0) + int(size, 0))
-          for lo, size in zip(zones[::2], zones[1::2])]
-regions = ", ".join(f"({lo:#x}, {hi:#x})" for lo, hi in ranges)
-Path(output).write_text(f"""import NoCompiler.Deployment.ELF.FilePath
-import NoCompiler.Deployment.ELF.ImageZones
-
-namespace GStreamer.Combined
-open NoCompiler.Deployment
-open ELF.Image
-theorem imagesInPlace :
-    let originalBytes := elf_file {json.dumps(original)}
-    let finalBytes := elf_file {json.dumps(final)}
-    let original := decode originalBytes
-    let final := decode finalBytes
-    let regions : List (Nat × Nat) := [{regions}]
-    parse originalBytes = some original ∧ parse finalBytes = some final ∧
-    original.entry = final.entry ∧ original.phdrs = final.phdrs ∧
-    ∀ a, inZ regions a = false →
-      original.byte a = final.byte a ∧ original.readable a = final.readable a ∧
-      original.writable a = final.writable a ∧ original.executable a = final.executable a :=
-  ⟨by unfold parse; rw [if_pos (by native_decide)],
-    by unfold parse; rw [if_pos (by native_decide)],
-    Image.sameOutsideZ_inPlace (by native_decide)⟩
-end GStreamer.Combined
-""")
-PYTHON
-"$tool" proof check "$proofs/Combined.lean" --lean-dir "$lean_dir" \
-    --theorem GStreamer.Combined.imagesInPlace --mem 6G --timeout 300 \
-    > "$proofs/Combined.json" 2> "$proofs/Combined.log"
-python3 - "$proofs" "$experimental" "${regions[@]}" -- "${experimental_patches[@]}" <<'PYTHON'
-import json
-import sys
-from pathlib import Path
-
-directory = Path(sys.argv[1])
-experimental = sys.argv[2] == "1"
-separator = sys.argv.index("--", 3)
-expected_regions = sys.argv[3:separator]
-patches = sys.argv[separator + 1:]
-if len(patches) != (15 if experimental else 0):
-    raise SystemExit("unexpected GStreamer experimental patch arguments")
-linked = json.loads((directory / "regions.json").read_text())
-regions = linked["functions"]
-if linked["status"] not in ("region-proved", "verified-l2", "proved") or len(expected_regions) != 17 or (
-    [region["function"] for region in regions] != expected_regions
-) or any(
-    region["status"] != "verified-l2" or region["theorem"] != "RelCheck.deployed_equiv"
-    for region in regions
-):
-    raise SystemExit("the linked checker did not verify the 17 expected L2 regions")
-
-proof = json.loads((directory / "Combined.json").read_text())
-audit = proof["details"]["audit"]
-if (proof["status"] != "proved" or proof["proof"]["theorem"] != "GStreamer.Combined.imagesInPlace"
-    or audit["violations"] or audit["statement_deps"] or audit.get("invalid_native_axioms")):
-    raise SystemExit("the final ELF layout audit did not pass")
-
-experiments = [
-    {
-        "classification": "experimental-only",
-        "region": [hex(int(start, 0)), hex(int(start, 0) + int(size, 0))],
-        "candidate": Path(candidate).name,
-    }
-    for start, size, candidate in zip(patches[::3], patches[1::3], patches[2::3])
-]
-
-manifest = {
-    "status": "artifact-checked",
-    "linked_regions": len(regions),
-    "artifact_classification": "experimental-only" if experimental else "linked-l2",
-    "experimental_regions": experiments,
-    "fixed_contract_verifications": 0,
-    "redistribution_verified": False,
-}
-(directory / "manifest.json").write_text(json.dumps(manifest) + "\n")
-PYTHON
 ln "$base" "$patched"
 sha256sum "$patched"

@@ -99,9 +99,19 @@ digest and reuses the theorem on the object and the archive member.
 Rust selects the member and symbol. Lean checks section bytes, relocation
 conditions and linked executable bytes. The test links the candidate at
 the original address and 64 KiB above it. It also checks shared objects
-at their link-time addresses. The ELF theorem assumes a zero load bias
-and the specified executable bytes. Dynamic relocation and symbol
-resolution remain outside this guarantee.
+using the same proof. The ELF theorem quantifies over independent load
+biases for both images. Each runtime function must start on a halfword
+boundary and fit in the 32-bit address space. The loader must supply the
+ELF executable bytes at the biased addresses. Dynamic relocation and
+symbol resolution remain outside this guarantee.
+
+After the axiom audit the API returns a serializable `LinkReport`. For
+archive builds the script saves `link-object.json`, `link-archive.json`,
+`link-in-place.json` and `link-shared.json` beside `Stage2.olean`. Each
+records the module digest, the two input and image digests, the selected
+functions and ranges, the link-time entries, and the audited axioms.
+These files describe conditional function proofs. Verify the trusted
+module digest and replay binding before relying on a new image.
 
 Each image must load and protect its own text. Initial memories must agree
 outside text and on all bytes readable under the candidate permission.

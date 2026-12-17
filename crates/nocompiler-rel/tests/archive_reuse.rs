@@ -20,7 +20,16 @@ fn reuse_framed_proof() {
     };
     let proof = path("MODULE");
     let digest = var("DIGEST");
-    thumb_refinement(&proof, &digest, link(0), link(1)).unwrap();
+    let report = thumb_refinement(&proof, &digest, link(0), link(1)).unwrap();
+    assert_eq!(report.module_sha256, digest);
+    for (i, bound) in [&report.left, &report.right].iter().enumerate() {
+        use sha2::{Digest, Sha256};
+        let hash = |p: &PathBuf| format!("{:x}", Sha256::digest(std::fs::read(p).unwrap()));
+        assert_eq!(bound.object_sha256, hash(&objects[i]));
+        assert_eq!(bound.image_sha256, hash(&images[i]));
+        assert_eq!(bound.link_entry, link(i).entry);
+    }
+    std::fs::write(path("REPORT"), serde_json::to_vec_pretty(&report).unwrap()).unwrap();
     if link(0).entry == link(1).entry {
         let wrong = Link {
             image: &images[0],

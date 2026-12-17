@@ -91,18 +91,18 @@ replay() {
         absolute=$(realpath "$archive")
         cd "$root"
         local test=(cargo test --locked --release -p nocompiler-rel --test archive_reuse -- --ignored)
-        REUSE_L="$tmp/input.o" REUSE_R="$tmp/input-patched.o" "${test[@]}"
-        REUSE_L="$absolute/lib$lib.a" REUSE_R="$absolute/lib$lib-patched.a" "${test[@]}"
+        REUSE_REPORT="$proof/link-object.json" REUSE_L="$tmp/input.o" REUSE_R="$tmp/input-patched.o" "${test[@]}"
+        REUSE_REPORT="$proof/link-archive.json" REUSE_L="$absolute/lib$lib.a" REUSE_R="$absolute/lib$lib-patched.a" "${test[@]}"
         # Different images can also occupy the same virtual addresses.
         export REUSE_ENTRY_R="$REUSE_ENTRY_L"
         ld.lld -Ttext="$(printf '0x%x' "$REUSE_ENTRY_R")" -u "$fn" -e "$fn" "$absolute/lib$lib-patched.a" -o "$REUSE_ELF_R"
-        REUSE_L="$absolute/lib$lib.a" REUSE_R="$absolute/lib$lib-patched.a" "${test[@]}"
+        REUSE_REPORT="$proof/link-in-place.json" REUSE_L="$absolute/lib$lib.a" REUSE_R="$absolute/lib$lib-patched.a" "${test[@]}"
         # Bind the same text at the link-time addresses of ET_DYN images.
-        # The theorem assumes executable bytes are loaded there (zero bias).
+        # The theorem quantifies independently over both runtime load biases.
         ld.lld -shared -Ttext="$(printf '0x%x' "$REUSE_ENTRY_L")" -u "$fn" "$absolute/lib$lib.a" -o "$tmp/original.so"
         ld.lld -shared -Ttext="$(printf '0x%x' "$REUSE_ENTRY_R")" -u "$fn" "$absolute/lib$lib-patched.a" -o "$tmp/relinked.so"
         REUSE_ELF_L="$tmp/original.so" REUSE_ELF_R="$tmp/relinked.so" \
-            REUSE_L="$absolute/lib$lib.a" REUSE_R="$absolute/lib$lib-patched.a" "${test[@]}"
+            REUSE_REPORT="$proof/link-shared.json" REUSE_L="$absolute/lib$lib.a" REUSE_R="$absolute/lib$lib-patched.a" "${test[@]}"
     )
     if [[ $archive != "$tmp" ]]; then
         cp "$tmp/report.json" "$proof/report.json"

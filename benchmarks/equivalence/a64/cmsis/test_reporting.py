@@ -20,6 +20,15 @@ class Reporting(unittest.TestCase):
         self.assertIn('rejected: 1', out.getvalue())
         self.assertNotIn('proved', out.getvalue())
 
+    def test_domains(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            table.table(dict(func="add", cand=v, verdict="reject", eps="1e-6",
+                             trip_max=run.N, trip_multiple=run.trip_multiple(v))
+                        for v in ("ref", "neon", "unroll"))
+        self.assertIn("n % 4 = 0, ε = 1e-6\n- rejected: 2", out.getvalue())
+        self.assertIn("n % 1 = 0, ε = 1e-6\n- rejected: 1", out.getvalue())
+
     def test_duplicate(self):
         row = dict(func='add', cand='fma', verdict='reject')
         with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(ValueError):

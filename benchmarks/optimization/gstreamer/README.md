@@ -367,6 +367,14 @@ pack and 6.02 → 5.01 for BGR pack. BGR unpack estimates are 6.02 → 5.51
 per 16 pixels and 5.07 → 4.27 for the 8-pixel exit trace.
 Jetson hardware decoder and converter throughput was outside these CPU tests.
 
+### Scope of the five experimental SIMD proofs
+
+The BGR and RGB SIMD experiments below use standalone Lean proofs outside
+the relational certificate checker. Their historical status strings describe
+local checks. These experiments are excluded from checker coverage and
+verified optimization totals. Mask initialization, SIMD liveness and the
+composition of the 22 patches remain open.
+
 ### BGR SIMD loops
 
 At `0xa4d00:0xa4d1c`, the eight-pixel `unpack_BGR` path puts the blue
@@ -475,7 +483,7 @@ Relative to the 21-region deployment, `pack_BGR` executed
 Cortex-A78AE steady-state llvm-mca 23 estimate was 5.014 → 5.013 cycles
 per eight pixels, with a resource bound of 4.5 → 4.0.
 
-The delivered 22-region `libgstvideo-1.0.so.0` returned `proved`, exit 0.
+The experimental 22-region `libgstvideo-1.0.so.0` has no combined checker verdict.
 Its SHA-256 is
 `6e373bceb66350fbd50c24986a37093325f61ce61c893bcfb42f96de8ecd7f75`.
 QEMU passed 67/67 video checks and matched all 22 conversion hashes.

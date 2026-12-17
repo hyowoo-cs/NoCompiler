@@ -33,27 +33,32 @@ def cell(value):
 
 
 def table(rows):
-    counts = collections.Counter()
+    counts = collections.defaultdict(collections.Counter)
     seen = set()
-    print('| function | variant | tolerance | verdict | run class | test | abs | rel | zero mismatches | sign changes | all s | failed s | inference s | Lean proof s | bound run s | final proof attempt s | assumptions | diagnostic |')
-    print('|' + '---|' * 18)
+    print('| function | variant | input domain | tolerance | verdict | run class | test | abs | rel | zero mismatches | sign changes | all s | failed s | inference s | Lean proof s | bound run s | final proof attempt s | assumptions | diagnostic |')
+    print('|' + '---|' * 19)
     for row in rows:
         key = (row['func'], row['cand'])
         if key in seen:
             raise ValueError(f'duplicate pair {key}')
         seen.add(key)
         label = classification(row)
-        counts[label] += 1
+        n, k = row.get('trip_max'), row.get('trip_multiple')
+        domain = f'n ≤ {n}, n % {k} = 0' if n and k else 'unspecified domain'
+        counts[(domain, row.get('eps'))][label] += 1
         errors = [str(row[k]) for k in ('why', 'error', 'observed_error') if row.get(k)]
-        fields = [*key, row.get('eps'), row.get('verdict'), label, row.get('test'),
+        fields = [*key, domain, row.get('eps'), row.get('verdict'), label, row.get('test'),
                   row.get('observed_abs'), row.get('observed_rel'), row.get('zero_mismatches'),
                   row.get('signed_zero_changes'), row.get('seconds'), row.get('failed_seconds'),
                   row.get('infer_seconds'), row.get('kernel_seconds'), row.get('bound_search_seconds'),
                   row.get('final_attempt_seconds'), row.get('assumptions'), ' / '.join(errors)]
         print('| ' + ' | '.join(map(cell, fields)) + ' |')
     print()
-    for name, count in counts.most_common():
-        print(f'- {name}: {count}')
+    for (domain, eps), group in counts.items():
+        print(f'### {domain}, ε = {cell(eps)}')
+        for name, count in group.most_common():
+            print(f'- {name}: {count}')
+        print()
 
 
 if __name__ == '__main__':

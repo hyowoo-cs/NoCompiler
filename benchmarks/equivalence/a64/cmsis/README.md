@@ -30,7 +30,9 @@ of arbitrary subsequent links.
   The table counts a variant only when distinct code passes a fixed-tolerance
   proof and differential test. Self-comparisons, identical code, failed tests,
   missing files and inconclusive proofs remain visible. No count measures speed.
-  Compare assumptions before combining results across domains.
+  The table groups counts by trip limit, required multiple and tolerance.
+  Older records without a domain appear in a separate group. Check the
+  per-row assumptions for further restrictions.
 - The test uses 2,000 trials, bounded inputs and disjoint buffers. Unroll and
   NEON cases use multiples of four. Single-input statistics use positive lengths.
   Either side producing NaN or infinity fails the test. Positive and negative

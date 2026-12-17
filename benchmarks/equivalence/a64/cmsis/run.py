@@ -29,9 +29,9 @@ if os.environ.get('CANDS'):
 # per candidate: the unrolled loop (ARM_MATH_LOOPUNROLL) pairs with the plain one when the trip
 # count is a multiple of 4 (an assumption of the theorem, listed in the report; with a typed
 # signature `where 4 | n` it is entailed)
-EXTRA = {'unroll': ['--fp-trip-multiple', '4', '--fp-unroll', '4'],
-         # ARM_MATH_NEON: a .4s loop counting n >> 2, its straight-line remainder skipped
-         'neon': ['--fp-trip-multiple', '4']}
+def trip_multiple(variant):
+    return 4 if variant in ('unroll', 'neon') else 1
+
 
 HARNESS = r'''
 #include <stdio.h>
@@ -92,7 +92,7 @@ def build(args, f, v):
     d = Path(f'{args.out}.d') / f'{f}.{v}'
     d.mkdir(parents=True, exist_ok=True)
     decl, call, m = CALL[KIND[f]]
-    domain = 'n -= n % 4; if (!n) n = 4;' if v in EXTRA else ''
+    domain = 'n -= n % 4; if (!n) n = 4;' if trip_multiple(v) == 4 else ''
     (d / 'h.c').write_text(HARNESS % dict(decl=decl, call=call, m=m, N=N, domain=domain))
     for side, var in (('ref', 'ref'), ('cand', v)):
         subprocess.run(['llvm-objcopy', f'--redefine-sym=arm_{f}_f32={side}',
@@ -142,7 +142,9 @@ def diagnostic(exc):
 
 def prove(args, elf, f, v, lanes):
     command = [args.bin, 'prove', f'{elf}:ref', f'{elf}:cand', '--target', 'aarch64',
-               '--outs', '', '--approx', args.eps, '--fp32', *FLAGS[KIND[f]].split(), *EXTRA.get(v, [])]
+               '--outs', '', '--approx', args.eps, '--fp32', *FLAGS[KIND[f]].split(), '--fp-trip-multiple', str(trip_multiple(v))]
+    if v == 'unroll':
+        command += ['--fp-unroll', '4']
     if lanes:
         command += ['--fp-lanes', lanes]
     if args.explore_bound:
@@ -174,7 +176,7 @@ def accepted(attempt):
 
 def evaluate(args, f, v):
     started = time.monotonic()
-    row = dict(func=f, cand=v, eps=args.eps, attempts=[], verdict='error',
+    row = dict(func=f, cand=v, eps=args.eps, trip_max=N, trip_multiple=trip_multiple(v), attempts=[], verdict='error',
                mode='exploration' if args.explore_bound else 'fixed')
     try:
         elf = build(args, f, v)

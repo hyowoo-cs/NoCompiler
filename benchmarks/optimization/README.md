@@ -78,11 +78,6 @@ or increased estimated cycles. Edit distance counts instruction edits.
 | GStreamer video 1.28.10 | multimedia | `unpack_I422_10LE` | AArch64 | 11.1 % ᵃ | 25 | none | 0 | [function, in place](gstreamer/README.md#additional-aarch64-kernels) |
 | GStreamer video 1.28.10 | multimedia | `pack_BGR` ˡ | AArch64 | 3.10 % ᵠ | 6 | none | 0 | [scalar tail, in place](gstreamer/README.md#bgr-scalar-tails) |
 | GStreamer video 1.28.10 | multimedia | `unpack_BGR` ˡ | AArch64 | 3.58 % ᵠ | 7 | none | 0 | [scalar tail, in place](gstreamer/README.md#bgr-scalar-tails) |
-| GStreamer video 1.28.10 | multimedia | `unpack_BGR` ˡ | AArch64 | 0.50 % ᵠ | 6 | none | 458 | [eight-pixel SIMD loop, in place](gstreamer/README.md#bgr-simd-loops) |
-| GStreamer video 1.28.10 | multimedia | `unpack_BGR` ˡ | AArch64 | 1.61 % vs the previous delivery ᵠ | 5 | none | 452 | [sixteen-pixel SIMD loop, in place](gstreamer/README.md#bgr-simd-loops) |
-| GStreamer video 1.28.10 | multimedia | `pack_RGB` ˡ | AArch64 | 13.32 % ᵠ | 13 | six TBL masks in v0–v5 | 893 | [sixteen-pixel SIMD loop, in place](gstreamer/README.md#rgb-16-pixel-packing-loop) |
-| GStreamer video 1.28.10 | multimedia | `pack_BGR` ˡ | AArch64 | 10.27 % vs the previous delivery ᵠ | 13 | six TBL masks in v0–v5 | 923 | [sixteen-pixel SIMD loop, in place](gstreamer/README.md#bgr-16-pixel-packing-loop) |
-| GStreamer video 1.28.10 | multimedia | `pack_BGR` ˡ | AArch64 | 0.51 % vs the previous delivery ᵠ | 5 | none | 507 | [eight-pixel SIMD remainder, in place](gstreamer/README.md#bgr-8-pixel-packing-remainder) |
 | GStreamer video 1.28.10 | multimedia | `unpack_GRAY16_LE` ˡ | AArch64 | 3.15 % ᵠ | 5 | none | 0 | [scalar tail, in place](gstreamer/README.md#additional-aarch64-kernels) |
 | GStreamer codecparsers 1.28.10 | multimedia | `nal_reader_get_ue` ˡ | AArch64 | 12.93 % ᵠ | 5 per region | 1–8 pending bits; low word of `x22` is 9 on the loop path | 155 | [two regions, in place](gstreamer/README.md#codecparser-exp-golomb-bit-extraction) |
 | GStreamer base 1.28.10 | multimedia | `gst_byte_reader_masked_scan_uint32` ˡ | AArch64 | 16.1 % ᵃ | 9 | window base equals the original load pointer | 0 | [region, in place](gstreamer/README.md#additional-aarch64-kernels) |
@@ -166,3 +161,19 @@ python3 scripts/explain_gif.py spec nocompiler-self/deceq_gif.json deceq.gif
 
 `diff --dump-spec FILE` writes the generated walkthrough as a spec, to add captions and register values
 by hand.
+
+## Experimental GStreamer SIMD proofs
+
+These five experiments use independent Lean execution proofs. They are
+excluded from relational checker coverage and verified optimization totals.
+The proofs omit some vector state, and two assume table masks at entry.
+No common theorem establishes entry conditions, live outputs and composition
+of all 22 windows. Performance figures describe the individual experiments.
+
+| Library | Genre | Function | Arch | Performance evidence | Edit distance | Precondition | Hand-written Lean (lines) | Theorem |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| GStreamer video 1.28.10 | multimedia | `unpack_BGR` ˡ | AArch64 | 0.50 % ᵠ | 6 | none | 458 | [eight-pixel SIMD loop, in place](gstreamer/README.md#bgr-simd-loops) |
+| GStreamer video 1.28.10 | multimedia | `unpack_BGR` ˡ | AArch64 | 1.61 % vs the previous delivery ᵠ | 5 | none | 452 | [sixteen-pixel SIMD loop, in place](gstreamer/README.md#bgr-simd-loops) |
+| GStreamer video 1.28.10 | multimedia | `pack_RGB` ˡ | AArch64 | 13.32 % ᵠ | 13 | six TBL masks in v0–v5 | 893 | [sixteen-pixel SIMD loop, in place](gstreamer/README.md#rgb-16-pixel-packing-loop) |
+| GStreamer video 1.28.10 | multimedia | `pack_BGR` ˡ | AArch64 | 10.27 % vs the previous delivery ᵠ | 13 | six TBL masks in v0–v5 | 923 | [sixteen-pixel SIMD loop, in place](gstreamer/README.md#bgr-16-pixel-packing-loop) |
+| GStreamer video 1.28.10 | multimedia | `pack_BGR` ˡ | AArch64 | 0.51 % vs the previous delivery ᵠ | 5 | none | 507 | [eight-pixel SIMD remainder, in place](gstreamer/README.md#bgr-8-pixel-packing-remainder) |

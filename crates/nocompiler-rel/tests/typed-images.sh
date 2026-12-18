@@ -2,6 +2,10 @@
 # The same annotation pair, checker and contract across four containers.
 set -euo pipefail
 tool=${1:-target/release/nocompiler}
+# PR smoke checks the same checker on each architecture and binds the plus
+# proof to all four containers. Full mode additionally re-proves each pair
+# independently in all four containers.
+smoke=${NOCOMPILER_REL_SMOKE:-0}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
@@ -27,7 +31,16 @@ typed_pair() {
         "$tool" equiv prove "$tmp/left.o:plus" "$tmp/right.a:plus" > "$tmp/independent"
         jq -e '.status == "function-proved" and .outside_window_verified == false' "$tmp/independent"
     fi
-    for ext in o a elf so; do
+    local -a formats=(o a elf so)
+    if [[ $smoke == 1 ]]; then
+        formats=(o)
+        if [[ $fn == plus || $kind == approx-total ]]; then
+            formats+=(so)
+        fi
+    fi
+    local -a reports=()
+    for ext in "${formats[@]}"; do
+        reports+=("$tmp/$ext.json")
         export NOCOMPILER_ORIGINAL_SHA256=$(sha256sum "$tmp/left.$ext" | cut -d' ' -f1)
         local -a prove=("$tool" equiv prove "$tmp/left.$ext:$fn" "$tmp/right.$ext:$fn"
             --annotations "$l,$r" "$@" --keep "$tmp/keep")
@@ -43,7 +56,7 @@ typed_pair() {
         else
             "${prove[@]}" > "$tmp/$ext.json"
         fi
-        if [[ $placed == true && $ext == o ]]; then
+        if [[ $placed == true && $ext == o && ($smoke != 1 || $fn == plus) ]]; then
             # One audited object proof, no relational replay for the new images.
             local digest format rc=0
             digest=$(jq -er '.audited_module.olean_sha256' "$tmp/o.json")
@@ -97,7 +110,7 @@ typed_pair() {
         [[ $rc != 0 && ! -e $tmp/keep/Stage2.olean ]]
         jq -e '(.error | contains("NOCOMPILER_ANNOTATIONS_SHA256")) and (.audited_module == null)' "$tmp/failed"
     fi
-    if [[ $placed == true ]]; then
+    if [[ $placed == true && ($smoke != 1 || $fn == plus) ]]; then
         export NOCOMPILER_ORIGINAL_SHA256=$(sha256sum "$tmp/left.a" | cut -d' ' -f1)
         "$tool" equiv prove "$tmp/left.a:$fn" "$tmp/right.so:$fn" --annotations "$l,$r" "$@" |
             jq -e '.theorem == "RelCheck.placed_refinement" and .typed_image_binding.placement_verified
@@ -105,7 +118,7 @@ typed_pair() {
     fi
     jq -e '.typed_image_binding.left.function_sha256 != .typed_image_binding.right.function_sha256' "$tmp/o.json"
     jq -se 'map([.typed_image_binding.left.function_sha256,
-        .typed_image_binding.right.function_sha256, .proof, .fp_spec]) | unique | length == 1' "$tmp/"*.json
+        .typed_image_binding.right.function_sha256, .proof, .fp_spec]) | unique | length == 1' "${reports[@]}"
 }
 
 cat > "$tmp/add.s" <<'EOF'

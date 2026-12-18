@@ -1,0 +1,66 @@
+outs r0 r1 r2 r3 r4 r5 r6 r7 r8 r9 r10 r11 r12 r14
+exit 0x54
+
+cut L 0x0 R 0x0
+  vars bit root remainder count
+  L r0 = bit
+  R r0 = bit
+  L r1 = root
+  R r1 = root
+  L r4 = remainder
+  R r4 = remainder
+  L lr = count
+  R lr = count
+  L free r2 r3 r5
+  R free r2 r3 r5
+
+cut L 0x1e R 0x1c
+  vars bit root temp1 temp2 remainder count
+  L r0 = bit
+  R r0 = bit
+  L r1 = root
+  R r1 = root
+  L r2 = temp1
+  R r2 = temp1
+  L r3 = temp2
+  R r3 = temp2
+  L r4 = remainder
+  R r4 = remainder
+  L free r5
+  R free r5
+  L lr = count
+  R lr = count
+
+cut L 0x32 R 0x2e
+  vars bit root temp1 temp2 remainder count
+  L r0 = bit
+  R r0 = bit
+  L r1 = root
+  R r1 = root
+  L r2 = temp1
+  R r2 = temp1
+  L r3 = temp2
+  R r3 = temp2
+  L r4 = remainder
+  R r4 = remainder
+  L free r5
+  R free r5
+  L lr = count
+  R lr = count
+
+cut L 0x4a R 0x44
+  vars bit root temp1 temp2 remainder temp3 count
+  L r0 = bit
+  R r0 = bit
+  L r1 = root
+  R r1 = root
+  L r2 = temp1
+  R r2 = temp1
+  L r3 = temp2
+  R r3 = temp2
+  L r4 = remainder
+  R r4 = remainder
+  L r5 = temp3
+  R r5 = temp3
+  L lr = count
+  R lr = count

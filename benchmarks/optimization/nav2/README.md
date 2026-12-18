@@ -43,13 +43,13 @@ The extracted `.s` and the C reference give identical hashes on 300 cases per me
 
 | Function | Region | Candidate | Proof | llvm-mca a78ae, cycles/cell (resource bound) |
 | --- | --- | --- | --- | --- |
-| `updateWithMax` | [0xedb10, 0xedb74) | [updateWithMax_hoist.s](candidates/updateWithMax_hoist.s) | L2, in place, precondition `sep` | 255 cell 2.01→1.67 (1.8→1.6); no store 3.01→2.67 (2.8→2.6); store 3.51→3.34 (3.4→3.2) |
+| `updateWithMax` | [0xedb10, 0xedb74) | [updateWithMax_scalar_index.s](candidates/updateWithMax_scalar_index.s) | L2, in place, precondition `sep` | 255 cell 2.05→1.54 (1.8→1.4); no store 3.05→2.54 (2.8→2.4); store 3.55→3.04 (3.4→3.0) |
 | `updateWithMaxWithoutUnknownOverwrite` | [0xedbf0, 0xedc58) | [..._hoist.s](candidates/updateWithMaxWithoutUnknownOverwrite_hoist.s) | L2, in place, precondition `sep` | 255 cell 2.01→1.67 (1.8→1.6); no store 2.68→2.51 (2.6→2.4); store 3.34→3.01 (3.2→3.0) |
 | `updateWithOverwrite` | [0xedde0, 0xede30) | [..._hoist.s](candidates/updateWithOverwrite_hoist.s) | L2, in place, precondition `sep` | 255 cell 1.68→1.51 (1.6→1.4); store 2.34→2.01 (2.2→2.0) |
 | `updateWithAddition` | [0xedeb0, 0xedf30) | [..._hoist.s](candidates/updateWithAddition_hoist.s) | L2, in place, precondition `sep` | old 255 3.51→3.34 (3.4→3.2); add 4.01→4.01 (3.8→3.6) |
 | `updateWithTrueOverwrite` | [0xedccc, 0xedd18) | [..._hoist.s](candidates/updateWithTrueOverwrite_hoist.s) | L2, in place, precondition `sep` | copy 2.01→2.01 (1.8→1.6) |
 
-One patched `libnav2_costmap_2d_core.so` per function (each proof is in place: the files are equal outside
+Earlier individual hoist patches for `libnav2_costmap_2d_core.so` (each proof is in place: the files are equal outside
 that region), sha256:
 - `updateWithMax` (100 bytes at 0xedb10): `5bb36d79996b2aeb5909d6b2ba6c402dddb93c82f306cab1286b295d8a7b2459`
 - `updateWithMaxWithoutUnknownOverwrite` (104 bytes at 0xedbf0): `d2672684c99f1c046a4c2a06e3797c35f8f1829497394596e51bde9c382ad0e7`
@@ -59,11 +59,24 @@ that region), sha256:
 
 ### One library with all five merges
 
-`libnav2_costmap_2d_core.so` with the five regions above replaced (the four of the per-function files and
-`updateWithTrueOverwrite`'s 76 bytes at 0xedccc), sha256
-`8fd95cd317f419006a05a0074a7462e48fc36bfece474c8d990711b8d1837891`:
+The delivered `libnav2_costmap_2d_core.so` contains the five regions above and has SHA-256
+`20f2a03769ca31d2dec7aa09acef649d91009148ac7cf945f20484c17f179d66`.
+In `updateWithMax`, the layer and master accesses use the same zero-extended
+index. The loop increments it after the merge decision and saves one
+instruction per cell. QEMU agreed on 16,000 merges including overlapping
+buffers, using bytes extracted from the patched ELF. Over 512 calls,
+the whole function executed 623,588 → 518,832 guest instructions (−16.80%)
+against the package binary and 570,969 → 518,832 (−9.13%) against the
+earlier scalar hoist. The table uses 200-iteration Cortex-A78AE
+llvm-mca 23 traces.
 
-```
+```sh
+python3 ../gstreamer/scripts/patch.py ORIG.so COMBINED.so \
+  0xedb10 0x64 candidates/updateWithMax_scalar_index.s \
+  0xedbf0 0x68 candidates/updateWithMaxWithoutUnknownOverwrite_hoist.s \
+  0xedccc 0x4c candidates/updateWithTrueOverwrite_hoist.s \
+  0xedde0 0x50 candidates/updateWithOverwrite_hoist.s \
+  0xedeb0 0x80 candidates/updateWithAddition_hoist.s
 nocompiler equiv prove ORIG.so COMBINED.so --in-place --strategy path --infer rust \
   --function 0xedb10:0xedb74,0xedbf0:0xedc58,0xedccc:0xedd18,0xedde0:0xede30,0xedeb0:0xedf30 \
   --cert 0xedb10:0xedb74=certs/updateWithMax_hoist.rel,0xedbf0:0xedc58=certs/updateWithMaxWithoutUnknownOverwrite_hoist.rel,0xedccc:0xedd18=certs/updateWithTrueOverwrite_hoist.rel,0xedde0:0xede30=certs/updateWithOverwrite_hoist.rel,0xedeb0:0xedf30=certs/updateWithAddition_hoist.rel
@@ -190,3 +203,337 @@ original's two loop-alignment `nop`s are dropped). Certificate
 which the harness never reaches). Harness: the original's hash on 1000 cases (2af60cfc; built with
 `zig cc -target aarch64-linux-musl`, run under `qemu-aarch64-static`). mca: `to_copy`, `th_copy` (the
 estimate does not change; the resource bound does).
+
+## Voxel column and cell candidates
+
+The pinned ROS 2 Jazzy arm64 `ros-jazzy-nav2-voxel-grid` package is
+`1.3.14-1noble.20261106.005204`, SHA-256
+`25d0bb13f49ddf6db8365dad884ca4a2ea2ab871baae9053f4d056e6133b2d2e`.
+Its `libvoxel_grid.so` inlines both helpers.
+
+- `getVoxel` only tests whether the masked cell contains zero, one or more than one set
+  bit. The [deployed region](candidates/voxel_state_onehot.s) uses one bit-clearing
+  step for the nonzero classification in place of `cnt` and `addv`.
+- `getVoxelColumn` applies `bitsBelowThreshold` to the marked and unknown masks.
+  [The candidate](candidates/voxel_column_popcount.s) retains the zero shortcuts and
+  uses `cnt` and `addv` for the general threshold comparison. Performance depends
+  on how many bits the original early-exit loops visit.
+
+```sh
+python3 ../gstreamer/scripts/patch.py libvoxel_grid.so libvoxel_grid.candidate.so \
+  0x2fdc 36 candidates/voxel_state_num_bits.s 0x31dc 80 candidates/voxel_column_popcount.s
+```
+
+The combined candidate SHA-256 is
+`2fd4a6100850f2ed09c17b405b2a9c5a081a3429729d4a3e2c5626689d5357cc`.
+The QEMU harness `harness/voxel_diff.c` compared 100,000 generated two-layer columns
+and all 16 cells in each column using the regions extracted from both libraries.
+Both matched. The SIMD threshold loops in this combined candidate remain unproved.
+
+Agent C's PCL table-scene replay used 460,400 recorded points, voxelized into
+1,696 columns at 4 cm XY resolution and 16 height bands. The QEMU replay
+matched both implementations. With unknown threshold 15, column instruction
+counts were 59,167 → 12,961 at marked threshold 0, 80,264 → 20,641 at threshold 1
+and 160,270 → 26,197 at threshold 4. Cell-state counts were 271,360 → 217,088.
+The replay source is `harness/voxel_replay.c` and the input generator is
+`scripts/voxelize_scan.py`. These are QEMU guest instruction counts for the
+experimental SIMD build.
+
+## Bresenham steps
+
+The pinned Jazzy package inlines both 2D loops into
+`ObstacleLayer::raytraceFreespace` in `liblayers.so`. Each replacement uses
+`csel` for the minor-axis correction. The in-place proof returned `proved`
+and exit 0 for both regions together. QEMU matched 10,000 rays across both
+major axes, all direction signs and varied clipping lengths.
+
+The voxel package inlines its 3D loops into `clearVoxelLineInMap`. The
+z-major candidate applies the same transformation to one minor-axis step.
+It assumes the incoming column index in `x17` is zero-extended from 32 bits,
+as it is in this loop. Its region proof returned `proved`, exit 0. QEMU
+matched 130,560 isolated steps.
+
+Cortex-A78AE llvm-mca 23 estimates for the correction path are 2.50 → 4.00
+cycles per 2D iteration and 1.00 → 1.25 cycles per isolated 3D correction.
+These traces exclude branch misprediction costs. Native costmap timings
+are pending.
+
+```sh
+python3 ../gstreamer/scripts/patch.py liblayers.so liblayers.patched.so \
+  0x122320 0x30 candidates/bresenham2D_x_csel.s 0x122468 0x34 candidates/bresenham2D_y_csel.s
+nocompiler equiv prove liblayers.so liblayers.patched.so --in-place --strategy path --infer rust \
+  --function 0x122320:0x122350,0x122468:0x12249c \
+  --cert 0x122320:0x122350=certs/bresenham2D_x_csel.rel,0x122468:0x12249c=certs/bresenham2D_y_csel.rel
+sh harness/run_bresenham2d_diff.sh liblayers.so liblayers.patched.so
+
+python3 ../gstreamer/scripts/patch.py libvoxel_grid.so libvoxel_grid.patched.so \
+  0x2934 0x14 candidates/bresenham3D_zmajor_csel.s
+nocompiler equiv prove libvoxel_grid.so:0x2934:0x2948 libvoxel_grid.patched.so:0x2934:0x2948 \
+  --in-place --strategy path --infer rust --cert certs/bresenham3D_zmajor_csel.rel
+sh harness/run_bresenham3d_diff.sh libvoxel_grid.so libvoxel_grid.patched.so
+```
+
+SHA-256 of patched `liblayers.so` is
+`8fd7529c52eee1df94b23f46f4e2c4c1296aac006468962d8665facb934b4748`.
+SHA-256 of patched `libvoxel_grid.so` is
+`f554847baa6768b44afee6abfb5f3dcf6d087bf62f2ad0b498d53e5a78bafbbc`.
+
+## Costmap downsampling and inflation
+
+The arm64 SMAC planner package is
+`ros-jazzy-nav2-smac-planner_1.3.14-1noble.20261109.082743_arm64.deb`
+(SHA-256 `a69d3afcc7d6b8d182f95f6a0d548cabd5dc66f8cb5fdecdfb23a65c90aaf8b6`).
+In `libnav2_smac_planner.so`, `setCostOfCell` calls `getCost` through the PLT.
+It updates an eight-bit min/max accumulator at `0xb3edc:0xb3ee8` and
+`0xb3f40:0xb3f4c`. The candidate masks the returned cost before the
+comparison, off the accumulator data dependency. The isolated Cortex-A78AE
+cycle estimate is 4.00 → 2.00 per reduction. Both regions returned `proved`,
+exit 0, with `x20 ≤ 255`. QEMU matched all 131,072 min/max comparisons.
+
+`InflationLayer::updateCosts` also masks a selected cost before a byte store.
+Removing that redundant mask cuts the estimated correction trace from 3.00
+to 2.00 Cortex-A78AE cycles. The region `0xe05a8:0xe05b8` returned `proved`,
+exit 0 in the combined `liblayers.so` with the 2D Bresenham regions. The test
+compared 65,280 known-cell inflation stores and the surrounding buffers.
+The unknown-cell branches enter at the original store address.
+
+```sh
+python3 ../gstreamer/scripts/patch.py libnav2_smac_planner.so smac.patched.so \
+  0xb3edc 12 candidates/downsample_max_early_uxtb.s 0xb3f40 12 candidates/downsample_min_early_uxtb.s
+nocompiler equiv prove libnav2_smac_planner.so smac.patched.so --in-place --strategy path --infer rust \
+  --function 0xb3edc:0xb3ee8,0xb3f40:0xb3f4c \
+  --cert 0xb3edc:0xb3ee8=certs/downsample_max_early_uxtb.rel,0xb3f40:0xb3f4c=certs/downsample_min_early_uxtb.rel
+sh harness/run_downsample_diff.sh libnav2_smac_planner.so smac.patched.so
+```
+
+For the combined `liblayers.so`, extend the 2D Bresenham command with the
+patch triple `0xe05a8 16 candidates/inflation_store_byte.s` and the proof region
+`0xe05a8:0xe05b8` paired with `certs/inflation_store_byte.rel`.
+Run `sh harness/run_inflation_store_diff.sh liblayers.so liblayers.patched.so`.
+Combined SHA-256 `aaa9bb54333205ea3355f2ccd6a2f1d447f4bdb7c7397bb3078fe5a7b6956c65`.
+Patched SMAC SHA-256 `e9ba38ee2221cdb649d29f11db9505091ae666d8adc5d286cc41c99bf35ce9e2`.
+
+## Additional voxel candidates
+
+In `VoxelLayer::updateBounds`, the inlined `markVoxelInMap` sets both bits
+of a marked voxel. The candidate at `0x155f48:0x155f54` shifts the combined
+two-plane mask once. The extracted region matched 131,072 inputs under QEMU.
+The relational proof still needs the word-shift identity at that region.
+
+The deployed `VoxelLayer::updateBounds` region `0x155f48:0x155f8c`
+combines the inlined `markVoxelInMap` column update and marked-threshold
+loop. The load and store use `[x4, w2, sxtw #2]`. The countdown exits when
+the remaining mask becomes zero. The proof assumes the incoming count is
+1 and the unsigned marked threshold is at most 16. The preceding block sets
+the count to 1. The successors at `0x155c08` and `0x15619c` overwrite
+`x1` and `x2` before use.
+
+QEMU matched 358,400 extracted column updates and threshold decisions,
+including negative indices and both signed 32-bit extremes. On the
+1,696-column point-cloud replay, executed instructions in this region at
+marked thresholds 0, 1, 4, and 16 were 23,744 → 23,744, 36,181 → 33,921,
+49,188 → 42,820, and 50,382 → 43,598 compared with the prior deployed
+indexed CCMP patch.
+
+In `clearVoxelLineInMap`, `ClearVoxelInMap::operator()` tests the marked
+population after writing the cleared column. The candidate at
+`0x28ac:0x28d8` replaces per-bit iteration with `cnt` and `addv` for the
+first threshold check in the z-major path. All 1,179,648 combinations of
+column and threshold 0–17 matched under QEMU. The candidate awaits the
+population-count proof.
+
+The deployed scalar countdown replaces both checks on that z-major path.
+The marked region is `0x28ac:0x28d8`; the unknown region is
+`0x28d8:0x2908`. Both preserve the empty-mask exit before decrementing the
+remaining threshold. Both proofs cover every 32-bit threshold. The marked
+mask fits in 16 bits by the preceding shift, and the unknown region
+computes its own 16-bit mask.
+
+QEMU matched 1,703,936 cases per region, including `0xffffffff` and
+nonzero upper threshold-register bits. The 1,696-column point-cloud replay
+cleared one height band per column with unknown threshold 15. It obtained
+the following guest instruction counts across the two clear regions:
+
+| Marked threshold | Earlier deployed library | Countdown loops | Reduction |
+| --- | ---: | ---: | ---: |
+| 0 | 65,548 | 57,073 | 12.93% |
+| 1 | 93,164 | 80,891 | 13.17% |
+| 4 | 168,135 | 141,661 | 15.75% |
+| 16 | 172,641 | 145,291 | 15.84% |
+
+The single-orientation NEON merge candidate and its certificate restrict
+vector execution to layer rows below the master. It retains the scalar
+path for the opposite orientation. The proof trace reaches the reorder
+block's arithmetic and load-alias checks.
+
+The deployed `getVoxel` region `0x2fe4:0x3000` starts on the nonzero
+edge of the original 32-bit `ands`/branch pair. Those instructions establish
+the proof precondition `1 ≤ x0 ≤ 0xffffffff`. The handwritten Lean lemma
+connects the sum of extracted bits in the `cnt` model to the one-set-bit
+test `x & (x - 1) == 0` for a nonzero 32-bit word. The replacement executes
+five instructions per nonzero classification instead of seven. The
+Cortex-A78AE llvm-mca 23 trace estimates about 14.0 → 4.0 cycles, with the
+resource bound at 3.0 → 1.0. QEMU matched 4,194,432 classifications,
+including the unchanged zero path and the unrestricted nonzero word case.
+
+| Inlined operation | Library and region | Result |
+| --- | --- | --- |
+| `getVoxelColumn` marked check | `libvoxel_grid.so:0x31dc:0x3204` | proved in place, exit 0 |
+| `getVoxelColumn` unknown check | `libvoxel_grid.so:0x3204:0x322c` | proved in place, exit 0 |
+| `markVoxelInMap` column update and marked check | `liblayers.so:0x155f48:0x155f8c` | proved in place, exit 0 |
+| `ClearVoxelInMap::operator()` marked check | `libvoxel_grid.so:0x28ac:0x28d8` | proved in place, exit 0 |
+| `ClearVoxelInMap::operator()` unknown check | `libvoxel_grid.so:0x28d8:0x2908` | proved in place, exit 0 |
+| `getVoxel` nonzero classification replacing the inlined `numBits` | `libvoxel_grid.so:0x2fe4:0x3000` | proved in place, exit 0 |
+
+The earlier classifier-only patch at `0x2ff4:0x3000` retained the population
+count. The two clear checks can be tested with
+`python3 harness/run_voxel_threshold_diff.py ORIGINAL.so PATCHED.so --region clear-marked`
+and the same command with `--region clear-unknown`.
+
+The deployed `getVoxelColumn` loops count down from the threshold and exit
+as soon as the remaining mask is zero. The unknown loop uses five
+instructions instead of six on each continuing iteration. The marked
+loop exits earlier when it consumes the last set bit. The proofs require
+each incoming population mask to fit in 16 bits and cover every 32-bit
+threshold, regardless of the register's high bits. Their loop cuts bound
+the sum of the remaining mask and the original iteration count, which
+excludes counter wraparound. QEMU matched 1,703,936 cases per loop, with
+wide thresholds through `0xffffffff` and nonzero upper register bits.
+
+On the same 1,696 recorded columns with unknown threshold 15, QEMU guest
+instructions in the combined marked and unknown regions were:
+
+| Marked threshold | Original library | Earlier deployed library | Both countdown loops | Reduction vs earlier deploy |
+| --- | ---: | ---: | ---: | ---: |
+| 0 | 58,028 | 58,028 | 50,230 | 13.44% |
+| 1 | 79,266 | 78,691 | 68,355 | 13.13% |
+| 4 | 160,198 | 161,813 | 136,107 | 15.89% |
+| 16 | 165,094 | 166,859 | 140,211 | 15.97% |
+
+Cortex-A78AE llvm-mca 23 estimates about two cycles per continuing iteration
+for both loops. The unknown loop's resource bound is 1.2 → 1.0 cycles.
+
+The three `updateWithMax` NEON variants matched 16,000 QEMU differential
+cases each. The test covers partially overlapping buffers, both disjoint
+buffer orders, empty windows and 65-cell rows. In 512 extracted merge
+calls the original executed 623,588 guest instructions and the full NEON
+candidate 156,901. These counts exclude the wrapper and its accessors.
+Use `sh harness/run_merge_neon_diff.sh candidates/updateWithMax_neon.s`.
+
+The full NEON candidate's Lean replay reached the 30-minute limit
+(exit 124) during memory-alias and arithmetic side-condition checking.
+The distributed layers library has four proved regions and the voxel library has six:
+
+| Library | SHA-256 |
+| --- | --- |
+| `liblayers.so` | `6b0cda5f520dd5a1415ac8a514e161a5064cf30c208d87383c9ee7b884737bc7` |
+| `libvoxel_grid.so` | `375d9ce29376862938dad5a3de2d740dd4dc14d42c41ecf8f3dfa66d4acb04fb` |
+
+To reproduce the final voxel library, append the following patch triples to
+the 3D Bresenham patch command:
+
+```text
+0x28ac 0x2c candidates/clear_voxel_marked_countdown.s
+0x28d8 0x30 candidates/clear_voxel_unknown_countdown.s
+0x2fe4 0x1c candidates/voxel_state_onehot.s
+0x31dc 0x28 candidates/voxel_column_marked_countdown.s
+0x3204 0x28 candidates/voxel_column_unknown_countdown.s
+```
+
+Use the five corresponding `start:end` intervals in the combined proof,
+paired with the same stems under `certs/` and extension `.rel`. Pass
+`--lemmas 0x2fe4:0x3000=lean/voxel_state_onehot.lem` with the combined proof.
+Run `python3 harness/run_voxel_threshold_diff.py ORIGINAL.so PATCHED.so --region state-onehot`
+for the classifier comparison. For the final layers library append `0x155f48 0x44 candidates/mark_voxel_indexed_countdown.s`
+to the 2D Bresenham and inflation command and pair the proof region
+`0x155f48:0x155f8c` with `certs/mark_voxel_indexed_countdown.rel`. To compare
+the voxel stores and exit decisions, run
+`python3 harness/run_voxel_threshold_diff.py ORIGINAL.so PATCHED.so --region mark-countdown`.
+
+The one-sided and 65-cell diagnostic proofs also hit their limits, after
+30 and 20 minutes respectively. In the one-sided case, disabling search
+exposes the arithmetic obligations before the reorder block. Five checked
+helper theorems in `lean/UpdateWithMaxBounds.lean` discharge the initial
+32-bit mask bounds and the equality between the machine row width and the
+non-wrapping index difference. The check then stops at the strict lower
+bound for the rounded vector trip count. To reproduce this result from
+the Nav2 benchmark directory:
+
+```sh
+sed '3i nosearch' certs/updateWithMax_neon_below.rel > /tmp/updateWithMax-neon-nosearch.rel
+nocompiler equiv prove ORIGINAL.so:0xedb10:0xedb74 candidates/updateWithMax_neon_below.s \
+  --new-segment --patched /tmp/updateWithMax-neon-below.so \
+  --cert /tmp/updateWithMax-neon-nosearch.rel --lemmas certs/updateWithMax_neon_bounds.lem \
+  --strategy path --infer rust
+```
+
+The [guarded count variant](candidates/updateWithMax_neon_guarded_count.s)
+checks the trip-count bounds before entering the vector loop and counts
+vector steps directly. It passed 16,000 differential cases. It passed the
+earlier trip-count checks with search disabled, then reached an unresolved
+pair of loop cuts. The guarded candidate executed 388,767 guest instructions
+against 623,588 for the original over the first 512 calls (37.66% fewer).
+These counts cover the merge functions. Its vector loop takes an estimated
+3.02 Cortex-A78AE cycles per 16 cells with LLVM 23. Rust explanation
+accepts the certificate. The guarded variant vectorizes only
+when the layer is below the master buffer.
+
+An eight-byte experiment matched 16,000 QEMU cases and executed 389,585
+guest instructions over the same 512 calls. Its 260-byte body fits
+existing executable padding at `0xfd7f0:0xfd8f4`. Native proof replay
+reached a 180-second cap with the eight-byte visit shortcuts enabled.
+A stack sample reached address canonicalization during per-cell value
+agreement. The eight-byte variant remains unproved.
+
+```sh
+MERGE_PROFILE=1 sh harness/run_merge_neon_diff.sh candidates/updateWithMax_neon_guarded_count.s
+```
+
+The same command with `candidates/updateWithMax_neon.s` reproduces the
+two-orientation candidate's 156,901 instructions.
+The one-byte theorem `merge_byte_eq_neon` checks the scalar merge against
+the wrapped add/max/sub operation for all byte pairs, including sentinel
+255. The sampled full replay spends time on the reorder check's memory
+range queries and on proving that different vector visits write to distinct
+bytes. The standalone theorem `merge_visit_addresses_ne` proves the
+distinct-address identity for a common base, including when address
+addition wraps.
+
+For the guarded block, 240 of the 256 cross-visit address pairs differ in
+their low four bits. The other 16 use the same lane offset and differ by
+16 times the rank difference. The applicable rank bounds were checked for
+both visits. Each of the 16 stores also fits the shared output-interval
+formula. Lean checks these local rules and retains its general solver for
+other layouts. A sampled full replay still spent time searching for
+equivalent read addresses. The five deployed scalar regions replayed
+successfully with the updated checker.
+
+The guarded vector endpoint has 65 read occurrences and 33 distinct read
+addresses in each of its two explored paths. The checker shares address
+choices and read-range decisions within an expression and shares choices
+across byte-dependent path literals. A second guarded variant used
+`[base, w1, uxtw]` for the three vector memory instructions. It matched all
+16,000 QEMU cases and the existing 512-call instruction count. Rust accepted
+both variants and made 1,836 refutation calls for the extended-index variant
+versus 1,742 for the existing variant. The extended-index Lean replay
+reached its 220-second diagnostic limit.
+
+An observed alias query reduces to whether the two row bases are equal.
+With an explicit distinct-base fact, the linear decision returns false for
+that query without invoking the general search. The standalone theorem
+`merge_guard_bases_ne` checks that the width and below-row pointer guards
+imply this fact. The one-sided certificate includes
+`fact ld(M2, x20 + 272) != x19` at the vector head and
+`fact L x6 != x19` and `fact R x6 != x19` in the reorder block.
+The existing guarded binary with those facts reduced Rust refutation calls
+from 1,742 to 1,613. A variant with an explicit `cmp x6, x19` and
+`b.eq .Lscalar` also matched all 16,000 QEMU cases.
+
+On 24 arithmetic queries captured from this guarded replay, the updated
+Lean search returned the same answers as the previous search, including
+12 refutations. In the same host evaluator it took 40.806 s versus
+92.060 s. It reuses the negated coefficients when finding matching
+equalities and the best score when choosing an elimination variable.
+Separately, 16 cutting-plane certificates emitted by Rust for captured
+queries all passed Lean's certificate checker. The reorder proof also
+checks a single address for byte loads and retains the eight-byte rule.

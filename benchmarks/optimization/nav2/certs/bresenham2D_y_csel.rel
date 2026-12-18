@@ -1,0 +1,25 @@
+zone 0
+exit 0x122350
+outs x0 x1 x2 x3 x4 x6 x7 x9 x26
+
+cut L 0x122470 R 0x12246c
+  vars offset error step
+  L x0 = offset
+  R x0 = offset
+  L x1 = error
+  R x1 = error
+  L x2 = step
+  R x2 = step
+  L x3 = x3
+  R x3 = x3
+  L x4 = x4
+  R x4 = x4
+  L x6 = x6
+  R x6 = x6
+  L x7 = x7
+  R x7 = x7
+  L x9 = x9
+  R x9 = x9
+  L x26 = x26
+  R x26 = x26
+  R free x8

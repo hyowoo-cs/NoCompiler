@@ -132,7 +132,7 @@ private theorem pack_effects (T : TokEnv) (a : Val × TokFp) (s : State) (he : E
           ⟨s.reg 2 + 0xffffffffffffffe0#64, 8⟩] s u at frame
         rw [a, b] at frame
         exact ⟨pc, live, r0, r1.trans a, packed_after_stores s u mem, frame⟩)
-  have facts := pointSeed_of_point points path (check_struct checked) vpc vlive
+  have facts := pointSeed_of_point points (argsAt_of_pre pre) path (check_struct checked) vpc vlive
     (side := false) (entry := beforeAllocation) (facts := scratchFacts) scratchFacts_checked (by decide)
     (by
       intro t ht r hr

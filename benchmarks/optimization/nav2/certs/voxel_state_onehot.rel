@@ -1,0 +1,6 @@
+zone 0
+nosearch
+exit 0x3000
+outs x0
+pre 1 <=u x0
+pre x0 <=u 0xffffffff

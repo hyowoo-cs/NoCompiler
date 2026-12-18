@@ -1,0 +1,3 @@
+zone 0
+exit 0xe05b8
+outs x0 x21 x28

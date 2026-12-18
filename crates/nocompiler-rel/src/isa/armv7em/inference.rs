@@ -394,7 +394,7 @@ pub(crate) fn propose(
             runs.len()
         );
     }
-    let candidates = loop_candidates(&runs, &ll, &lr, &head, ABI);
+    let candidates = loop_candidates(&runs, &ll, &lr, &head, ABI, &[]);
     if candidates.is_empty() {
         return Err(InferenceFailure::new(
             "no_loop_cut_alignment",

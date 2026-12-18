@@ -54,21 +54,54 @@ Patched libraries (from `scripts/patch.py`, in place): `libcmsis-nn.dw3x3.so`
 `dc6f60bd739554006ffdbbd016c95fd93a03641647587e4f8fd0fba763ff60d4`, `libcmsis-nn.mm.so`
 `bcbcdc09514257a29667e5b09a5979358645ef5fad662a444da7d8ed22166eb0`.
 
-## Proof status: blocked on frame separation
+## AArch64 whole-function proof status
 
-Neither in-place proof is done yet. The certificates are identity certificates from `scripts/idcert.py`:
+The two full-function certificates bind live general registers, vector
+halves and the saved return address at loop heads. The matrix certificate
+also tracks the 32-bit lane sums of the four accumulator groups.
 
-- a cut at every loop head, binding the live general registers and the live vector halves;
-- the return address saved at `sp − 88` / `sp − 96` as a frame slot;
-- for mat_mult, the 16 accumulators bound separately on each side, with one fact per 2×2 group that their
-  32-bit lane sums are equal.
+Both functions write the output through pointers derived from the input
+state. The synthesized private-frame condition protects the saved return
+address during these writes. Initial runs without that condition stalled on
+stack separation. With the current frame model and revised certificates,
+both whole-function jobs reached the 1,500-second watchdog with exit 124
+before a final Lean result. The separate four-channel depthwise fragment
+also needs a certificate that exposes vector results at its exit.
 
-Both functions save `x30` in the prologue. Between the loop cuts and the `ret`, they store output bytes
-through pointers derived from the arguments (`strb w14, [x3]`). The checker (Lean and its Rust port) treats a
-jump as a return only when its target is the entry `x30`. So the reload of `x30` must pass those stores, which
-needs the output pointer separated from the callee's fresh frame. That holds under the AArch64 ABI, but the
-checker has no way to state it short of per-cut bounds invariants on the output pointer.
+## Four-channel path in arm_depthwise_conv_s8
 
-The fix proposed is a precondition that the callee's frame `[sp₀ − F, sp₀)` is its own. The Rust exploration
-port can assume it (`REL_FRAME_PRIVATE=F`) to check the rest of a certificate, but there is no Lean
-counterpart yet.
+The most-executed block starts at 0x1b5fc (54,340 executions in the TFLM person
+test and 248,160 in the speech test). The
+[candidate](candidates/depthwise_conv_s8_smlal.s) uses a signed halfword
+multiply-accumulate by element and a decrementing loop counter. The input-offset
+contract in CMSIS-NN is −127 to 128, so the adjusted signed input byte fits in
+a signed halfword.
+
+```sh
+python3 scripts/patch.py libcmsis-nn.so libcmsis-nn.smlal.so \
+  0x1b5f8 56 candidates/depthwise_conv_s8_smlal.s
+```
+
+The inner loop goes from 12 to 10 instructions. Cortex-A78AE llvm-mca estimates
+3.01 cycles per iteration for both. The differential harness ran 5,234 cases
+with depth multipliers 1, 4 and 8 under QEMU. The person and speech tests
+also matched. The in-place proof is pending.
+
+The AArch64 depthwise and matrix patches were combined in one experimental
+image with SHA-256
+`ce341fbf912e5b7180c4a47fc05f3141cbde5837884f7b29c537ed86c6ca5dcd`.
+The person detection and micro speech test executables produced identical
+output to the baseline. On this x86-64 host with QEMU user mode, elapsed
+time including process startup and test setup was 74.47 → 57.81 ms for
+person detection and 69.47 → 65.16 ms for micro speech (median of 12 runs
+per image, alternating run order, one warm-up per image). These are test
+executable timings under emulation. Proofs for the AArch64 combined image
+are pending.
+
+```sh
+python3 scripts/patch.py OUT/libcmsis-nn.so PATCHED/libcmsis-nn.so \
+  0x185f4 232 candidates/dw3x3_taps.s \
+  0x272a0 128 candidates/matmul_nt_t_sadalp.s \
+  0x1b5f8 56 candidates/depthwise_conv_s8_smlal.s
+python3 ../tflm/scripts/compare_qemu_time.py SYSROOT OUT PATCHED
+```

@@ -1,0 +1,15 @@
+outs r0 r1 r3 r4 r5 r6 r7 r8 r9 r10 r11 r12 r13 r14
+exit 0x18
+
+cut L 0x0 R 0x0
+  vars lo hi count src
+  L r0 = lo
+  R r0 = lo
+  L r1 = hi
+  R r1 = hi
+  L r3 = count
+  R r3 = count
+  L r5 = src
+  R r5 = src
+  L free r2
+  R free r2

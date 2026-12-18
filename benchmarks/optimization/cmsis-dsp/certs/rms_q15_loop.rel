@@ -1,0 +1,15 @@
+outs r0 r1 r3 r4 r5 r6 r14
+exit 0x8000038
+
+cut L 0x8000020 R 0x8000020
+  vars lo hi count src
+  L r0 = lo
+  R r0 = lo
+  L r1 = hi
+  R r1 = hi
+  L r3 = count
+  R r3 = count
+  L r5 = src
+  R r5 = src
+  L free r2
+  R free r2

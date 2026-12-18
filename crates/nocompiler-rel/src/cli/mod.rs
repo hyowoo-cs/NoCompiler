@@ -8,6 +8,7 @@
 
 pub mod cert;
 pub mod equiv;
+pub mod object;
 
 use crate::isa::rv64::emu::Code;
 use crate::{
@@ -361,6 +362,13 @@ pub struct InferArgs {
     zone_auto: bool,
     #[arg(long)]
     no_buffer_facts: bool,
+    /// The left function's typed export (`nocompiler-typed check --export-json`), FILE.json:FN:
+    /// entry states are sampled to meet its signature.
+    #[arg(long)]
+    left_typed: Option<String>,
+    /// The right function's typed export, FILE.json:FN.
+    #[arg(long)]
+    right_typed: Option<String>,
     #[arg(long, default_value_t = 48, value_parser = clap::value_parser!(u64).range(1..))]
     runs: u64,
     #[arg(long, default_value_t = 0x9e3779b97f4a7c15)]
@@ -537,7 +545,37 @@ impl InferArgs {
             eprintln!("--runs exceeds the platform limit");
             return ExitCode::from(2);
         };
+        let load = |t: &Option<String>| -> Result<Option<_>, String> {
+            t.as_deref()
+                .map(crate::certificate::typed::FnTypes::load)
+                .transpose()
+        };
+        let (tl, tr) = match (load(&self.left_typed), load(&self.right_typed)) {
+            (Ok(a), Ok(b)) => (a, b),
+            (Err(e), _) | (_, Err(e)) => return input_error(e),
+        };
+        let mut ratio_hints = vec![];
+        if let (Some(a), Some(b)) = (&tl, &tr) {
+            for x in a.trips() {
+                for y in b.trips() {
+                    if let Some((kl, kr)) = crate::certificate::typed::predicted_ratio(
+                        &x,
+                        &y,
+                        inference::MAX_RATIO_HINT,
+                    ) {
+                        ratio_hints.push((x.head, y.head, kl, kr));
+                    }
+                }
+            }
+        }
+        if std::env::var_os("REL_DEBUG").is_some() {
+            eprintln!("typed ratio hints {ratio_hints:x?}");
+        }
+        let (sig_l, sig_r) = (tl.map(|t| t.sig), tr.map(|t| t.sig));
         let o = inference::Opts {
+            sig_l,
+            sig_r,
+            ratio_hints,
             outs: self.pair.outs.0.into_iter().map(usize::from).collect(),
             zone: self.pair.zone.unwrap_or(0),
             zone_auto: self.zone_auto,
@@ -574,8 +612,43 @@ impl InferArgs {
 }
 
 pub(crate) fn validate_prove_inputs(o: &equivalence::Opts, target: Target) -> Result<(), String> {
-    if o.require_typed && !matches!(target, Target::Riscv64 | Target::Aarch64) {
-        return Err("--require-typed is only supported for RV64 and AArch64".into());
+    if o.approx.is_some() {
+        if target != Target::Aarch64 {
+            return Err("FP contracts require AArch64".into());
+        }
+        if !o.pre.is_empty() || o.entry_zone != 0 || o.cert.is_some() || !o.region.is_empty() {
+            return Err("FP proofs do not accept --pre, --entry-zone, --cert or --region".into());
+        }
+    }
+    if o.full_observations {
+        if target != Target::Aarch64 || !o.proves() {
+            return Err("--full-observations requires an AArch64 prove request".into());
+        }
+        if o.outs.is_some()
+            || o.zone.is_some()
+            || o.entry_zone != 0
+            || !o.pre.is_empty()
+            || o.approx.is_some()
+            || o.require_typed
+            || o.sides
+            || o.no_sty
+            || !o.region.is_empty()
+            || !o.infer.is_empty()
+            || o.goal_secs.is_some()
+            || o.goal_rounds != 0
+            || !matches!(
+                o.strategy,
+                equivalence::Strategy::Auto | equivalence::Strategy::Path
+            )
+        {
+            return Err("--full-observations requires the exact path checker with a fixed input and output contract".into());
+        }
+    }
+    if o.require_typed
+        && o.typed_images.is_none()
+        && !matches!(target, Target::Riscv64 | Target::Aarch64)
+    {
+        return Err("Thumb typed proofs require --annotations".into());
     }
     for p in &o.pre {
         crate::certificate::pre_term(p, target)?;
@@ -638,7 +711,20 @@ pub(crate) fn prove_result(
     let field = |key| report.get(key).and_then(Value::as_str);
     match (code, field("verdict"), field("proof")) {
         (3, Some("sides"), _) => ("sides", 0),
-        (0, _, Some("partial" | "total" | "total-left" | "approx-partial")) => {
+        (
+            0,
+            _,
+            Some(
+                "partial"
+                | "total"
+                | "total-left"
+                | "approx-partial"
+                | "approx-refinement"
+                | "approx-total"
+                | "approx-perturbation-partial"
+                | "approx-perturbation-total",
+            ),
+        ) => {
             if require_kernel && field("mode") != Some("kernel") {
                 ("proof-mode-mismatch", 1)
             } else {

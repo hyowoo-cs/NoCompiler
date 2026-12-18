@@ -175,7 +175,7 @@ theorem sum_correct (T : TokEnv) (a : Val × TokFp) (s0 : State) (he : Entry D f
               by simp [At, sumTo, r1, r2, r3]⟩⟩)
     exact Or.inr ⟨v, remaining, path, Or.inr post, smaller, suffix⟩
   · obtain ⟨spc, k, hk, atHead⟩ := head
-    have seed := pointSeed_of_point points history (check_struct fn_checked) spc slive
+    have seed := pointSeed_of_point points (argsAt_of_pre hpre) history (check_struct fn_checked) spc slive
       (side := false) (entry := Tm.var)
       (facts := [.br .bltu (.lit 0) (.hv false 11)]) (by decide) (by decide)
       (by simp [tmVars])

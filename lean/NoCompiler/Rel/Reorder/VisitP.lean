@@ -42,8 +42,11 @@ theorem spec_ok_atP (hI : Sym M I) {dec : Path → Tm → Option Bool} (hdec : D
     hnz⟩, hcnt⟩, hNb⟩, hinj⟩, hwz1, hwz2⟩ := hv
   -- what one visit gives
   have visit : ∀ {N' k : Nat} {u : M.S}, S.Inv M I w0 N' k u → ∃ ρ : Env,
-      (∀ t, decN dec (factsPath S.C.facts) t = some true → t.B (startEnv (M := M) ρ u u) = true) ∧
-      (∀ t, decN dec (factsPath S.C.facts) t = some false → t.B (startEnv (M := M) ρ u u) = false) ∧
+      ((∀ t, decN dec (factsPath S.C.facts) t = some true → t.B (startEnv (M := M) ρ u u) = true) ∧
+       (∀ c, visitInside dec (S.cells.length == 8) (factsPath S.C.facts) (S.sT dec S.rank) (S.sT dec S.N) outT lenT c = true →
+         (NLemma.ltT (.rop .sub c outT) lenT).B (startEnv (M := M) ρ u u) = true)) ∧
+      (∀ a b, visitSingleDistinct dec (factsPath S.C.facts) a b = true →
+        (eqT a b).B (startEnv (M := M) ρ u u) = false) ∧
       (∀ a ∈ S.cells, (S.sT dec a).W (startEnv (M := M) ρ u u) = a.eval (M.reg u) (M.mem u) fun _ => 0) ∧
       (S.sT dec S.N).W (startEnv (M := M) ρ u u) = S.N.eval (M.reg u) (M.mem u) ρ.w ∧
       outT.W (startEnv (M := M) ρ u u) = outT.W (env0 w0) ∧
@@ -55,7 +58,8 @@ theorem spec_ok_atP (hI : Sym M I) {dec : Path → Tm → Option Bool} (hdec : D
     have he : ∀ e : AExp, ∀ b, e.regsOk b = true → (S.sT dec e).W (startEnv (M := M) ρ u u) =
         e.eval (M.reg u) (M.mem u) ρ.w := fun e b he => by
       rw [sT_W hdec hP0, regs_of_rep hrep _ e he]; rfl
-    exact ⟨ρ, fun t h => decN_sound hdec _ _ t true h hP0, fun t h => decN_sound hdec _ _ t false h hP0,
+    exact ⟨ρ, ⟨fun t h => decN_sound hdec _ _ t true h hP0, fun _ h => visitInside_sound hdec hP0 h⟩,
+      fun _ _ h => visitSingleDistinct_sound hdec hP0 h,
       fun a ha => (he a _ (hcells a ha)).trans (cell_cv a (hcells a ha)), he _ _ hNk,
       pure_W (fun i hi => hw i hi) hpo,
       pure_W (fun i hi => hw i hi) hpl, hw I.sp hI.sp_lt, hN'⟩
@@ -74,8 +78,8 @@ theorem spec_ok_atP (hI : Sym M I) {dec : Path → Tm → Option Bool} (hdec : D
       exact ⟨j, hj, i, hij, rfl, rfl⟩
     have := hpairs _ hp
     simp only [List.getElem?_map, List.getElem?_eq_getElem hi, List.getElem?_eq_getElem hj,
-      Option.map_some, Option.bind_some, Option.getD_some, beq_iff_eq] at this
-    have hb := dF _ this
+      Option.map_some, Option.bind_some, Option.getD_some] at this
+    have hb := dF _ _ this
     rw [eqT_B, hcv _ (List.getElem_mem hi), hcv _ (List.getElem_mem hj), e] at hb
     simp at hb
   · intro k u _; simp [Spec.toSideAtP, Spec.toSideAt, Spec.addrs]
@@ -131,7 +135,7 @@ theorem spec_ok_atP (hI : Sym M I) {dec : Path → Tm → Option Bool} (hdec : D
     have hpa := hpcs _ (List.mem_map.2 ⟨a, ha, rfl⟩)
     have hpb := hpcs _ (List.mem_map.2 ⟨b, hb, rfl⟩)
     have hq := hinj _ (List.mem_map.2 ⟨a, ha, rfl⟩) _ (List.mem_map.2 ⟨b, hb, rfl⟩)
-    have hfalse := decN_sound hdec ρst _ _ false hq hP2
+    have hfalse := visitDistinct_sound dec hdec hP2 (by simp) hq
     rw [eqT_B, evA _ _ (hcells a ha) hpa, evB _ _ (hcells b hb) hpb,
       cell_cv a (hcells a ha) (cv := ρa.w) (cv' := fun _ => 0),
       cell_cv b (hcells b hb) (cv := ρb.w) (cv' := fun _ => 0), e] at hfalse
@@ -140,7 +144,7 @@ theorem spec_ok_atP (hI : Sym M I) {dec : Path → Tm → Option Bool} (hdec : D
     intro k u hinv x hx
     obtain ⟨ρ, dT, _, hcv, _, hout, hlen, _⟩ := visit hinv.1
     obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hx
-    have := dT _ (hin _ (List.mem_map.2 ⟨a, ha, rfl⟩))
+    have := dT.2 _ (hin _ (List.mem_map.2 ⟨a, ha, rfl⟩))
     rw [NLemma.ltT_B] at this
     change decide ((evalR .sub ((S.sT dec a).W _) (outT.W _)).toNat < _) = true at this
     rw [hcv a ha, hout, hlen] at this
@@ -153,7 +157,7 @@ theorem spec_ok_atP (hI : Sym M I) {dec : Path → Tm → Option Bool} (hdec : D
     simp only [Bool.or_eq_true, beq_iff_eq] at hz0
     rcases hz0 with hz0 | hz0
     · unfold Spec.Z zoneR Machine.Region.mem at hz; rw [hz0] at hz; simp at hz
-    have := dT _ hz0
+    have := dT.1 _ hz0
     rw [NLemma.leT_B] at this
     change decide ((BitVec.ofNat 64 (S.zone + S.zoneHi)).toNat ≤ (evalR .sub ((S.sT dec a).W _)
       (evalR .sub ((Tm.var I.sp).W _) (BitVec.ofNat 64 S.zone))).toNat) = true at this
@@ -165,7 +169,7 @@ theorem spec_ok_atP (hI : Sym M I) {dec : Path → Tm → Option Bool} (hdec : D
     omega
   · -- the count, from the first visit
     obtain ⟨ρ, dT, _, _, hNv, _, hlen, _, hN⟩ := visit h0
-    have e := dT _ hcnt
+    have e := dT.1 _ hcnt
     rw [eqT_B, beq_iff_eq] at e
     change evalR .mul ((S.sT dec S.N).W _) (BitVec.ofNat 64 S.cells.length) = _ at e
     rcases (by simpa only [Bool.or_eq_true, beq_iff_eq] using hNb :
@@ -173,7 +177,7 @@ theorem spec_ok_atP (hI : Sym M I) {dec : Path → Tm → Option Bool} (hdec : D
     · show N * S.cells.length = _
       rw [hNv, hlen] at e
       rw [← e, ← hN, hk1]; simp [evalR]
-    have b := dT _ hNb
+    have b := dT.1 _ hNb
     rw [NLemma.leT_B] at b
     change decide (((S.sT dec S.N).W _).toNat ≤ (BitVec.ofNat 64 ((2 ^ 64 - 1) / S.cells.length)).toNat) = true at b
     rw [hNv] at e b
@@ -210,8 +214,11 @@ theorem spec_inside_at (hI : Sym M I) {dec : Path → Tm → Option Bool} (hdec 
     hnz⟩, hcnt⟩, hNb⟩, hinj⟩, hwz1, hwz2⟩ := hv
   -- what one visit gives
   have visit : ∀ {N' k : Nat} {u : M.S}, S.Inv M I w0 N' k u → ∃ ρ : Env,
-      (∀ t, decN dec (factsPath S.C.facts) t = some true → t.B (startEnv (M := M) ρ u u) = true) ∧
-      (∀ t, decN dec (factsPath S.C.facts) t = some false → t.B (startEnv (M := M) ρ u u) = false) ∧
+      ((∀ t, decN dec (factsPath S.C.facts) t = some true → t.B (startEnv (M := M) ρ u u) = true) ∧
+       (∀ c, visitInside dec (S.cells.length == 8) (factsPath S.C.facts) (S.sT dec S.rank) (S.sT dec S.N) outT lenT c = true →
+         (NLemma.ltT (.rop .sub c outT) lenT).B (startEnv (M := M) ρ u u) = true)) ∧
+      (∀ a b, visitSingleDistinct dec (factsPath S.C.facts) a b = true →
+        (eqT a b).B (startEnv (M := M) ρ u u) = false) ∧
       (∀ a ∈ S.cells, (S.sT dec a).W (startEnv (M := M) ρ u u) = a.eval (M.reg u) (M.mem u) fun _ => 0) ∧
       (S.sT dec S.N).W (startEnv (M := M) ρ u u) = S.N.eval (M.reg u) (M.mem u) ρ.w ∧
       outT.W (startEnv (M := M) ρ u u) = outT.W (env0 w0) ∧
@@ -223,14 +230,15 @@ theorem spec_inside_at (hI : Sym M I) {dec : Path → Tm → Option Bool} (hdec 
     have he : ∀ e : AExp, ∀ b, e.regsOk b = true → (S.sT dec e).W (startEnv (M := M) ρ u u) =
         e.eval (M.reg u) (M.mem u) ρ.w := fun e b he => by
       rw [sT_W hdec hP0, regs_of_rep hrep _ e he]; rfl
-    exact ⟨ρ, fun t h => decN_sound hdec _ _ t true h hP0, fun t h => decN_sound hdec _ _ t false h hP0,
+    exact ⟨ρ, ⟨fun t h => decN_sound hdec _ _ t true h hP0, fun _ h => visitInside_sound hdec hP0 h⟩,
+      fun _ _ h => visitSingleDistinct_sound hdec hP0 h,
       fun a ha => (he a _ (hcells a ha)).trans (cell_cv a (hcells a ha)), he _ _ hNk,
       pure_W (fun i hi => hw i hi) hpo,
       pure_W (fun i hi => hw i hi) hpl, hw I.sp hI.sp_lt, hN'⟩
   intro x hx
   obtain ⟨ρ, dT, _, hcv, _, hout, hlen, _⟩ := visit hinv
   obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hx
-  have := dT _ (hin _ (List.mem_map.2 ⟨a, ha, rfl⟩))
+  have := dT.2 _ (hin _ (List.mem_map.2 ⟨a, ha, rfl⟩))
   rw [NLemma.ltT_B] at this
   change decide ((evalR .sub ((S.sT dec a).W _) (outT.W _)).toNat < _) = true at this
   rw [hcv a ha, hout, hlen] at this

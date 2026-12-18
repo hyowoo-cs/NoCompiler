@@ -111,6 +111,46 @@ theorem cov_lowQ_const (C : Ctx ld ρ σ s p) (rd : BitVec 5) {e : Nat} (he : ok
   · by_cases h : i < 64 / e <;> simp [h, ht]
   · simp [hi, ht]
 
+/-- Upstream's scalar `dup`: `getSimdLane` at `insE`'s size and `insIdx`'s lane. -/
+theorem insE_bits : ∀ imm5 : BitVec 5, insE imm5 =
+    if imm5.getLsbD 0 then 8 else if imm5.getLsbD 1 then 16 else if imm5.getLsbD 2 then 32 else 64 := by
+  decide
+
+theorem dupS_eq (imm5 : BitVec 5) (v : BitVec 128) :
+    evalSimdDupScalar imm5 v = getSimdLane v (insE imm5) (insIdx imm5 (insE imm5)) := by
+  unfold evalSimdDupScalar insIdx
+  rw [insE_bits]
+  split <;> (try split) <;> (try split) <;> simp_all
+
+theorem laneN_getSimdLane_hi {e : Nat} (he : okE e = true) (v : BitVec 128) (k i : Nat) (hi : i ≠ 0) :
+    laneN (getSimdLane v e k) e i = 0 := by
+  apply BitVec.eq_of_getLsbD_eq; intro t ht
+  rw [laneN_getLsbD' _ _ _ _ ht]
+  have : e ≤ t + e * i := by
+    have := Nat.mul_le_mul_left e (show 1 ≤ i by omega); omega
+  rw [getSimdLane_hi he _ _ _ this]; simp
+
+theorem cov_simdDupScalar (C : Ctx ld ρ σ s p) (imm5 rn rd : BitVec 5) :
+    Cov ρ (exec (.simdDupScalar imm5 rn rd) s) (step1 ld p (.simdDupScalar imm5 rn rd) σ) := by
+  simp only [step1]
+  split
+  · trivial
+  rename_i h0
+  have h0' : (BitVec.extractLsb' 0 4 imm5 == 0#4) = false := by simpa using h0
+  have he := insE_ok imm5
+  have hk := insIdx_lt imm5
+  rw [show exec (.simdDupScalar imm5 rn rd) s =
+    (s.writeVReg128 rd (evalSimdDupScalar imm5 (s.readVReg128 rn))).advancePC by
+      rw [NoCompiler.ISA.AArch64.exec, execInstWithSvc]; simp only [h0', Bool.false_eq_true, if_false]]
+  apply cov_wrV C rd he
+  intro i hi
+  rw [dupS_eq]
+  split
+  · rename_i h; subst h
+    rw [laneN_getSimdLane0 he, rdL_V C rn he hk]
+  · rename_i h
+    rw [laneN_getSimdLane_hi he _ _ _ h]; rfl
+
 theorem cov_simdInsDup (C : Ctx ld ρ σ s p) (q op : Bool) (imm5 : BitVec 5) (imm4 : BitVec 4)
     (rn rd : BitVec 5) (hs : (exec (.simdInsDup q op imm5 imm4 rn rd) s).status = .Running) :
     Cov ρ (exec (.simdInsDup q op imm5 imm4 rn rd) s)

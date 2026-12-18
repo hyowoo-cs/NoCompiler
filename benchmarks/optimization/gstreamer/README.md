@@ -320,3 +320,293 @@ mixer and unpack candidates are tested by their own harnesses (above).
 - **Out of scope:** floating-point kernels (`matrix_float`, audioresample float), left for the error-bounded
   work.
 
+
+## Additional AArch64 kernels
+
+| Function | Cortex-A78AE cycles per iteration (resource bound) | Result |
+| --- | --- | --- |
+| `unpack_I422_10LE` | 9.01 → 8.01 (8.6 → 7.8) | L2 in place, entire function |
+| `gst_byte_reader_masked_scan_uint32` | 1.68 → 1.41 (1.6 → 1.4) | L2 in place, fast-path region |
+| `pack_RGB` | 6.02 → 4.01 (6.0 → 3.6) | candidate |
+| `pack_BGR` | 6.02 → 5.02 (6.0 → 4.5) | experimental SIMD candidate |
+| `unpack_BGR` | 16 pixels 6.02 → 5.51 (6.0 → 5.5), 8-pixel exit 5.07 → 4.27 (4.5 → 4.0) | experimental SIMD candidates |
+
+These are llvm-mca 23 estimates for Cortex-A78AE. The scan trace is the three-byte
+advance where the high byte fails the start-code test. The format traces are
+the indicated SIMD loop or one pixel for I422_10LE.
+
+`unpack_I422_10LE` uses the same range-mask rewrite as I420_10LE, with no input
+precondition. The in-place proof returned `proved`, exit 0. Direct QEMU unpack
+tests over flags, origins and widths both hashed to `e67e8a04`.
+
+The scan rewrite applies to the C `00 00 01` start-code path. It loads from a
+fixed window base rather than using indexed writeback. The region starts at
+`0x7a488`, where the original preceding code sets `x10 = x11`. The certificate
+requires that equality. It covers both exits, `0x7a518` and `0x7a524`, and
+returned `proved`, exit 0. The QEMU test ran 10,000 generated scan windows
+with sparse start codes, zero-heavy buffers and varied limits, returning
+`6207f332` on both libraries.
+
+```sh
+python3 scripts/patch.py libgstbase-1.0.so.0.2810.0 libgstbase-1.0.so.0 \
+  0x7a488 0x4c candidates/masked_scan_start_code.s
+nocompiler equiv prove libgstbase-1.0.so.0.2810.0:0x7a488:0x7a4d4 libgstbase-1.0.so.0:0x7a488:0x7a4d4 \
+  --in-place --strategy path --infer rust --cert certs/masked_scan_start_code.rel
+```
+
+Patched base SHA-256 `78499ab49fe319529dc78da1dbed57545bdb428bd3883dfce27ea588d84e751b`.
+
+The 16-pixel C pack loops replace table shuffles with `ld4` and `st3`.
+The BGR C unpack loops place the first loaded component in its final register
+to save a vector move. The compiler already uses `ld3` and `st4` in the RGB
+unpack path. These C functions run for the tested CPU conversions with ORC enabled.
+The combined RGB/BGR candidate matched all 67 video checks, the conversion survey,
+and four 1920×1080 AYUV/RGB and AYUV/BGR conversions under QEMU.
+The Cortex-A78AE estimates are 6.02 → 4.01 cycles per 16 pixels for RGB
+pack and 6.02 → 5.01 for BGR pack. BGR unpack estimates are 6.02 → 5.51
+per 16 pixels and 5.07 → 4.27 for the 8-pixel exit trace.
+Jetson hardware decoder and converter throughput was outside these CPU tests.
+
+The default build applies the 17 linked L2 regions.
+`bash scripts/build_hotpaths_video.sh ORIGINAL.so PATCHED.so` checks the path
+certificates and the ELF layout outside those windows.
+
+Reproduce the historical 22-region artifact with
+`bash scripts/build_hotpaths_video.sh --experimental-simd ORIGINAL.so PATCHED.so`.
+The ordinary output remains the 17-region image. Its manifest and L2 reports
+live in `PATCHED.so.proofs/`. The extra file `experimental/video-22.so` has
+its own manifest, digest and 22-window layout proof. The generic deployment
+checker verifies agreement outside those windows. The 17 semantic reports
+apply only to the 17-region file. Neither manifest claims library equivalence.
+
+For each additional edit the script starts from the original ELF, applies
+just that edit and invokes `equiv prove --scope function`. Its exit status,
+report and log are kept under `experimental/edit-I.*`. The default time
+budget for each isolated replay is 90 seconds, configurable with
+`REL_TIMEOUT`. A timeout leaves the edit unverified. The checker must
+establish the prefix and continuation, including any required masks and
+observable vector state. The measurements below are historical and do not
+count as checker successes.
+
+### BGR SIMD loops
+
+At `0xa4d00:0xa4d1c`, the eight-pixel `unpack_BGR` path puts the blue
+channel in its final register and branches directly to the exit when the
+counter reaches zero. Over 2,176 direct QEMU calls, the isolated change
+reduced guest instructions from 205,696 to 204,672. With the scalar tail
+included, the new library reduced them from 198,336 to 197,312 relative
+to the previous delivery. The unpack hash was `41f17d09` in all runs.
+The Cortex-A78AE estimate uses 200 repetitions of the exit trace.
+
+At `0xa4d8c:0xa4da8`, the 16-pixel `unpack_BGR` main loop also
+loads the blue channel into its final register. The back edge executes
+one fewer vector move. Over the same 2,176 QEMU calls, this change
+reduced the whole function from 197,312 to 194,144 guest instructions
+(−1.61% from the previous delivery and −5.62% from the package binary).
+The unpack hash remained `41f17d09`.
+
+The 19-region `libgstvideo-1.0.so.0` has SHA-256
+`e67d25b3ef3cd10e2af8105f2dfec7e4065f9f292d174ea40f98ffe4dc9f65a1`.
+QEMU passed 67/67 video checks and matched all 22 conversion hashes.
+The previous 18-region library has SHA-256
+`9b371282e8ab2e532dda9514839aeb485989c3467a37106df2d2d7ddb048fb15`.
+The 17-region library before either SIMD patch has SHA-256
+`1f0974fbcb58e62084752ac394a31eb9b4d7d277327d589b4eea5d8f90ea3d32`.
+
+### BGR 16-pixel packing loop
+
+The [shifted LD4 patch](candidates/pack_BGR_ld4.s) covers the two
+setup instructions and the main loop at `0xa4e98:0xa4ed8`. It preserves
+the table registers and uses two vector moves to put the blue, green,
+and red channels in consecutive registers for ST3. The entire
+`pack_BGR` function executed 112,128 → 100,608 guest instructions
+(−10.27%) in 1,024 direct QEMU calls relative to the 20-region delivery.
+Both runs returned the output hash `ac85ab86`. The combined patched ELF
+passed 67/67 video tests and matched all 22 conversion hashes. The
+Cortex-A78AE llvm-mca 23 estimate is 6.019 → 5.015 cycles per 16 pixels
+over 1,000 steady-state iterations, with a resource bound of 6.0 → 4.5.
+
+The QEMU AYUV → BGR harness matched output hashes with
+`ORC_CODE=backup`. The process counts include harness and library setup.
+
+| Frame size | Frame hash | `pack_BGR` guest instructions | Process guest instructions |
+| --- | --- | --- | --- |
+| 1920×1080 | `4d7e99b6` | 1,941,840 → 914,760 | 199,026,446 → 197,997,647 |
+| 3840×2160 | `377d9947` | 7,512,480 → 3,384,720 | 737,190,485 → 733,066,698 |
+
+The delivered 21-region `libgstvideo-1.0.so.0` has SHA-256
+`70ae2a2650019fcc1e9d30e18b00b163e8d1de850baba29002032cf60bced347`.
+
+### BGR 8-pixel packing remainder
+
+The [eight-pixel LD4 patch](candidates/pack_BGR_ld4_eight.s) covers
+`0xa4f0c:0xa4f2c`, from LD4 through the branch to the scalar remainder.
+It loads blue into the first ST3 register and uses two FMOVs to move
+green and red.
+
+Relative to the 21-region deployment, `pack_BGR` executed
+100,608 → 100,096 guest instructions over 1,024 direct QEMU calls
+(−0.51%). The output hash was `ac85ab86` in both runs. The
+Cortex-A78AE steady-state llvm-mca 23 estimate was 5.014 → 5.013 cycles
+per eight pixels, with a resource bound of 4.5 → 4.0.
+
+The delivered 22-region `libgstvideo-1.0.so.0` has SHA-256
+`6e373bceb66350fbd50c24986a37093325f61ce61c893bcfb42f96de8ecd7f75`.
+QEMU passed 67/67 video checks and matched all 22 conversion hashes.
+
+### RGB 16-pixel packing loop
+
+The [shifted LD4 patch](candidates/pack_RGB_ld4.s) at
+`0xa4bf4:0xa4c34` retains the original input address and table registers.
+It loads the three color channels and the following alpha lane, then
+stores the color channels with ST3. The patched ELF passed 67/67 video
+checks and matched all 22 conversion hashes. Over 1,024 direct QEMU
+calls, `pack_RGB` executed 109,568 → 94,976 guest instructions (−13.32%).
+Both outputs hashed to `bb844d06`. The Cortex-A78AE steady-state loop
+estimate from llvm-mca 23 is 6.019 → 4.014 cycles per 16 pixels over
+1,000 iterations, with a resource bound of 6.0 → 3.6.
+
+The QEMU AYUV → RGB conversion harness, with `ORC_CODE=backup`, matched
+output hashes at both frame sizes. Counts compare the previous 19-region delivery
+with the 20-region ELF. Totals include the harness and GStreamer setup.
+
+| Frame size | Frame hash | `pack_RGB` guest instructions | Process guest instructions |
+| --- | --- | --- | --- |
+| 1920×1080 | `77c5a2f2` | 1,937,520 → 653,400 | 199,020,189 → 197,739,473 |
+| 3840×2160 | `c774cfa3` | 7,503,840 → 2,343,600 | 737,183,008 → 732,022,009 |
+
+The delivered 20-region `libgstvideo-1.0.so.0` has SHA-256
+`0ac5812e8376aea515cec401293138a1b3c1cfd5f1bbd06c90b152a727b95d79`.
+
+Apply the RGB packing slice to the previous 19-region ELF.
+
+```sh
+python3 scripts/patch.py libgstvideo-19.so libgstvideo-20.so \
+  0xa4bf4 0x40 candidates/pack_RGB_ld4.s
+```
+
+The six proved video functions were also checked together. Add
+`0xaaaac 288 candidates/unpack_I422_10LE_mask.s` to the original five patch
+triples, and add `unpack_I422_10LE` with `certs/unpack_I422_10LE.rel` to the
+combined proof command. The six-function proof returned `proved`, exit 0.
+Combined video SHA-256 `e06a5a02dc0890bcdbaad1ebb8c73e6cca6ada9bf6a17affc56abe22bcb56238`.
+
+For `unpack_GRAY16_LE`, both vector loops can load little-endian samples
+directly into their 16-bit lanes. This eliminates the byte deinterleave
+and widening instructions. The direct QEMU unpack test returned
+`4fb1ceb9` on both libraries. The assembly candidates are at
+`0xa7ae0:0xa7b00` and `0xa7b6c:0xa7bb0`. The structure stores still need
+proof support. The 8-pixel estimate is 6.09 → 4.01 cycles and the 16-pixel estimate is 12.01 → 8.01.
+
+The deployed scalar tail has its own in-place proof over
+`0xa7b2c:0xa7b54`. It uses a post-indexed halfword load and preserves the
+original order of loads and stores. The loop executes six instructions per
+pixel instead of seven. Cortex-A78AE llvm-mca 23 estimates 2.53 cycles per
+pixel for both versions (2.2 resource bound). The direct QEMU test matched
+2,176 flag/origin/width cases, including widths that reach the scalar tail
+after SIMD processing (hash `4fb1ceb9`). QEMU profiling attributed
+233,760 → 226,400 guest instructions to the whole function (3.15% fewer).
+The proof has no input precondition.
+
+## BGR scalar tails
+
+The scalar remainder and overlap-fallback loops use a post-indexed byte
+load for the last channel. The loads and stores keep their original order,
+including when buffers overlap. Both proofs target the original and patched
+`libgstvideo-1.0.so.0` and have no input precondition. The SIMD loops keep
+their original instructions.
+
+| Function | Proved region | Loop instructions per pixel | QEMU guest instructions in the whole function |
+| --- | --- | --- | --- |
+| `pack_BGR` | `0xa4e28:0xa4e54` | 9 → 8 | 115,712 → 112,128 (−3.10%) over 1,024 width/alignment cases |
+| `unpack_BGR` | `0xa4d48:0xa4d78` | 10 → 9 | 205,696 → 198,336 (−3.58%) over 2,176 flag/origin/width cases |
+
+Cortex-A78AE llvm-mca 23 estimates are unchanged at 3.03 and 3.04 cycles
+per pixel, respectively. QEMU matched the direct pack hash `937ad001` and
+unpack hash `41f17d09`. A separate comparison matched 8,450 calls across
+widths 1–65 and overlapping buffers displaced by −32 through +32 bytes.
+
+## Packed 10-bit formats
+
+The scalar luma tails in I420_10LE and P010_10LE write a halfword with one
+store. The NV12_10LE40 and v210 replacements coalesce paired byte or
+halfword stores in the indicated regions. The v210 unpack candidate keeps
+the original low-halfword truncation before packing the next halfword.
+
+| Function | Region | Cortex-A78AE cycles (resource bound) | Input precondition |
+| --- | --- | --- | --- |
+| `pack_I420_10LE` | `0xa9f40:0xa9f60` | 2.51 → 2.01 (2.2 → 1.6) per luma sample | none |
+| `pack_P010_10LE` | `0xaf828:0xaf848` | 2.51 → 2.01 (2.2 → 1.6) per luma sample | none |
+| `unpack_P010_10LE` | `0xaf3ac:0xaf3bc` | 2.00 → 1.34 (2.0 → 1.2) per odd-tail pixel | both low halfwords are zero-extended |
+| `pack_NV12_10LE40` | `0xb7044:0xb704c`, `0xb70e4:0xb70ec` | 1.00 → 2.00 (1.0 → 0.6) per pair of stores | none |
+| `unpack_NV12_10LE40` | `0xb6f10:0xb6f18` | 1.00 → 0.67 (1.0 → 0.6) for the alpha/luma store pair | alpha is zero-extended from 16 bits |
+| `pack_v210` | `0xa6884:0xa6890` | 1.00 → 2.00 (1.0 → 0.8) per pair of stores | none |
+| `unpack_v210` | `0xa6560:0xa6570` | 2.00 → 2.00 (2.0 → 1.2) per pixel | alpha is zero-extended from 16 bits |
+
+All rows returned `proved`, exit 0, in individual or per-format in-place
+runs. The estimates use llvm-mca 23. The source code that reaches these
+regions establishes their input preconditions, including loading alpha
+as 65535 in NV12_10LE40 and v210. These functions have C implementation
+paths. The changed regions apply to the indicated paths and tails.
+
+The direct pack test covered 2,096 width/alignment pairs per format. Hashes
+were `eec84ac2` (I420_10LE), `89eb851d` (P010_10LE), `29d82503`
+(NV12_10LE40) and `29a9fdb0` (v210). The direct unpack hashes were
+`98764406` (P010_10LE), `7c4ac42d` (NV12_10LE40) and `d8f6f56d`
+(v210). Separate 4K QEMU conversions matched `c774cfa3` (AYUV → RGB)
+and `b1a479fe` (I422_10LE → AYUV64). These were output comparisons.
+
+`bash scripts/build_hotpaths_video.sh ORIGINAL.so PATCHED.so` applies the
+video patches and runs the regional audits and final ELF layout check.
+
+## Codecparser Exp-Golomb bit extraction
+
+The original AArch64 `libgstcodecparsers-1.0.so.0.2810.0` was built from
+gst-plugins-bad 1.28.10 with the same cross compiler and optimization level as
+gst-plugins-base. Tarball SHA-256
+`d1f977b31a955f2e4056bf76e4140aedb6514dd4ac6cf827677053b6778b37ae`.
+Original library SHA-256
+`cd0350c941e60a03339f6f3e9c654ee359671751da61927f84fa992a77736ba5`.
+Patched library SHA-256
+`419aad83ba68ec8ef9a718b7133f354be7cd94959ce368b6b613af965148fab0`.
+
+Both changed regions are in `nal_reader_get_ue`. The first extracts the
+initial bit at `0x811c0:0x811f0`. The second extracts a bit after each loop
+refill at `0x81200:0x8122c`. A successful one-bit refill from an initialized
+reader establishes 1–8 pending bits. The initial block sets `w22 = 9` for
+the loop, and the refill call preserves it. The shifted older cache
+contributes zero to the tested bit under those conditions.
+The [Lean proof](lean/NalExtract.lean) checks both branch polarities and
+the two-region in-place proof returned `proved`, exit 0.
+
+The Cortex-A78AE llvm-mca 23 estimates are 2.71 → 2.04 cycles for the
+first extraction and 2.54 → 2.04 for the subsequent extraction on the
+modeled fall-through traces. QEMU profiling attributed 2,751,091 → 2,395,363
+guest instructions to the whole function (12.93% fewer) across 39,454 reads.
+The full differential harness matched 926,647 reads, including truncated
+and emulation-prevention inputs, comparing decoded values and reader state.
+The H.264 and H.265 parser suites passed all 16 and 23 checks, respectively.
+
+```sh
+python3 scripts/patch.py ORIGINAL.so PATCHED.so \
+  0x811c0 0x30 candidates/nal_get_ue_first.s 0x81200 0x2c candidates/nal_get_ue_next.s
+nocompiler equiv prove ORIGINAL.so PATCHED.so --in-place --strategy path --infer rust --goal-rounds 0 \
+  --function 0x811c0:0x811f0,0x81200:0x8122c \
+  --cert 0x811c0:0x811f0=certs/nal_get_ue_first.rel,0x81200:0x8122c=certs/nal_get_ue_next.rel \
+  --lemmas 0x811c0:0x811f0=lean/nal_get_ue_first.lem,0x81200:0x8122c=lean/nal_get_ue_next.lem
+```
+
+The separate `unpack_RGB_unroll.s` candidate halves steady-state loop
+branches while keeping each original LD3/ST4 pair in order. The extracted
+loop matched 2,560 rows under QEMU. The Cortex-A78AE estimate is 5.01
+cycles per 16 pixels for the original and 10.01 per 32 pixels for the
+unrolled loop. The linked ELF has no suitable unused
+text or PT_NOTE header for this larger out-of-place rewrite, and the
+SIMD structure operations remain a proof limitation.
+
+With `FRAMES=1`, the 3840×2160 I422_10LE → AYUV64 survey under
+`../tflm/scripts/qprof.py` executed 956,257,371 → 906,511,037 guest
+instructions across the process, a 5.20% reduction. Both output hashes
+were `b1a479fe`. The totals include setup, input generation and hashing.
+At 1920×1080, the same conversion executed 250,477,786 → 238,049,861
+guest instructions (−4.96%) with matching hash `67368e1c`.

@@ -31,15 +31,15 @@ def frameWr (c : Code) (s : State) : Option (Word × Nat) :=
     else some ((evalDualMode s rn mode).1.zeroExtend 64, 8)
   | _ => none
 
-/-- The same on a symbolic state at `p`. -/
+/-- The same on a symbolic state at `p`, using the same low-word address as the store. -/
 def frameWrT (c : Code) (p : Word) (σ : Side) : Option (Tm × Nat) :=
   match c.instr (p.truncate 32) with
   | some (.str mw _ rn mode _) =>
     if rn = NoCompiler.ISA.Armv7EM.Reg4.sp then none
-    else some ((evalAddrModeT p σ rn mode).1, mw.bytes)
+    else some (zx32T (evalAddrModeT p σ rn mode).1, mw.bytes)
   | some (.strd _ _ rn mode) =>
     if rn = NoCompiler.ISA.Armv7EM.Reg4.sp then none
-    else some ((evalDualModeT p σ rn mode).1, 8)
+    else some (zx32T (evalDualModeT p σ rn mode).1, 8)
   | _ => none
 
 def frameSpec (prof : Profile) : Gen.FrameSpec (mach prof) (isa prof) where
@@ -59,13 +59,13 @@ def frameSpec (prof : Profile) : Gen.FrameSpec (mach prof) (isa prof) where
         · simp only [hb, ↓reduceIte] at h; cases h
         · simp only [hb, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h ⊢
           obtain ⟨rfl, rfl⟩ := h
-          exact ⟨(evalAddrModeT_ok hr hp rn mode).1.symm, rfl⟩
+          exact ⟨by rw [zx32T_W, (evalAddrModeT_ok hr hp rn mode).1, zx32_zeroExtend], rfl⟩
       case strd rt rt2 rn mode =>
         by_cases hb : rn = NoCompiler.ISA.Armv7EM.Reg4.sp
         · simp only [hb, ↓reduceIte] at h; cases h
         · simp only [hb, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h ⊢
           obtain ⟨rfl, rfl⟩ := h
-          exact ⟨(evalDualModeT_ok hr hp rn mode).1.symm, rfl⟩
+          exact ⟨by rw [zx32T_W, (evalDualModeT_ok hr hp rn mode).1, zx32_zeroExtend], rfl⟩
 
 /-- A step that keeps the frame: a store through a base other than sp misses `[sp, sp + F)`. -/
 def StepF (prof : Profile) (F : Nat) (c : Code) (s s' : State) : Prop :=

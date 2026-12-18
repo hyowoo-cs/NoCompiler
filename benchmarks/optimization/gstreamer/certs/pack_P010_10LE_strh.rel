@@ -1,0 +1,16 @@
+zone 0
+exit 0xaf848
+outs x0 x8 x9 x10
+
+cut L 0xaf82c R 0xaf82c
+  vars input output remaining
+  L x9 = input
+  R x9 = input
+  L x10 = output
+  R x10 = output
+  L x8 = remaining
+  R x8 = remaining
+  L x0 = x0
+  R x0 = x0
+  L free x11 x12
+  R free x11 x12

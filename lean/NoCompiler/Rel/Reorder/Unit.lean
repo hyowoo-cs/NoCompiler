@@ -56,12 +56,71 @@ theorem inZoneH_sound {Img DomT : Type} (I : Isa Img DomT) (ρ : Env) {z zh : Na
       bv_omega
     · cases h
 
+/-- A constant nonzero difference in the low address bits separates two bytes. -/
+def differentLowBits (bits : Nat) (a b : Tm) : Bool :=
+  let d := (lin a).sub (lin b)
+  d.c.setWidth bits != 0 && d.ts.all (fun t => t.1.setWidth bits == 0)
+
+private theorem evalLowBitsZero {bits : Nat} (bound : bits ≤ 64) (ρ : Env) (ts : List (Word × Tm))
+    (h : ts.all (fun t => t.1.setWidth bits == 0) = true) :
+    (LinW.evalT ρ ts).setWidth bits = 0 := by
+  induction ts with
+  | nil => simp [LinW.evalT]
+  | cons t ts ih =>
+    have ht : (t.1.setWidth bits == 0) = true ∧
+        ts.all (fun t => t.1.setWidth bits == 0) = true := by
+      simpa only [List.all_cons, Bool.and_eq_true] using h
+    rw [LinW.evalT, BitVec.setWidth_add _ _ bound, BitVec.setWidth_mul _ _ bound,
+      beq_iff_eq.1 ht.1, ih ht.2]
+    simp
+
+theorem differentLowBits_sound {bits : Nat} (bound : bits ≤ 64)
+    {a b : Tm} (h : differentLowBits bits a b = true)
+    (ρ : Env) : (eqT a b).B ρ = false := by
+  rw [eqT_B, beq_eq_false_iff_ne]
+  intro e
+  let d := (lin a).sub (lin b)
+  have he : d.eval ρ = 0 := by
+    dsimp [d]
+    rw [LinW.eval_sub, lin_eval, lin_eval, e]
+    simp
+  have hh : (d.c.setWidth bits != 0) = true ∧
+      d.ts.all (fun t => t.1.setWidth bits == 0) = true := by
+    simpa only [differentLowBits, Bool.and_eq_true] using h
+  have hbits := congrArg (BitVec.setWidth bits) he
+  rw [LinW.eval, BitVec.setWidth_add _ _ bound,
+    evalLowBitsZero bound ρ d.ts hh.2] at hbits
+  exact (bne_iff_ne.1 hh.1) (by simpa using hbits)
+
+/-- A constant nonzero difference in the low four address bits separates two bytes. -/
+def differentLowNibble (a b : Tm) : Bool := differentLowBits 4 a b
+
+theorem differentLowNibble_sound {a b : Tm} (h : differentLowNibble a b = true)
+    (ρ : Env) : (eqT a b).B ρ = false :=
+  differentLowBits_sound (by decide) h ρ
+
 /-- The `w` bytes stored at `a` are in the zone, or each is one of the cells. -/
 def storeOk {Img DomT : Type} (I : Isa Img DomT) (dec : Path → Tm → Option Bool) (z zh : Nat)
     (cells : List Tm) (P : Path) (a : Tm) (w : Nat) : Bool :=
   inZoneH I z zh a w ||
+    let normalized := cells.map norm
     (List.range w).all fun i =>
-      cells.any fun c => dec P (eqT (.rop .add a (.lit (BitVec.ofNat 64 i))) c) == some true
+      let addr := Tm.rop .add a (.lit (BitVec.ofNat 64 i))
+      normalized.contains (norm addr) ||
+        cells.any fun c => dec P (eqT addr c) == some true
+
+theorem storeCellOk_sound {dec : Path → Tm → Option Bool} (hdec : DecSound dec)
+    {cells : List Tm} {P : Path} {addr : Tm} {ρ : Env} (hP : P.Holds ρ)
+    (h : ((cells.map norm).contains (norm addr) ||
+      cells.any (fun c => dec P (eqT addr c) == some true)) = true) :
+    ∃ c ∈ cells, addr.W ρ = c.W ρ := by
+  rcases Bool.or_eq_true_iff.1 h with h | h
+  · obtain ⟨c, hc, he⟩ := List.mem_map.1 (List.contains_iff_mem.1 h)
+    exact ⟨c, hc, by rw [← norm_W, ← he, norm_W]⟩
+  · obtain ⟨c, hc, hd⟩ := List.any_eq_true.1 h
+    have he := hdec ρ P _ true (beq_iff_eq.1 hd) hP
+    rw [eqT_B] at he
+    exact ⟨c, hc, beq_iff_eq.1 he⟩
 
 /-- Every path end of the unit: memory the start memory `Mv` plus stores that are `storeOk`. -/
 def unitWrites {Img DomT : Type} (I : Isa Img DomT) (dec : Path → Tm → Option Bool) (z zh : Nat)
@@ -87,12 +146,9 @@ theorem unitWrites_sound {Img DomT : Type} (I : Isa Img DomT) {dec : Path → Tm
   rcases Bool.or_eq_true_iff.1 hok with hzn | hall
   · exact hz (inZoneH_sound I ρ hzn hlt)
   · have hi := List.all_eq_true.1 hall _ (List.mem_range.2 hlt)
-    obtain ⟨c, hcm, hd⟩ := List.any_eq_true.1 hi
-    have hb := hdec ρ o.2 _ true (by simpa using hd) hP
-    rw [eqT_B] at hb
+    obtain ⟨c, hcm, hb⟩ := storeCellOk_sound hdec hP hi
     have hcx : c.W ρ = x := by
-      have e := (beq_iff_eq.1 hb).symm
-      rw [e]
+      rw [← hb]
       show evalR .add (p.1.W ρ) (BitVec.ofNat 64 (x - p.1.W ρ).toNat) = x
       simp only [evalR, BitVec.ofNat_toNat, BitVec.setWidth_eq]
       bv_omega

@@ -103,6 +103,10 @@ def access : Arm64.Instr → Arm64.State → Access
   | .simdLdSt1Multi isLoad q _ nregs rn _ _ _, s =>
     if isLoad then .rd (s.readReg64 rn) (nregs * (Arm64.SimdMemSize.ofQ q).bytes)
     else .wr (s.readReg64 rn) (nregs * (Arm64.SimdMemSize.ofQ q).bytes)
+  | .simdLdStMulti isLoad q size n rn _ _ _, s =>
+    if (size == 3#2 && !q) || !(n == 2 || n == 3 || n == 4) then .none
+    else if isLoad then .rd (s.readReg64 rn) (n * (Arm64.SimdMemSize.ofQ q).bytes)
+    else .wr (s.readReg64 rn) (n * (Arm64.SimdMemSize.ofQ q).bytes)
   | .simdLd1r _ size rn _ _ _, s => .rd (s.readReg64 rn) (Arm64.MemWidth.ofBits size).bytes
   -- `ld1` of one lane: upstream checks `[Xn, Xn + element bytes)` (`st1` of one lane is outside)
   | .simdLdSt1Single true _ _ _ opcode _ size rn _, s => .rd (s.readReg64 rn) (laneBytes opcode size)

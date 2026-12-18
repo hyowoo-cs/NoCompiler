@@ -190,6 +190,10 @@ pub struct ReplacementOptions {
 impl ReplacementOptions {
     /// The first option given that only the replacement route takes.
     pub fn first_given(&self) -> Option<&'static str> {
+        self.given().next()
+    }
+
+    pub(crate) fn given(&self) -> impl Iterator<Item = &'static str> {
         [
             ("--in-place", self.in_place),
             ("--certificate", self.certificate.is_some()),
@@ -211,7 +215,7 @@ impl ReplacementOptions {
             ("--indirect-call", !self.indirect_calls.is_empty()),
         ]
         .into_iter()
-        .find_map(|(n, on)| on.then_some(n))
+        .filter_map(|(n, on)| on.then_some(n))
     }
 
     /// The Lean project (`--lean-dir`, default `lean`).
@@ -309,6 +313,7 @@ impl VerifyArgs {
         lefts: &[&str],
         patched: &str,
         rights: &[&str],
+        outs: Option<&str>,
     ) -> (serde_json::Map<String, Value>, u8) {
         use crate::deployment::inplace_multi as m;
         let invalid = |error: String| {
@@ -327,6 +332,19 @@ impl VerifyArgs {
             (Ok(a), Ok(b), Ok(c)) => (a, b, c),
             (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => return invalid(e),
         };
+        if outs.is_some_and(|value| {
+            value.split(',').any(|item| {
+                !item
+                    .split_once('=')
+                    .is_some_and(|(range, _)| lefts.contains(&range))
+            })
+        }) {
+            return invalid("--outs for several Thumb regions needs RANGE=REG[ REG…]".into());
+        }
+        let outs = match per("--outs", outs) {
+            Ok(outs) => outs,
+            Err(e) => return invalid(e),
+        };
         let mut items = Vec::new();
         for (k, name) in lefts.iter().enumerate() {
             let strategy = match strategies[k].as_deref().map(m::parse_strategy) {
@@ -337,6 +355,9 @@ impl VerifyArgs {
             items.push(m::Item {
                 name: name.to_string(),
                 right: rights[k].to_string(),
+                outs: outs[k]
+                    .as_ref()
+                    .map(|s| s.split_whitespace().collect::<Vec<_>>().join(",")),
                 cert: certs[k].clone(),
                 lemmas: lemmas[k].clone(),
                 strategy,
@@ -411,6 +432,7 @@ impl VerifyArgs {
             Some(&dir.to_string_lossy()),
             false,
             &crate::deployment::image::Level1 {
+                outs: None,
                 infer: self.infer.clone().unwrap_or_default(),
                 cert: self.cert.clone(),
                 lemmas: self.lemmas.clone(),
@@ -631,6 +653,13 @@ pub(crate) fn report_level(res: &mut serde_json::Map<String, Value>, route: Rout
         Some("verified-replacement") => "region",
         _ => return,
     };
+    if level == "L2" {
+        res.insert("redistribution_verified".into(), json!(false));
+        res.insert("entry_and_live_out_verified".into(), json!(false));
+        if res.get("target").and_then(Value::as_str) == Some("aarch64") {
+            res.insert("simd_observations".into(), json!("unconstrained"));
+        }
+    }
     let (scope, property) = route.gives();
     res.insert("status".into(), json!("proved"));
     res.insert("level".into(), json!(level));
@@ -675,6 +704,10 @@ pub(crate) fn assumption(h: &Value) -> Value {
 
 impl VerifyArgs {
     pub fn run(&self) -> std::process::ExitCode {
+        self.run_with_outs(None)
+    }
+
+    pub(crate) fn run_with_outs(&self, outs: Option<String>) -> std::process::ExitCode {
         // the ISA from the original ELF and the certificate module
         let left_elf = crate::deployment::image::elf_path(&self.left)
             .or_else(|| elf_machine(&self.left).map(|_| self.left.as_str()));
@@ -744,6 +777,22 @@ impl VerifyArgs {
         } else {
             Route::TypedReplacement
         };
+        if outs.is_some() && !matches!(route, Route::InPlace | Route::InPlaceFunctions) {
+            return finish(invalid(
+                "--outs requires an in-place Thumb region proof".into(),
+            ));
+        }
+        let partial_range = matches!(
+            route,
+            Route::InPlaceFunctions | Route::InPlace | Route::ElfBinding | Route::Placed
+        ) && [&self.left, &self.right]
+            .iter()
+            .any(|s| crate::deployment::image::contains_range(s));
+        if partial_range && self.scope == Some(Scope::Function) {
+            return finish(invalid(
+                "--scope function cannot be established from explicit byte ranges".into(),
+            ));
+        }
         // What the inputs can give, against what was asked for, before any proof is run.
         let (scope, property) = route.gives();
         // `region` asks for the replacement route, which every route here is
@@ -790,6 +839,7 @@ impl VerifyArgs {
                 self.keep.as_deref(),
                 self.opts.in_place,
                 &crate::deployment::image::Level1 {
+                    outs,
                     infer: self.infer.clone().unwrap_or_default(),
                     cert: self.cert.clone(),
                     lemmas: self.lemmas.clone(),
@@ -805,12 +855,17 @@ impl VerifyArgs {
             Route::Placed => Some(self.run_placed()),
             Route::InPlaceFunctions => {
                 let (orig, l, patched, r) = in_place_functions.expect("route");
-                Some(self.run_in_place_functions(orig, &l, patched, &r))
+                Some(self.run_in_place_functions(orig, &l, patched, &r, outs.as_deref()))
             }
             Route::TypedReplacement => None,
         };
         if let Some((mut res, code)) = deployed {
             report_level(&mut res, route);
+            if partial_range && res.get("level").and_then(Value::as_str) == Some("L2") {
+                res.insert("status".into(), json!("region-proved"));
+                res.insert("scope".into(), json!("region"));
+                res.insert("optimization_verified".into(), json!(false));
+            }
             return finish((res, code));
         }
         let o = Opts {

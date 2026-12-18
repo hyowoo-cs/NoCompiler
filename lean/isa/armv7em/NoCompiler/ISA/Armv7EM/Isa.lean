@@ -1,3 +1,5 @@
+import Std.Tactic.BVDecide
+
 /-
 ARMv7E-M / Thumb-2 (T32) instruction syntax, profile classification, halfword-addressed code image,
 and mixed-width 16-bit / 32-bit decoder.
@@ -125,6 +127,7 @@ inductive Instr
   | subReg (rd rn rm : Reg4) (shift : ShiftType) (amt : Nat) (setFlags : Bool)
       (suppressInIT : Bool) (width : Nat)
   | rsbReg (rd rn rm : Reg4) (shift : ShiftType) (amt : Nat) (setFlags : Bool)
+  | adcImm (rd rn : Reg4) (imm : Word32) (setFlags : Bool)
   | adcReg (rd rn rm : Reg4) (shift : ShiftType) (amt : Nat) (setFlags : Bool)
       (suppressInIT : Bool) (width : Nat)
   | sbcReg (rd rn rm : Reg4) (shift : ShiftType) (amt : Nat) (setFlags : Bool)
@@ -203,6 +206,7 @@ inductive Instr
   deriving DecidableEq, Repr
 
 def Instr.width : Instr → Nat
+  | .adcImm .. => 4
   | .movImm _ _ _ _ _ wid | .movReg _ _ _ wid | .mvnReg _ _ _ _ _ _ wid | .adr _ _ wid
   | .addImm _ _ _ _ _ wid | .subImm _ _ _ _ _ wid | .rsbImm _ _ _ _ _ wid
   | .addReg _ _ _ _ _ _ _ wid | .subReg _ _ _ _ _ _ _ wid | .adcReg _ _ _ _ _ _ _ wid
@@ -691,6 +695,7 @@ private def decodeDpModImm (w : Nat) : Option Instr :=
     if rd.val == 15 && s then (if rn.val == 15 then none else some (.cmnImm rn imm))
     else if rd.val == 15 || rn.val == 15 || (rd.val == 13 && rn.val != 13) then none
     else some (.addImm rd rn imm s false 4)
+  | 0b1010 => if badReg rd || badReg rn then none else some (.adcImm rd rn imm s)
   | 0b1101 =>
     if rd.val == 15 && s then (if rn.val == 15 then none else some (.cmpImm rn imm 4))
     else if rd.val == 15 || rn.val == 15 || (rd.val == 13 && rn.val != 13) then none
@@ -1077,6 +1082,110 @@ def decodeWide (hw1 hw2 : Halfword) : Option Instr :=
       else some (.sysUnsupported "coproc" 4)
     else none
   | _ => none
+
+private theorem bits_eq_extract (word : BitVec 32) (hi lo : Nat) :
+    bits word.toNat hi lo = (word.extractLsb' lo (hi - lo + 1)).toNat := by
+  simp [bits, Nat.shiftLeft_eq, BitVec.extractLsb'_toNat]
+
+private theorem bit_eq_extract (word : BitVec 32) (atBit : Nat) :
+    bit word.toNat atBit = (word.extractLsb' atBit 1 == 1#1) := by
+  rw [Bool.eq_iff_iff]
+  simp only [bit, beq_iff_eq, BitVec.toNat_eq, BitVec.extractLsb'_toNat, Nat.and_one_is_mod]
+  rfl
+
+def blOffset (word : BitVec 32) : BitVec 25 :=
+  let s := word.extractLsb' 26 1 == 1
+  let i1 := (word.extractLsb' 13 1 == 1) == s
+  let i2 := (word.extractLsb' 11 1 == 1) == s
+  let imm10 := (word.extractLsb' 16 10).toNat
+  let imm11 := (word.extractLsb' 0 11).toNat
+  BitVec.ofNat 25 ((s.toNat <<< 24) ||| (i1.toNat <<< 23) ||| (i2.toNat <<< 22) |||
+    (imm10 <<< 12) ||| (imm11 <<< 1))
+
+/-- The BL decoder recovers the displacement from its split immediate fields. -/
+theorem decodeWide_bl (hw1 hw2 : Halfword) (delta : BitVec 25)
+    (major : (hw1 ++ hw2).extractLsb' 27 2 = 2)
+    (wide : (hw1 ++ hw2).extractLsb' 15 1 = 1)
+    (link : (hw1 ++ hw2).extractLsb' 12 3 &&& 5 = 5)
+    (offset : blOffset (hw1 ++ hw2) = delta) :
+    decodeWide hw1 hw2 = some (.bl delta.toInt) := by
+  have tag := congrArg BitVec.toNat link
+  rw [BitVec.toNat_and] at tag
+  change ((hw1 ++ hw2).extractLsb' 12 3).toNat &&& 5 = 5 at tag
+  unfold decodeWide
+  simp only [← BitVec.toNat_append, bits_eq_extract, bit_eq_extract, major, wide]
+  change decodeBranchesMisc (hw1 ++ hw2).toNat = some (.bl delta.toInt)
+  unfold decodeBranchesMisc
+  simp only [bits_eq_extract, bit_eq_extract, tag, show ((5 : Nat) == 0) = false from rfl,
+    show ((5 : Nat) == 1) = false from rfl, beq_self_eq_true, Bool.false_eq_true,
+    ite_false, ite_true]
+  rw [← offset]
+  have signed (raw : Nat) : sextNat raw 25 = (BitVec.ofNat 25 raw).toInt := by
+    rw [BitVec.toInt_eq_toNat_cond, BitVec.toNat_ofNat]
+    change (if raw % 33554432 < 16777216 then Int.ofNat (raw % 33554432)
+        else Int.ofNat (raw % 33554432) - 33554432) = _
+    have test : raw % 33554432 < 16777216 ↔ 2 * (raw % 33554432) < 2^25 := by omega
+    by_cases h : raw % 33554432 < 16777216
+    · rw [ite_eq_left h, ite_eq_left (test.mp h)]
+      rfl
+    · rw [ite_eq_right h, ite_eq_right (fun yes => h (test.mpr yes))]
+      rfl
+  rw [signed]
+  unfold blOffset
+  cases s : ((hw1 ++ hw2).extractLsb' 26 1 == 1) <;>
+    cases j1 : ((hw1 ++ hw2).extractLsb' 13 1 == 1) <;>
+    cases j2 : ((hw1 ++ hw2).extractLsb' 11 1 == 1) <;>
+    simp only [Bool.false_eq_true, ite_false, ite_true] <;> rfl
+
+/-- Reconstruct the immediate shared by the Thumb-2 MOVW and MOVT encodings. -/
+def moveWideImmediate (word : BitVec 32) : BitVec 16 :=
+  word.extractLsb' 16 4 ++ word.extractLsb' 26 1 ++
+    word.extractLsb' 12 3 ++ word.extractLsb' 0 8
+
+theorem decodeWide_move (hw1 hw2 : Halfword) (rd : Reg4) (imm : BitVec 16) (top : Bool)
+    (major : (hw1 ++ hw2).extractLsb' 27 2 = 2)
+    (plain : (hw1 ++ hw2).extractLsb' 20 7 &&& 32 = 32)
+    (wide : (hw1 ++ hw2).extractLsb' 15 1 = 0)
+    (opcode : (hw1 ++ hw2).extractLsb' 20 5 = if top then 12 else 4)
+    (dest : ((hw1 ++ hw2).extractLsb' 8 4).toNat = rd.val)
+    (valid : rd.val ≠ 13 ∧ rd.val ≠ 15)
+    (immediate : moveWideImmediate (hw1 ++ hw2) = imm) :
+    decodeWide hw1 hw2 = some
+      (if top then .movt rd imm else .movImm rd (imm.setWidth 32) false false none 4) := by
+  have tag := congrArg BitVec.toNat plain
+  rw [BitVec.toNat_and] at tag
+  change ((hw1 ++ hw2).extractLsb' 20 7).toNat &&& 32 = 32 at tag
+  have regEq : regOf ((hw1 ++ hw2).extractLsb' 8 4).toNat = rd := by
+    apply Fin.ext
+    simp [regOf, dest, Nat.mod_eq_of_lt rd.isLt]
+  unfold decodeWide
+  simp only [← BitVec.toNat_append, bits_eq_extract, bit_eq_extract, major, wide, tag]
+  change decodeDpPlainImm (hw1 ++ hw2).toNat = _
+  cases top <;>
+    simp only [decodeDpPlainImm, bits_eq_extract, bit_eq_extract, opcode, Bool.false_eq_true,
+      ite_false, ite_true, regEq, badReg, beq_iff_eq]
+  all_goals simp [regEq, valid.1, valid.2]
+  all_goals
+    have shift (n k width : Nat) : BitVec.ofNat width (n <<< k) = BitVec.ofNat width n <<< k := by
+      apply BitVec.eq_of_toNat_eq
+      simp [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mul_mod_mod]
+    rw [← immediate]
+    simp only [shift]
+    first
+    | change
+        ((BitVec.ofNat 32 ((hw1 ++ hw2).extractLsb' 16 4).toNat <<< 12) |||
+          ((BitVec.ofNat 32 (if ((hw1 ++ hw2).extractLsb' 26 1) = 1#1 then 1 else 0) <<< 11) |||
+            (BitVec.ofNat 32 ((hw1 ++ hw2).extractLsb' 12 3).toNat <<< 8) |||
+          BitVec.ofNat 32 ((hw1 ++ hw2).extractLsb' 0 8).toNat)) = (moveWideImmediate (hw1 ++ hw2)).setWidth 32
+    | change
+        ((BitVec.ofNat 16 ((hw1 ++ hw2).extractLsb' 16 4).toNat <<< 12) |||
+          ((BitVec.ofNat 16 (if ((hw1 ++ hw2).extractLsb' 26 1) = 1#1 then 1 else 0) <<< 11) |||
+            (BitVec.ofNat 16 ((hw1 ++ hw2).extractLsb' 12 3).toNat <<< 8) |||
+          BitVec.ofNat 16 ((hw1 ++ hw2).extractLsb' 0 8).toNat)) = moveWideImmediate (hw1 ++ hw2)
+    simp only [← BitVec.toNat_eq, BitVec.ofNat_toNat]
+    generalize hw1 ++ hw2 = word
+    by_cases bitOne : word.extractLsb' 26 1 = 1#1 <;>
+      simp only [bitOne, ite_true, ite_false, moveWideImmediate] <;> bv_decide
 
 /-- Decode a fetched raw Thumb-2 instruction (16-bit or 32-bit). -/
 def decodeRaw : RawInstr → Option Instr

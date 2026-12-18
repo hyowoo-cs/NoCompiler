@@ -40,6 +40,11 @@ pub enum EquivCommand {
     /// was proved.
     #[command(after_help = nocompiler_proof::axioms::KERNEL_ONLY_HELP)]
     Prove(Box<EquivArgs>),
+    /// Inspect or patch relocatable ELF objects and archives.
+    Object {
+        #[command(subcommand)]
+        command: super::object::ObjectCommand,
+    },
     /// Certificates: infer, explore, replay, explain, convert, refute.
     Cert {
         #[command(subcommand)]
@@ -56,6 +61,15 @@ pub enum EquivCommand {
 
 #[derive(Subcommand)]
 pub enum DevCommand {
+    /// Audit ELF layout outside the union of the selected ranges. No semantic claim.
+    Layout {
+        original: String,
+        patched: String,
+        #[arg(long)]
+        keep: String,
+        #[arg(required = true)]
+        regions: Vec<String>,
+    },
     /// Produce an untrusted RV64 segment derivation for Lean replay.
     Segment(crate::composition::segment::SegmentArgs),
     /// Assemble and link a function and print ELF:ENTRY:SIZE.
@@ -103,6 +117,14 @@ pub struct EquivArgs {
     /// `FILE.elf` (a program; with `--function`).
     #[arg(value_name = "ORIG")]
     orig: String,
+    /// Byte offset of a relocatable object region within the named function.
+    #[arg(long, visible_alias = "offset")]
+    #[arg(help_heading = "Object patch window")]
+    object_offset: Option<usize>,
+    /// Size of a relocatable object region. Defaults to the rest of the function.
+    #[arg(long, visible_alias = "size")]
+    #[arg(help_heading = "Object patch window")]
+    object_size: Option<usize>,
     /// The candidate: `FILE.s[:FUNCTION]` (one per function, comma-separated), or a linked
     /// ELF file.
     #[arg(value_name = "CAND")]
@@ -144,110 +166,163 @@ pub struct EquivArgs {
     timeout: Option<u64>,
     #[command(flatten)]
     functions: FunctionOptions,
-    #[command(flatten)]
+    #[command(flatten, next_help_heading = "Replacement and deployment")]
     replacement: equivalence::ReplacementOptions,
-    #[command(flatten)]
+    #[command(flatten, next_help_heading = "Typed inputs and diagnostics")]
     dev: DevOptions,
 }
 
 /// The options of two functions (the relational checker).
 #[derive(Args)]
 pub struct FunctionOptions {
-    /// Output registers (default: a0 on RV64, x0 on AArch64).
+    /// Output registers (a0 on RV64, x0 on AArch64, r0 on Thumb by default).
+    /// With --in-place, accepted for explicit Thumb ranges. For several ranges, supply
+    /// RANGE="REG REG", optionally repeated in the same argument with commas between ranges.
     #[arg(long)]
+    #[arg(help_heading = "Custom observations and assumptions")]
     outs: Option<String>,
     /// Unobserved stack bytes below the entry stack pointer.
     #[arg(long)]
+    #[arg(help_heading = "Custom observations and assumptions")]
     zone: Option<u64>,
     /// Bytes below the entry stack pointer where the right function's entry memory may differ
     /// (RV64 general checker; `total_equiv_left_zone` in kernel mode).
     #[arg(long)]
+    #[arg(help_heading = "Custom observations and assumptions")]
     entry_zone: Option<u64>,
     /// Additional entry fact in the selected proof route's term syntax (repeatable).
     #[arg(long)]
+    #[arg(help_heading = "Custom observations and assumptions")]
     pre: Vec<String>,
     /// RV64 entry registers that hold sign-extended 32-bit values.
     #[arg(long)]
+    #[arg(help_heading = "Custom observations and assumptions")]
     sext: Option<String>,
     /// RV64 signed entry range REG:LO:HI (repeatable).
     #[arg(long)]
+    #[arg(help_heading = "Custom observations and assumptions")]
     range: Vec<String>,
     /// DAG memory range REG:OFF:LEN (AArch64 also allows :ro).
     #[arg(long)]
+    #[arg(help_heading = "Custom observations and assumptions")]
     region: Vec<String>,
     /// RV64 normalization rules and their proof provenance; its `(goal …)` items are goals of
     /// the path checker proved by hand (docs/implementation/relational-checker.md).
     #[arg(long)]
+    #[arg(help_heading = "Proof search")]
     lemmas: Option<String>,
     /// Report each path-checker goal still undecided after N seconds as a goal to prove by hand
     /// (0: off; default 60).
     #[arg(long)]
+    #[arg(help_heading = "Proof search")]
     goal_secs: Option<u64>,
     /// After a rejection with an open goal, assume it and check again, up to N times (default 0).
     #[arg(long)]
+    #[arg(help_heading = "Proof search")]
     goal_rounds: Option<u32>,
     /// Which checker runs (default auto). With several functions in place (`ORIG PATCHED
     /// --function F,G --in-place`), `F=STRATEGY[,G=…]` per function; `--cert` and `--lemmas`
     /// take `F=FILE[,G=…]` there too.
     #[arg(long, value_name = "STRATEGY", value_parser = crate::deployment::inplace_multi::strategy_arg)]
+    #[arg(help_heading = "Proof search")]
     strategy: Option<String>,
     /// Omit the typed checker's unary facts at cuts (RV64 STy, AArch64 point types).
     #[arg(long)]
+    #[arg(help_heading = "Proof search")]
     no_sty: bool,
     /// Omit RV64 capability separation facts.
     #[arg(long)]
+    #[arg(help_heading = "Proof search")]
     no_cap: bool,
     /// Select the architecture of the assembly pair.
     #[arg(long, value_parser = proof_target)]
+    #[arg(help_heading = "Function verification")]
     target: Option<Target>,
+    /// AArch64 exact proof of all GPRs, NZCV, all SIMD bits and all memory bytes at exit,
+    /// with the common entry conditions and no certificate input restrictions.
+    #[arg(long)]
+    full_observations: bool,
     /// AArch64: error-bounded equivalence; the declared floating-point outputs (--fp-out) may
     /// differ by at most EPS (N, N/M, 1e-9, 2^-30), everything else stays exact.
     #[arg(long, value_name = "EPS")]
+    #[arg(help_heading = "Exploratory floating-point specifications")]
     approx: Option<String>,
+    /// Fixed FP specification bound to the original ELF digest and function (JSON).
+    #[arg(long, value_name = "FILE")]
+    #[arg(help_heading = "Approved specifications")]
+    contract: Option<String>,
     /// With --approx: a floating-point output, its address over the entry registers or a register
-    /// `dJ` (`sJ` with --fp32) or a lane `vJ.I`, e.g. d0 for a returned double (repeatable).
-    #[arg(long, value_name = "ADDR|dJ")]
+    /// `dJ` (`sJ` with --fp32) or a lane `vJ.I`, e.g. d0 for a returned double (repeatable);
+    /// `OUT@ABS` or `OUT@ABS,REL` gives it its own tolerance `|L - R| <= ABS + REL·|L|`.
+    #[arg(long, value_name = "ADDR|dJ[@ABS[,REL]]")]
+    #[arg(help_heading = "Exploratory floating-point specifications")]
     fp_out: Vec<String>,
+    /// With --approx: a relative part of the default tolerance, `|L - R| <= EPS + REL·|L|`
+    /// (outputs after a loop and output arrays use EPS alone).
+    #[arg(long, value_name = "REL")]
+    #[arg(help_heading = "Exploratory floating-point specifications")]
+    approx_rel: Option<String>,
     /// With --approx: an input and the bound of its magnitude, `dJ:B` or `[ADDR]:B` (repeatable).
     #[arg(long, value_name = "TERM:BOUND")]
+    #[arg(help_heading = "Exploratory floating-point specifications")]
     fp_in: Vec<String>,
+    /// With --approx: two inputs the sides read differently and the bound of their difference,
+    /// `A:B:DELTA` (`|A - B| <= DELTA`; repeatable): a Lipschitz-style contract of one function
+    /// against a perturbed argument, straight-line code only.
+    #[arg(long, value_name = "A:B:DELTA")]
+    #[arg(help_heading = "Exploratory floating-point specifications")]
+    fp_near: Vec<String>,
     /// With --approx: binary32 values instead of binary64.
     #[arg(long)]
+    #[arg(help_heading = "Exploratory floating-point specifications")]
     fp32: bool,
     /// With --approx: a loop; its trip-count register and the bound assumed on it, `xR:N`, or
     /// `N` with the register found from the loop's `subs` (the error bound grows with N).
     #[arg(long, value_name = "xR:N")]
+    #[arg(help_heading = "Exploratory floating-point specifications")]
     fp_trip: Option<String>,
     /// With --fp-trip: an array the loop reads, its base register and the bound of each of its
     /// trip-count elements, `xR:B` (repeatable).
     #[arg(long, value_name = "xR:BOUND")]
+    #[arg(help_heading = "Exploratory floating-point specifications")]
     fp_array: Vec<String>,
     /// With --fp-trip: the vector register holding the accumulator (default 0, `d0`/`s0`).
     #[arg(long, value_name = "J")]
+    #[arg(help_heading = "Proof search")]
     fp_acc: Option<u32>,
     /// With --fp-trip: the accumulator's 64-bit lanes on each side, `L:R` (`1:2`: the right
     /// side sums two elements per iteration in a `.2d` register, the left side's loop runs twice
     /// per iteration). A hint: it assumes nothing, the trip count's multiple is
     /// --fp-trip-multiple's.
     #[arg(long, value_name = "L:R")]
+    #[arg(help_heading = "Proof search")]
     fp_lanes: Option<String>,
+    /// With --fp-trip: the right loop unrolled K times (K of its lanes' elements one after the
+    /// other per iteration, the left loop run K times per iteration). A hint, like --fp-lanes.
+    #[arg(long, value_name = "K")]
+    #[arg(help_heading = "Proof search")]
+    fp_unroll: Option<u32>,
     /// With --fp-trip: a map loop's output array, its base register `xR`: each of its trip-count
     /// elements within EPS of the other side's (each array the loop reads is assumed to be this
     /// one or disjoint from it).
     #[arg(long, value_name = "xR")]
+    #[arg(help_heading = "Exploratory floating-point specifications")]
     fp_aout: Option<String>,
     /// With --fp-trip and no --fp-array: the bound of every element of the arrays the loop
     /// reads, which are then found from its floating-point loads (reported as `inferred`).
     #[arg(long, value_name = "B")]
+    #[arg(help_heading = "Exploratory floating-point specifications")]
     fp_elem: Option<String>,
     /// With --fp-trip: the trip count is assumed a multiple of K (a power of two; part of the
     /// specification, listed in the report's `assumptions`). A loop whose accumulators take
     /// several elements per iteration (`--fp-lanes 1:2`) is rejected without it.
     #[arg(long, value_name = "K")]
+    #[arg(help_heading = "Exploratory floating-point specifications")]
     fp_trip_multiple: Option<u64>,
     /// With --approx: also report the least bound the check accepts (`bound`, to within
     /// 2^-12; a search of many checks, a report and not a proof).
     #[arg(long)]
+    #[arg(help_heading = "Proof search")]
     approx_bound: bool,
 }
 
@@ -274,9 +349,12 @@ pub struct DevOptions {
     /// replacement route.
     #[arg(long, hide = true)]
     kernel: bool,
-    /// Require typed exports before running the RV64 equivalence checker.
-    #[arg(long, hide = true)]
+    /// Require typed exports.
+    #[arg(long)]
     require_typed: bool,
+    /// Typed annotation sources for named binary functions.
+    #[arg(long, value_name = "LEFT.s,RIGHT.s")]
+    annotations: Option<String>,
     /// Report the linked images and label mappings instead of checking.
     #[arg(long, hide = true)]
     sides: bool,
@@ -296,9 +374,13 @@ pub(crate) fn proof_target(value: &str) -> Result<Target, &'static str> {
 enum Route {
     /// Two functions: the relational checker.
     Functions,
+    Object,
     /// A program with functions replaced, two programs, or deployment: the replacement route,
     /// with the inputs `ORIG.elf:F,G CAND`.
-    Replacement { left: String, right: String },
+    Replacement {
+        left: String,
+        right: String,
+    },
 }
 
 /// A whole ELF file given as an input (no `:FUNCTION` or `:START:END` after it).
@@ -307,8 +389,8 @@ fn whole_elf(arg: &str) -> bool {
 }
 
 impl FunctionOptions {
-    /// The first option given (whatever its value) that only two functions take.
-    fn first_given(&self) -> Option<&'static str> {
+    /// Options given for the relational checker.
+    fn given(&self) -> impl Iterator<Item = &'static str> {
         [
             ("--outs", self.outs.is_some()),
             ("--zone", self.zone.is_some()),
@@ -325,9 +407,33 @@ impl FunctionOptions {
             ("--no-cap", self.no_cap),
             ("--target", self.target.is_some()),
             ("--approx", self.approx.is_some()),
+            ("--contract", self.contract.is_some()),
+            ("--full-observations", self.full_observations),
         ]
         .into_iter()
-        .find_map(|(n, on)| on.then_some(n))
+        .filter_map(|(n, on)| on.then_some(n))
+        .chain(self.fp_given())
+    }
+
+    fn fp_given(&self) -> impl Iterator<Item = &'static str> {
+        [
+            ("--fp-out", !self.fp_out.is_empty()),
+            ("--fp-in", !self.fp_in.is_empty()),
+            ("--fp-near", !self.fp_near.is_empty()),
+            ("--fp32", self.fp32),
+            ("--fp-trip", self.fp_trip.is_some()),
+            ("--fp-array", !self.fp_array.is_empty()),
+            ("--fp-acc", self.fp_acc.is_some()),
+            ("--fp-lanes", self.fp_lanes.is_some()),
+            ("--fp-unroll", self.fp_unroll.is_some()),
+            ("--fp-aout", self.fp_aout.is_some()),
+            ("--fp-elem", self.fp_elem.is_some()),
+            ("--fp-trip-multiple", self.fp_trip_multiple.is_some()),
+            ("--approx-bound", self.approx_bound),
+            ("--approx-rel", self.approx_rel.is_some()),
+        ]
+        .into_iter()
+        .filter_map(|(flag, given)| given.then_some(flag))
     }
 }
 
@@ -347,11 +453,75 @@ impl DevOptions {
 impl EquivArgs {
     /// The route the inputs and options select (`Err`: a usage error).
     fn route(&self) -> Result<Route, String> {
+        if self.dev.annotations.is_some() {
+            return Ok(Route::Functions);
+        }
+        if super::object::selector(&self.orig).is_some() {
+            let unsupported = self
+                .functions
+                .given()
+                .find(|flag| *flag != "--lemmas")
+                .or_else(|| self.dev.first_function_only())
+                .or_else(|| {
+                    self.replacement
+                        .given()
+                        .find(|flag| !matches!(*flag, "--in-place" | "--patched" | "--lean-dir"))
+                })
+                .or_else(|| {
+                    [
+                        ("--scope", self.scope.is_some_and(|s| s != Scope::Function)),
+                        (
+                            "--property",
+                            self.property.is_some()
+                                && !(self.property == Some(Property::Refinement)
+                                    && self.scope == Some(Scope::Function)),
+                        ),
+                        ("--function", self.function.is_some()),
+                        ("--infer", self.infer.is_some()),
+                        ("--log", self.log.is_some()),
+                        ("--safe-secs", self.dev.safe_secs.is_some()),
+                        ("--sat-secs", self.dev.sat_secs.is_some()),
+                        ("--bv-secs", self.dev.bv_secs.is_some()),
+                        ("--lemma-secs", self.dev.lemma_secs.is_some()),
+                    ]
+                    .into_iter()
+                    .find_map(|(flag, given)| given.then_some(flag))
+                });
+            if let Some(flag) = unsupported {
+                return Err(format!(
+                    "{flag} is unsupported for relocatable object proofs"
+                ));
+            }
+            return Ok(Route::Object);
+        }
+        if self.object_offset.is_some() || self.object_size.is_some() {
+            return Err(
+                "--object-offset and --object-size require a relocatable object or archive".into(),
+            );
+        }
+        // A function claim about a patch requires replay from the enclosing
+        // symbol, including its continuation. Do not silently downgrade it.
+        if self.contextual() {
+            if self.function.is_some()
+                || crate::deployment::image::contains_range(&self.orig)
+                    != crate::deployment::image::contains_range(&self.cand)
+                || self
+                    .replacement
+                    .given()
+                    .any(|arg| !matches!(arg, "--in-place" | "--lean-dir"))
+            {
+                return Err(
+                    "--scope function on ranges needs two matching linked AArch64 ELF windows"
+                        .into(),
+                );
+            }
+            return Ok(Route::Functions);
+        }
         let program = self.function.is_some()
             || self.scope.is_some_and(|s| s > Scope::Function)
             || whole_elf(&self.orig)
             || whole_elf(&self.cand)
-            || self.replacement.first_given().is_some();
+            || self.replacement.given().any(|flag| flag != "--lean-dir");
         if !program {
             return Ok(Route::Functions);
         }
@@ -360,15 +530,21 @@ impl EquivArgs {
         // (also a candidate placed in a shared library, `--patched`)
         let elf_pair = crate::deployment::image::is_elf_pair(&self.orig, &self.cand)
             || self.replacement.patched.is_some();
+        let (left, right) = fold_functions(&self.orig, &self.cand, self.function.as_deref())?;
+        let range_outs = self.replacement.in_place
+            && self.functions.outs.is_some()
+            && crate::deployment::image::are_thumb_ranges(&left)
+            && crate::deployment::image::are_thumb_ranges(&right);
         let only = self
             .functions
-            .first_given()
-            .filter(|f| {
-                !(elf_pair
-                    && matches!(
-                        *f,
-                        "--lemmas" | "--strategy" | "--goal-secs" | "--goal-rounds"
-                    ))
+            .given()
+            .find(|f| {
+                !(range_outs && *f == "--outs"
+                    || elf_pair
+                        && matches!(
+                            *f,
+                            "--lemmas" | "--strategy" | "--goal-secs" | "--goal-rounds"
+                        ))
             })
             .or_else(|| self.dev.first_function_only());
         if let Some(flag) = only {
@@ -376,11 +552,40 @@ impl EquivArgs {
                 "{flag} applies to two functions, not to a program (ORIG.elf CAND --function F)"
             ));
         }
-        let (left, right) = fold_functions(&self.orig, &self.cand, self.function.as_deref())?;
         Ok(Route::Replacement { left, right })
     }
 
     pub fn run(self, mode: VerificationMode) -> ExitCode {
+        if std::env::var_os("NOCOMPILER_CONTRACT_SHA256").is_some()
+            && self.functions.contract.is_none()
+        {
+            return usage("NOCOMPILER_CONTRACT_SHA256 requires --contract");
+        }
+        let mut typed_images = None;
+        if let Some(pair) = self.dev.annotations.as_deref() {
+            if mode != VerificationMode::Prove
+                || self.function.is_some()
+                || self.scope.is_some_and(|scope| scope != Scope::Function)
+                || self.object_size.is_some()
+                || self.object_offset.is_some()
+                || self.replacement.given().any(|flag| flag != "--lean-dir")
+                || self.functions.contract.is_some()
+                || self.functions.full_observations
+                || self.dev.sides
+            {
+                return usage("typed source binding only supports a function comparison");
+            }
+            let Some((left, right)) = pair.split_once(',') else {
+                return usage("expected --annotations LEFT.s,RIGHT.s");
+            };
+            let source = crate::deployment::typed_image::source;
+            match (source(&self.orig, left), source(&self.cand, right)) {
+                (Ok(l), Ok(r)) => {
+                    typed_images = Some([l, r]);
+                }
+                (Err(e), _) | (_, Err(e)) => return usage(e),
+            }
+        }
         let route = match self.route() {
             Ok(r) => r,
             Err(e) => return usage(e),
@@ -391,7 +596,33 @@ impl EquivArgs {
             let _ = crate::equivalence::observe::LOG.set(f.clone());
         }
         match route {
-            Route::Functions => self.run_functions(mode),
+            Route::Functions => self.run_functions(mode, typed_images),
+            Route::Object => {
+                if mode != VerificationMode::Prove {
+                    return usage(
+                        "use equiv prove for an object proof, or equiv object inspect/patch",
+                    );
+                }
+                let compare_functions = !self.replacement.in_place
+                    && self.replacement.patched.is_none()
+                    && self.object_offset.is_none()
+                    && self.object_size.is_none();
+                super::object::ObjectProof {
+                    compare_functions,
+                    function_scope: self.scope == Some(Scope::Function) || compare_functions,
+                    refinement: self.property == Some(Property::Refinement),
+                    original: self.orig,
+                    candidate: self.cand,
+                    offset: self.object_offset.unwrap_or(0),
+                    size: self.object_size,
+                    patched: self.replacement.patched.map(Into::into),
+                    keep: self.keep.map(Into::into),
+                    lean_dir: self.replacement.lean_dir.map(Into::into),
+                    cert: self.cert.map(Into::into),
+                    lemmas: self.functions.lemmas.map(Into::into),
+                }
+                .run()
+            }
             Route::Replacement { left, right } => {
                 if mode == VerificationMode::Check {
                     return usage(
@@ -414,13 +645,16 @@ impl EquivArgs {
                     goal_rounds: self.functions.goal_rounds.unwrap_or(0),
                     opts: self.replacement,
                 }
-                .run()
+                .run_with_outs(self.functions.outs)
             }
         }
     }
 
     /// `--mem`, `--timeout` and the stages' shares, for every Lean job of the run.
     fn settings(&self) {
+        if let Some(dir) = &self.replacement.lean_dir {
+            equivalence::set_setting("REL_LEAN_DIR", dir.clone());
+        }
         if let Some(mem) = self
             .mem
             .clone()
@@ -448,40 +682,69 @@ impl EquivArgs {
         }
     }
 
-    fn run_functions(self, mode: VerificationMode) -> ExitCode {
+    // An explicit exact AArch64 ELF function claim uses the same observation
+    // policy for a name and a window. Only the writable interval differs.
+    fn contextual(&self) -> bool {
+        use std::io::Read;
+        if self.dev.annotations.is_some() || self.scope != Some(Scope::Function) {
+            return false;
+        }
+        if self.has_range() {
+            return true;
+        }
+        if self.functions.approx.is_some()
+            || self.functions.contract.is_some()
+            || self.function.is_some()
+        {
+            return false;
+        }
+        [&self.orig, &self.cand].iter().all(|side| {
+            let Some((path, name)) = side.split_once(':') else {
+                return false;
+            };
+            let mut head = [0; 20];
+            !name.is_empty()
+                && std::fs::File::open(path)
+                    .and_then(|mut f| f.read_exact(&mut head))
+                    .is_ok()
+                && Target::of_elf(&head) == Some(Target::Aarch64)
+        })
+    }
+
+    fn has_range(&self) -> bool {
+        crate::deployment::image::contains_range(&self.orig)
+            || crate::deployment::image::contains_range(&self.cand)
+    }
+
+    fn run_functions(self, mode: VerificationMode, typed_images: Option<[String; 2]>) -> ExitCode {
         if mode == VerificationMode::Export {
             return usage("two functions have no modules to export: use `equiv prove`");
         }
         if self.dev.sides && mode == VerificationMode::Prove {
             return usage("--sides applies to `equiv check`");
         }
-        // Two functions are proved equivalent (`Rel` certificates); no Lean theorem states a
-        // function-level refinement for the generated proof to target.
-        if self.property == Some(Property::Refinement) {
+        let range = self.has_range();
+        let contextual_region = self.contextual();
+        let require_refinement = self.property == Some(Property::Refinement);
+        let fp_refinement = require_refinement
+            && self.functions.contract.is_some()
+            && self.scope.is_none_or(|s| s == Scope::Function)
+            && !range;
+        if require_refinement
+            && (!contextual_region && !fp_refinement && typed_images.is_none()
+                || mode != VerificationMode::Prove
+                || (!fp_refinement && self.functions.approx.is_some()))
+        {
             return usage(
-                "--property refinement: two functions are proved equivalent only (no function-level \
-                 refinement theorem); omit --property or give --property equivalence",
+                "--property refinement on two functions requires equiv prove --scope function on linked AArch64 functions with a fixed exact or ELF FP contract, or an exact comparison with --annotations",
             );
         }
         let f = self.functions;
         // the floating-point options only mean something under --approx: never ignore them
-        if f.approx.is_none() {
-            let given = [
-                ("--fp-out", !f.fp_out.is_empty()),
-                ("--fp-in", !f.fp_in.is_empty()),
-                ("--fp32", f.fp32),
-                ("--fp-trip", f.fp_trip.is_some()),
-                ("--fp-array", !f.fp_array.is_empty()),
-                ("--fp-acc", f.fp_acc.is_some()),
-                ("--fp-lanes", f.fp_lanes.is_some()),
-                ("--fp-aout", f.fp_aout.is_some()),
-                ("--fp-elem", f.fp_elem.is_some()),
-                ("--fp-trip-multiple", f.fp_trip_multiple.is_some()),
-                ("--approx-bound", f.approx_bound),
-            ];
-            let set: Vec<&str> = given.iter().filter(|g| g.1).map(|g| g.0).collect();
-            if !set.is_empty() {
-                return usage(format!("{} need --approx EPS", set.join(", ")));
+        if f.approx.is_none() && f.contract.is_none() {
+            let given = f.fp_given().collect::<Vec<_>>();
+            if !given.is_empty() {
+                return usage(format!("{} need --approx EPS", given.join(", ")));
             }
         }
         let d = self.dev;
@@ -500,7 +763,9 @@ impl EquivArgs {
             goal_secs: f.goal_secs,
             goal_rounds: f.goal_rounds.unwrap_or(0),
             kernel: d.kernel || nocompiler_proof::axioms::kernel_only(),
-            require_typed: d.require_typed,
+            require_typed: d.require_typed || typed_images.is_some(),
+            artifact_checks: String::new(),
+            typed_images,
             strategy: match crate::deployment::inplace_multi::plain_strategy(f.strategy.as_deref())
             {
                 Ok(s) => s.unwrap_or(Strategy::Auto),
@@ -515,20 +780,37 @@ impl EquivArgs {
             sides: d.sides,
             target: f.target.map(|t| t.as_str().to_owned()),
             replacement: false,
-            approx: f.approx.map(|eps| crate::isa::aarch64::approx::ApproxArgs {
-                eps,
-                outs: f.fp_out,
-                ins: f.fp_in,
-                fp32: f.fp32,
-                trip: f.fp_trip,
-                arrays: f.fp_array,
-                acc: f.fp_acc,
-                lanes: f.fp_lanes,
-                aout: f.fp_aout,
-                elem: f.fp_elem,
-                trip_mul: f.fp_trip_multiple,
-                bound: f.approx_bound,
-            }),
+            full_observations: f.full_observations || contextual_region,
+            contextual_region,
+            require_refinement,
+            bind_window: self.replacement.in_place || range,
+            approx: f
+                .approx
+                .or_else(|| f.contract.as_ref().map(|_| String::new()))
+                .map(|eps| crate::isa::aarch64::approx::ApproxArgs {
+                    contract_file: f.contract,
+                    witness: None,
+                    exact_outputs: None,
+                    eps,
+                    outs: f.fp_out,
+                    ins: f.fp_in,
+                    near: f.fp_near,
+                    fp32: f.fp32,
+                    trip: f.fp_trip,
+                    arrays: f.fp_array,
+                    acc: f.fp_acc,
+                    lanes: f.fp_lanes,
+                    aout: f.fp_aout,
+                    elem: f.fp_elem,
+                    trip_mul: f.fp_trip_multiple,
+                    bound: f.approx_bound,
+                    rel: f.approx_rel,
+                    unroll: f.fp_unroll,
+                    require_same_inputs: self.property.is_some(),
+                    ctr_r: None,
+                    two_entry: false,
+                    ctr_l: None,
+                }),
         };
         let (mut report, code) = prove_functions(&o, f.target);
         let (status, code) = cli::prove_result(&report, code, o.proves(), o.kernel);
@@ -536,10 +818,67 @@ impl EquivArgs {
             report.insert("requested_mode".into(), json!("kernel"));
         }
         report.insert("schema_version".into(), json!(1));
+        let mut scope = Scope::Function;
+        let mut status = status;
+        let mut code = code;
+        report.insert("optimization_verified".into(), json!(false));
+        if fp_refinement {
+            report.insert("property".into(), json!(Property::Refinement.as_str()));
+            if code == 0
+                && (report.get("theorem").and_then(Value::as_str)
+                    != Some("RelCheck.bound_fp_refinement")
+                    || report.get("original_run_implies_candidate_run") != Some(&Value::Bool(true)))
+            {
+                return usage("missing ELF FP refinement proof");
+            }
+        }
+        if range || contextual_region {
+            let theorem = if require_refinement {
+                "RelCheck.contextual_refinement"
+            } else {
+                "RelCheck.contextual_equiv"
+            };
+            let contextual = contextual_region
+                && status == "proved"
+                && report.get("theorem").and_then(Value::as_str) == Some(theorem);
+            let total = contextual && require_refinement;
+            if require_refinement {
+                report.insert("property".into(), json!(Property::Refinement.as_str()));
+            }
+            report.insert("original_run_implies_candidate_run".into(), json!(total));
+            report.insert("entry_and_live_out_verified".into(), json!(contextual));
+            report.insert("total_function_equivalence".into(), json!(total));
+            report.insert("redistribution_verified".into(), json!(false));
+            if !contextual {
+                scope = Scope::Region;
+            }
+            if contextual_region && !contextual && code == 0 && o.proves() {
+                // Never let another successful route satisfy a function claim.
+                report.insert("verdict".into(), json!("not-proved"));
+                report.insert("error".into(), json!("missing contextual function proof"));
+                status = "not-proved";
+                code = 1;
+            } else if status == "proved" {
+                status = if contextual && report.get("code_changed") == Some(&Value::Bool(false)) {
+                    "unchanged"
+                } else if contextual {
+                    "function-proved"
+                } else {
+                    "region-proved"
+                };
+            }
+        }
+        if o.typed_images.is_some() && status == "proved" {
+            status = "typed-code-proved";
+            if require_refinement {
+                report.insert("property".into(), json!(Property::Refinement.as_str()));
+            }
+        }
         report.insert("status".into(), json!(status));
-        // What the statement is about (docs/reference/cli.md, "Equivalence scopes").
-        report.insert("scope".into(), json!(Scope::Function.as_str()));
-        report.insert("property".into(), json!(Property::Equivalence.as_str()));
+        report.insert("scope".into(), json!(scope.as_str()));
+        report
+            .entry("property")
+            .or_insert_with(|| json!(Property::Equivalence.as_str()));
         crate::equivalence::observe::finish(&mut report, code);
         println!("{}", Value::Object(report));
         ExitCode::from(code)
@@ -607,6 +946,22 @@ fn prove_functions(o: &Opts, target: Option<Target>) -> (Map<String, Value>, u8)
         equivalence::set_setting("REL_TARGET", target.as_str().into());
     }
     let preflight = [(&o.left, "left"), (&o.right, "right")].map(|(spec, side)| {
+        use crate::deployment::relocatable;
+        if o.typed_images.is_some()
+            && let Some(obj) = relocatable::selector(spec)
+        {
+            let data = relocatable::read(obj.file)?;
+            let isa = relocatable::locate(&data, &obj)?.object.isa;
+            let detected = match isa {
+                nocompiler_format::relocatable::Isa::AArch64 => Target::Aarch64,
+                nocompiler_format::relocatable::Isa::Rv64 => Target::Riscv64,
+                nocompiler_format::relocatable::Isa::Thumb => Target::Thumb,
+            };
+            if requested_target.is_some_and(|t| t != detected) {
+                return Err("typed object target mismatch".into());
+            }
+            return Ok(detected);
+        }
         if let Some(elf_path) = crate::deployment::image::elf_path(spec) {
             return std::fs::read(elf_path)
                 .map_err(|e| format!("{side}: {elf_path}: {e}"))
@@ -666,6 +1021,7 @@ impl EquivCommand {
             Self::Check(args) => args.run(VerificationMode::Check),
             Self::Prove(args) => args.run(VerificationMode::Prove),
             Self::Cert { command } => command.run(),
+            Self::Object { command } => command.run(),
             Self::Dev { command } => command.run(),
         }
     }
@@ -674,6 +1030,17 @@ impl EquivCommand {
 impl DevCommand {
     pub fn run(self) -> ExitCode {
         match self {
+            Self::Layout {
+                original,
+                patched,
+                keep,
+                regions,
+            } => {
+                let (report, code) =
+                    crate::deployment::inplace_multi::layout(&original, &patched, regions, &keep);
+                println!("{}", Value::Object(report));
+                ExitCode::from(code)
+            }
             Self::Segment(args) => args.run(),
             Self::Link { source, dir, tag } => {
                 let mut args = vec![source, dir];
@@ -739,6 +1106,44 @@ mod tests {
         args(line)?.route()
     }
 
+    #[test]
+    fn object_route_rejects_ignored_options() {
+        assert_eq!(route("prove o.o:f c.a:g"), Ok(Route::Object));
+        assert_eq!(
+            route("prove o.s:f c.s:g --lean-dir lean"),
+            Ok(Route::Functions)
+        );
+        let base = "prove o.o:f c.o:f --in-place";
+        assert_eq!(route(base), Ok(Route::Object));
+        assert_eq!(
+            route(&format!("{base} --scope function")),
+            Ok(Route::Object)
+        );
+        for flag in [
+            "--scope deployment",
+            "--property refinement",
+            "--outs r0",
+            "--pre x0",
+            "--require-typed",
+            "--approx 1",
+            "--fp-out d0",
+            "--strategy bitvector",
+            "--log report.jsonl",
+            "--place 1000",
+            "--lean-dir lean --stack-zone 8",
+            "--infer lean",
+        ] {
+            let error = route(&format!("{base} {flag}")).unwrap_err();
+            assert!(error.contains("unsupported"), "{flag}: {error}");
+        }
+        assert_eq!(
+            route(&format!(
+                "{base} --offset 4 --size 8 --cert c.rel --lean-dir lean"
+            )),
+            Ok(Route::Object)
+        );
+    }
+
     /// A scratch directory with two files that start like ELF files, removed when dropped.
     struct Elves(std::path::PathBuf);
 
@@ -767,6 +1172,31 @@ mod tests {
         };
         let (a, b) = (file("o.elf"), file("c.elf"));
         (Elves(dir), a, b)
+    }
+
+    #[test]
+    fn in_place_thumb_outputs_require_explicit_ranges() {
+        let (_guard, a, b) = elves();
+        for path in [&a, &b] {
+            let mut header = std::fs::read(path).unwrap();
+            header[4] = 1;
+            header[18] = 40;
+            std::fs::write(path, header).unwrap();
+        }
+        let explicit = format!("prove {a}:0x100:0x120 {b}:0x100:0x120 --in-place --outs r1");
+        assert!(matches!(route(&explicit), Ok(Route::Replacement { .. })));
+        let multi = format!(
+            "prove {a} {b} --function 0x100:0x120,0x130:0x150 --in-place --outs 0x130:0x150=r1"
+        );
+        assert!(matches!(route(&multi), Ok(Route::Replacement { .. })));
+        assert!(
+            route(&format!(
+                "prove {a}:0x100:0x120,f {b}:0x100:0x120,f --in-place --outs 0x100:0x120=r1"
+            ))
+            .is_err()
+        );
+        assert!(route(&format!("{explicit} --zone 8")).is_err());
+        assert!(route(&format!("prove {a}:f {b}:f --in-place --outs r1")).is_err());
     }
 
     #[test]

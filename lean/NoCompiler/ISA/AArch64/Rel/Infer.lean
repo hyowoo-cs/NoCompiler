@@ -29,12 +29,13 @@ def target (c : Code) (pc : Word) : Option Word :=
   | _ => none
 
 /-- `dst` is reachable from `src` in `D` by fall-through and branch edges (an acyclic backward
-    branch closes no loop; a `ret` or indirect branch is taken to fall through, which can only
-    keep more candidates). -/
+    branch closes no loop; a `ret` ends the path, so an exit block that the remainder loop
+    branches back to is no loop head (CMSIS's `arm_mean_f32` at -O2 and -O3); an indirect branch
+    is taken to fall through, which can only keep more candidates). -/
 def reachesIn (c : Code) (D : Dom) (src dst : Word) : Bool :=
   let succs := fun (pc : Word) =>
     (match instrAt c pc with
-     | some (.b _) => []
+     | some (.b _) | some (.ret _) => []
      | _ => [pc + 4]) ++ (target c pc).toList
   let rec go : Nat → List Word → List Word → Bool
     | 0, _, _ => false
@@ -85,10 +86,11 @@ def loopCands (c : Code) (D : Dom) : List (List Word) :=
 
 /-- The pairs of path ends of one segment (as the checker explores them). -/
 def segEnds (X : Cert) (cL : Code) (DL : Dom) (cR : Code) (DR : Dom) (σL σR : Side) (P : Path)
-    (stL stR : Bool := true) (entry : Bool := false) : Option (List (Side × Side × Path)) := do
-  let outsL ← NoCompiler.Rel.Gen.sideRun isa (NoCompiler.Rel.Gen.cfgL isa decInfer X cL DL entry) X.fuel stL σL P
+    (stL stR : Bool := true) (entry : Bool := false) (st : Option Cut := none) :
+    Option (List (Side × Side × Path)) := do
+  let outsL ← NoCompiler.Rel.Gen.sideRun isa (NoCompiler.Rel.Gen.cfgL isa decInfer X cL DL entry st) X.fuel stL σL P
   let ps ← outsL.mapM fun oL => do
-    let outsR ← NoCompiler.Rel.Gen.sideRun isa (NoCompiler.Rel.Gen.cfgR isa decInfer X cR DR entry) X.fuel stR σR oL.2
+    let outsR ← NoCompiler.Rel.Gen.sideRun isa (NoCompiler.Rel.Gen.cfgR isa decInfer X cR DR entry st) X.fuel stR σR oL.2
     -- the ends as the checks see them (`Isa.atCut`)
     pure (outsR.map fun oR => (atCut oL.1, atCut oR.1, oR.2))
   pure ps.flatten
@@ -158,14 +160,14 @@ def invOf (zone : Nat) (ss : List Sample) :
   let mut deps : List (Nat × Tm) := []
   for o in fresh do
     let others := indep.erase o
-    match affine (others.map (linsL ·.1)) (linsL o.1) with
+    match affine (others.map (linsL ·.1)) (linsL o.1) (canon := true) with
     | some (cs, D) =>
       indep := others
       deps := deps ++ [(o.2.1, combo (others.map (·.2.1)) cs D)]
     | none => pure ()
   deps := deps.map fun (v, e) =>
     match (fresh.find? (·.2.1 == v)) with
-    | some o => match affine (indep.map (linsL ·.1)) (linsL o.1) with
+    | some o => match affine (indep.map (linsL ·.1)) (linsL o.1) (canon := true) with
       | some (cs, D) => (v, combo (indep.map (·.2.1)) cs D)
       | none => (v, e)
     | none => (v, e)
@@ -185,7 +187,7 @@ def invOf (zone : Nat) (ss : List Sample) :
     match constant vs with
     | some v => exprsR := exprsR ++ [v]
     | none =>
-      match affine basis (vs.map lin) with
+      match affine basis (vs.map lin) (canon := true) with
       | some (cs, D) => exprsR := exprsR ++ [combo (indep.map (·.2.1)) cs D]
       | none =>
         exprsR := exprsR ++ [.var o.2.2]; vars := vars ++ [o.2.2]

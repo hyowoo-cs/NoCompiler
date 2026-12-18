@@ -72,10 +72,12 @@ def found (st : St) : Bool := st.items.any (fun it => Cert.contra it.lin)
 /-- An equality among the items (`0 ≤ l` and `0 ≤ −l`) with a coefficient `±1` on some
     variable: the two items, oriented so that the first has `+1` on it, and the variable. -/
 def unitEq (xs : List Item) : Option (Item × Item × Var) :=
-  xs.findSome? fun it =>
-    match xs.find? (fun o => o.lin.t == it.lin.t.map (fun t => (t.1, -t.2)) && o.lin.c == -it.lin.c) with
-    | none => none
-    | some o => (it.lin.t.find? (fun t => t.2 == 1)).map fun t => (it, o, t.1)
+  xs.findSome? fun it => do
+    let unit ← it.lin.t.find? (fun t => t.2 == 1)
+    let oppositeTerms := it.lin.t.map (fun t => (t.1, -t.2))
+    let oppositeConstant := -it.lin.c
+    let opposite ← xs.find? (fun o => o.lin.c == oppositeConstant && o.lin.t == oppositeTerms)
+    pure (it, opposite, unit.1)
 
 /-- Eliminate `x` exactly through an equality (`pos` has `+1` on `x`, `neg` has `−1`): every
     other item with `x` is combined with the side that cancels it (the Omega test's equality
@@ -99,7 +101,9 @@ def loop (limit : Nat) : Nat → St → Option St
     match varsOf st.items with
     | [] => none
     | v :: vs =>
-      let x := vs.foldl (fun b y => if cost st.items y < cost st.items b then y else b) v
+      let x := (vs.foldl (fun best y =>
+        let score := cost st.items y
+        if score < best.2 then (y, score) else best) (v, cost st.items v)).1
       match elimVar st x limit with
       | none => none
       | some st' => loop limit fuel st'

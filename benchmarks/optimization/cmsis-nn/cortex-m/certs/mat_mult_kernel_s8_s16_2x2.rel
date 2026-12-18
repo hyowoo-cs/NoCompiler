@@ -1,0 +1,25 @@
+outs r0 r1 r2 r3 r4 r6 r7 r8 r9 r10 r11 r12 r14
+exit 0x80107ce
+
+cut L 0x8010770 R 0x8010770
+  vars a b a0 a1 a2 a3 stride count column
+  L r0 = a
+  R r0 = a
+  L r1 = b
+  R r1 = b
+  L r2 = a0
+  R r2 = a0
+  L r8 = a1
+  R r8 = a1
+  L r10 = a2
+  R r10 = a2
+  L r14 = a3
+  R r14 = a3
+  L r9 = stride
+  R r9 = stride
+  L r11 = column
+  R r11 = column
+  L r12 = count
+  R r12 = count
+  L free r3 r4 r5 r6 r7
+  R free r3 r4 r5 r6 r7

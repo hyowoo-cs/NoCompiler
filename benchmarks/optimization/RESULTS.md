@@ -20,7 +20,7 @@ the README names; each README gives the command, the certificate and the tests.
 | libgstvideo 1.28.10 | `_backup_video_orc_resample_h_2tap_1u8_lq` | 3.01 → 3.01 cyc/iter (3.0 → 2.8) | none | `b6d8e5c8…1b904059` | [gstreamer](gstreamer/README.md) |
 | libgstvideo 1.28.10 | `unpack_I420_10LE` | 9.01 → 8.01 cyc/iter (8.6 → 7.8) | none | `c6cfce11…769a4b2a` | [gstreamer](gstreamer/README.md) |
 | libgstaudio 1.28.10 | `gst_audio_channel_mixer_mix_int16_interleaved_interleaved` | 7.52 → 5.02 cyc/sample (1 in-ch); 9.52 → 9.02 (2 in-ch) | none | `f0a2d46c…58633a46` | [gstreamer](gstreamer/README.md) |
-| libnav2_costmap_2d_core (Jazzy) | `updateWithMax` (loop region) | 255 cell 2.01 → 1.67 cyc/cell; store 3.51 → 3.34 | rows disjoint (`sep`) | `5bb36d79…8a7b2459` | [nav2](nav2/README.md) |
+| libnav2_costmap_2d_core (Jazzy) | `updateWithMax` (loop region) | 623,588 → 518,832 QEMU guest instructions over 512 calls | costmap pointer field disjoint from master output (`sep`) | `20f2a037…7f179d66` | [nav2](nav2/README.md) |
 | libnav2_costmap_2d_core (Jazzy) | `updateWithMaxWithoutUnknownOverwrite` (loop region) | 255 cell 2.01 → 1.67; store 3.34 → 3.01 | rows disjoint (`sep`) | `d2672684…382ad0e7` | [nav2](nav2/README.md) |
 | libnav2_costmap_2d_core (Jazzy) | `updateWithOverwrite` (loop region) | 255 cell 1.68 → 1.51; store 2.34 → 2.01 | rows disjoint (`sep`) | `cfeb10c0…71c1123c` | [nav2](nav2/README.md) |
 | libnav2_costmap_2d_core (Jazzy) | `updateWithAddition` (loop region) | old 255 3.51 → 3.34; add 4.01 → 4.01 (3.8 → 3.6) | rows disjoint (`sep`) | `1710eff7…8632c8ba` | [nav2](nav2/README.md) |
@@ -34,7 +34,7 @@ One library per upstream library with every proved function, proved in one run
 | --- | --- | --- |
 | libgstvideo-1.0.so.0 | the five video rows | `c6e305b6dd5d0fb70dbf052a8e843036afd5408efe4771df22ce735dabfd5246` |
 | libgstaudio-1.0.so.0 | the mixer | `f0a2d46cecc546672249be2276cf64d8afd37a01fc331727a42814b758633a46` |
-| libnav2_costmap_2d_core.so | the five merges | `8fd95cd317f419006a05a0074a7462e48fc36bfece474c8d990711b8d1837891` |
+| libnav2_costmap_2d_core.so | the five merges | `20f2a03769ca31d2dec7aa09acef649d91009148ac7cf945f20484c17f179d66` |
 
 Not proved (candidates, blockers and reproducers in each README): OctoMap `isNodeCollapsible`,
 `getMaxChildLogOdds`, `computeRayKeys`; AprilTag's faster `uminv`/`umaxv` `do_minmax_task`; Nav2 `updateWithMax`
@@ -42,3 +42,16 @@ NEON (Lean's stage 1 did not finish in an hour: the byte-lane decision enumerate
 
 Rerun on this tree (2026-12-13): every row's command, the three combined libraries' commands and the ncself one, one
 at a time, each `proved` at L2 on the files with the hashes above (16 runs, 10 s to 22 min; no `sorryAx`).
+
+## GStreamer experimental-only SIMD artifacts
+
+The following historical artifacts include specialized SIMD slice audits.
+The 22-region reproduction is available through the
+[GStreamer experimental build](gstreamer/README.md#bgr-simd-loops).
+
+| Library | Changed regions | Patched SHA-256 |
+| --- | --- | --- |
+| libgstvideo-1.0.so.0 | 19 regions including both BGR SIMD loops | `e67d25b3ef3cd10e2af8105f2dfec7e4065f9f292d174ea40f98ffe4dc9f65a1` |
+| libgstvideo-1.0.so.0 | 20 regions including the sixteen-pixel RGB packing loop | `0ac5812e8376aea515cec401293138a1b3c1cfd5f1bbd06c90b152a727b95d79` |
+| libgstvideo-1.0.so.0 | 21 regions including the sixteen-pixel BGR packing loop | `70ae2a2650019fcc1e9d30e18b00b163e8d1de850baba29002032cf60bced347` |
+| libgstvideo-1.0.so.0 | 22 regions including the eight-pixel BGR packing remainder | `6e373bceb66350fbd50c24986a37093325f61ce61c893bcfb42f96de8ecd7f75` |

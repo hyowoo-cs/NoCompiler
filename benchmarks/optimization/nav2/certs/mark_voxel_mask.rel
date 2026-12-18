@@ -1,0 +1,4 @@
+zone 0
+exit 0x155f54
+outs x0 x1 x2
+pre (x1 & 0xffffffff) == 1

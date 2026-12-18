@@ -25,7 +25,7 @@ def iexprAt (side : Bool) (f : Fn) (S : STy) (e : IExpr) : Option Tm := do
   let ts ← e.terms.mapM fun (k, v) => do
     let a ← match S.regs.find? (fun q => q.2 == IExpr.var v && q.1.val != 0) with
       | some q => some (Tm.hv side q.1.val)
-      | none => (f.regVar.find? (·.2 == v)).map fun q => Tm.var q.1.val
+      | none => ((f.regVar ++ f.argEnt).find? (·.2 == v)).map fun q => Tm.var q.1.val
     pure (Tm.rop .mul (.lit (BitVec.ofInt 64 k)) a)
   pure (ts.foldl (fun acc t => .rop .add acc t) (.lit (BitVec.ofInt 64 e.const)))
 
@@ -40,7 +40,10 @@ def capCands (tm : IExpr → Option Tm) (cs : List Cap) : List Tm :=
 /-- The candidate unary facts at a point of type `S`. -/
 def uniCands (side : Bool) (f : Fn) (S : STy) (cap : Bool) : List Tm :=
   let cur := ((S.regs.map (·.1.val)).filter (· != 0)).eraseDups.map (Tm.hv side)
-  let ent := (f.regVar.map (·.1.val)).eraseDups.map Tm.var
+  -- the entry registers of the register variables, and of the parameters no register holds
+  -- at the point any more (`argEnt`: named by their entry registers after being overwritten)
+  let gone := f.argEnt.filter fun q => !S.regs.any (·.2 == IExpr.var q.2)
+  let ent := ((f.regVar ++ gone).map (·.1.val)).eraseDups.map Tm.var
   let atoms := cur ++ ent
   let bounds := cur.flatMap fun x =>
     let le := fun (j : Nat) => Tm.bnot (.br .bltu (.lit (BitVec.ofNat 64 (2 ^ j))) x)
@@ -69,6 +72,39 @@ def uniAt (side : Bool) (f : Fn) (pc : Word) (cap : Bool) : List Tm :=
 
 def uniFor (fL fR : Fn) (cap : Bool) : Bool → Word → List Tm :=
   fun side pc => if side then uniAt true fR pc cap else uniAt false fL pc cap
+
+/-- A segment term over a cut's variables as a unary term at the cut: each cut variable a
+    register holds (`regs`) as that register (`hv side r`); the entry registers stay. None for
+    memory and the other variables. -/
+def atCut (side : Bool) (regs : List (Reg × Tm)) : Tm → Option Tm
+  | .var i => if i < 32 then some (.var i)
+      else (regs.find? (·.2 == .var i)).map fun q => .hv side q.1.val
+  | .lit w => some (.lit w)
+  | .blit b => some (.blit b)
+  | .rop op a b => return .rop op (← atCut side regs a) (← atCut side regs b)
+  | .rwop op a b => return .rwop op (← atCut side regs a) (← atCut side regs b)
+  | .uop op a => return .uop op (← atCut side regs a)
+  | .sh op a n => return .sh op (← atCut side regs a) n
+  | .shw op a n => return .shw op (← atCut side regs a) n
+  | .br op a b => return .br op (← atCut side regs a) (← atCut side regs b)
+  | .bnot c => return .bnot (← atCut side regs c)
+  | _ => none
+
+/-- The point type asked about an undecided condition `c` (query-driven unary facts): at each
+    cut, `c` or its negation over the cut's registers, added to the side's unary facts when the
+    side's point type entails it (`styEntails`; `uniOkWith` checks them again). -/
+def uniAsk (fL fR : Fn) (X : Cert) (c : Tm) : Cert :=
+  let ask := fun (side : Bool) (f : Fn) (pc : Word) (regs : List (Reg × Tm)) (known : List Tm) =>
+    let k := ptOf f pc
+    if k < f.size && f.pcOf k == pc then
+      match f.tyAt k with
+      | some S => ([c, .bnot c].filterMap (atCut side regs)).filter fun t =>
+          !known.contains t && styEntails side f S t
+      | none => []
+    else []
+  { X with cuts := X.cuts.map fun C =>
+      { C with uniL := C.uniL ++ (if C.retL then [] else ask false fL C.pcL C.regsL C.uniL),
+               uniR := C.uniR ++ ask true fR C.pcR C.regsR C.uniR } }
 
 /-- The separation of a signature's byte capabilities, over the entry registers. -/
 def sigCapSeps (σ : Sig) : List Tm :=

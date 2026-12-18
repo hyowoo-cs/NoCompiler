@@ -34,7 +34,7 @@ theorem replayPrefix_of_point {c : Code} {D : Dom} {cuts : List (Word × Nat)}
     {side : Bool} {facts : List Tm} {translate : Tm → Option Tm} {Post : State → Prop}
     (decSound : DecSound dec) (loadSound : LdSound loads)
     (regs : List Reg) (checked : replaySegmentWith c D cuts dec loads fuel pc seed tree = some outs)
-    (points : PointsHold f T a s0 c D) (history : Steps c D s0 s)
+    (points : PointsHold f T a s0 c D) (args : ArgsAt f a s0) (history : Steps c D s0 s)
     (structureOk : f.StructSpec) (atPC : s.pc = pc) (live : s.exit = none)
     (alignedRA : aligned (s.reg 1) 4) (pointChecked : uniCheck side f pc facts = true)
     (computed : translatePointSeed translate facts = some seed)
@@ -42,7 +42,7 @@ theorem replayPrefix_of_point {c : Code} {D : Dom} {cuts : List (Word × Nat)}
       t.B (uniEnv side s0 s) = true → result.B (entryEnv s) = true)
     (vc : SegmentVC regs outs s Post) : ReplayPrefix c D s Post :=
   fun run => consume_replayWith decSound loadSound regs checked atPC live alignedRA
-    (translatePointSeed_of_point points history structureOk atPC live pointChecked computed sound) run vc
+    (translatePointSeed_of_point points args history structureOk atPC live pointChecked computed sound) run vc
 
 /-- Adapt a checked call (including its exit policy) or block proof to the
     run threaded by replay. Strengthen its ordinary Lean postcondition

@@ -388,10 +388,19 @@ def vPairLong (σ : Side) (q u : Bool) (size : BitVec 2) (opc : BitVec 5) (rn rd
     let sum := nf (.rop .add (ext (rdL σ rn.toNat e (2 * i))) (ext (rdL σ rn.toNat e (2 * i + 1))))
     mskT (2 * e) (if opc = 0b00110#5 then nf (.rop .add (rdL σ rd.toNat (2 * e) i) sum) else sum)))
 
+/-- Byte population count written as a sum of the eight extracted bits. -/
+def cntByteT (t : Tm) : Tm :=
+  (List.range 8).foldl (fun acc i =>
+    .rop .add acc (.rop .and (.sh .srli t i) (.lit 1))) (.lit 0)
+
+def vCnt (σ : Side) (q : Bool) (rn rd : VReg) : Side :=
+  wrV σ rd.toNat 8 (lowQ q 8 fun i => cntByteT (rdL σ rn.toNat 8 i))
+
 def vTwoMiscAll (σ : Side) (q u : Bool) (size : BitVec 2) (opc : BitVec 5) (rn rd : VReg) : Option Side :=
-  match vTwoMisc σ q u size opc rn rd with
-  | some σ' => some σ'
-  | none => vPairLong σ q u size opc rn rd
+  if !u && size == 0#2 && opc == 0b00101#5 then some (vCnt σ q rn rd)
+  else match vTwoMisc σ q u size opc rn rd with
+       | some σ' => some σ'
+       | none => vPairLong σ q u size opc rn rd
 
 /-- The lane-function number of a narrowing shift: `shrn`/`rshrn` (`0` `1000r`), `sqshrun`/
     `sqrshrun` (`1` `1000r`), `sqshrn`/`sqrshrn` (`0` `1001r`), `uqshrn`/`uqrshrn` (`1` `1001r`). -/
@@ -529,6 +538,18 @@ def vPermute (σ : Side) (q : Bool) (size : BitVec 2) (rm : BitVec 5) (opc : Bit
     clear). -/
 def vExt (σ : Side) (q : Bool) (rm : BitVec 5) (imm4 : BitVec 4) (rn rd : BitVec 5) : Option Side :=
   if q = false ∧ imm4.getLsbD 3 = true then none else
+  -- a `.16b` shift by whole lanes of the registers' current size (`ext v1.16b, v0.16b, v0.16b, #8`
+  -- on `.4s` lanes): the lanes kept whole, so a later floating-point read of them is the lanes'
+  -- terms, not joins of their bytes
+  let e0 := esOf (σ.regs (vL rn.toNat))
+  if q = true ∧ e0 ≠ 8 ∧ esOf (σ.regs (vL rm.toNat)) = e0 ∧ imm4.toNat * 8 % e0 = 0 then
+    let k := imm4.toNat * 8 / e0
+    let n0 := 128 / e0
+    some (wrV σ rd.toNat e0 fun i =>
+      if i < n0 then
+        (if i + k < n0 then rdL σ rn.toNat e0 (i + k) else rdL σ rm.toNat e0 (i + k - n0))
+      else .lit 0)
+  else
   let n := if q then 16 else 8
   some (wrV σ rd.toNat 8 fun i =>
     if i < n then

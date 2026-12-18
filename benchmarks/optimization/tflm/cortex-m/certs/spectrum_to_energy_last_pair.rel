@@ -1,0 +1,6 @@
+outs r0 r2 r3 r4 r5 r6 r7 r8 r9 r10 r11 r12 r14
+exit 0x8000142
+
+pre r5 <=u 0xffffffdf
+pre r11 <=u 0xffffffeb
+sep (0xffffffff & (r5 + 28)), 4, (0xffffffff & (r11 + 12)), 8

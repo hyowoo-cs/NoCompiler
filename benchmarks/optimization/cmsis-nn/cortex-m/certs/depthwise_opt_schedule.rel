@@ -1,0 +1,33 @@
+outs r0 r1 r2 r3 r4 r5 r6 r7 r8 r9 r10 r11 r12 r14
+exit 0x8008bc0
+
+cut L 0x8008b86 R 0x8008b88
+  vars g0 g1 g2 g3 g4 g5 g6 g7 g8 g9 g10 g11 g12 saved
+  L r0 = g0
+  R r0 = g0
+  L r1 = g1
+  R r1 = g1
+  L r2 = g2
+  R r2 = g2
+  L r3 = g3
+  R r3 = g3
+  L r4 = g4
+  R r4 = g4
+  L r5 = g5
+  R r5 = g5
+  L r6 = g6
+  R r6 = g6
+  L r7 = g7
+  R r7 = 0xffffffff & (g7 - 1)
+  L r8 = g8
+  R r8 = g8
+  L r9 = g9
+  R r9 = g9
+  L r10 = g10
+  R r10 = g10
+  L r11 = g11
+  R r11 = g11
+  L r12 = g12
+  R r12 = g12
+  L lr = saved
+  R lr = saved

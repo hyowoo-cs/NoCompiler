@@ -1,0 +1,49 @@
+outs
+zone 16
+frame 16
+
+# At the first load of a group both sides have the same positive count.
+# The original decrements before the next load; the candidate decrements before branching.
+cut L arm_s8_to_s16_unordered_with_offset+0x1c R arm_s8_to_s16_unordered_with_offset+0x14
+  vars s d k n o p
+  fact sp <=u 0xffffffff
+  fact 16 <=u sp
+  fact 1 <=u k
+  fact k <=u 0x1fffffff
+  L sp = sp - 16
+  R sp = sp - 16
+  slot L 0xffffffff & (sp - 4) 4 = r14
+  slot R 0xffffffff & (sp - 4) 4 = r14
+  L r0 = s
+  R r0 = s
+  L r1 = d
+  R r1 = d
+  L r2 = n
+  R r2 = n
+  L r3 = o
+  R r3 = o
+  L r12 = p
+  R r12 = p
+  L r14 = k
+  R r14 = k
+  L free r4 r5 r7
+  R free r4 r5 r7
+
+cut L arm_s8_to_s16_unordered_with_offset+0x3c R arm_s8_to_s16_unordered_with_offset+0x30
+  vars s d n o
+  fact sp <=u 0xffffffff
+  fact 16 <=u sp
+  L sp = sp - 16
+  R sp = sp - 16
+  slot L 0xffffffff & (sp - 4) 4 = r14
+  slot R 0xffffffff & (sp - 4) 4 = r14
+  L r0 = s
+  R r0 = s
+  L r1 = d
+  R r1 = d
+  L r2 = n
+  R r2 = n
+  L r3 = o
+  R r3 = o
+  L free r4 r5 r7 r12 r14
+  R free r4 r5 r7 r12 r14

@@ -1,3 +1,4 @@
+import NoCompiler.Rel.Checker.Gen.Segment
 import NoCompiler.ISA.RV64.Rel.Composition.WriteFootprint
 import NoCompiler.ISA.RV64.Rel.Composition.Point
 open NoCompiler.ISA.RV64
@@ -97,7 +98,7 @@ theorem translatePointSeed_sound {translate : Tm → Option Tm} {facts : List Tm
 theorem translatePointSeed_of_point {f : ISA.RV64.Typed.Fn} {T : Typed.TokEnv}
     {a : Logic.Val × Typed.TokFp} {s0 u : State} {c : Code} {D : Dom}
     {pc : Word} {side : Bool} {facts : List Tm} {translate : Tm → Option Tm} {seed : Path}
-    (points : PointsHold f T a s0 c D) (history : Steps c D s0 u)
+    (points : PointsHold f T a s0 c D) (args : ArgsAt f a s0) (history : Steps c D s0 u)
     (structureOk : f.StructSpec) (atPC : u.pc = pc) (live : u.exit = none)
     (checked : uniCheck side f pc facts = true)
     (computed : translatePointSeed translate facts = some seed)
@@ -105,7 +106,7 @@ theorem translatePointSeed_of_point {f : ISA.RV64.Typed.Fn} {T : Typed.TokEnv}
       t.B (uniEnv side s0 u) = true → result.B (entryEnv u) = true) :
     seed.Holds (entryEnv u) :=
   translatePointSeed_sound computed
-    (uniCheck_sound checked structureOk (points u history) atPC live) sound
+    (uniCheck_sound checked structureOk args (points u history) atPC live) sound
 
 /-- Translate caller-selected checker terms and use the existing path
     normalizer. Unbound function-entry words require explicit agreement. -/
@@ -115,7 +116,7 @@ def pointSeed (entry : Nat → Tm) (facts : List Tm) : Path :=
 theorem pointSeed_of_point {f : ISA.RV64.Typed.Fn} {T : Typed.TokEnv}
     {a : Logic.Val × Typed.TokFp} {s0 u : State} {c : Code} {D : Dom}
     {pc : Word} {side : Bool} {entry : Nat → Tm} {facts : List Tm}
-    (points : PointsHold f T a s0 c D) (history : Steps c D s0 u)
+    (points : PointsHold f T a s0 c D) (args : ArgsAt f a s0) (history : Steps c D s0 u)
     (structureOk : f.StructSpec) (atPC : u.pc = pc) (live : u.exit = none)
     (checked : uniCheck side f pc facts = true) (unary : facts.all (uniOk side) = true)
     (agree : ∀ t ∈ facts, ∀ r ∈ tmVars t,
@@ -124,7 +125,7 @@ theorem pointSeed_of_point {f : ISA.RV64.Typed.Fn} {T : Typed.TokEnv}
   have computed : translatePointSeed (fun t => some (rebasePointFact entry t)) facts =
       some (pointSeed entry facts) := by
     simp [translatePointSeed, pointSeed, List.filterMap_eq_map', List.all_eq_true]
-  apply translatePointSeed_of_point points history structureOk atPC live checked computed
+  apply translatePointSeed_of_point points args history structureOk atPC live checked computed
   intro t ht result eq known
   cases eq
   unfold Tm.B
@@ -292,20 +293,20 @@ theorem consume_seededWith {c : Code} {D : Dom} {cuts : List (Word × Nat)} {fue
     (vc : SegmentVC regs ((exploreSeededWith dec loads c D cuts fuel pc seed).getD []) s Post) :
     ∃ u m, Post u ∧ Steps c D s u ∧ m < n ∧
       Gen.RunN (M := traceMach u.trace) c D m u sf := by
-  have checked : exploreSeededWith dec loads c D cuts fuel pc seed =
-      some ((exploreSeededWith dec loads c D cuts fuel pc seed).getD []) := by
-    cases h : exploreSeededWith dec loads c D cuts fuel pc seed with
-    | none => simp [h] at ok
-    | some => rfl
   have rep : Gen.Rep (traceMach s.trace) NoCompiler.ISA.RV64.Rel.Lowered.isa.ra (entryEnv s) (entrySide pc) s :=
     ⟨atPC, live, fun _ _ => rfl, fun _ h => absurd h (Nat.not_lt_zero _), rfl, trivial, rfl⟩
-  obtain ⟨o, ho, path, u, m, repr, rest, progress, taken⟩ :=
-    Gen.explore_sound (traceSym s.trace) { segmentCfg c D cuts with dec := dec, ldf := loads } rfl decSound loadSound (Gen.callsOk_nil rfl)
-      (show aligned ((entryEnv s).w 1) 4 from alignedRA) rfl
-      _ _ _ _ _ checked s n rep seedSound rfl run
-  have exitRep := sideRep_of_rep repr
-  exact ⟨u, m, ObservationVCs.sound vc _ (List.mem_map_of_mem ho) u
-      (SegmentObservation.of_rep path exitRep), steps_of_gen taken, progress, exitRep.2.2.1 ▸ rest⟩
+  have segment := Gen.consumeSegment (traceSym s.trace)
+    { segmentCfg c D cuts with dec := dec, ldf := loads } rfl decSound loadSound
+    (Gen.callsOk_nil rfl) (show aligned ((entryEnv s).w 1) 4 from alignedRA) rfl
+    (fuel := fuel) (σ := entrySide pc) (seed := seed) (post := fun u => Post u ∧ u.trace = s.trace)
+    ok rep seedSound rfl run
+  have ends := segment (by
+    intro o ho path u repr
+    have exitRep := sideRep_of_rep repr
+    exact ⟨ObservationVCs.sound vc _ (List.mem_map_of_mem ho) u
+      (SegmentObservation.of_rep path exitRep), exitRep.2.2.1⟩)
+  obtain ⟨u, m, ⟨post, trace⟩, taken, progress, rest⟩ := ends
+  exact ⟨u, m, post, steps_of_gen taken, progress, trace ▸ rest⟩
 
 theorem consume_seeded {c : Code} {D : Dom} {cuts : List (Word × Nat)} {fuel : Nat}
     {pc : Word} {seed : Path} {s sf : State} {n : Nat} {Post : State → Prop}

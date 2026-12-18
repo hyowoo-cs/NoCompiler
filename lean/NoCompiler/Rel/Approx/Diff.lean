@@ -1,4 +1,5 @@
 import NoCompiler.Rel.Approx.Infer
+import NoCompiler.Rel.Symbolic.Arithmetic.NormSound
 
 /-!
 # The difference of two floating-point terms
@@ -271,6 +272,14 @@ def sqrtOf (dbl : Bool) (k : Nat) : Bool := k == 3 + 16 * ((if dbl then 1 else 0
 /-- `uf k` is FDIV (`fpK 1 dbl 1`). -/
 def divOf (dbl : Bool) (k : Nat) : Bool := k == 1 + 16 * ((if dbl then 1 else 0) + 2 * 1)
 
+/-- `uf k` is FMAX, FMIN, FMAXNM or FMINNM (`fpK 1 dbl 4..7`): whether a maximum, whether NM. -/
+def mmOf (dbl : Bool) (k : Nat) : Option (Bool × Bool) :=
+  let b := 1 + 16 * (if dbl then 1 else 0)
+  if k = b + 32 * 4 then some (true, false)
+  else if k = b + 32 * 5 then some (false, false)
+  else if k = b + 32 * 6 then some (true, true)
+  else if k = b + 32 * 7 then some (false, true) else none
+
 /-- What the analysis needs of FNEG, FABS and FDIV: the operations on the operands' bits. -/
 def UfOk1 (u : Nat → Word → Word → Word → Word) : Prop :=
   ∀ (dbl : Bool) {k : Nat} (a b c : Word),
@@ -279,7 +288,9 @@ def UfOk1 (u : Nat → Word → Word → Word → Word) : Prop :=
     (divOf dbl k = true → view dbl (u k a b c) = (fpDiv (fmtOf dbl) .RNE (view dbl a) (view dbl b)).1) ∧
     (sqrtOf dbl k = true → view dbl (u k a b c) = (fpSqrt (fmtOf dbl) .RNE (view dbl a)).1) ∧
     (cvtOf dbl k = true →
-      view dbl (u k a b c) = (fpConvert (fmtOf (!dbl)) (fmtOf dbl) .RNE (view (!dbl) a)).1)
+      view dbl (u k a b c) = (fpConvert (fmtOf (!dbl)) (fmtOf dbl) .RNE (view (!dbl) a)).1) ∧
+    (∀ p, mmOf dbl k = some p →
+      view dbl (u k a b c) = fpMinMaxVal (fmtOf dbl) p.1 p.2 (view dbl a) (view dbl b))
 
 theorem neg_val {ρ : Env} {dbl : Bool} (hu1 : UfOk1 ρ.u) {k : Nat} {a b c : Tm} {v : Rat}
     (hn : negOf dbl k = true) (hv : valW dbl (a.W ρ) = some v) :
@@ -604,8 +615,58 @@ theorem cvt_val {ρ : Env} {dbl : Bool} (hu1 : UfOk1 ρ.u) {k : Nat} {a b c : Tm
     ∃ r, valW dbl ((Tm.uf k a b c).W ρ) = some r ∧
       (r - va).abs ≤ uR (fmtOf dbl) * va.abs + etaR (fmtOf dbl) := by
   show ∃ r, fpVal _ (view dbl (ρ.u k (a.W ρ) (b.W ρ) (c.W ρ))) = some r ∧ _
-  rw [(hu1 dbl _ _ _).2.2.2.2 hc]
+  rw [(hu1 dbl _ _ _).2.2.2.2.1 hc]
   exact fpConvert_near _ _ (fmtOf_ok dbl) _ ha hm
+
+/-! ### FMAX / FMIN -/
+
+theorem mmOf_k {dbl : Bool} {k : Nat} {p : Bool × Bool} (h : mmOf dbl k = some p) :
+    ∃ j, j < 4 ∧ k = 1 + 16 * (if dbl then 1 else 0) + 32 * (4 + j) := by
+  by_cases h0 : k = 1 + 16 * (if dbl then 1 else 0) + 32 * 4
+  · exact ⟨0, by omega, by omega⟩
+  by_cases h1 : k = 1 + 16 * (if dbl then 1 else 0) + 32 * 5
+  · exact ⟨1, by omega, by omega⟩
+  by_cases h2 : k = 1 + 16 * (if dbl then 1 else 0) + 32 * 6
+  · exact ⟨2, by omega, by omega⟩
+  by_cases h3 : k = 1 + 16 * (if dbl then 1 else 0) + 32 * 7
+  · exact ⟨3, by omega, by omega⟩
+  simp only [mmOf, h0, h1, h2, h3, ↓reduceIte, reduceCtorEq] at h
+
+theorem mmOf_ne {dbl : Bool} {k : Nat} {p : Bool × Bool} (h : mmOf dbl k = some p) :
+    opOf k = none ∧ negOf dbl k = false ∧ absOf dbl k = false ∧ divOf dbl k = false ∧
+      sqrtOf dbl k = false ∧ cvtOf dbl k = false := by
+  obtain ⟨j, hj, rfl⟩ := mmOf_k h
+  cases dbl <;> rcases (show j = 0 ∨ j = 1 ∨ j = 2 ∨ j = 3 by omega) with rfl | rfl | rfl | rfl <;> decide
+
+def Range.maxR (a b : Range) : Range := ⟨max a.lo b.lo, max a.hi b.hi⟩
+def Range.minR (a b : Range) : Range := ⟨min a.lo b.lo, min a.hi b.hi⟩
+
+theorem Range.maxR_mem {a b : Range} {x y : Rat} (ha : a.Mem x) (hb : b.Mem y) :
+    (a.maxR b).Mem (max x y) := by
+  obtain ⟨h1, h2⟩ := ha; obtain ⟨h3, h4⟩ := hb
+  constructor <;> simp only [Range.maxR] <;> grind
+
+theorem Range.minR_mem {a b : Range} {x y : Rat} (ha : a.Mem x) (hb : b.Mem y) :
+    (a.minR b).Mem (min x y) := by
+  obtain ⟨h1, h2⟩ := ha; obtain ⟨h3, h4⟩ := hb
+  constructor <;> simp only [Range.minR] <;> grind
+
+/-- The range of FMAX/FMIN's value from its operands' computed values' ranges. -/
+def mmRange (isMax : Bool) (a b : Range) : Range := if isMax then a.maxR b else a.minR b
+
+theorem mm_val {ρ : Env} {dbl : Bool} (hu1 : UfOk1 ρ.u) {k : Nat} {a b c : Tm} {p : Bool × Bool}
+    {va vb : Rat} (hm : mmOf dbl k = some p) (ha : valW dbl (a.W ρ) = some va)
+    (hb : valW dbl (b.W ρ) = some vb) :
+    valW dbl ((Tm.uf k a b c).W ρ) = some (if p.1 then max va vb else min va vb) := by
+  show fpVal _ (view dbl (ρ.u k (a.W ρ) (b.W ρ) (c.W ρ))) = _
+  rw [(hu1 dbl _ _ _).2.2.2.2.2 p hm]
+  exact fpMinMax_val _ (fmtOf_ok dbl) _ _ _ _ ha hb
+
+theorem mmRange_mem {isMax : Bool} {a b : Range} {x y : Rat} (ha : a.Mem x) (hb : b.Mem y) :
+    (mmRange isMax a b).Mem (if isMax then max x y else min x y) := by
+  unfold mmRange; cases isMax
+  · exact Range.minR_mem ha hb
+  · exact Range.maxR_mem ha hb
 
 /-- The exact value, the subterms `K` opaque: their computed values are leaves. -/
 def exK (ρ : Env) (dbl : Bool) (K : List Tm) : Tm → Rat
@@ -678,7 +739,13 @@ def inferKD (rng : List (Tm × Range)) (D dbl : Bool) (K : List Tm) : Tm → Opt
             some (A.1, A.2 + uR (fmtOf dbl) * (A.1.widen A.2).mag + etaR (fmtOf dbl))
           else none
         | none => none
-      else leafD rng D dbl (.uf k a b c)
+      else
+        match mmOf dbl k with
+        | some p =>
+          match inferKD rng D dbl K a, inferKD rng D dbl K b with
+          | some A, some B => some (mmRange p.1 (A.1.widen A.2) (B.1.widen B.2), 0)
+          | _, _ => none
+        | none => leafD rng D dbl (.uf k a b c)
   | .lit w => match valW dbl w with | some v => some (.pt v, 0) | none => none
   | t => leafD rng D dbl t
 
@@ -874,7 +941,22 @@ theorem inferKD_sound {ρ : Env} {D : Bool} {K : List Tm} {rng : List (Tm × Ran
                   · cases h
                 · cases h
               · rename_i hc
-                exact leafD_sound hr h (by simp [exK, hop, hn, hc])
+                split at h
+                · rename_i p hm
+                  split at h
+                  · rename_i A B hA hB
+                    cases h
+                    obtain ⟨va, hva, hxa, hea, -⟩ := iha hA
+                    obtain ⟨vb, hvb, hxb, heb, -⟩ := ihb hB
+                    have hr' := mm_val (c := c) hu1 hm hva hvb
+                    have hex : exK ρ dbl K (.uf k a b c) = (if p.1 then max va vb else min va vb) := by
+                      simp only [exK, hop, hn, hc, Bool.false_eq_true, ↓reduceIte, leafV, hr',
+                        Option.getD_some]
+                    refine ⟨_, hr', ?_, ?_, Rat.le_refl⟩
+                    · rw [hex]; exact mmRange_mem (Range.widen_mem hxa hea) (Range.widen_mem hxb heb)
+                    · rw [hex, Rat.sub_self]; exact zero_le_zero_abs
+                  · cases h
+                · exact leafD_sound hr h (by simp [exK, hop, hn, hc])
   case lit w =>
     intro dbl bnd h
     simp only [inferKD] at h
@@ -1435,6 +1517,165 @@ theorem divCongr_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Range)} {a b :
     · cases h
   · cases h
 
+/-- `t` is the literal 1 in the precision (`fmov s2, #1.0`). -/
+def isOne (dbl : Bool) : Tm → Bool
+  | .lit w => valW dbl w == some 1
+  | _ => false
+
+theorem isOne_val {ρ : Env} {dbl : Bool} {t : Tm} (h : isOne dbl t = true) :
+    valW dbl (t.W ρ) = some 1 := by
+  cases t <;> simp only [isOne, reduceCtorEq] at h
+  rename_i w
+  show valW dbl w = some 1
+  simpa using h
+
+/-- FMUL's operands. -/
+def mulArgs (dbl : Bool) : Tm → Option (Nat × Tm × Tm × Tm)
+  | .uf k a b c => if opOf k = some (dbl, .mul) then some (k, a, b, c) else none
+  | _ => none
+
+theorem mulArgs_eq {dbl : Bool} {t : Tm} {k : Nat} {a b c : Tm}
+    (h : mulArgs dbl t = some (k, a, b, c)) : t = .uf k a b c ∧ opOf k = some (dbl, .mul) := by
+  cases t <;> simp only [mulArgs, reduceCtorEq] at h
+  split at h
+  · rename_i hd; cases h; exact ⟨rfl, hd⟩
+  · cases h
+
+theorem mul_val {ρ : Env} {dbl : Bool} (hu : UfOk ρ.u) {k : Nat} {a b c : Tm} {va vb : Rat}
+    (hk : opOf k = some (dbl, .mul)) (ha : valW dbl (a.W ρ) = some va)
+    (hb : valW dbl (b.W ρ) = some vb) (hm : (va * vb).abs ≤ maxFin (fmtOf dbl)) :
+    ∃ r, valW dbl ((Tm.uf k a b c).W ρ) = some r ∧
+      (r - va * vb).abs ≤ uR (fmtOf dbl) * (va * vb).abs + etaR (fmtOf dbl) := by
+  show ∃ r, fpVal _ (view dbl (ρ.u k (a.W ρ) (b.W ρ) (c.W ρ))) = some r ∧ _
+  rw [hu hk]
+  exact opBits_near dbl .mul (z := 0) ha hb (fun _ _ h => by cases h) hm
+
+/-- A division against a multiplication by the reciprocal (`n1 / d` against `n2 · (1 / d)`, the
+    same `d`): `|n1/d − n2/d| ≤ |n1 − n2| / min |d|`, `|n2/d − n2 · fl(1/d)| ≤ |n2| · |1/d − fl(1/d)|`,
+    and the three roundings. -/
+def recipCongr (rng : List (Tm × Range)) (dbl : Bool) (a b : Tm) : Option Rat :=
+  match divArgs dbl a, mulArgs dbl b with
+  | some (_, n1, d1, _), some (_, n2, r, _) =>
+    match divArgs dbl r with
+    | some (_, o, d2, _) =>
+      if isOne dbl o && d1 == d2 then
+        match diffBoth rng dbl n1 n2, inferK rng dbl [] n1, inferK rng dbl [] n2,
+            inferK rng dbl [] d1 with
+        | some g, some N1, some N2, some D =>
+          match divRange dbl N1 D, divRange dbl (⟨1, 1⟩, 0) D with
+          | some I1, some J =>
+            let m := (D.1.widen D.2).minAbs
+            let u := uR (fmtOf dbl)
+            let η := etaR (fmtOf dbl)
+            let V2 := (N2.1.widen N2.2).mag
+            let R' := J.mag + (u * J.mag + η)
+            if 0 < m ∧ V2 * R' ≤ maxFin (fmtOf dbl) then
+              some ((u * I1.mag + η) + g * m⁻¹ + V2 * (u * J.mag + η) + (u * (V2 * R') + η))
+            else none
+          | _, _ => none
+        | _, _, _, _ => none
+      else none
+    | none => none
+  | _, _ => none
+
+theorem recipCongr_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Range)} {a b : Tm} {d : Rat}
+    (hr : RangesOk ρ dbl rng) (hu : UfOk ρ.u) (hu1 : UfOk1 ρ.u)
+    (h : recipCongr rng dbl a b = some d) :
+    ∃ va vb, valW dbl (a.W ρ) = some va ∧ valW dbl (b.W ρ) = some vb ∧ (va - vb).abs ≤ d := by
+  unfold recipCongr at h
+  split at h
+  · rename_i k1 n1 d1 c1 km n2 r c2 ha hb
+    obtain ⟨rfl, hd1⟩ := divArgs_eq ha
+    obtain ⟨rfl, hkm⟩ := mulArgs_eq hb
+    split at h
+    · rename_i kr o d2 c3 hrr
+      obtain ⟨rfl, hdr⟩ := divArgs_eq hrr
+      split at h
+      · rename_i hc
+        simp only [Bool.and_eq_true, beq_iff_eq] at hc
+        obtain ⟨ho, rfl⟩ := hc
+        split at h
+        · rename_i g N1 N2 D hg hN1 hN2 hD
+          split at h
+          · rename_i I1 J hI1 hJ
+            simp only at h
+            split at h
+            · rename_i hcond
+              obtain ⟨hm, hfin⟩ := hcond
+              cases h
+              obtain ⟨w1, w2, hw1, hw2, hgl⟩ := diffBoth_sound hr hu hu1 hg
+              obtain ⟨v1, hv1, hx1, he1, -⟩ := inferK_sound hr hu hu1 n1 hN1
+              obtain ⟨v2, hv2, hx2, he2, -⟩ := inferK_sound hr hu hu1 n2 hN2
+              obtain ⟨vd, hvd, hxd, hed, -⟩ := inferK_sound hr hu hu1 d1 hD
+              rw [valW_uniq hw1 hv1] at hgl; rw [valW_uniq hw2 hv2] at hgl
+              have hone := isOne_val (ρ := ρ) ho
+              obtain ⟨hd0, hW, hq1, hm1⟩ := divRange_sound hx1 he1 hxd hed hI1
+              have hJ1 : (⟨1, 1⟩ : Range).Mem 1 := ⟨Rat.le_refl, Rat.le_refl⟩
+              have hJe : ((1 : Rat) - 1).abs ≤ 0 := by rw [Rat.sub_self]; exact zero_le_zero_abs
+              obtain ⟨-, -, hqJ, hmJ⟩ := divRange_sound (A := (⟨1, 1⟩, 0)) hJ1 hJe hxd hed hJ
+              have hq1m := Range.abs_le_mag hq1
+              have hqJm := Range.abs_le_mag hqJ
+              obtain ⟨r1, hr1, hre1⟩ := div_val (c := c1) hu1 hd1 hv1 hvd hd0 (Rat.le_trans hq1m hm1)
+              obtain ⟨vr, hvr, hrer⟩ := div_val (c := c3) hu1 hdr hone hvd hd0 (Rat.le_trans hqJm hmJ)
+              have hu0 : 0 ≤ uR (fmtOf dbl) := Rat.le_of_lt (p2_pos _)
+              have hη0 : 0 ≤ etaR (fmtOf dbl) := Rat.le_of_lt (p2_pos _)
+              have hJm0 := Range.mag_nonneg J
+              -- `|fl(1/d) − 1/d| ≤ u · J.mag + η`, so `|fl(1/d)| ≤ R'`
+              have hrerJ : (vr - 1 / vd).abs ≤ uR (fmtOf dbl) * J.mag + etaR (fmtOf dbl) :=
+                Rat.le_trans hrer (by have := mul_le_mul_l hqJm hu0; grind)
+              have hvrb : vr.abs ≤ J.mag + (uR (fmtOf dbl) * J.mag + etaR (fmtOf dbl)) := by
+                have := abs_le_add hrerJ hqJm; grind
+              have hv2b : v2.abs ≤ (N2.1.widen N2.2).mag := Range.abs_le_mag (Range.widen_mem hx2 he2)
+              have hV0 : 0 ≤ (N2.1.widen N2.2).mag := Range.mag_nonneg _
+              have hprod : (v2 * vr).abs ≤ (N2.1.widen N2.2).mag *
+                  (J.mag + (uR (fmtOf dbl) * J.mag + etaR (fmtOf dbl))) := by
+                rw [abs_mul']; exact mul_le_mul' hv2b hvrb (abs_nonneg' _) (abs_nonneg' _)
+              obtain ⟨rb, hrb, hreb⟩ := mul_val (c := c2) hu hkm hv2 hvr (Rat.le_trans hprod hfin)
+              refine ⟨r1, rb, hr1, hrb, ?_⟩
+              -- `|v1/vd − v2/vd| ≤ g · m⁻¹` (as `divCongr`)
+              have hmin := Range.minAbs_le hW
+              generalize (D.1.widen D.2).minAbs = m at hm hmin
+              have hvdpos : 0 < vd.abs := by grind
+              have hinv : vd.abs⁻¹ ≤ m⁻¹ := inv_anti hmin (Rat.mul_pos hm hvdpos)
+              have habsinv : (vd⁻¹).abs = vd.abs⁻¹ := by
+                have h1 : vd.abs * (vd⁻¹).abs = 1 := by
+                  rw [← abs_mul', Rat.mul_inv_cancel vd hd0]; decide
+                have h2 : vd.abs * vd.abs⁻¹ = 1 := Rat.mul_inv_cancel _ (by grind)
+                have : vd.abs * ((vd⁻¹).abs - vd.abs⁻¹) = 0 := by
+                  rw [show vd.abs * ((vd⁻¹).abs - vd.abs⁻¹) = vd.abs * (vd⁻¹).abs - vd.abs * vd.abs⁻¹ by grind, h1, h2]; grind
+                rcases Rat.mul_eq_zero.1 this with h | h
+                · grind
+                · grind
+              have hdiff : (v1 / vd - v2 / vd).abs ≤ g * m⁻¹ := by
+                rw [Rat.div_def, Rat.div_def, show v1 * vd⁻¹ - v2 * vd⁻¹ = (v1 - v2) * vd⁻¹ by grind,
+                  abs_mul', habsinv]
+                exact mul_le_mul' hgl hinv (abs_nonneg' _) (Rat.le_of_lt (Rat.inv_pos.2 hvdpos))
+              -- `|v2/vd − v2 · fl(1/d)| = |v2| · |1/vd − fl(1/d)|`
+              have hrec : (v2 / vd - v2 * vr).abs ≤
+                  (N2.1.widen N2.2).mag * (uR (fmtOf dbl) * J.mag + etaR (fmtOf dbl)) := by
+                rw [show v2 / vd - v2 * vr = v2 * (1 / vd - vr) by rw [Rat.div_def, Rat.div_def]; grind,
+                  abs_mul']
+                have e : (1 / vd - vr).abs = (vr - 1 / vd).abs := by
+                  rw [show 1 / vd - vr = -(vr - 1 / vd) by grind, abs_neg']
+                rw [e]
+                exact mul_le_mul' hv2b hrerJ (abs_nonneg' _) (abs_nonneg' _)
+              have t1 := mul_le_mul_l hq1m hu0
+              have t3 := mul_le_mul_l hprod hu0
+              have hb3 : (rb - v2 * vr).abs ≤ uR (fmtOf dbl) * ((N2.1.widen N2.2).mag *
+                  (J.mag + (uR (fmtOf dbl) * J.mag + etaR (fmtOf dbl)))) + etaR (fmtOf dbl) := by grind
+              have tri1 := abs_sub_tri r1 (v1 / vd) rb
+              have tri2 := abs_sub_tri (v1 / vd) (v2 / vd) rb
+              have tri3 := abs_sub_tri (v2 / vd) (v2 * vr) rb
+              have e3 : (v2 * vr - rb).abs = (rb - v2 * vr).abs := by
+                rw [show v2 * vr - rb = -(rb - v2 * vr) by grind, abs_neg']
+              grind
+            · cases h
+          · cases h
+        · cases h
+      · cases h
+    · cases h
+  · cases h
+
 /-- FSQRT's operands. -/
 def sqrtArgs (dbl : Bool) : Tm → Option (Nat × Tm × Tm × Tm)
   | .uf k a b c => if sqrtOf dbl k then some (k, a, b, c) else none
@@ -1539,6 +1780,66 @@ theorem sqrtCongr_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Range)} {a b 
     · cases h
   · cases h
 
+/-- FMAX/FMIN's operands: the same operation on both sides. -/
+def mmArgs (dbl : Bool) : Tm → Option (Nat × Bool × Bool × Tm × Tm × Tm)
+  | .uf k a b c => (mmOf dbl k).map fun p => (k, p.1, p.2, a, b, c)
+  | _ => none
+
+theorem mmArgs_spec {dbl : Bool} {t : Tm} {k : Nat} {m n : Bool} {a b c : Tm}
+    (h : mmArgs dbl t = some (k, m, n, a, b, c)) : t = .uf k a b c ∧ mmOf dbl k = some (m, n) := by
+  cases t <;> simp only [mmArgs, reduceCtorEq] at h
+  rename_i k' a' b' c'
+  cases hm : mmOf dbl k' with
+  | none => rw [hm] at h; cases h
+  | some p => rw [hm] at h; cases h; exact ⟨rfl, hm⟩
+
+theorem max_sub_le (x y x' y' : Rat) :
+    (max x y - max x' y').abs ≤ max (x - x').abs (y - y').abs := by
+  have := le_abs (x - x'); have := neg_le_abs (x - x'); have := le_abs (y - y'); have := neg_le_abs (y - y')
+  rw [abs_le_iff]; constructor <;> grind
+
+theorem min_sub_le (x y x' y' : Rat) :
+    (min x y - min x' y').abs ≤ max (x - x').abs (y - y').abs := by
+  have := le_abs (x - x'); have := neg_le_abs (x - x'); have := le_abs (y - y'); have := neg_le_abs (y - y')
+  rw [abs_le_iff]; constructor <;> grind
+
+/-- FMAX (FMIN) on both sides: at most the larger of the operands' differences
+    (`|max(x, y) − max(x', y')| ≤ max(|x − x'|, |y − y'|)`), exact otherwise. -/
+def mmCongr (rng : List (Tm × Range)) (dbl : Bool) (a b : Tm) : Option Rat :=
+  match mmArgs dbl a, mmArgs dbl b with
+  | some (_, m1, n1, x1, y1, _), some (_, m2, n2, x2, y2, _) =>
+    if m1 = m2 ∧ n1 = n2 then
+      match diffBoth rng dbl x1 x2, diffBoth rng dbl y1 y2 with
+      | some d1, some d2 => some (max d1 d2)
+      | _, _ => none
+    else none
+  | _, _ => none
+
+theorem mmCongr_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Range)} {a b : Tm} {d : Rat}
+    (hr : RangesOk ρ dbl rng) (hu : UfOk ρ.u) (hu1 : UfOk1 ρ.u) (h : mmCongr rng dbl a b = some d) :
+    ∃ va vb, valW dbl (a.W ρ) = some va ∧ valW dbl (b.W ρ) = some vb ∧ (va - vb).abs ≤ d := by
+  unfold mmCongr at h
+  split at h
+  · rename_i k1 m1 n1 x1 y1 c1 k2 m2 n2 x2 y2 c2 h1 h2
+    obtain ⟨rfl, hm1⟩ := mmArgs_spec h1
+    obtain ⟨rfl, hm2⟩ := mmArgs_spec h2
+    split at h
+    · rename_i hmn
+      obtain ⟨rfl, rfl⟩ := hmn
+      split at h
+      · rename_i d1 d2 hd1 hd2
+        cases h
+        obtain ⟨vx1, vx2, hx1, hx2, ex⟩ := diffBoth_sound hr hu hu1 hd1
+        obtain ⟨vy1, vy2, hy1, hy2, ey⟩ := diffBoth_sound hr hu hu1 hd2
+        refine ⟨_, _, mm_val (c := c1) hu1 hm1 hx1 hy1, mm_val (c := c2) hu1 hm2 hx2 hy2, ?_⟩
+        have hM : max (vx1 - vx2).abs (vy1 - vy2).abs ≤ max d1 d2 := by grind
+        cases m1
+        · exact Rat.le_trans (min_sub_le _ _ _ _) hM
+        · exact Rat.le_trans (max_sub_le _ _ _ _) hM
+      · cases h
+    · cases h
+  · cases h
+
 /-- A bound on `|value of a − value of b|`, computed once (`diffBoth`), or, when both are FABS,
     from their operands' (`||x| − |y|| ≤ |x − y|` and `≤ |x + y|`); FDIV by the same denominator
     on both sides by `divCongr`, FSQRT on both sides by `sqrtCongr`. -/
@@ -1547,7 +1848,8 @@ def inferDiff (rng : List (Tm × Range)) (dbl : Bool) (a b : Tm) : Option Rat :=
     | some a', some b' =>
       minO (diffBoth rng dbl a b) (minO (diffBoth rng dbl a' b') (diffBoth rng dbl a' (negT dbl b')))
     | _, _ => diffBoth rng dbl a b)
-    (minO (divCongr rng dbl a b) (sqrtCongr rng dbl a b))
+    (minO (divCongr rng dbl a b) (minO (sqrtCongr rng dbl a b) (minO (mmCongr rng dbl a b)
+      (minO (recipCongr rng dbl a b) (recipCongr rng dbl b a)))))
 
 theorem inferDiff_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Range)} {a b : Tm} {d : Rat}
     (hr : RangesOk ρ dbl rng) (hu : UfOk ρ.u) (hu1 : UfOk1 ρ.u) (h : inferDiff rng dbl a b = some d) :
@@ -1557,7 +1859,15 @@ theorem inferDiff_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Range)} {a b 
   case inr =>
     rcases minO_cases h with h | h
     · exact divCongr_sound hr hu hu1 h
+    rcases minO_cases h with h | h
     · exact sqrtCongr_sound hr hu hu1 h
+    rcases minO_cases h with h | h
+    · exact mmCongr_sound hr hu hu1 h
+    rcases minO_cases h with h | h
+    · exact recipCongr_sound hr hu hu1 h
+    · obtain ⟨vb, va, hvb, hva, hle⟩ := recipCongr_sound hr hu hu1 h
+      refine ⟨va, vb, hva, hvb, ?_⟩
+      rw [show va - vb = -(vb - va) by grind, abs_neg']; exact hle
   split at h
   · rename_i a' b' ha hb
     rcases minO_cases h with h | h
@@ -1572,9 +1882,190 @@ theorem inferDiff_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Range)} {a b 
       rw [abs_neg']; exact Rat.le_trans (abs_abs_sub va vw) hle
   · exact diffBoth_sound hr hu hu1 h
 
-/-- Both sides finite and within `ε`. -/
+/-- `uf k` a binary32 operation whose result's binary32 value depends only on its operands'
+    (`UfOk`, `UfOk1`; not a conversion, which reads binary64). -/
+def sp32 (k : Nat) : Bool :=
+  (match opOf k with | some (d, _) => !d | none => false) || negOf false k || absOf false k ||
+    divOf false k || sqrtOf false k || (mmOf false k).isSome
+
+/-- A binary32 term with its operands' low-32-bit masks dropped (`x & 0xffffffff`, a vector lane
+    read as a scalar's register): the same binary32 value (`strip32_view`). -/
+def strip32 : Tm → Tm
+  | .rop .and x (.lit m) => if m = 0xffffffff#64 then strip32 x else .rop .and x (.lit m)
+  | .rop .and (.lit m) x => if m = 0xffffffff#64 then strip32 x else .rop .and (.lit m) x
+  -- a word of two equal lanes (`dup v1.2s, v0.s[0]`): its low lane
+  | .rop .or a (.rop .mul (.lit m) b) => if m = 0x100000000#64 then strip32 a
+      else .rop .or a (.rop .mul (.lit m) b)
+  -- the same with the lanes in the other order (a `.2s` operation's result, `fmul v1.2s`, read
+  -- as a scalar operand)
+  | .rop .or (.rop .mul (.lit m) b) a => if m = 0x100000000#64 then strip32 a
+      else .rop .or (.rop .mul (.lit m) b) a
+  | .uf k a b c => if sp32 k then .uf k (strip32 a) (strip32 b) (strip32 c) else .uf k a b c
+  | t => t
+
+theorem view32_and (x : Word) : view false (x &&& 0xffffffff#64) = view false x := by
+  show (x &&& 0xffffffff#64).truncate 32 = x.truncate 32
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.truncate_eq_setWidth, BitVec.toNat_setWidth, BitVec.toNat_and]
+  rw [show (0xffffffff#64).toNat = 2 ^ 32 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod,
+    Nat.mod_mod_of_dvd _ (by decide)]
+
+theorem view32_or_hi (a b : Word) : view false (a ||| 0x100000000#64 * b) = view false a := by
+  show (a ||| 0x100000000#64 * b).truncate 32 = a.truncate 32
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  simp only [BitVec.truncate_eq_setWidth, BitVec.getLsbD_setWidth, BitVec.getLsbD_or, hi,
+    decide_true, Bool.true_and]
+  have : (0x100000000#64 * b) = b <<< 32 := by
+    rw [BitVec.shiftLeft_eq_mul_twoPow, BitVec.mul_comm]; rfl
+  rw [this, BitVec.getLsbD_shiftLeft]
+  simp [show i < 32 from hi]
+
+theorem strip32_view {ρ : Env} (hu : UfOk ρ.u) (hu1 : UfOk1 ρ.u) (t : Tm) :
+    view false ((strip32 t).W ρ) = view false (t.W ρ) := by
+  fun_induction strip32 t with
+  | case1 x ih =>
+    rw [ih]
+    exact (view32_and _).symm
+  | case2 x m hm => rfl
+  | case3 x hx ih =>
+    rw [ih]
+    show _ = view false (0xffffffff#64 &&& x.W ρ)
+    rw [BitVec.and_comm]
+    exact (view32_and _).symm
+  | case4 m x hm => rfl
+  | case5 a b ih =>
+    rw [ih]
+    show _ = view false (a.W ρ ||| 0x100000000#64 * b.W ρ)
+    exact (view32_or_hi _ _).symm
+  | case6 a m b hm => rfl
+  | case7 b a hne ih =>
+    rw [ih]
+    show _ = view false (0x100000000#64 * b.W ρ ||| a.W ρ)
+    rw [BitVec.or_comm]
+    exact (view32_or_hi _ _).symm
+  | case8 m b a hne hm => rfl
+  | case9 k a b c hk ea eb ec =>
+    show view false (ρ.u k ((strip32 a).W ρ) ((strip32 b).W ρ) ((strip32 c).W ρ)) =
+      view false (ρ.u k (a.W ρ) (b.W ρ) (c.W ρ))
+    simp only [sp32, Bool.or_eq_true] at hk
+    rcases hk with ((((hop | hn) | ha) | hd) | hs) | hm
+    · split at hop
+      · rename_i d op hk'
+        have hd : d = false := by simpa using hop
+        subst hd
+        rw [hu hk', hu hk', ea, eb, ec]
+      · cases hop
+    · rw [(hu1 false _ _ _).1 hn, (hu1 false _ _ _).1 hn, ea]
+    · rw [(hu1 false _ _ _).2.1 ha, (hu1 false _ _ _).2.1 ha, ea]
+    · rw [(hu1 false _ _ _).2.2.1 hd, (hu1 false _ _ _).2.2.1 hd, ea, eb]
+    · rw [(hu1 false _ _ _).2.2.2.1 hs, (hu1 false _ _ _).2.2.2.1 hs, ea]
+    · obtain ⟨p, hp⟩ := Option.isSome_iff_exists.1 hm
+      rw [(hu1 false _ _ _).2.2.2.2.2 p hp, (hu1 false _ _ _).2.2.2.2.2 p hp, ea, eb]
+  | case10 k a b c hk => rfl
+  | case11 t h1 h2 h3 h4 h5 => rfl
+
+/-- The low lane of a word of two lanes: `a` when the word normalizes to `a | 2^32·b` (a lane
+    broadcast by `dup`, as the executor joins it), under a low-32-bit mask (`loLane_and`). -/
+def loLane (x : Tm) : Tm :=
+  match norm x with
+  | .rop .or a (.rop .mul (.lit m) _) => if m = 0x100000000#64 then a else x
+  -- its high lane: `(a & 0xffffffff | 2^32·b) >> 32`
+  | .sh .srli (.rop .or (.rop .and _ (.lit m1)) (.rop .mul (.lit m) b)) 32 =>
+    if m1 = 0xffffffff#64 ∧ m = 0x100000000#64 then b else x
+  | _ => x
+
+theorem and_or_hi (a b : Word) :
+    (a ||| 0x100000000#64 * b) &&& 0xffffffff#64 = a &&& 0xffffffff#64 := by
+  have : (0x100000000#64 * b) = b <<< 32 := by
+    rw [BitVec.shiftLeft_eq_mul_twoPow, BitVec.mul_comm]; rfl
+  rw [this]
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  simp only [BitVec.getLsbD_and, BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft]
+  by_cases h : i < 32
+  · simp [h]
+  · have : (0xffffffff#64).getLsbD i = false := by
+      rw [show (0xffffffff#64) = BitVec.ofNat 64 (2 ^ 32 - 1) from rfl, BitVec.getLsbD_ofNat,
+        Nat.testBit_two_pow_sub_one]
+      simp [h]
+    simp [this]
+
+theorem and_or_hi_shr (a b : Word) :
+    ((a &&& 0xffffffff#64 ||| 0x100000000#64 * b) >>> 32) &&& 0xffffffff#64 = b &&& 0xffffffff#64 := by
+  have : (0x100000000#64 * b) = b <<< 32 := by
+    rw [BitVec.shiftLeft_eq_mul_twoPow, BitVec.mul_comm]; rfl
+  rw [this]
+  have hm : ∀ i, (0xffffffff#64).getLsbD i = decide (i < 32) := by
+    intro i
+    rw [show (0xffffffff#64) = BitVec.ofNat 64 (2 ^ 32 - 1) from rfl, BitVec.getLsbD_ofNat,
+      Nat.testBit_two_pow_sub_one]
+    by_cases h : i < 32
+    · simp [h]; omega
+    · simp [h]
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  simp only [BitVec.getLsbD_and, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_or,
+    BitVec.getLsbD_shiftLeft, hm]
+  by_cases h : i < 32
+  · have h1 : ¬ (32 + i < 32) := by omega
+    have h2 : 32 + i < 64 := by omega
+    simp [h, h1, h2]
+  · simp [h]
+
+theorem loLane_and (ρ : Env) (x : Tm) :
+    (loLane x).W ρ &&& 0xffffffff#64 = x.W ρ &&& 0xffffffff#64 := by
+  unfold loLane
+  split
+  · rename_i a m b h
+    split
+    · rename_i hm
+      subst hm
+      have e := norm_W ρ x
+      rw [h] at e
+      rw [← e]
+      exact (and_or_hi _ _).symm
+    · rfl
+  · rename_i a m1 m b h
+    split
+    · rename_i hm
+      obtain ⟨h1, h2⟩ := hm
+      subst h1 h2
+      have e := norm_W ρ x
+      rw [h] at e
+      rw [← e]
+      exact (and_or_hi_shr _ _).symm
+    · rfl
+  · rfl
+
+/-- Each low-32-bit mask of a binary32 operand applied to its word's low lane (`loLane`): the
+    same word. -/
+def lanes32 : Tm → Tm
+  | .rop .and x (.lit m) => if m = 0xffffffff#64 then .rop .and (loLane x) (.lit m) else .rop .and x (.lit m)
+  | .rop .and (.lit m) x => if m = 0xffffffff#64 then .rop .and (loLane x) (.lit m) else .rop .and (.lit m) x
+  | .uf k a b c => if sp32 k then .uf k (lanes32 a) (lanes32 b) (lanes32 c) else .uf k a b c
+  | t => t
+
+theorem lanes32_W (ρ : Env) (t : Tm) : (lanes32 t).W ρ = t.W ρ := by
+  fun_induction lanes32 t with
+  | case1 x => exact loLane_and ρ x
+  | case2 x m hm => rfl
+  | case3 x hx =>
+    show (loLane x).W ρ &&& 0xffffffff#64 = 0xffffffff#64 &&& x.W ρ
+    rw [loLane_and, BitVec.and_comm]
+  | case4 m x hm => rfl
+  | case5 k a b c hk ea eb ec =>
+    show ρ.u k ((lanes32 a).W ρ) ((lanes32 b).W ρ) ((lanes32 c).W ρ) = ρ.u k (a.W ρ) (b.W ρ) (c.W ρ)
+    rw [ea, eb, ec]
+  | case6 k a b c hk => rfl
+  | case7 t h1 h2 h3 => rfl
+
+/-- Both sides finite and within `ε` (binary32 terms compared with their operands' low-32-bit
+    masks dropped, `strip32`, a broadcast word read as its low lane, `lanes32`). -/
+def prep32 (dbl : Bool) (t : Tm) : Tm := if dbl then t else strip32 (lanes32 t)
+
 def approxOk (rng : List (Tm × Range)) (dbl : Bool) (ε : Rat) (a b : Tm) : Bool :=
-  match inferDiff rng dbl a b with
+  match inferDiff rng dbl (prep32 dbl a) (prep32 dbl b) with
   | some d => decide (d ≤ ε)
   | none => false
 
@@ -1582,10 +2073,76 @@ theorem approxOk_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Range)} {ε : 
     (hr : RangesOk ρ dbl rng) (hu : UfOk ρ.u) (hu1 : UfOk1 ρ.u) (h : approxOk rng dbl ε a b = true) :
     ∃ va vb, valW dbl (a.W ρ) = some va ∧ valW dbl (b.W ρ) = some vb ∧ (va - vb).abs ≤ ε := by
   unfold approxOk at h
+  have hs : ∀ t, valW dbl ((prep32 dbl t).W ρ) = valW dbl (t.W ρ) := fun t => by
+    cases dbl
+    · show fpVal _ (view false ((strip32 (lanes32 t)).W ρ)) = fpVal _ (view false _)
+      rw [strip32_view hu hu1, lanes32_W]
+    · rfl
   split at h
   · rename_i d hd
     obtain ⟨va, vb, hva, hvb, hle⟩ := inferDiff_sound hr hu hu1 hd
+    rw [hs] at hva hvb
     exact ⟨va, vb, hva, hvb, Rat.le_trans hle (of_decide_eq_true h)⟩
+  · cases h
+
+/-! ## Relative and mixed tolerances -/
+
+/-- A tolerance: the outputs may differ by `abs + rel · |left|` (absolute: `rel = 0`). -/
+structure Tol where
+  abs : Rat
+  rel : Rat := 0
+  deriving Repr
+
+/-- Two values within a tolerance. -/
+def Tol.Ok (t : Tol) (vL vR : Rat) : Prop := (vL - vR).abs ≤ t.abs + t.rel * vL.abs
+
+theorem Tol.ok_of_abs {t : Tol} {vL vR : Rat} (hr : 0 ≤ t.rel) (h : (vL - vR).abs ≤ t.abs) :
+    t.Ok vL vR := by
+  have : 0 ≤ t.rel * vL.abs := Rat.mul_nonneg hr (abs_nonneg' _)
+  unfold Tol.Ok; grind
+
+/-- A lower bound of a computed value's magnitude: its exact value's least magnitude over its
+    range, less the rounding error (`inferK`). -/
+def magLo (rng : List (Tm × Range)) (dbl : Bool) (t : Tm) : Rat :=
+  match inferK rng dbl [] t with
+  | some (I, e) => max 0 (I.minAbs - e)
+  | none => 0
+
+theorem magLo_le {ρ : Env} {dbl : Bool} {rng : List (Tm × Range)} {t : Tm} {v : Rat}
+    (hr : RangesOk ρ dbl rng) (hu : UfOk ρ.u) (hu1 : UfOk1 ρ.u) (hv : valW dbl (t.W ρ) = some v) :
+    magLo rng dbl t ≤ v.abs := by
+  unfold magLo
+  split
+  · rename_i I e h
+    obtain ⟨v', hv', hI, he, -⟩ := inferK_sound hr hu hu1 t h
+    rw [hv] at hv'; cases hv'
+    have m := Range.minAbs_le hI
+    have t1 := abs_sub_tri (exK ρ dbl [] t) v 0
+    have t2 : (exK ρ dbl [] t - v).abs = (v - exK ρ dbl [] t).abs := by
+      rw [← abs_neg', show -(exK ρ dbl [] t - v) = v - exK ρ dbl [] t by grind]
+    rw [show exK ρ dbl [] t - 0 = exK ρ dbl [] t by grind, show v - 0 = v by grind] at t1
+    have := abs_nonneg' v
+    grind
+  · exact abs_nonneg' v
+
+/-- Two outputs within a tolerance: the difference's bound (`inferDiff`) at most
+    `abs + rel · magLo`. -/
+def tolOk (rng : List (Tm × Range)) (dbl : Bool) (t : Tol) (a b : Tm) : Bool :=
+  match inferDiff rng dbl a b with
+  | some d => decide (0 ≤ t.rel) && decide (d ≤ t.abs + t.rel * magLo rng dbl a)
+  | none => false
+
+theorem tolOk_sound {ρ : Env} {dbl : Bool} {rng : List (Tm × Range)} {t : Tol} {a b : Tm}
+    (hr : RangesOk ρ dbl rng) (hu : UfOk ρ.u) (hu1 : UfOk1 ρ.u) (h : tolOk rng dbl t a b = true) :
+    ∃ va vb, valW dbl (a.W ρ) = some va ∧ valW dbl (b.W ρ) = some vb ∧ t.Ok va vb := by
+  unfold tolOk at h
+  split at h
+  · rename_i d hd
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    obtain ⟨va, vb, hva, hvb, hle⟩ := inferDiff_sound hr hu hu1 hd
+    have m := magLo_le hr hu hu1 hva
+    have := Rat.mul_le_mul_of_nonneg_left m h.1
+    exact ⟨va, vb, hva, hvb, by unfold Tol.Ok; grind⟩
   · cases h
 
 end NoCompiler.Rel.Approx

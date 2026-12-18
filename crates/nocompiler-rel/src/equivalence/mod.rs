@@ -21,8 +21,10 @@
 #![allow(unused_imports)]
 
 pub mod export;
+pub(crate) mod fixed;
 pub mod observe;
 pub mod options;
+pub(crate) mod path;
 pub mod prove;
 pub mod sides;
 
@@ -187,6 +189,7 @@ mod tests {
             labels: BTreeMap::new(),
             callees: Vec::new(),
             export: None,
+            types: None,
             signed: false,
         };
         assert!(straight(&s(vec![0x00a50533, RET])));

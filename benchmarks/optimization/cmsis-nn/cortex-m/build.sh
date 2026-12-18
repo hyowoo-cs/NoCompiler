@@ -15,6 +15,11 @@ while IFS= read -r f; do
     o="$out/obj/$(basename "${f%.c}").o"
     "$CC" "${flags[@]}" -c "$f" -o "$o"; n=$((n+1))
 done < <(find "$src/Source" -name '*.c' ! -name '*_f16.c' ! -name '*_f32.c' | sort)   # integer kernels (the float ones need ARM_NN float config)
-"$CC" "${flags[@]}" -c "$here/support/rt.c" -o "$out/obj/rt.o"
+rt_flags=()
+if [[ ${RT_FREESTANDING:-0} == 1 ]]; then
+    # Some kernels call EABI copies. Compile their implementations without builtin recognition.
+    rt_flags=(-ffreestanding)
+fi
+"$CC" "${flags[@]}" "${rt_flags[@]}" -c "$here/support/rt.c" -o "$out/obj/rt.o"
 ld.lld --build-id=none -T "$here/support/m7.ld" "$out"/obj/*.o -o "$out/cmsis-nn-m7.elf"
 echo "$n sources"; sha256sum "$out/cmsis-nn-m7.elf"

@@ -15,6 +15,7 @@
 
 mod addr;
 mod annotate;
+mod archive_check;
 mod batch;
 mod budget;
 mod commands;
@@ -119,6 +120,8 @@ pub enum Command {
         #[command(subcommand)]
         command: AnalysisCommand,
     },
+    /// Check and optionally apply a byte-exact Thumb archive patch using a firmware verdict.
+    ArchiveCheck(archive_check::ArchiveCheck),
     /// Write a completion script for a shell.
     ///
     /// Generated from the command tree, so it cannot describe a command that
@@ -140,6 +143,7 @@ impl Command {
             // never read on screen.
             Command::Completions { .. }
             | Command::Manpage
+            | Command::ArchiveCheck(..)
             | Command::Safe { .. }
             | Command::Compile { .. }
             | Command::Equiv { .. }
@@ -174,6 +178,7 @@ fn main() -> ExitCode {
     let args = nocompiler_proof::axioms::take_kernel_only_flag(std::env::args_os().collect());
     let cli = Cli::parse_from(args);
     match cli.command {
+        Command::ArchiveCheck(command) => return command.run(),
         Command::Safe { command } => return command.run(),
         Command::Equiv { command } => return command.run(),
         Command::Proof { command } => return command.run(),

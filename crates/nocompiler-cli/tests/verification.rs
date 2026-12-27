@@ -877,13 +877,7 @@ fn safe_prove_reports_missing_input_and_output_errors() {
 
 #[test]
 fn linked_ranges_and_relational_reports() {
-    if !["clang", "ld.lld"].iter().all(|tool| {
-        Command::new(tool)
-            .arg("--version")
-            .output()
-            .is_ok_and(|o| o.status.success())
-    }) {
-        eprintln!("SKIPPED: clang or ld.lld unavailable");
+    if !link_tools_ready() {
         return;
     }
     let dir = Temp::new("relational");
@@ -2478,4 +2472,293 @@ fn thumb_compile_resolves_weak_callee_from_linked_image() {
     args.extend(["--function", "hook"]);
     let output = nc(&args, 3);
     assert!(String::from_utf8_lossy(&output.stderr).contains("--extern-contracts"));
+}
+
+fn link_tools_ready() -> bool {
+    ["clang", "ld.lld"].iter().all(|tool| {
+        Command::new(tool)
+            .arg("--version")
+            .output()
+            .is_ok_and(|o| o.status.success())
+    })
+}
+
+#[test]
+fn resume_parity_with_generated_slots() {
+    if !link_tools_ready() || !lean_ready("resume_parity_with_generated_slots") {
+        return;
+    }
+    let dir = Temp::new("parity");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/equivalence/goals");
+    let left = format!("{}/parity_l.s:parity_l", root.display());
+    let right = format!("{}/parity_r.s:parity_r", root.display());
+    let keep = dir.path("proof with spaces");
+    let output = Command::new(env!("CARGO_BIN_EXE_nocompiler"))
+        .env("NOCOMPILER_KERNEL_ONLY", "1")
+        .args([
+            "equiv",
+            "prove",
+            &left,
+            &right,
+            "--outs",
+            "a0",
+            "--strategy",
+            "path",
+            "--keep",
+            &keep,
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let first = report(&output);
+    let d = &first["diagnostic"];
+    assert_eq!(d["reason"], "unresolved-obligations");
+    assert_eq!(d["proof_established"], false);
+    assert_eq!(d["remaining_obligations"], 1);
+    let slots = first["lemma_slots"].as_str().unwrap();
+    let lem = first["goals_file"].as_str().unwrap();
+    let template = std::fs::read_to_string(slots).unwrap();
+    let example = std::fs::read_to_string(root.join("parity.lean")).unwrap();
+    let helper = example
+        .split_once("theorem low_bit_sq")
+        .unwrap()
+        .1
+        .split_once("/--")
+        .unwrap()
+        .0;
+    let body = example.split_once("  goal_unfold\n").unwrap().1;
+    let completed = template
+        .replace(
+            "theorem goal_1",
+            &format!("theorem low_bit_sq{helper}\ntheorem goal_1"),
+        )
+        .replace("  sorry\n", body);
+    std::fs::write(slots, &completed).unwrap();
+    let goals = std::fs::read_to_string(lem).unwrap();
+    std::fs::write(
+        lem,
+        format!(
+            "{}\n  (proof lean goals.slots.lean goal_1))\n",
+            goals.trim_end().strip_suffix(')').unwrap()
+        ),
+    )
+    .unwrap();
+    let args: Vec<_> = d["rerun_argv"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .skip(1)
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    assert_eq!(args.iter().filter(|a| **a == "--kernel-only").count(), 1);
+    let output = Command::new(env!("CARGO_BIN_EXE_nocompiler"))
+        .env_remove("NOCOMPILER_KERNEL_ONLY")
+        .args(&args)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let result = report(&output);
+    assert_eq!(result["mode"], "kernel");
+    assert_eq!(result["diagnostic"]["proof_established"], true);
+    assert_eq!(result["manual_goals"], serde_json::json!(["goal_1"]));
+    assert_eq!(result["open_goals"], serde_json::json!([]));
+    assert_eq!(std::fs::read_to_string(slots).unwrap(), completed);
+}
+
+#[test]
+fn recovery_diagnostics_by_isa_and_rule() {
+    let dir = Temp::new("guidance");
+    let file = dir.path("goal");
+    std::fs::write(&file, "(.rop NoCompiler.ROp.and (.var 10) (.lit 0x1#64))").unwrap();
+    for (isa, reg) in [("riscv64", "a0"), ("aarch64", "x10"), ("thumb", "r10")] {
+        let o = nc(&["equiv", "cert", "explain", &file, "--target", isa], 0);
+        assert!(String::from_utf8(o.stdout).unwrap().contains(reg));
+    }
+    let src = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/corpus/typed/neg_bounds_off_by_one.s"
+    );
+    let o = nc(&["safe", "check", src, "--ledger", "-"], 1);
+    let d = &report(&o)["diagnostic"];
+    assert_eq!(d["reason"], "memory-safety");
+    assert_eq!(d["next_actions"][0]["rule"], "mem-bounds");
+    assert!(
+        String::from_utf8(o.stderr)
+            .unwrap()
+            .contains("--export-rejected")
+    );
+    let missing = report(&nc(
+        &["equiv", "prove", "missing.elf:f", "missing.elf:f"],
+        3,
+    ));
+    assert_eq!(missing["diagnostic"]["reason"], "invalid-input");
+}
+
+// The bit-vector tactics abstract the two applications independently.
+// Congruence discharges the goal once the arguments are known equal.
+const UF_GOAL: &str = "(goal uf_eq (lits [(.br .beq (.var 1) (.var 2), true), (.br .beq (.uf 0 (.var 1) (.var 1) (.var 1)) (.uf 0 (.var 2) (.var 2) (.var 2)), false)]))";
+
+fn complete_uf_goal(d: &Value, name: &str) {
+    let slots = d["artifacts"]["lean_template"].as_str().unwrap();
+    let lem = d["artifacts"]["goals"].as_str().unwrap();
+    let template = std::fs::read_to_string(slots).unwrap();
+    // Only submit the first open theorem. Later rounds get their own file.
+    assert!(template.contains(&format!("theorem {name} :")));
+    let (prefix, _) = template.split_once("  sorry").unwrap();
+    let completed = format!("{prefix}  simp at h\n  grind\n");
+    std::fs::write(slots, completed).unwrap();
+    let goals = std::fs::read_to_string(lem).unwrap();
+    let (before, goal) = goals.split_once(&format!("(goal {name} ")).unwrap();
+    let (lits, after) = goal.split_once("])").unwrap();
+    std::fs::write(
+        lem,
+        format!("{before}(goal {name} {lits}]) (proof lean goals.slots.lean {name}){after}"),
+    )
+    .unwrap();
+}
+
+fn retry_report(d: &Value, code: i32) -> Value {
+    let args: Vec<_> = d["rerun_argv"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .skip(1)
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    report(&nc(&args, code))
+}
+
+#[test]
+fn resume_a64_deployment_with_handwritten_goal() {
+    if !link_tools_ready() || !lean_ready("resume_a64_deployment_with_handwritten_goal") {
+        return;
+    }
+    let dir = Temp::new("a64-deployment");
+    let asm = dir.path("f.s");
+    let obj = dir.path("f.o");
+    let elf = dir.path("f.elf");
+    std::fs::write(
+        &asm,
+        ".text\n.globl f\n.type f,@function\nf:\nmov x0, #1\nret\n.size f, .-f\n",
+    )
+    .unwrap();
+    assert!(
+        Command::new("clang")
+            .args(["--target=aarch64-none-elf", "-c", &asm, "-o", &obj])
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert!(
+        Command::new("ld.lld")
+            .args(["-e", "f", "-o", &elf, &obj])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let side = format!("{elf}:f");
+    let lem = dir.path("open.lem");
+    std::fs::write(&lem, UF_GOAL).unwrap();
+    let first = report(&nc(
+        &[
+            "equiv",
+            "prove",
+            &side,
+            &side,
+            "--in-place",
+            "--strategy",
+            "path",
+            "--lemmas",
+            &lem,
+            "--keep",
+            &dir.path("proof"),
+        ],
+        1,
+    ));
+    let d = &first["diagnostic"];
+    assert_eq!(d["level1_failures"][0]["function"], "f");
+    assert_eq!(d["remaining_obligations"], 1);
+    for key in ["cert", "cert_text"] {
+        assert!(Path::new(first["level1"][key].as_str().unwrap()).is_file());
+    }
+    complete_uf_goal(d, "uf_eq");
+    let result = retry_report(d, 0);
+    assert_eq!(result["level"], "L2");
+    assert_eq!(
+        result["level1"]["manual_goals"],
+        serde_json::json!(["uf_eq"])
+    );
+}
+
+#[test]
+fn resume_thumb_goals_in_two_rounds() {
+    if !lean_ready("resume_thumb_goals_in_two_rounds") {
+        return;
+    }
+    let dir = Temp::new("thumb-goals");
+    let elf = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/armv7em/kernels-cortex-m4.elf");
+    let side = format!("{}:init_pair", elf.display());
+    let cert = dir.path("cert.txt");
+    std::fs::write(&cert, "outs r0\nzone 0\n").unwrap();
+    let lem = dir.path("open.lem");
+    let second = UF_GOAL
+        .replace("uf_eq", "uf_other")
+        .replace(".uf 0", ".uf 1");
+    std::fs::write(&lem, format!("{UF_GOAL}\n{second}")).unwrap();
+    let first = report(&nc(
+        &[
+            "equiv",
+            "prove",
+            &side,
+            &side,
+            "--cert",
+            &cert,
+            "--lemmas",
+            &lem,
+            "--keep",
+            &dir.path("proof"),
+        ],
+        1,
+    ));
+    assert_eq!(first["verdict"], "accept-assuming-goals");
+    complete_uf_goal(&first["diagnostic"], "uf_eq");
+    let partial = retry_report(&first["diagnostic"], 1);
+    assert_eq!(partial["diagnostic"]["remaining_obligations"], 1);
+    assert_eq!(partial["manual_goals"], serde_json::json!(["uf_eq"]));
+    complete_uf_goal(&partial["diagnostic"], "uf_other");
+    let result = retry_report(&partial["diagnostic"], 0);
+    assert_eq!(result["status"], "proved");
+    assert_eq!(
+        result["manual_goals"],
+        serde_json::json!(["uf_eq", "uf_other"])
+    );
+}
+
+#[test]
+fn thumb_rejection_with_open_goals_is_still_a_rejection() {
+    if !lean_ready("thumb_rejection_with_open_goals_is_still_a_rejection") {
+        return;
+    }
+    let dir = Temp::new("thumb-reject");
+    let elf = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/armv7em/kernels-cortex-m4.elf");
+    let cert = dir.path("cert.txt");
+    std::fs::write(&cert, "outs r0\nzone 0\n").unwrap();
+    let result = report(&nc(
+        &[
+            "equiv",
+            "prove",
+            &format!("{}:sat_add", elf.display()),
+            &format!("{}:mac16", elf.display()),
+            "--cert",
+            &cert,
+            "--keep",
+            &dir.path("proof"),
+        ],
+        1,
+    ));
+    assert_eq!(result["verdict"], "reject");
+    assert!(!result["open_goals"].as_array().unwrap().is_empty());
+    assert_eq!(result["diagnostic"]["proof_established"], false);
 }

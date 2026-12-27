@@ -225,6 +225,7 @@ pub(crate) fn check_sources<'a>(
                         "callee {target} is in a call cycle or calls a function without a contract"
                     )
                 };
+                crate::cli::guide(std::iter::once("call-sig"), false);
                 eprintln!("{name}: rejected [call-sig] at line {line}: {why}");
                 reported = true;
             }
@@ -294,6 +295,7 @@ pub(crate) fn check_sources<'a>(
         {
             Ok(record) => record,
             Err(error) => {
+                crate::cli::guide(std::iter::once(error.rule.as_str()), false);
                 eprintln!(
                     "{}: rejected [{}] at line {}: {}",
                     sig.name,

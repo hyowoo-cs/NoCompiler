@@ -240,7 +240,15 @@ pub(crate) fn prove_module(
     tmp: &Path,
     res: &mut Map<String, Value>,
 ) -> Result<Proved, String> {
-    prove_module_at(module, theorem, policy, kernel, tmp, None, res)
+    prove_module_at(
+        module,
+        theorem,
+        policy,
+        kernel,
+        tmp,
+        ModuleRoute::Standard,
+        res,
+    )
 }
 
 /// A native run of the module `path` whose imports are also looked up under `root` (the
@@ -338,6 +346,7 @@ pub(crate) fn run_stage2(
         replacement,
         if native { Mode::Build } else { Mode::Env },
     );
+    write(&root.join("Stage2.log"), &run.out)?;
     Ok((
         run,
         Some(PendingProof {
@@ -493,7 +502,15 @@ pub(crate) fn prove_split(
         .map(|k| format!("import RelSPart{k}\n"))
         .collect();
     let module = format!("{lib}import RelSHead\n{imports}{prelude}{body}\nend RelCheck\n");
-    let p = prove_module_at(&module, theorem, policy, false, tmp, Some(tmp), res)?;
+    let p = prove_module_at(
+        &module,
+        theorem,
+        policy,
+        false,
+        tmp,
+        ModuleRoute::Split(tmp),
+        res,
+    )?;
     res.insert(
         "kernel_seconds".into(),
         json!(started.elapsed().as_secs_f64()),
@@ -501,23 +518,38 @@ pub(crate) fn prove_split(
     Ok(p)
 }
 
-/// `prove_module`, the module's imports also looked up under `root` if given.
+/// Preserve each route's existing import root, resource limits and audit requirements.
+pub(crate) enum ModuleRoute<'a> {
+    Standard,
+    Split(&'a Path),
+    Rv64Path,
+    Replacement,
+}
+
 pub(crate) fn prove_module_at(
     module: &str,
     theorem: &str,
     policy: AxiomPolicy<'_>,
     kernel: bool,
     tmp: &Path,
-    root: Option<&Path>,
+    route: ModuleRoute<'_>,
     res: &mut Map<String, Value>,
 ) -> Result<Proved, String> {
+    let root = match route {
+        ModuleRoute::Split(dir) => Some(dir),
+        _ => None,
+    };
+    let replacement = matches!(route, ModuleRoute::Replacement);
     let f2 = tmp.join("Stage2.lean");
     let evidence = Evidence { theorem, policy };
     std::fs::write(&f2, evidence.module(module)).map_err(|e| e.to_string())?;
-    let (run, pending) = run_stage2(&f2, !kernel, false, root)?;
+    let (run, pending) = run_stage2(&f2, !kernel, replacement, root)?;
     res.insert("kernel_seconds".into(), json!(run.secs));
     let errs = errors(&run.out);
-    let audit = evidence.report(&run);
+    // RV64 path proofs have always required a nonempty axiom report.
+    let audit = evidence
+        .report(&run)
+        .filter(|a| !matches!(route, ModuleRoute::Rv64Path) || !a.is_empty());
     res.insert(
         "mode".into(),
         json!(if kernel { "kernel" } else { "native" }),
@@ -531,6 +563,9 @@ pub(crate) fn prove_module_at(
         res.insert("error".into(), json!(e));
     }
     let good = evidence.accepts(&run, audit.as_deref()) && errs.is_empty();
+    if good {
+        res.insert("theorem".into(), json!(theorem));
+    }
     if good && let Some(proof) = pending {
         proof.publish(evidence.theorem, audit.as_deref().unwrap_or_default(), res)?;
     }

@@ -243,20 +243,10 @@ def invOf (zone : Nat) (ss : List Sample) :
 
 /-- The entry registers (other than x30 and sp) a list of terms mentions. -/
 def entryVars (ts : List Tm) : List Tm :=
-  (ts.flatMap fun t => (lin t).ts.map (·.2) ++ [t]).filter (fun t =>
-    match t with | .var i => i < 30 | _ => false) |>.eraseDups
+  InferBase.entryVars (fun i => decide (i < 30)) ts
 
 def candFacts (vars : List Nat) (pre : List Tm) (inv : List Tm) : List Tm :=
-  let args := entryVars (inv ++ pre.flatMap fun f => (opsOf (litOf (norm f))))
-  let vs : List Tm := vars.map Tm.var
-  let others := (vs ++ args).eraseDups
-  pre ++ vs.map (fun x => .bnot (.br .beq x (.lit 0))) ++
-    vs.flatMap (fun x => others.filterMap fun y => if x == y then none else
-      some (.bnot (.br .bltu y x))) ++
-    -- signed comparisons too (int loop counters, -O0's `cmp; cset ge`)
-    vs.map (fun x => .bnot (.br .blt x (.lit 0))) ++
-    vs.flatMap (fun x => others.filterMap fun y => if x == y then none else
-      some (.br .blt x y))
+  InferBase.candFacts entryVars true vars pre inv
 
 /-- Every arrival at a cut, with the cut's valuation of the variables. -/
 def arrivals (X : Cert) (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) :
@@ -278,117 +268,53 @@ def pathCount (X : Cert) (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Do
   (ns.foldl max 0, ns.foldl (· + ·) 0)
 
 def houdini1 (X : Cert) (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) : Cert :=
-  let arr := arrivals X cL DL eL cR DR eR
-  { X with cuts := X.cuts.zipIdx.map fun (C, i) =>
-      let here := arr.filter (·.1 == i)
-      { C with facts := C.facts.filter fun f => here.all fun (_, σL, σR, P, cr) =>
-          decInfer P (norm (substUsing (NoCompiler.Rel.Gen.pin C cr σL σR) (C.memories σL σR) f)) == some true } }
+  InferBase.houdini1 X (arrivals X cL DL eL cR DR eR)
 
 def houdini (X : Cert) (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) :
-    Nat → Cert
-  | 0 => X
-  | n + 1 =>
-    if X.cuts.all (·.facts.isEmpty) then X else
-    let Y := houdini1 X cL DL eL cR DR eR
-    if Y.cuts.map (·.facts.length) == X.cuts.map (·.facts.length) then Y
-    else houdini Y cL DL eL cR DR eR n
+    Nat → Cert :=
+  InferBase.houdini (fun Y => arrivals Y cL DL eL cR DR eR) X
 
-def minimize (X : Cert) (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) : Cert := Id.run do
-  let ok := fun (Z : Cert) => checkI cL DL eL cR DR eR Z
-  let prune := fun (C : Cut) =>
-    { C with vars := C.vars.filter fun v => (C.regsL ++ C.regsR).any (·.2 == .var v) ||
-        (C.slotsL ++ C.slotsR).any (·.2.2 == .var v) }
-  let mut Y := X
-  for i in [0:Y.cuts.length] do
-    for q in (Y.cuts.getD i default).regsR.reverse do
-      let Z := { Y with cuts := Y.cuts.modify i fun C => prune { C with regsR := C.regsR.erase q } }
-      if ok Z then Y := Z
-    for q in (Y.cuts.getD i default).slotsR.reverse do
-      let Z := { Y with cuts := Y.cuts.modify i fun C => prune { C with slotsR := C.slotsR.erase q } }
-      if ok Z then Y := Z
-    for q in (Y.cuts.getD i default).slotsL.reverse do
-      let Z := { Y with cuts := Y.cuts.modify i fun C => prune { C with slotsL := C.slotsL.erase q } }
-      if ok Z then Y := Z
-    for q in (Y.cuts.getD i default).regsL.reverse do
-      let Z := { Y with cuts := Y.cuts.modify i fun C => prune { C with regsL := C.regsL.erase q } }
-      if ok Z then Y := Z
-    for f in (Y.cuts.getD i default).facts.reverse do
-      let Z := { Y with cuts := Y.cuts.modify i fun C => { C with facts := C.facts.erase f } }
-      if ok Z then Y := Z
-  for f in Y.pre.reverse do
-    let Z := { Y with pre := Y.pre.erase f }
-    if ok Z then Y := Z
-  return Y
+def minimize (X : Cert) (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) : Cert :=
+  InferBase.minimize X (checkI cL DL eL cR DR eR) false
 
 /-! ## Refutation certificates for the kernel -/
 
 unsafe def refutationsImpl (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word)
-    (X : Cert) : Bool × List (List (Tm × Bool)) := unsafeBaseIO do
-  let r ← IO.mkRef ([] : List (List (Tm × Bool)))
-  let ok := NoCompiler.Rel.Gen.checkWith isa (decArithWith (recordRefutation r)) keep cL DL eL cR DR eR X
-  -- branch on `ok` so that the check runs before the record is read
-  if ok then
-    let ls ← r.get
-    pure (true, ls)
-  else
-    let ls ← r.get
-    pure (false, ls)
+    (X : Cert) : Bool × List (List (Tm × Bool)) :=
+  InferBase.collectRefs fun ref =>
+    NoCompiler.Rel.Gen.checkWith isa (decArithWith ref) keep cL DL eL cR DR eR X
 
 @[implemented_by refutationsImpl]
 opaque refutations (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word)
     (X : Cert) : Bool × List (List (Tm × Bool))
 
 def withTable (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) (X : Cert) : Cert :=
-  let ls := subsumeRefs ((refutations cL DL eL cR DR eR X).2.map shrinkRef)
-  -- each certificate cut down to the steps its contradiction uses (`pruneCerts`, kept only if
-  -- the query still checks): the kernel replays a step in time linear in the steps before it
-  let tbl := ls.filterMap proveRef
-  { X with table := orderByUse tbl
-             (fun ref => NoCompiler.Rel.Gen.checkWith isa (decArithWith ref) keep cL DL eL cR DR eR X),
-           search := false }
+  InferBase.withTable X (refutations cL DL eL cR DR eR X).2 fun ref =>
+    NoCompiler.Rel.Gen.checkWith isa (decArithWith ref) keep cL DL eL cR DR eR X
 
 /-- The invariants of the cuts of `X0` (points and visits given) from samples, the facts that
     are not inductive dropped. -/
 def propose (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) (X0 : Cert) : Cert :=
   let ss := samples X0 cL DL eL cR DR eR 3 24
-  let cuts1 := X0.cuts.zipIdx.map fun (C, i) =>
-    let (rL, rR, sL, sR, vars, bR, ints, rels) := invOf X0.zone (ss.filter (·.cut == i))
-    { C with vars := vars, regsL := rL, regsR := rR, slotsL := sL, slotsR := sR, baseR := bR,
-             facts := candFacts ints X0.pre
-               (((rL ++ rR).filter fun (q : Reg × Tm) => q.2 != .var q.1.val).map (·.2) ++
-                 (sL ++ sR).map (·.2.2)) ++ rels }
-  houdini { X0 with cuts := cuts1 } cL DL eL cR DR eR 8
+  let X := InferBase.propose X0 ss (invOf X0.zone) candFacts
+  houdini X cL DL eL cR DR eR 8
 
 /-- Propose a certificate; `pre` is kept as given. -/
 def infer (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) (outs : List Reg)
     (zone : Nat) (pre : List Tm) (table : Bool := true) : Cert × Bool := Id.run do
-  let withTable := fun cL DL eL cR DR eR (X : Cert) =>
-    if table then withTable cL DL eL cR DR eR X else X
+  let finish := fun X => if table then withTable cL DL eL cR DR eR X else X
   let lL := loopCands cL DL (some eL)
   let lR := loopCands cR DR (some eR)
   let base : Cert := { outs := outs, zone := zone, pre := pre }
   if lL.isEmpty && lR.isEmpty then
     -- the memoised check (`checkI`); Stage 2 proves the result with `check`
     if checkI cL DL eL cR DR eR base then
-      return (withTable cL DL eL cR DR eR base, true)
+      return (finish base, true)
     return (base, false)
-  let mut last := base
-  -- as Rel/Infer.lean's `infer`: loop pairings, ratios, choices; unaligned ones skipped
   let tries := loopTries lL lR
-  let mut solved := 0
-  for (choice, (kL, kR)) in tries do
-    if solved ≥ 24 then break
-    let cuts0 : List Cut := choice.zipIdx.map fun ((pL, pR), i) =>
-      { pcL := pL, pcR := pR, kL := kL, kR := kR, mem := i + 1 }
-    if !endsAlign { base with cuts := cuts0 } cL DL eL cR DR eR then continue
-    solved := solved + 1
-    let X2 := propose cL DL eL cR DR eR { base with cuts := cuts0 }
-    last := X2
-    if checkI cL DL eL cR DR eR X2 then
-      let X3 := if table then minimize X2 cL DL eL cR DR eR else X2
-      if check cL DL eL cR DR eR X3 then return (withTable cL DL eL cR DR eR X3, true)
-      if check cL DL eL cR DR eR X2 then return (withTable cL DL eL cR DR eR X2, true)
-  return (last, false)
+  return InferBase.search base tries id (fun X => endsAlign X cL DL eL cR DR eR)
+    (propose cL DL eL cR DR eR) (checkI cL DL eL cR DR eR) (check cL DL eL cR DR eR)
+    (fun X => if table then minimize X cL DL eL cR DR eR else X) finish
 
 /-- `Gen.explore` saying where it fails: the pc and why. -/
 partial def exploreWhy (I : NoCompiler.Rel.Gen.Isa) (K : NoCompiler.Rel.Gen.Cfg Code Dom) :

@@ -57,7 +57,29 @@ Usage errors exit **2**; `--help` exits **0**.
 
 ## 5. Output
 
+The equivalence and proof reports, single-file safety ledgers and per-function proof rows
+include a `diagnostic` object. Existing status fields and exit codes still apply.
+`diagnostic.proof_established` records the result at the reported scope. Check the property,
+theorem, proof class, assumptions and trust mode before relying on it. Checker acceptance can
+depend on unproved goals. An unknown result supplies no counterexample. Unsupported inputs
+need a supported verification route.
+
+Use `diagnostic.reason`, `next_actions`, `artifacts` and `documentation` for recovery.
+`diagnostic.remaining_obligations` is a count or null when unavailable. The original proof
+report's top-level obligation array retains its meaning. For path search, `discovered_goals`
+records new goals, `automatic_goals` and `manual_goals` identify checked dependencies, and
+`open_goals` describes the remaining slots, including unresolved inputs from `--lemmas`.
+After interruption, these lists cover only goals emitted so far. Inspect `run`, `stopped_stage`,
+the Stage 1 log and any `stage1_segments_done` or `stage1_stopped_in` entries. Progress alone
+establishes no theorem.
+
+When slots are available, follow the [recovery example](../guides/handwritten-proofs.md#resume-an-equivalence-proof).
+`diagnostic.rerun` uses POSIX shell quoting. Agents can pass `diagnostic.rerun_argv` directly
+as an argument vector in the original working directory and environment.
+
+
 **`safe check` / `safe prove`**
+- Use `safe check FILE --ledger -` for a single JSON ledger on stdout and human diagnostics on stderr. The same works for single-file linked proofs.
 - `--ledger FILE` writes JSON: `schema_version`, `target`, `checker_status`, `status` (`checker-accepted`, `checker-rejected`, `proved`, `unknown`), and `proof_attempt` when a proof was requested.
 - Each function's evidence is `total` or `partial`. Partial evidence (`MeetsP` on RV64, `MeetsFP` on AArch64) gives safe execution for every finite prefix and the postcondition at a final state; only total evidence gives termination ([memory safety](../specification/memory-safety.md)).
 - One rejected function makes the command exit 1, but other functions can still be accepted or proved: check each function's evidence and assumptions. An accepted file may rely on assumed contracts, or contain no safe body at all.
@@ -421,7 +443,7 @@ matching candidate run for each original run, subject to its entry, signature
 and memory assumptions. Neither result measures speed or certifies deployment.
 
 
-Certificates: `equiv cert infer` (propose one for two linked ranges), `equiv cert explore CERT --elf ELF --side L|R [--block N] [--exit-cert C2]` (run one side of a replay certificate), `equiv cert replay` (a replay bundle for a linked range, checked in Lean), `equiv cert explain FILE`, `equiv cert convert --to lean|text FILE`, `equiv cert refute FILE`. Developer tools are under the hidden `equiv dev` (`segment`, `link`, `sig`, `solvers`, `lemmas`, `fn-mask`, `addr-origins`, `check-ranges`).
+Certificates: `equiv cert infer` (propose one for two linked ranges), `equiv cert explore CERT --elf ELF --side L|R [--block N] [--exit-cert C2]` (run one side of a replay certificate), `equiv cert replay` (a replay bundle for a linked range, checked in Lean), `equiv cert explain FILE [--target riscv64|aarch64|thumb]`, `equiv cert convert --to lean|text FILE`, `equiv cert refute FILE`. Developer tools are under the hidden `equiv dev` (`segment`, `link`, `sig`, `solvers`, `lemmas`, `fn-mask`, `addr-origins`, `check-ranges`).
 
 ## 9. Equivalence scopes
 

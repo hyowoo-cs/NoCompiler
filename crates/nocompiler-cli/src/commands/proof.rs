@@ -40,14 +40,14 @@ pub enum ProofCommand {
     /// obligation a hand proof gives; one file (`-o`); or the program's modules (`--modules`).
     Export(Box<ExportArgs>),
     /// Check that FILE proves THEOREM (about ELF:FUNC with --for), with only the allowed axioms.
-    #[command(after_help = nocompiler_proof::axioms::KERNEL_ONLY_HELP)]
+    #[command(after_help = verification_help())]
     Check(CheckArgs),
     /// Report what the audit finds in a proof file: axioms, untrusted modules, violations.
-    #[command(after_help = nocompiler_proof::axioms::KERNEL_ONLY_HELP)]
+    #[command(after_help = verification_help())]
     Inspect(InspectArgs),
     /// Check a certificate module (`safe prove --certs`) in separate Lean processes: the record,
     /// each part, then the final theorems, each compiled alone into OUTDIR.
-    #[command(after_help = nocompiler_proof::axioms::KERNEL_ONLY_HELP)]
+    #[command(after_help = verification_help())]
     Replay(ReplayArgs),
 }
 
@@ -163,7 +163,15 @@ pub struct ReplayArgs {
 
 /// Print one JSON report on stdout and its status on stderr.
 fn finish(report: Value, code: u8) -> ExitCode {
-    eprintln!("{}", report["status"].as_str().unwrap_or_default());
+    finish_in(report, code, None)
+}
+
+fn finish_in(mut report: Value, code: u8, project: Option<&Path>) -> ExitCode {
+    nocompiler_proof::diagnostic::attach(&mut report);
+    if let Some(dir) = project {
+        report["diagnostic"]["lean"] = nocompiler_proof::diagnostic::lean_environment(dir);
+    }
+    nocompiler_proof::diagnostic::display(&report);
     println!("{report}");
     ExitCode::from(code)
 }
@@ -368,7 +376,7 @@ impl CheckArgs {
             }
         };
         let report = check(&CheckRequest {
-            lean_dir,
+            lean_dir: lean_dir.clone(),
             file: self.file,
             theorem: self.theorem,
             // the proof mode (docs/trust.md): native unless `--kernel-only`
@@ -377,15 +385,16 @@ impl CheckArgs {
             timeout_secs: self.timeout,
             memory: self.mem,
         });
-        finish(report.to_json(), report.exit_code())
+        finish_in(report.to_json(), report.exit_code(), Some(&lean_dir))
     }
 }
 
 impl InspectArgs {
     fn run(self) -> ExitCode {
         // The kernel policy's audit, read for its findings rather than its verdict.
+        let lean_dir = self.lean_dir.unwrap_or_else(default_lean_dir);
         let report = check(&CheckRequest {
-            lean_dir: self.lean_dir.unwrap_or_else(default_lean_dir),
+            lean_dir: lean_dir.clone(),
             file: self.file.clone(),
             theorem: self.theorem.clone(),
             trust: Trust::Kernel,
@@ -395,9 +404,9 @@ impl InspectArgs {
         });
         let Some(audit) = report.details.get("audit") else {
             // Lean never got to the audit (the file does not compile, say): that report says why.
-            return finish(report.to_json(), report.exit_code());
+            return finish_in(report.to_json(), report.exit_code(), Some(&lean_dir));
         };
-        finish(
+        finish_in(
             json!({
                 "schema_version": 2,
                 "command": "proof inspect",
@@ -408,6 +417,7 @@ impl InspectArgs {
                 "kernel_check": report.to_json()["status"],
             }),
             0,
+            Some(&lean_dir),
         )
     }
 }
@@ -483,18 +493,17 @@ impl ProofCommand {
                         )
                     });
                 match result {
-                    Ok(report) => {
-                        println!("{report}");
-                        ExitCode::SUCCESS
-                    }
-                    Err(error) => {
-                        println!("{}", json!({"status":"not-bound","error":error}));
-                        ExitCode::FAILURE
-                    }
+                    Ok(report) => finish(report, 0),
+                    Err(error) => finish(json!({"status":"not-bound","error":error}), 1),
                 }
             }
         }
     }
+}
+
+fn verification_help() -> String {
+    use nocompiler_proof::diagnostic::*;
+    [nocompiler_proof::axioms::KERNEL_ONLY_HELP, HAND, TRUST].join("\n")
 }
 
 #[cfg(test)]

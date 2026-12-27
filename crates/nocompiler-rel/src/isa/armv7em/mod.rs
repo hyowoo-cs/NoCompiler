@@ -18,11 +18,10 @@
 pub mod inference;
 pub(crate) mod search;
 
-use nocompiler_proof::axioms::Evidence;
 use serde_json::{Map, Value, json};
 use std::path::Path;
 
-use crate::checker::general::{GoalItem, auto_goal, goals_head, load_goals, write_goal_files};
+use crate::checker::general::{GoalItem, goals_head, load_goals};
 use crate::equivalence::{Opts, Side};
 
 /// `EM_ARM`.
@@ -270,28 +269,15 @@ fn prove_cert(
         base,
     )?;
     let module = format!("{head}{thms}\nend RelCheck\n");
-    let f2 = tmp.join("Stage2.lean");
-    let evidence = Evidence {
+    let p = crate::equivalence::prove_module(
+        &module,
         theorem,
-        policy: crate::equivalence::path_policy(o.kernel, hand.is_some()),
-    };
-    std::fs::write(&f2, evidence.module(&module)).map_err(|e| e.to_string())?;
-    let (lr, pending) = crate::equivalence::run_stage2(&f2, !o.kernel, false, None)?;
-    res.insert("kernel_seconds".into(), json!(lr.secs));
-    let errs = crate::equivalence::errors(&lr.out);
-    let axs = evidence.report(&lr);
-    res.insert(
-        "mode".into(),
-        json!(if o.kernel { "kernel" } else { "native" }),
-    );
-    let mut ax_list = axs.clone().unwrap_or_default();
-    ax_list.sort();
-    ax_list.dedup();
-    res.insert("axioms".into(), json!(ax_list));
-    let good = evidence.accepts(&lr, axs.as_deref()) && errs.is_empty();
-    if good && let Some(proof) = pending {
-        proof.publish(evidence.theorem, axs.as_deref().unwrap_or_default(), res)?;
-    }
+        crate::equivalence::path_policy(o.kernel, hand.is_some()),
+        o.kernel,
+        tmp,
+        res,
+    )?;
+    let good = p.good;
     res.insert(
         "proof".into(),
         json!(if !good {
@@ -306,15 +292,10 @@ fn prove_cert(
         res.remove("assumptions");
         res.insert("frame_condition_verified".into(), json!(true));
     }
-    res.insert("theorem".into(), json!(evidence.theorem));
-    res.insert("module".into(), json!(f2.to_string_lossy()));
-    if let Some(e) = errs.first() {
-        res.insert("error".into(), json!(e));
-    }
     Ok(if good {
         0
     } else {
-        crate::equivalence::record_proof_failure(res, &lr, axs.as_deref())
+        crate::equivalence::record_proof_failure(res, &p.run, p.audit.as_deref())
     })
 }
 
@@ -597,7 +578,7 @@ pub fn general(
     if o.lemmas.is_some() && !goal_mode {
         return Err("--lemmas on Thumb-2: goals need a given certificate in native mode".into());
     }
-    let mut goals = if goal_mode {
+    let goals = if goal_mode {
         load_goals(o, tmp)?
     } else {
         vec![]
@@ -639,11 +620,17 @@ pub fn general(
             .and_then(|x| x.parse().ok())
             .unwrap_or(840u64)
     });
-    let mut head = mk_head(&goals)?;
-    let mut in_head = goals.len();
-    let mut round = 0u32;
-    let (lr, ok) = loop {
-        let stage1 = format!(
+    use crate::checker::pipeline::{Runner, Search};
+    let runner = Runner {
+        target: crate::certificate::Target::Thumb,
+        o,
+        tmp,
+        timeout: stage1_secs,
+        slow_limit: None,
+        retry_slow: true,
+    };
+    let render = |head: &str| {
+        format!(
             "{head}\n\
              #eval show IO Unit from do\n  \
                let start ← IO.monoNanosNow\n  \
@@ -674,196 +661,28 @@ pub fn general(
                 ),
                 None => "ISA.Armv7EM.Rel.explain prof codeL DL eL codeR DR eR X".into(),
             },
-        );
-        let f1 = tmp.join("Stage1.lean");
-        std::fs::write(&f1, &stage1).map_err(|e| e.to_string())?;
-        let lr = crate::equivalence::run_lean(&f1, true, stage1_secs);
-        res.insert("infer_seconds".into(), json!(lr.secs));
-        if let Some(ns) =
-            crate::equivalence::rel_line(&lr.out, "search_ns").and_then(|s| s.parse::<u64>().ok())
-        {
-            res.insert("lean_search_seconds".into(), json!(ns as f64 / 1e9));
-        }
-        let verdict = crate::equivalence::rel_line(&lr.out, "verdict").map(|v| v.trim() == "true");
-        // a named proof that does not state its goal (or does not check) is an error
-        if in_head > 0 {
-            let errs = crate::equivalence::errors(&lr.out);
-            if !errs.is_empty() {
-                res.insert("verdict".into(), json!("lean-error"));
-                res.insert(
-                    "error".into(),
-                    json!(format!(
-                        "the goals' proofs (hg_NAME_ok : HandGoal hg_NAME := PROOF) do not check: {}",
-                        errs.join("; ").chars().take(2000).collect::<String>()
-                    )),
-                );
-                return Ok(2);
-            }
-        }
-        // the goals found: each one undecided after `goal_secs` s, and the one a rejection left
-        // open; each tried with the tactics
-        let mut found: Vec<(String, String, String)> = Vec::new();
-        for line in lr.out.lines() {
-            if let Some((secs, lits)) = line
-                .strip_prefix("REL slow ")
-                .and_then(|x| x.split_once(' '))
-            {
-                found.push((
-                    "slow".into(),
-                    lits.to_string(),
-                    format!("undecided after {secs} s"),
-                ));
-            }
-        }
-        if verdict == Some(false) {
-            if let Some(lits) = crate::equivalence::rel_line(&lr.out, "goal") {
-                found.push((
-                    "goal".into(),
-                    lits.to_string(),
-                    format!("the goal the rejection left open (round {})", round + 1),
-                ));
-            }
-        }
-        let mut again = false;
-        for (kind, lits, why) in found {
-            if goals.iter().any(|x| x.lits == lits) {
-                continue;
-            }
-            let name = format!("{kind}_{}", goals.len() + 1);
-            let proof = auto_goal(&name, &lits, o.kernel, tmp)?;
-            // checked again with the goal while `--goal-rounds` allows, or (a few times) when
-            // a tactic proved it
-            again |= round < o.goal_rounds || proof.proved() && round < o.goal_rounds + 8;
-            goals.push(GoalItem {
-                name,
-                lits,
-                proof,
-                found: Some(why),
-            });
-        }
-        if verdict != Some(true) && again {
-            round += 1;
-            in_head = goals.len();
-            head = mk_head(&goals)?;
-            continue;
-        }
-        break (lr, verdict);
+        )
     };
-    res.insert("goal_rounds".into(), json!(round));
-    // the report: how each goal is proved, the goal files (`goals.lem`, the `sorry` slots)
-    if !goals.is_empty() {
-        let how: Map<String, Value> = goals
-            .iter()
-            .map(|x| (x.name.clone(), json!(x.proof.how())))
-            .collect();
-        res.insert("lemma_proofs".into(), Value::Object(how));
-    }
-    if goals.iter().any(|x| x.found.is_some() || !x.proof.proved()) {
-        let (lem, slots) = write_goal_files(o.lemmas.as_deref(), &goals, tmp)?;
-        res.insert("goals_file".into(), json!(lem.to_string_lossy()));
-        res.insert("lemma_slots".into(), json!(slots.to_string_lossy()));
-        res.insert(
-            "open_goals".into(),
-            json!(
-                goals
-                    .iter()
-                    .filter(|x| x.found.is_some())
-                    .map(|x| format!(
-                        "{}: {} ({}; {})",
-                        x.name,
-                        crate::certificate::explain_text(
-                            nocompiler_typed::target::Target::Thumb,
-                            &x.lits
-                        ),
-                        x.found.as_deref().unwrap_or_default(),
-                        x.proof.how()
-                    ))
-                    .collect::<Vec<_>>()
-            ),
-        );
-    }
-    let Some(ok) = ok else {
-        if matches!(
-            lr.completion,
-            nocompiler_proof::lean_runtime::Completion::Timeout
-        ) {
-            res.insert("verdict".into(), json!("timeout"));
-            crate::equivalence::observe::stage1_partial(&lr.out, res);
-            res.insert(
-                "error".into(),
-                json!(format!(
-                    "stage 1 stopped after {} s; the goals undecided by then are in goals_file",
-                    stage1_secs.unwrap_or_default()
-                )),
-            );
-            return Ok(5);
-        }
-        let err = crate::equivalence::lean_diagnostic(&lr.out);
-        res.insert("verdict".into(), json!("lean-error"));
-        res.insert("error".into(), json!(err));
-        return Ok(2);
+    let (_lr, ok, head, hand, cert) = match runner.search(goals, mk_head, render, (l, r), res)? {
+        Search::Exit(code) => return Ok(code),
+        Search::Checked {
+            run,
+            ok,
+            head,
+            hand,
+            cert,
+        } => (run, ok, head, hand, cert),
     };
-    // Stage 2 with `hand` when goals are used (all proved), else none
-    let hand = if goals.is_empty() {
-        None
-    } else if goals.iter().all(|x| x.proof.proved()) {
-        Some(head.clone())
-    } else {
-        if ok {
-            res.insert("verdict".into(), json!("accept"));
-            res.insert("proof".into(), json!("open-goals"));
-        }
-        None
-    };
-    let open = !goals.is_empty() && hand.is_none();
-    if let Some(inf) = crate::equivalence::rel_line(&lr.out, "inference") {
-        res.insert("inference".into(), json!(inf.trim()));
-    }
-    let cert = crate::equivalence::rel_cert(&lr.out).ok_or("no certificate printed")?;
-    res.insert(
-        "verdict".into(),
-        json!(if ok { "accept" } else { "reject" }),
-    );
-    res.insert("nodes".into(), json!(cert.matches("pcL :=").count()));
-    let mut why: Vec<String> = lr
-        .out
-        .lines()
-        .filter_map(|x| x.strip_prefix("REL why "))
-        .map(|w| crate::certificate::explain_text(nocompiler_typed::target::Target::Thumb, w))
-        .collect();
-    crate::equivalence::observe::stage1(
-        &lr.out,
-        res,
-        &mut why,
-        nocompiler_typed::target::Target::Thumb,
-    );
-    res.insert("why".into(), json!(why));
-    let cert_lean = tmp.join("cert.lean");
-    std::fs::write(&cert_lean, format!("{cert}\n")).map_err(|e| e.to_string())?;
-    match crate::certificate::format_certificate(
-        &cert,
-        crate::certificate::Target::Thumb,
-        Some(&l.labels),
-        Some(&r.labels),
-    ) {
-        Ok(t) => {
-            let p = tmp.join("cert.txt");
-            std::fs::write(&p, &t).map_err(|e| e.to_string())?;
-            res.insert("cert_text".into(), json!(p.to_string_lossy()));
-        }
-        Err(e) => {
-            res.insert("cert_text_error".into(), json!(e));
-        }
-    }
-    if !ok || !o.proves() || open {
-        if ok {
-            res.insert("cert".into(), json!(cert_lean.to_string_lossy()));
-        }
-        if open {
-            res.insert("verdict".into(), json!("accept-assuming-goals"));
-            return Ok(1);
-        }
+    if !ok || !o.proves() {
         return Ok(if ok { 0 } else { 1 });
     }
-    prove_cert(o, l, r, &cert, (frame, hand.as_deref()), tmp, res)
+    prove_cert(
+        o,
+        l,
+        r,
+        &cert,
+        (frame, hand.then_some(head.as_str())),
+        tmp,
+        res,
+    )
 }

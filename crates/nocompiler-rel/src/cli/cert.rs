@@ -51,7 +51,7 @@ pub enum CertCommand {
     /// Generate and verify a relocatable ELF replay bundle in Lean.
     Replay(Box<crate::composition::replay::ReplayArgs>),
     /// Print a Lean certificate line (or a checker message) with its terms in the text notation.
-    Explain(FileArgs),
+    Explain(ExplainArgs),
     /// Convert a certificate between the text notation and the Lean `Cert` term.
     Convert(ConvertArgs),
     /// Print the refutation queries of a table's rows, as Lean's `rowQueries` (plain, then
@@ -84,6 +84,14 @@ pub struct PackArgs {
     /// Print the counts (term and path uses, distinct ones, bytes) to stderr.
     #[arg(long)]
     stats: bool,
+}
+
+#[derive(Args)]
+pub struct ExplainArgs {
+    file: String,
+    /// Register names for riscv64 (default), aarch64 or thumb.
+    #[arg(long, value_parser = crate::cli::equiv::proof_target)]
+    target: Option<Target>,
 }
 
 #[derive(Args)]
@@ -236,9 +244,9 @@ impl CertCommand {
             Self::Infer(args) => args.run(),
             Self::Replay(args) => args.run(),
             Self::Explore(args) => print(args.run()),
-            Self::Explain(FileArgs { file }) => print(read(&file).map(|src| {
+            Self::Explain(ExplainArgs { file, target }) => print(read(&file).map(|src| {
                 src.lines()
-                    .map(|l| explain_text(Target::Riscv64, l))
+                    .map(|l| explain_text(target.unwrap_or_default(), l))
                     .collect::<Vec<_>>()
                     .join("\n")
                     + "\n"

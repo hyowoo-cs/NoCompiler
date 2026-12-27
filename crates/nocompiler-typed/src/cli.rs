@@ -8,6 +8,55 @@ use crate::{ledger, rv64::asm, rv64::check};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use std::process::ExitCode;
 
+// Keep legacy text output unless the single-file ledger owns stdout.
+macro_rules! checker_output {
+    ($json:expr, $($arg:tt)*) => {
+        if $json { eprintln!($($arg)*); } else { println!($($arg)*); }
+    }
+}
+pub(crate) use checker_output;
+
+pub(crate) fn write_ledger(out: &str, j: &serde_json::Value) -> std::io::Result<()> {
+    if out == "-" {
+        println!("{j}");
+        Ok(())
+    } else {
+        std::fs::write(out, serde_json::to_string_pretty(j).unwrap())
+    }
+}
+
+fn hint(rule: &str) -> &'static str {
+    match rule {
+        "loop-inv" => "Check that the loop invariant holds on entry and every back edge.",
+        "loop-decreases" => {
+            "Show that the decreasing measure is bounded below and strictly decreases."
+        }
+        "mem-bounds" => "Check region length, byte offset and access width on every path.",
+        "mem-write" => "Check write permission and ownership of the destination region.",
+        "call-sig" => "Check the callee signature and argument registers.",
+        "call-pre" => "Prove the callee precondition from the facts at the call site.",
+        "ret-preserved" => "Restore each preserved register to its entry value before returning.",
+        _ => "Inspect the failing instruction and its type annotations.",
+    }
+}
+
+pub(crate) fn guide<'a>(rules: impl Iterator<Item = &'a str>, rv64: bool) {
+    use nocompiler_proof::diagnostic::{HAND, SYNTAX};
+    let rules = rules.collect::<std::collections::BTreeSet<_>>();
+    if rules.is_empty() {
+        return;
+    }
+    for rule in rules {
+        eprintln!("[{rule}] {}", hint(rule));
+    }
+    if rv64 {
+        eprintln!(
+            "For handwritten Lean proofs, --export-lean OUT.lean --export-rejected exports available definitions only. This does not prove safety."
+        );
+    }
+    eprintln!("{SYNTAX}\n{HAND}");
+}
+
 pub(crate) fn finish_ledger(
     mut report: serde_json::Value,
     target: Target,
@@ -26,6 +75,20 @@ pub(crate) fn finish_ledger(
     });
     if let Some(attempt) = proof_attempt {
         report["proof_attempt"] = attempt;
+    }
+    nocompiler_proof::diagnostic::attach(&mut report);
+    let global = report["global_errors"].as_array().into_iter().flatten();
+    let functions = report["functions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|f| &f["error"]);
+    let actions: Vec<_>=global.chain(functions).filter_map(|error|{
+        let rule=error["rule"].as_str()?;
+        Some(json!({"action":"check-annotation","rule":rule,"line":error["line"],"message":hint(rule)}))
+    }).collect();
+    if !actions.is_empty() {
+        report["diagnostic"]["next_actions"] = json!(actions);
     }
     report
 }
@@ -292,6 +355,7 @@ pub fn link(args: LinkArgs) -> ExitCode {
             Err(e) => println!("prove: not proved: {e}"),
         }
     }
+    guide(r.errors.iter().map(|(_, e)| e.rule.as_str()), false);
     for (f, e) in &r.errors {
         println!(
             "{f}:{}: [{}] {}",
@@ -313,6 +377,7 @@ pub fn link(args: LinkArgs) -> ExitCode {
 }
 
 pub fn check_file(args: CheckArgs) -> ExitCode {
+    let json_stdout = args.ledger.as_deref() == Some("-");
     let file = &args.file;
     let src = match std::fs::read_to_string(file) {
         Ok(src) => src,
@@ -417,8 +482,22 @@ pub fn check_file(args: CheckArgs) -> ExitCode {
             }
         }
     }
+    crate::cli::guide(
+        rep.global.iter().map(|e| e.rule.as_str()).chain(
+            rep.funcs
+                .iter()
+                .filter_map(|f| f.error.as_ref().map(|e| e.rule.as_str())),
+        ),
+        true,
+    );
     for e in &rep.global {
-        println!("{file}:{}: [{}] {}", e.line, e.rule.as_str(), e.msg);
+        crate::cli::checker_output!(
+            json_stdout,
+            "{file}:{}: [{}] {}",
+            e.line,
+            e.rule.as_str(),
+            e.msg
+        );
     }
     for f in &rep.funcs {
         let kind = match f.kind {
@@ -428,12 +507,20 @@ pub fn check_file(args: CheckArgs) -> ExitCode {
             None => "?",
         };
         match &f.error {
-            None if kind == "safe" => println!(
+            None if kind == "safe" => crate::cli::checker_output!(
+                json_stdout,
                 "{}: checked ({} queries, {} µs)",
-                f.name, f.nqueries, f.micros
+                f.name,
+                f.nqueries,
+                f.micros
             ),
-            None => println!("{}: {kind} (contract assumed, body not checked)", f.name),
-            Some(e) => println!(
+            None => crate::cli::checker_output!(
+                json_stdout,
+                "{}: {kind} (contract assumed, body not checked)",
+                f.name
+            ),
+            Some(e) => crate::cli::checker_output!(
+                json_stdout,
                 "{}: REJECTED {file}:{}: [{}] {}",
                 f.name,
                 e.line,
@@ -443,7 +530,7 @@ pub fn check_file(args: CheckArgs) -> ExitCode {
         }
         if states {
             for (ix, line, s) in &f.states {
-                println!("  @{ix} line {line}: {s}");
+                crate::cli::checker_output!(json_stdout, "  @{ix} line {line}: {s}");
             }
         }
     }
@@ -519,7 +606,7 @@ pub fn check_file(args: CheckArgs) -> ExitCode {
         };
         if let (true, Some(reason)) = (prove, blocked) {
             record_proof("blocked", Some(reason.into()));
-            println!("prove: blocked ({reason})");
+            crate::cli::checker_output!(json_stdout, "prove: blocked ({reason})");
         } else if prove {
             let dir = lean_dir
                 .clone()
@@ -530,7 +617,7 @@ pub fn check_file(args: CheckArgs) -> ExitCode {
             let partial = crate::rv64::export::partial_leaves(proof_program, &ck, &rep, image);
             let ext = crate::rv64::export::externals(proof_program, &ck, &rep, image);
             if let Err(reason) = &partial {
-                println!("prove: blocked ({reason})");
+                crate::cli::checker_output!(json_stdout, "prove: blocked ({reason})");
                 record_proof("blocked", Some(reason.clone()));
             } else if let Ok(Some(leaves)) = partial {
                 let path = if certs {
@@ -570,7 +657,11 @@ pub fn check_file(args: CheckArgs) -> ExitCode {
                                     theorem,
                                     axioms,
                                 }) => {
-                                    println!("prove: {theorem} (axioms: {})", axioms.join(", "));
+                                    crate::cli::checker_output!(
+                                        json_stdout,
+                                        "prove: {theorem} (axioms: {})",
+                                        axioms.join(", ")
+                                    );
                                     partial_proofs.push(ledger::Proof {
                                         kind: ledger::ProofKind::Partial,
                                         module: path,
@@ -581,7 +672,10 @@ pub fn check_file(args: CheckArgs) -> ExitCode {
                                     });
                                 }
                                 Err(e) => {
-                                    println!("prove: not proved: {e}");
+                                    crate::cli::checker_output!(
+                                        json_stdout,
+                                        "prove: not proved: {e}"
+                                    );
                                     errors.push(e);
                                 }
                             }
@@ -593,7 +687,7 @@ pub fn check_file(args: CheckArgs) -> ExitCode {
                         }
                     }
                     Err(e) => {
-                        println!("prove: not proved: {e}");
+                        crate::cli::checker_output!(json_stdout, "prove: not proved: {e}");
                         record_proof("failed", Some(e));
                     }
                 }
@@ -631,7 +725,11 @@ pub fn check_file(args: CheckArgs) -> ExitCode {
                 match attempt {
                     Ok(ax) if nocompiler_proof::axioms::accepted(&ax) => {
                         record_proof("proved", None);
-                        println!("prove: {theorem} (axioms: {})", ax.join(", "));
+                        crate::cli::checker_output!(
+                            json_stdout,
+                            "prove: {theorem} (axioms: {})",
+                            ax.join(", ")
+                        );
                         let order = crate::rv64::export::callee_first(proof_program, &rep);
                         proof = Some(crate::ledger::Proof {
                             kind: ledger::ProofKind::Total,
@@ -660,18 +758,18 @@ pub fn check_file(args: CheckArgs) -> ExitCode {
                     }
                     Ok(ax) => {
                         let reason = format!("axioms not accepted {}", ax.join(", "));
-                        println!("prove: not proved: {reason}");
+                        crate::cli::checker_output!(json_stdout, "prove: not proved: {reason}");
                         record_proof("failed", Some(reason));
                     }
                     Err(e) => {
-                        println!("prove: not proved: {e}");
+                        crate::cli::checker_output!(json_stdout, "prove: not proved: {e}");
                         record_proof("failed", Some(e));
                     }
                 }
             } else {
                 let reason = "a callee has no verified or declared linked contract";
                 record_proof("blocked", Some(reason.into()));
-                println!("prove: blocked ({reason})");
+                crate::cli::checker_output!(json_stdout, "prove: blocked ({reason})");
             }
         }
     }
@@ -685,7 +783,7 @@ pub fn check_file(args: CheckArgs) -> ExitCode {
             rep.ok(),
             proof_attempt,
         );
-        if let Err(e) = std::fs::write(&out, serde_json::to_string_pretty(&j).unwrap()) {
+        if let Err(e) = crate::cli::write_ledger(&out, &j) {
             eprintln!("{out}: {e}");
             return ExitCode::from(3);
         }
@@ -716,6 +814,7 @@ pub(crate) fn check_thumb_lean(
     // Functions checked under their callees' contracts (an assumed callee): name -> callees.
     assuming: &std::collections::BTreeMap<String, Vec<String>>,
 ) -> ExitCode {
+    let json_stdout = args.ledger.as_deref() == Some("-");
     use nocompiler_proof::lean_runtime::{self, Mode};
     use std::fmt::Write as _;
 
@@ -910,21 +1009,28 @@ pub(crate) fn check_thumb_lean(
 
     let mut all_accepted = program_ok;
     if !program_ok {
-        println!("{file}: REJECTED [lean] ISA.Armv7EM.Typed.Prog.check returned false");
+        crate::cli::checker_output!(
+            json_stdout,
+            "{file}: REJECTED [lean] ISA.Armv7EM.Typed.Prog.check returned false"
+        );
     }
     for (name, _) in &fn_defs {
         let ok = verdicts[name].accepted;
         if ok {
             match assuming.get(name) {
-                Some(callees) => println!(
+                Some(callees) => crate::cli::checker_output!(
+                    json_stdout,
                     "{name}: checked (lean, assuming the contracts of {})",
                     callees.join(", ")
                 ),
-                None => println!("{name}: checked (lean)"),
+                None => crate::cli::checker_output!(json_stdout, "{name}: checked (lean)"),
             }
         } else {
             all_accepted = false;
-            println!("{name}: REJECTED {file}: [lean] ISA.Armv7EM.Typed.Fn.check returned false");
+            crate::cli::checker_output!(
+                json_stdout,
+                "{name}: REJECTED {file}: [lean] ISA.Armv7EM.Typed.Fn.check returned false"
+            );
         }
     }
 
@@ -1035,7 +1141,11 @@ pub(crate) fn check_thumb_lean(
                 });
                 match proof {
                     Ok(ax) if nocompiler_proof::axioms::accepted(&ax) => {
-                        println!("prove: {thm} (axioms: {})", ax.join(", "));
+                        crate::cli::checker_output!(
+                            json_stdout,
+                            "prove: {thm} (axioms: {})",
+                            ax.join(", ")
+                        );
                         proved.insert(
                             name.clone(),
                             serde_json::json!({
@@ -1047,11 +1157,15 @@ pub(crate) fn check_thumb_lean(
                         );
                     }
                     Ok(ax) => {
-                        println!("prove: not proved: axioms not accepted {}", ax.join(", "));
+                        crate::cli::checker_output!(
+                            json_stdout,
+                            "prove: not proved: axioms not accepted {}",
+                            ax.join(", ")
+                        );
                         proof_errors.push(format!("axioms not accepted {}", ax.join(", ")));
                     }
                     Err(e) => {
-                        println!("prove: not proved: {e}");
+                        crate::cli::checker_output!(json_stdout, "prove: not proved: {e}");
                         proof_errors.push(e);
                     }
                 }
@@ -1105,9 +1219,12 @@ pub(crate) fn check_thumb_lean(
             all_accepted,
             proof_attempt,
         );
-        if let Err(e) = std::fs::write(out, serde_json::to_string_pretty(&j).unwrap()) {
+        if let Err(e) = crate::cli::write_ledger(out, &j) {
             return input_error(format!("{out}: {e}"));
         }
+    }
+    if !all_accepted {
+        guide(std::iter::once("lean"), false);
     }
     if all_accepted && prove_ok {
         ExitCode::SUCCESS

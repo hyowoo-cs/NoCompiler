@@ -26,7 +26,8 @@ Read the reference for the chosen task before acting. Check flags with
 
 ## Set up
 
-Work inside a NoCompiler checkout: `prove` writes and builds Lean modules in its `lean/` project.
+Use the Lean project and toolchain shown in `diagnostic.lean`. An installed CLI can use its
+installed library. To build from a checkout, run these commands from the repository root.
 
 ```sh
 cargo build --locked --release -p nocompiler-cli     # target/release/nocompiler; never a debug build
@@ -37,11 +38,22 @@ The ISA comes from `--target riscv64|aarch64|thumb`, else from the ELF header, e
 assembly. Each Lean job runs under `--mem` (default 4G) and `--timeout`; raise them one job at a
 time and do not run several heavy Lean jobs at once.
 
+## Resume an incomplete proof
+
+Keep the original inputs, scope, exactness, observations, preconditions, certificate and trust
+mode. Read `diagnostic.reason` before choosing a remedy. For residual goals, edit the reported
+Lean template, register the theorems in the reported lemma file and use `diagnostic.rerun_argv`
+from the original working directory. Check that the final theorem covers the requested claim.
+A placeholder, an assumed goal or a smaller claim cannot discharge that request.
+
+Use NoCompiler’s existing Lean semantics and proof infrastructure. Independent symbolic execution
+can help debug a discrepancy. Its output cannot establish a NoCompiler proof.
+
 ## Rules of evidence
 
 - `check` gives *checker-accepted* at best. It trusts the Rust implementation and is never a proof.
   Say "checker-accepted", not "verified".
-- Call a property proved only when `prove` exits 0 with `"status": "proved"`, or when
+- Call a property proved only when `prove` exits 0 with a theorem covering that property and scope, or when
   `nocompiler proof check FILE --theorem NAME` reports `proved`. Read the axioms it reports: native
   mode (the default) adds the compiler axioms of `native_decide`/`bv_decide`; `--kernel-only`
   allows the three standard axioms only ([docs/trust.md](../../docs/trust.md#2-proof-modes)).

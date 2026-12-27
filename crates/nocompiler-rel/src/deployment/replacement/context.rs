@@ -927,7 +927,6 @@ impl VerifyArgs {
 fn finish((mut res, code): (serde_json::Map<String, Value>, u8)) -> std::process::ExitCode {
     res.insert("schema_version".into(), json!(1));
     crate::equivalence::observe::finish(&mut res, code);
-    eprintln!("{}", res["status"].as_str().unwrap_or_default());
-    println!("{}", Value::Object(res));
+    crate::cli::equiv::print_report(Value::Object(res));
     std::process::ExitCode::from(code)
 }

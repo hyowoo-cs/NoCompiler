@@ -328,6 +328,7 @@ fn verify_images(
         return fail(res, "tool-error", format!("{}: {e}", dir.display()), 6);
     }
     let mut res = res;
+    res.insert("dir".into(), json!(dir));
     // once for the file pair: in place over the union of the regions
     let out = dir.join("InPlace.lean");
     if let Err(e) = std::fs::write(&out, zone_module(&l, &r, &zone)) {

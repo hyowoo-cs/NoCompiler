@@ -27,7 +27,6 @@ mod print;
 mod progress;
 mod projects;
 mod repl;
-mod shell;
 mod skeleton;
 mod work;
 
@@ -126,16 +125,6 @@ pub enum Command {
     },
     /// Check and optionally apply a byte-exact Thumb archive patch using a firmware verdict.
     ArchiveCheck(archive_check::ArchiveCheck),
-    /// Write a completion script for a shell.
-    ///
-    /// Generated from the command tree, so it cannot describe a command that
-    /// does not exist.
-    Completions {
-        /// Which shell.
-        shell: shell::Shell,
-    },
-    /// Write the manual page, in roff.
-    Manpage,
 }
 
 impl Command {
@@ -143,11 +132,7 @@ impl Command {
     /// for a program rather than for a person.
     fn terminal_options(&self) -> Option<(out::When, bool)> {
         match self {
-            // Both writers are redirected into a file the first time and
-            // never read on screen.
-            Command::Completions { .. }
-            | Command::Manpage
-            | Command::ArchiveCheck(..)
+            Command::ArchiveCheck(..)
             | Command::Safe { .. }
             | Command::Compile { .. }
             | Command::Equiv { .. }

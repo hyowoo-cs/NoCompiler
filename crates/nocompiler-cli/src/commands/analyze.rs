@@ -3,14 +3,14 @@
 
 use std::path::PathBuf;
 
-use clap::{Args, CommandFactory, Subcommand};
+use clap::{Args, Subcommand};
 use nocompiler_analysis::Options;
 use nocompiler_core::{Addr, Arch, Caps};
 use nocompiler_format::LoadOptions;
 
 use crate::{
-    Cli, Command, annotate, batch, budget, exit, map_file, out, parse_u64, patch, print, projects,
-    repl, shell, work,
+    Cli, annotate, batch, budget, exit, map_file, out, parse_u64, patch, print, projects, repl,
+    work,
 };
 
 /// Arguments shared by every command that opens a file.
@@ -576,32 +576,14 @@ impl AnalysisCommand {
 }
 
 pub fn run(cli: &Cli, w: &mut out::Out) -> Result<u8, String> {
-    match &cli.command {
-        // A project names its own files; none of them is the binary the other
-        // commands open up front.
-        Command::Analyze {
-            command: AnalysisCommand::Project { what },
-        } => return project(w, what),
-        Command::Completions { shell } => {
-            let script = shell::completions(&Cli::command(), *shell);
-            for line in script.lines() {
-                out::outln!(w, "{line}");
-            }
-            return Ok(exit::OK);
-        }
-        Command::Manpage => {
-            let page = shell::manpage(&Cli::command());
-            for line in page.lines() {
-                out::outln!(w, "{line}");
-            }
-            return Ok(exit::OK);
-        }
-        _ => {}
-    }
     let command = cli
         .command
         .analysis()
         .ok_or("expected an analysis command")?;
+    // Project commands name their own files.
+    if let AnalysisCommand::Project { what } = command {
+        return project(w, what);
+    }
     let common = command
         .common()
         .ok_or("expected a binary analysis command")?;

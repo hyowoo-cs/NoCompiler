@@ -151,9 +151,9 @@ nocompiler analyze diff /bin/true /bin/false
 
 ## 4. Benchmarks
 
-**Machine-code equivalence and optimization** — On a Qualcomm AArch64 CPU, the optimized [MTL5](benchmarks/optimization/mtl5/README.md#native-timings) INT8 GEMM row kernel achieved a **3.40× speedup** at K = 256. The [TFLM](benchmarks/optimization/native/arrays.md#add-with-vector-sqrdmulh) vector Add kernel achieved **2.01×** at 4,096 elements. Lean 4 proves function-level partial equivalence under each kernel’s contract. The timings cover individual kernels.
+Machine-code rewrites show **1.06× to 3.82× speedups** on selected kernels and workloads. NoCompiler uses Lean to prove that each rewrite preserves the specified behavior under its stated preconditions.
 
-<p align="center"><img src="media/bench-equivalence.gif" alt="Measured AArch64 speedups over the original kernels. MTL5 INT8 GEMM row 3.40× at K=256 and 2.55× at K=64, TFLM vector Add 2.01×, MTL5 INT8 GEMV 1.74×, INT8 Quad GEMM 1.49× and FP32 to FP64 GEMM row 1.11×." width="800"></p>
+<p align="center"><img src="media/bench-equivalence.gif" alt="Speedups over original code. AprilTag tile min/max 3.82×, Fast-CDR 32-bit array serialization (1,024 big-endian elements) 3.76×, QuantLib Heston Express ×50 1.89×, CMSIS-NN 8-to-16-bit conversion 1.33×, GStreamer color conversion 1.17×, OctoMap child color averaging 1.06×. CMSIS-NN uses estimated cycles and the others use measured time." width="800"></p>
 
 [Full results, benchmark methods and proof scopes](benchmarks/optimization/README.md)
 

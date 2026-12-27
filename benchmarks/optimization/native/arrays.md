@@ -69,50 +69,39 @@ The `--rdm` run checks the complete `baseline_add` call from entry through
 RET before timing it. The original scalar candidate remains available via
 `--experimental`. The proof applies only to the vector candidate.
 
-[check-rdm.sh](../tflm/aarch64-reference/check-rdm.sh) ties the proof to
-the two ELF digests. It also compares the 27 words of the three multiply
-and rounding sequences with [Rdm.lean](../tflm/aarch64-reference/Rdm.lean).
-Those local lemmas directly use the repository's Arm64 decoder and execution
-semantics. The whole-function result uses a separate proof route.
+[check-rdm.sh](../tflm/aarch64-reference/check-rdm.sh) passes both ELF
+symbols to `nocompiler equiv prove` with the path checker. The report goes
+to `WORK/add-rdm.json`. The benchmark uses Python to assemble and install
+the candidate in a copy of the ELF. The proof reads the resulting machine
+code through NoCompiler.
 
-1. [function.py](../tflm/aarch64-reference/function.py) disassembles the
-   pinned functions with Capstone. A specialized symbolic interpreter walks
-   both successors of every conditional branch. It checks memory events,
-   the product operands, the two overflow tails, the entry and return paths
-   and the loop invariant with Z3. Every decoded instruction before the
-   candidate padding must be visited. Unsupported paths and unknown solver
-   results fail the run.
-2. At iteration `i`, the original holds the index in X6. The candidate holds
-   the remaining count in W0 and three pointers advanced by `i`. Both read
-   the two current bytes before storing the same output byte. The remaining
-   count decreases strictly and both return after the last store. Signed
-   nonpositive sizes return immediately. The stack save and restore are
-   checked separately from the shared byte memory.
-3. [emit_add.py](../tflm/aarch64-reference/emit_add.py) writes the lifted
-   expressions and theorem to `Lifted.lean` beside the benchmark images.
-   [Function.lean](../tflm/aarch64-reference/Function.lean) proves the
-   signed product bounds and stability of the original parameter reads.
-   Lean proves `Tflm.Add.baseline_add` by induction for every signed 32-bit
-   count and every initial byte memory satisfying the contract, including
-   overlapping inputs and output. The conclusion is equality of the entire
-   shared memory. The checker prints the theorem's axioms, including native
-   `bv_decide` evaluation.
+The [certificate](../tflm/aarch64-reference/certs/add_rdm.rel) relates the
+reference index X6 to the remaining count in X0 and the three advancing
+pointers. Cut points separate the two input scales, the output scale and
+the two reference tails. [Lean lemmas](../tflm/aarch64-reference/certs/Add.lean.in)
+discharge the signed product, saturation, shifts, counter and disjointness
+conditions in [the goal list](../tflm/aarch64-reference/certs/add_rdm.lem).
+The checker handles instruction execution, control flow and memory.
 
-The contract is a void Linux AArch64 call with valid code and ordinary
-readable inputs, writable output, and a private aligned 16-byte stack frame
-below entry SP. Buffers must stay within valid storage. No concurrent mutation,
-memory-mapped I/O or writes to code are modeled. For positive lengths the
-three shifts at parameter offsets 20, 32 and 40 must be in [-31, 0], and
-the output must be separate from the first 52 bytes of the parameter object.
-The observed state includes the return target, SP, preserved registers and
-memory outside the private frame. Caller-saved registers, NZCV and FPSR.QC
-are unobserved. The candidate can set QC on saturation. Applications that
-observe that flag need a stronger contract.
+The standard native proof run returned `status=proved`, `scope=function`
+and exit 0. It used 44 hand goals and checked the entry and five cuts.
+This mode trusts Lean's native evaluation for `native_decide` and
+`bv_decide`. The report lists the axioms. The CLI sets
+`optimization_verified=false` for function equivalence. Timing is measured
+separately.
 
-This is a mixed SMT and Lean proof. It trusts Capstone, the specialized
-Python instruction semantics and translation, Z3 and Lean's native evaluation.
-The link from all ELF instructions to the lifted functions has no independent
-Lean refinement proof. This route does not emit a NoCompiler L2 certificate.
+The result is partial equivalence for completed runs. It does not prove
+termination or speed. The certificate assumes a zero-extended nonnegative
+count in X0 up to INT32_MAX. The three signed shifts at parameter offsets
+20, 32 and 40 must be in [-31, 0], including for a zero count. The output
+range and the first 52 parameter bytes must be disjoint and nonwrapping.
+The frame condition requires non-SP memory accesses to miss the 16 bytes
+starting at the current SP. On the reference loop this is the saved frame,
+and on the candidate it starts at entry SP.
+
+The observations include the return target, SP, X19–X30 and memory outside
+the 16 bytes below entry SP. SIMD registers, NZCV and FPSR.QC are unobserved.
+Saturation can set QC. Callers that inspect QC need a stronger contract.
 
 ## Replay
 
@@ -145,13 +134,24 @@ native/arrays.sh tflm "$d/src" "$d/t" --prove
 native/arrays.sh tflm "$d/src" "$d/t"
 native/arrays.sh tflm "$d/src" "$d/ex" --experimental
 (cd ../../lean && lake build Arm64.Trusted.ISA.Decode Arm64.Trusted.ISA.Eval)
-python3 -m venv "$d/proof-env"
-export RDM_PYTHON="$d/proof-env/bin/python"
-"$RDM_PYTHON" -m pip install capstone==5.0.9 z3-solver==5.5.0.0
+(cd ../../lean && lake build NoCompiler.Tactic.SignedProduct NoCompiler.ISA.AArch64.Rel.SoundVecSat)
 native/arrays.sh tflm "$d/src" "$d/rdm" --rdm
-# Negative controls mutate decoded instructions after the ELF hash check.
-"$RDM_PYTHON" -B tflm/aarch64-reference/mutations.py "$d/rdm/reference.so" "$d/rdm/patched.so"
 (cd ../../lean && lean ../benchmarks/optimization/tflm/aarch64-reference/Arithmetic.lean)
+```
+
+For a negative control on this exact vector image, change the entry
+branch from B.LE to B.LT. This sends an empty input into the loop. The
+checker must reject the entry path. The test uses jq to distinguish that
+rejection from a tool failure.
+
+```bash
+mkdir -p "$d/negative"
+bad="$d/negative/entry.so"
+cp "$d/rdm/patched.so" "$bad"
+echo "a0af7f023ea2d75273393410b04b9698eac912e9f2f8c61b60c7961dceb233a2  $bad" | sha256sum -c -
+printf '\xeb' | dd of="$bad" bs=1 seek=$((0x3a4)) conv=notrunc status=none
+if tflm/aarch64-reference/check-rdm.sh "$d/rdm/reference.so" "$bad"; then exit 1; fi
+jq -e '.verdict == "reject" and .first_failure.seg == "entry"' "$d/negative/add-rdm.json"
 ```
 
 Both combined L2 runs returned `region-proved` with exit 0 and an in-place

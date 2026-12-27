@@ -1,0 +1,96 @@
+import NoCompiler.Tactic.SignedProduct
+set_option maxRecDepth 100000
+set_option maxHeartbeats 0
+
+-- The entry guard compares W0. The loop uses the corresponding X0 count.
+hand_goal count_signed := by goal_unfold_k; bv_decide
+hand_goal count_positive := by goal_unfold_k; bv_decide
+
+-- Reduce the symbolic loads to bitvectors. For a normal product use the
+-- signed product bounds before bit blasting the two rounding operations.
+-- The saturation path fixes both factors, so keep the product concrete.
+set_option hygiene false in
+macro "rdm_inputs" : tactic => `(tactic| (
+  goal_unfold_k
+  simp only [Bv.evp_ld, Bv.evp_mvar, GoalBv.loadVal_lwu, Bv.evp_var,
+    Bv.evp_rop, Bv.evp_lit, evalR] at h))
+
+macro "rdm_normal" : tactic => `(tactic| (
+  rdm_inputs
+  signed_product_gen
+  simp only [loadVal] at *
+  bv_decide))
+
+macro "rdm_saturated" : tactic => `(tactic| (
+  rdm_inputs
+  simp only [loadVal] at *
+  bv_decide))
+
+-- The first literal is a path premise. This keeps the large expression
+-- out of the arithmetic context until its equality is queried.
+hand_goal lhs_zero := by rdm_normal
+hand_goal lhs_sat_zero := by rdm_saturated
+hand_goal rhs_zero := by rdm_normal
+hand_goal rhs_sat_zero := by rdm_saturated
+hand_goal out_zero := by rdm_normal
+hand_goal out_sat_zero := by rdm_saturated
+hand_goal lhs_shift := by rdm_normal
+hand_goal lhs_sat_shift := by rdm_saturated
+hand_goal rhs_shift := by rdm_normal
+hand_goal rhs_sat_shift := by rdm_saturated
+hand_goal out_shift := by rdm_normal
+hand_goal out_sat_shift := by rdm_saturated
+
+-- A one-byte write at dst+i misses every four-byte parameter field.
+-- Prove this once for all offsets, then instantiate it at each load.
+theorem param_miss (p dst i n d : BitVec 64) (hd : d ≤ 48) :
+    let b := dst + i
+    let a := p + d
+    let after := p + (d + 4)
+    (bif !(bif (b + 1).ult b then true else
+        !!(bif a.ult (b + 1) then true else (p + (d + 3)).ult a)) then true
+      else bif !(bif after.ult a then true else
+        !!(bif b.ult after then true else b.ult b)) then true else false) = false ∧
+    (p + 52).ult p = false ∧ (n + dst).ult dst = false ∧
+    (bif !dst.ult (p + 52) then true else !p.ult (n + dst)) = true ∧
+    i.ult n = true → False := by
+  intro b a after h
+  unfold a after b at h
+  bv_decide
+
+set_option hygiene false in
+macro "param_at " idx:num off:num : tactic => `(tactic| (
+  goal_unfold_k
+  obtain ⟨ha, hb, hc⟩ := h
+  exact param_miss (ρ.w 1) (ρ.w 4) (ρ.w $idx) (ρ.w 0) $off (by decide) ⟨hb, ha, hc⟩))
+
+hand_goal count_0 := by goal_unfold_k; bv_decide
+hand_goal branch_0 := by goal_unfold_k; bv_decide
+hand_goal next_0 := by goal_unfold_k; bv_decide
+hand_goal param_0_4 := by param_at 206 4
+hand_goal param_0_8 := by param_at 206 8
+hand_goal param_0_12 := by param_at 206 12
+hand_goal param_0_16 := by param_at 206 16
+hand_goal param_0_20 := by param_at 206 20
+hand_goal param_0_24 := by param_at 206 24
+hand_goal param_0_28 := by param_at 206 28
+hand_goal param_0_32 := by param_at 206 32
+hand_goal param_0_36 := by param_at 206 36
+hand_goal param_0_40 := by param_at 206 40
+hand_goal param_0_44 := by param_at 206 44
+hand_goal param_0_48 := by param_at 206 48
+hand_goal count_1 := by goal_unfold_k; bv_decide
+hand_goal branch_1 := by goal_unfold_k; bv_decide
+hand_goal next_1 := by goal_unfold_k; bv_decide
+hand_goal param_1_4 := by param_at 208 4
+hand_goal param_1_8 := by param_at 208 8
+hand_goal param_1_12 := by param_at 208 12
+hand_goal param_1_16 := by param_at 208 16
+hand_goal param_1_20 := by param_at 208 20
+hand_goal param_1_24 := by param_at 208 24
+hand_goal param_1_28 := by param_at 208 28
+hand_goal param_1_32 := by param_at 208 32
+hand_goal param_1_36 := by param_at 208 36
+hand_goal param_1_40 := by param_at 208 40
+hand_goal param_1_44 := by param_at 208 44
+hand_goal param_1_48 := by param_at 208 48

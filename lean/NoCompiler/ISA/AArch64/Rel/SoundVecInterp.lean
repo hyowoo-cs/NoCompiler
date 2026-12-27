@@ -256,6 +256,73 @@ theorem best_eq (A B : BitVec 64) {e : Nat} (he : 1 ≤ e ∧ e ≤ 64) (isMin u
   simp only [hk]
   cases isMin <;> cases u <;> simp only [ite_true, ite_false, Bool.false_eq_true, apply_ite BitVec.toNat, zext128_toNat]
 
+private theorem q31_bound (x y : BitVec 32) :
+    -4611686018427387904 ≤ x.toInt * y.toInt ∧
+    x.toInt * y.toInt ≤ 4611686018427387904 := by
+  have lx := BitVec.le_toInt x
+  have hx := @BitVec.toInt_lt 32 x
+  have ly := BitVec.le_toInt y
+  have hy := @BitVec.toInt_lt 32 y
+  by_cases s : y.toInt ≥ 0
+  · have := Int.mul_le_mul_of_nonneg_right lx s
+    have := Int.mul_le_mul_of_nonneg_right (show x.toInt ≤ 2147483647 by omega) s
+    omega
+  · have l := Int.mul_le_mul_of_nonneg_right lx (show 0 ≤ -y.toInt by omega)
+    have u := Int.mul_le_mul_of_nonneg_right (show x.toInt ≤ 2147483647 by omega)
+      (show 0 ≤ -y.toInt by omega)
+    simp only [Int.mul_neg] at l u
+    omega
+
+private theorem q31_sint (x : Word) :
+    simdLaneSInt 32 (x.zeroExtend 128) = (x.setWidth 32).toInt := by
+  rw [sint_zext x (by decide), BitVec.toInt_eq_toNat_cond, BitVec.toNat_setWidth]
+  split <;> split <;> omega
+
+private theorem q31_sx (x : BitVec 32) : (x.signExtend 64).toInt = x.toInt := by
+  have := BitVec.le_toInt x
+  have := @BitVec.toInt_lt 32 x
+  rw [BitVec.toInt_signExtend, show min 64 32 = 32 by rfl, Int.bmod_eq_of_le] <;> omega
+
+private theorem q31_word (x y : BitVec 32) :
+    let hi := ((x.signExtend 64 * y.signExtend 64 + 0x40000000#64).sshiftRight 31)
+    let r := if hi.slt 0x7fffffff then hi else 0x7fffffff
+    r.toNat % 2^32 =
+      (aslSignedSat 32 (aslRShr (2 * x.toInt * y.toInt) 32 true)).toNat % 2^32 := by
+  intro hi r
+  have hp := q31_bound x y
+  have hh : hi.toInt = (x.toInt * y.toInt + 1073741824) / 2147483648 := by
+    unfold hi
+    rw [BitVec.toInt_sshiftRight, BitVec.toInt_add, BitVec.toInt_mul, q31_sx, q31_sx,
+      Int.bmod_eq_of_le (n := x.toInt * y.toInt) (by omega) (by omega)]
+    change (x.toInt * y.toInt + 1073741824).bmod (2^64) >>> 31 = _
+    rw [Int.bmod_eq_of_le (by omega) (by omega), Int.shiftRight_eq_div_pow]
+    rfl
+  have hr := BitVec.toInt_eq_toNat_cond hi
+  rw [Int.mul_assoc]
+  let z := (2 * (x.toInt * y.toInt) + 2147483648) / 4294967296
+  change r.toNat % 2^32 = (intToSimdLane 32 (if z > 2147483647 then 2147483647
+    else if z < -2147483648 then -2147483648 else z)).toNat % 2^32
+  rw [intLane_toNat (by decide)]
+  unfold r z
+  simp only [BitVec.slt_iff_toInt_lt]
+  change (if hi.toInt < 2147483647 then hi else 2147483647#64).toNat % 2^32 = _
+  have hc : (2147483647#64).toNat = 2147483647 := rfl
+  split <;> (repeat' split) <;> omega
+
+private theorem q31_addw (ρ : Env) (a : Tm) :
+    (Tm.rwop .addw a (.lit 0)).W ρ = ((a.W ρ).setWidth 32).signExtend 64 := by
+  change ((BitVec.setWidth 32 (a.W ρ)) + 0#32).signExtend 64 = _
+  rw [BitVec.add_zero]
+
+theorem rdm32T_W (ρ : Env) (a b : Tm) (sh : Nat) :
+    (rdm32T a b).W ρ = BitVec.ofNat 64 ((vlaneR 23 32 sh ((a.W ρ).zeroExtend 128)
+      ((b.W ρ).zeroExtend 128)).toNat % 2^32) := by
+  unfold rdm32T
+  rw [mskT_W ρ (by decide)]
+  simp only [Tm.W_rop, Tm.W_sh, q31_addw, Tm.W_lit, evalR, evalSh,
+    vlaneR, q31_sint]
+  exact congrArg (BitVec.ofNat 64) (q31_word ((a.W ρ).setWidth 32) ((b.W ρ).setWidth 32))
+
 /-- The exact min/max lanes (`vlaneMM`) are upstream's lane functions. -/
 theorem vlaneMM_W (ρ : Env) {op size : Nat} (sh : Nat) (hs : size < 4) {a b t : Tm}
     (h : vlaneMM op size a b = some t) :
@@ -267,7 +334,7 @@ theorem vlaneMM_W (ρ : Env) {op size : Nat} (sh : Nat) (hs : size < 4) {a b t :
   rename_i hs3
   have he3 : 8 <<< size = 8 ∨ 8 <<< size = 16 ∨ 8 <<< size = 32 := by
     rcases (show size = 0 ∨ size = 1 ∨ size = 2 by omega) with h | h | h <;> subst h <;> decide
-  generalize 8 <<< size = e at *
+  generalize heq : 8 <<< size = e at *
   have he : e ≤ 64 := by omega
   have he1 : 1 ≤ e ∧ e ≤ 64 := by omega
   have hpe : 2 ^ e ≤ 2 ^ 64 := Nat.pow_le_pow_right (by omega) he
@@ -320,6 +387,11 @@ theorem vlaneMM_W (ρ : Env) {op size : Nat} (sh : Nat) (hs : size < 4) {a b t :
     rw [← best_eq _ _ he1 true true]
     simp only [Bool.false_eq_true, ite_false, ite_true]
     try rfl
+  by_cases h23 : op = 23 ∧ size = 2
+  · obtain ⟨rfl, rfl⟩ := h23
+    simp at h; subst h
+    subst e
+    exact rdm32T_W ρ a b sh
   exfalso; simp_all
 
 end NoCompiler.ISA.AArch64.Rel

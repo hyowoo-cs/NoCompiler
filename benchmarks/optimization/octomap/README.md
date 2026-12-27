@@ -1,5 +1,8 @@
 # OctoMap 2.0.1 (AArch64): hot kernels, rewrites, proofs
 
+See the [native measurements and assembly proof](../native/README.md#replacements-selected-after-timing)
+for the v6 child color average. The library hashes below refer to the earlier candidates.
+
 The method is the OpenCV benchmark's. The steps:
 
 - find the hot machine-code functions of liboctomap (AArch64, -O3);

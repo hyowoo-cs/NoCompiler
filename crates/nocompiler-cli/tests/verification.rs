@@ -753,6 +753,42 @@ fn a64_typed_equiv_native_minimizes_entry_facts() {
     }
 }
 
+/// Compare both widths against explicit result bytes, including a negative tie
+/// and the saturating MIN * MIN lane. A wrong tie rule must fail on memory.
+#[test]
+fn a64_sqrdmulh_rounding_and_saturation() {
+    if !lean_ready("a64_sqrdmulh_rounding_and_saturation") {
+        return;
+    }
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/equivalence/a64");
+    let left = format!("{}:f", dir.join("sqrdmulh.s").display());
+    for (file, code, verdict) in [
+        ("sqrdmulh_expected.s", 0, "accept"),
+        ("sqrdmulh_wrong.s", 1, "reject"),
+    ] {
+        let right = format!("{}:f", dir.join(file).display());
+        let res = report(&nc(
+            &[
+                "equiv",
+                "prove",
+                &left,
+                &right,
+                "--target",
+                "aarch64",
+                "--goal-rounds",
+                "0",
+            ],
+            code,
+        ));
+        assert_eq!(res["verdict"], verdict, "{file}");
+        if code == 0 {
+            assert_eq!(res["status"], "proved");
+        } else {
+            assert!(res["why"].to_string().contains("memory equal: false"));
+        }
+    }
+}
+
 /// SDOT by element on bytes loaded whole against SDOT on LD1R broadcasts: the bytes of a lane
 /// LD1R loaded (a masked 32-bit load) meet the same bytes loaded by `ldr d` (`cutT`). The same
 /// pair with the wrong element is not proved.

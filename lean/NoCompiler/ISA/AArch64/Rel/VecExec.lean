@@ -310,6 +310,7 @@ def vlaneR (op e sh : Nat) (A B : BitVec 128) : BitVec 128 :=
   | 20 => bestStep false true e A B
   | 21 => bestStep true false e A B
   | 22 => bestStep true true e A B
+  | 23 => aslSignedSat e (aslRShr (2 * simdLaneSInt e A * simdLaneSInt e B) e true)
   | _ => 0
 
 /-- The lane function `f = op + 32 * size + 128 * sh` of two words: the result lane
@@ -347,6 +348,14 @@ def sKeyT (e : Nat) (t : Tm) : Tm := mskT e (.rop .add t (.lit (BitVec.ofNat 64 
 /-- Upstream's signed key of `smaxv`/`sminv` (`bestStep`): the word with bit `e - 1` flipped. -/
 def sFlipT (e : Nat) (t : Tm) : Tm := .rop .xor t (.lit (BitVec.ofNat 64 (2 ^ (e - 1))))
 
+/- Q31 rounded high multiply. The 64-bit product plus the bias fits a signed
+   word. Only MIN * MIN can saturate, at the upper endpoint. -/
+def rdm32T (a b : Tm) : Tm :=
+  let sx := fun t => Tm.rwop .addw t (.lit 0)
+  let prod := Tm.rop .mul (sx a) (sx b)
+  let high := Tm.sh .srai (.rop .add prod (.lit 0x40000000)) 31
+  mskT 32 (.rop .min high (.lit 0x7fffffff))
+
 /-- The maxima and minima as word terms instead of uninterpreted functions, so that a `cmp`/`csel`
     network and a vector one meet (a goal a hand proof can close): `smax`/`umax` (ops 15/16) and
     `smin`/`umin` (17/18) of the low `e` bits; one step of `smaxv`/`umaxv` (19/20) and
@@ -363,6 +372,7 @@ def vlaneMM (op size : Nat) (a b : Tm) : Option Tm :=
     else if op = 20 then some (mskT e (.ite (.br .bltu a b) b a))
     else if op = 21 then some (mskT e (.ite (.br .bltu (sFlipT e b) (sFlipT e a)) b a))
     else if op = 22 then some (mskT e (.ite (.br .bltu b a) b a))
+    else if op = 23 ∧ size = 2 then some (rdm32T a b)
     else none
   else none
 
@@ -468,6 +478,7 @@ def vSatSame (σ : Side) (q u : Bool) (size : BitVec 2) (rm : VReg) (opc : BitVe
     else if opc = 0b00101#5 ∧ ¬ (size = 3#2 ∧ q = false) then some (if u then 14 else 13)
     else if opc = 0b01100#5 ∧ size ≠ 3#2 then some (if u then 16 else 15)
     else if opc = 0b01101#5 ∧ size ≠ 3#2 then some (if u then 18 else 17)
+    else if opc = 0b10110#5 ∧ size = 2#2 ∧ u = true then some 23
     else none
   sop.map fun o => wrV σ rd.toNat e (lowQ q e fun i =>
     vlaneT o size.toNat 0 (rdL σ rn.toNat e i) (rdL σ rm.toNat e i))

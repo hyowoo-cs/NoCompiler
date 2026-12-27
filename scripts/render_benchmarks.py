@@ -21,15 +21,15 @@ WIDTH, HEIGHT = 1200, 612
 def benchmarks():
     with RESULTS.open(newline="") as source:
         heston = next(r for r in csv.DictReader(source) if r["benchmark"] == "profileFdm (50x)")
-    # Original / patched cycles from benchmarks/optimization/RESULTS.md
-    # and the Fast-CDR and CMSIS-NN Cortex-M READMEs. QuantLib reports
-    # the median of paired time ratios directly.
+    # Paired time ratios from benchmarks/optimization/native/README.md
+    # and native/arrays.md (Fast-CDR, 1024 big-endian i32 elements).
+    # CMSIS-NN uses estimated Cortex-M cycles.
     rows = [
-        ("GStreamer", "Video color conversion", 13.01 / 5.01),
-        ("AprilTag", "Tile min/max", 19.52 / 9.02),
-        ("OctoMap", "Average color of 8 children", 61 / 29),
+        ("GStreamer", "Audio mixer 1→2", 1.568),
+        ("AprilTag", "Tile min/max", 3.82),  # 3.815 rounded to two decimals
+        ("OctoMap", "Average color of 8 children", 1.059),
         ("QuantLib", "Heston Express ×50", float(heston["speedup_median"])),
-        ("Fast-CDR", "32-bit array serialization", 7.01 / 4.01),
+        ("Fast-CDR", "32-bit array serialization", 3.762),
         ("CMSIS-NN", "8-to-16-bit conversion", 8 / 6),
     ]
     return sorted(rows, key=lambda row: -row[2])
@@ -51,8 +51,8 @@ def chart(rows, frame):
     def label(left, y, value, size=24, color=TEXT, bold=False, anchor="lm"):
         draw.text((left, y), value, color, font(size, bold), anchor=anchor)
 
-    left, unit = 458, 228
-    for tick in (1, 1.5, 2, 2.5):
+    left, unit = 458, 145
+    for tick in (1, 2, 3, 4):
         x = left + round(unit * tick)
         label(x, 34, "Original  1×" if tick == 1 else f"{tick}×",
               22, TEXT if tick == 1 else MUTED, anchor="mm")
@@ -71,7 +71,7 @@ def chart(rows, frame):
             draw.rectangle((left + unit, y - 13, left + unit + gain, y + 13), GREEN)
 
     draw.line((38, 540, 1162, 540), GRID)
-    label(38, 576, "Based on measured time for QuantLib and estimated cycles for the other kernels.",
+    label(38, 576, "Based on measured time for all kernels except CMSIS-NN (estimated cycles).",
           22, MUTED)
     return image
 

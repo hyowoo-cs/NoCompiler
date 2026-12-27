@@ -14,52 +14,52 @@ mtl5_row_i8i32_k256:
 	sxtl2	v21.8h, v16.16b
 	smull	v24.4s, v20.4h, v0.h[0]
 	smull2	v25.4s, v20.8h, v0.h[0]
-	smlal	v24.4s, v21.4h, v0.h[1]
-	smlal2	v25.4s, v21.8h, v0.h[1]
+	smull	v26.4s, v21.4h, v0.h[1]
+	smull2	v27.4s, v21.8h, v0.h[1]
 	sxtl	v22.8h, v17.8b
 	sxtl2	v23.8h, v17.16b
-	smlal	v24.4s, v22.4h, v0.h[2]
-	smlal2	v25.4s, v22.8h, v0.h[2]
-	smlal	v24.4s, v23.4h, v0.h[3]
-	smlal2	v25.4s, v23.8h, v0.h[3]
+	smull	v28.4s, v22.4h, v0.h[2]
+	smull2	v29.4s, v22.8h, v0.h[2]
+	smull	v30.4s, v23.4h, v0.h[3]
+	smull2	v31.4s, v23.8h, v0.h[3]
 	sxtl	v20.8h, v18.8b
 	sxtl2	v21.8h, v18.16b
 	smlal	v24.4s, v20.4h, v0.h[4]
 	smlal2	v25.4s, v20.8h, v0.h[4]
-	smlal	v24.4s, v21.4h, v0.h[5]
-	smlal2	v25.4s, v21.8h, v0.h[5]
+	smlal	v26.4s, v21.4h, v0.h[5]
+	smlal2	v27.4s, v21.8h, v0.h[5]
 	sxtl	v22.8h, v19.8b
 	sxtl2	v23.8h, v19.16b
-	smlal	v24.4s, v22.4h, v0.h[6]
-	smlal2	v25.4s, v22.8h, v0.h[6]
-	smlal	v24.4s, v23.4h, v0.h[7]
-	smlal2	v25.4s, v23.8h, v0.h[7]
+	smlal	v28.4s, v22.4h, v0.h[6]
+	smlal2	v29.4s, v22.8h, v0.h[6]
+	smlal	v30.4s, v23.4h, v0.h[7]
+	smlal2	v31.4s, v23.8h, v0.h[7]
 	ldp	q16, q17, [x1], #32
 	ldp	q18, q19, [x1], #32
 	sxtl	v20.8h, v16.8b
 	sxtl2	v21.8h, v16.16b
 	smlal	v24.4s, v20.4h, v1.h[0]
 	smlal2	v25.4s, v20.8h, v1.h[0]
-	smlal	v24.4s, v21.4h, v1.h[1]
-	smlal2	v25.4s, v21.8h, v1.h[1]
+	smlal	v26.4s, v21.4h, v1.h[1]
+	smlal2	v27.4s, v21.8h, v1.h[1]
 	sxtl	v22.8h, v17.8b
 	sxtl2	v23.8h, v17.16b
-	smlal	v24.4s, v22.4h, v1.h[2]
-	smlal2	v25.4s, v22.8h, v1.h[2]
-	smlal	v24.4s, v23.4h, v1.h[3]
-	smlal2	v25.4s, v23.8h, v1.h[3]
+	smlal	v28.4s, v22.4h, v1.h[2]
+	smlal2	v29.4s, v22.8h, v1.h[2]
+	smlal	v30.4s, v23.4h, v1.h[3]
+	smlal2	v31.4s, v23.8h, v1.h[3]
 	sxtl	v20.8h, v18.8b
 	sxtl2	v21.8h, v18.16b
 	smlal	v24.4s, v20.4h, v1.h[4]
 	smlal2	v25.4s, v20.8h, v1.h[4]
-	smlal	v24.4s, v21.4h, v1.h[5]
-	smlal2	v25.4s, v21.8h, v1.h[5]
+	smlal	v26.4s, v21.4h, v1.h[5]
+	smlal2	v27.4s, v21.8h, v1.h[5]
 	sxtl	v22.8h, v19.8b
 	sxtl2	v23.8h, v19.16b
-	smlal	v24.4s, v22.4h, v1.h[6]
-	smlal2	v25.4s, v22.8h, v1.h[6]
-	smlal	v24.4s, v23.4h, v1.h[7]
-	smlal2	v25.4s, v23.8h, v1.h[7]
+	smlal	v28.4s, v22.4h, v1.h[6]
+	smlal2	v29.4s, v22.8h, v1.h[6]
+	smlal	v30.4s, v23.4h, v1.h[7]
+	smlal2	v31.4s, v23.8h, v1.h[7]
 	ldr	q16, [x0, #16]
 	sxtl	v0.8h, v16.8b
 	sxtl2	v1.8h, v16.16b
@@ -69,52 +69,52 @@ mtl5_row_i8i32_k256:
 	sxtl2	v21.8h, v16.16b
 	smlal	v24.4s, v20.4h, v0.h[0]
 	smlal2	v25.4s, v20.8h, v0.h[0]
-	smlal	v24.4s, v21.4h, v0.h[1]
-	smlal2	v25.4s, v21.8h, v0.h[1]
+	smlal	v26.4s, v21.4h, v0.h[1]
+	smlal2	v27.4s, v21.8h, v0.h[1]
 	sxtl	v22.8h, v17.8b
 	sxtl2	v23.8h, v17.16b
-	smlal	v24.4s, v22.4h, v0.h[2]
-	smlal2	v25.4s, v22.8h, v0.h[2]
-	smlal	v24.4s, v23.4h, v0.h[3]
-	smlal2	v25.4s, v23.8h, v0.h[3]
+	smlal	v28.4s, v22.4h, v0.h[2]
+	smlal2	v29.4s, v22.8h, v0.h[2]
+	smlal	v30.4s, v23.4h, v0.h[3]
+	smlal2	v31.4s, v23.8h, v0.h[3]
 	sxtl	v20.8h, v18.8b
 	sxtl2	v21.8h, v18.16b
 	smlal	v24.4s, v20.4h, v0.h[4]
 	smlal2	v25.4s, v20.8h, v0.h[4]
-	smlal	v24.4s, v21.4h, v0.h[5]
-	smlal2	v25.4s, v21.8h, v0.h[5]
+	smlal	v26.4s, v21.4h, v0.h[5]
+	smlal2	v27.4s, v21.8h, v0.h[5]
 	sxtl	v22.8h, v19.8b
 	sxtl2	v23.8h, v19.16b
-	smlal	v24.4s, v22.4h, v0.h[6]
-	smlal2	v25.4s, v22.8h, v0.h[6]
-	smlal	v24.4s, v23.4h, v0.h[7]
-	smlal2	v25.4s, v23.8h, v0.h[7]
+	smlal	v28.4s, v22.4h, v0.h[6]
+	smlal2	v29.4s, v22.8h, v0.h[6]
+	smlal	v30.4s, v23.4h, v0.h[7]
+	smlal2	v31.4s, v23.8h, v0.h[7]
 	ldp	q16, q17, [x1], #32
 	ldp	q18, q19, [x1], #32
 	sxtl	v20.8h, v16.8b
 	sxtl2	v21.8h, v16.16b
 	smlal	v24.4s, v20.4h, v1.h[0]
 	smlal2	v25.4s, v20.8h, v1.h[0]
-	smlal	v24.4s, v21.4h, v1.h[1]
-	smlal2	v25.4s, v21.8h, v1.h[1]
+	smlal	v26.4s, v21.4h, v1.h[1]
+	smlal2	v27.4s, v21.8h, v1.h[1]
 	sxtl	v22.8h, v17.8b
 	sxtl2	v23.8h, v17.16b
-	smlal	v24.4s, v22.4h, v1.h[2]
-	smlal2	v25.4s, v22.8h, v1.h[2]
-	smlal	v24.4s, v23.4h, v1.h[3]
-	smlal2	v25.4s, v23.8h, v1.h[3]
+	smlal	v28.4s, v22.4h, v1.h[2]
+	smlal2	v29.4s, v22.8h, v1.h[2]
+	smlal	v30.4s, v23.4h, v1.h[3]
+	smlal2	v31.4s, v23.8h, v1.h[3]
 	sxtl	v20.8h, v18.8b
 	sxtl2	v21.8h, v18.16b
 	smlal	v24.4s, v20.4h, v1.h[4]
 	smlal2	v25.4s, v20.8h, v1.h[4]
-	smlal	v24.4s, v21.4h, v1.h[5]
-	smlal2	v25.4s, v21.8h, v1.h[5]
+	smlal	v26.4s, v21.4h, v1.h[5]
+	smlal2	v27.4s, v21.8h, v1.h[5]
 	sxtl	v22.8h, v19.8b
 	sxtl2	v23.8h, v19.16b
-	smlal	v24.4s, v22.4h, v1.h[6]
-	smlal2	v25.4s, v22.8h, v1.h[6]
-	smlal	v24.4s, v23.4h, v1.h[7]
-	smlal2	v25.4s, v23.8h, v1.h[7]
+	smlal	v28.4s, v22.4h, v1.h[6]
+	smlal2	v29.4s, v22.8h, v1.h[6]
+	smlal	v30.4s, v23.4h, v1.h[7]
+	smlal2	v31.4s, v23.8h, v1.h[7]
 	ldr	q16, [x0, #32]
 	sxtl	v0.8h, v16.8b
 	sxtl2	v1.8h, v16.16b
@@ -124,52 +124,52 @@ mtl5_row_i8i32_k256:
 	sxtl2	v21.8h, v16.16b
 	smlal	v24.4s, v20.4h, v0.h[0]
 	smlal2	v25.4s, v20.8h, v0.h[0]
-	smlal	v24.4s, v21.4h, v0.h[1]
-	smlal2	v25.4s, v21.8h, v0.h[1]
+	smlal	v26.4s, v21.4h, v0.h[1]
+	smlal2	v27.4s, v21.8h, v0.h[1]
 	sxtl	v22.8h, v17.8b
 	sxtl2	v23.8h, v17.16b
-	smlal	v24.4s, v22.4h, v0.h[2]
-	smlal2	v25.4s, v22.8h, v0.h[2]
-	smlal	v24.4s, v23.4h, v0.h[3]
-	smlal2	v25.4s, v23.8h, v0.h[3]
+	smlal	v28.4s, v22.4h, v0.h[2]
+	smlal2	v29.4s, v22.8h, v0.h[2]
+	smlal	v30.4s, v23.4h, v0.h[3]
+	smlal2	v31.4s, v23.8h, v0.h[3]
 	sxtl	v20.8h, v18.8b
 	sxtl2	v21.8h, v18.16b
 	smlal	v24.4s, v20.4h, v0.h[4]
 	smlal2	v25.4s, v20.8h, v0.h[4]
-	smlal	v24.4s, v21.4h, v0.h[5]
-	smlal2	v25.4s, v21.8h, v0.h[5]
+	smlal	v26.4s, v21.4h, v0.h[5]
+	smlal2	v27.4s, v21.8h, v0.h[5]
 	sxtl	v22.8h, v19.8b
 	sxtl2	v23.8h, v19.16b
-	smlal	v24.4s, v22.4h, v0.h[6]
-	smlal2	v25.4s, v22.8h, v0.h[6]
-	smlal	v24.4s, v23.4h, v0.h[7]
-	smlal2	v25.4s, v23.8h, v0.h[7]
+	smlal	v28.4s, v22.4h, v0.h[6]
+	smlal2	v29.4s, v22.8h, v0.h[6]
+	smlal	v30.4s, v23.4h, v0.h[7]
+	smlal2	v31.4s, v23.8h, v0.h[7]
 	ldp	q16, q17, [x1], #32
 	ldp	q18, q19, [x1], #32
 	sxtl	v20.8h, v16.8b
 	sxtl2	v21.8h, v16.16b
 	smlal	v24.4s, v20.4h, v1.h[0]
 	smlal2	v25.4s, v20.8h, v1.h[0]
-	smlal	v24.4s, v21.4h, v1.h[1]
-	smlal2	v25.4s, v21.8h, v1.h[1]
+	smlal	v26.4s, v21.4h, v1.h[1]
+	smlal2	v27.4s, v21.8h, v1.h[1]
 	sxtl	v22.8h, v17.8b
 	sxtl2	v23.8h, v17.16b
-	smlal	v24.4s, v22.4h, v1.h[2]
-	smlal2	v25.4s, v22.8h, v1.h[2]
-	smlal	v24.4s, v23.4h, v1.h[3]
-	smlal2	v25.4s, v23.8h, v1.h[3]
+	smlal	v28.4s, v22.4h, v1.h[2]
+	smlal2	v29.4s, v22.8h, v1.h[2]
+	smlal	v30.4s, v23.4h, v1.h[3]
+	smlal2	v31.4s, v23.8h, v1.h[3]
 	sxtl	v20.8h, v18.8b
 	sxtl2	v21.8h, v18.16b
 	smlal	v24.4s, v20.4h, v1.h[4]
 	smlal2	v25.4s, v20.8h, v1.h[4]
-	smlal	v24.4s, v21.4h, v1.h[5]
-	smlal2	v25.4s, v21.8h, v1.h[5]
+	smlal	v26.4s, v21.4h, v1.h[5]
+	smlal2	v27.4s, v21.8h, v1.h[5]
 	sxtl	v22.8h, v19.8b
 	sxtl2	v23.8h, v19.16b
-	smlal	v24.4s, v22.4h, v1.h[6]
-	smlal2	v25.4s, v22.8h, v1.h[6]
-	smlal	v24.4s, v23.4h, v1.h[7]
-	smlal2	v25.4s, v23.8h, v1.h[7]
+	smlal	v28.4s, v22.4h, v1.h[6]
+	smlal2	v29.4s, v22.8h, v1.h[6]
+	smlal	v30.4s, v23.4h, v1.h[7]
+	smlal2	v31.4s, v23.8h, v1.h[7]
 	ldr	q16, [x0, #48]
 	sxtl	v0.8h, v16.8b
 	sxtl2	v1.8h, v16.16b
@@ -179,52 +179,52 @@ mtl5_row_i8i32_k256:
 	sxtl2	v21.8h, v16.16b
 	smlal	v24.4s, v20.4h, v0.h[0]
 	smlal2	v25.4s, v20.8h, v0.h[0]
-	smlal	v24.4s, v21.4h, v0.h[1]
-	smlal2	v25.4s, v21.8h, v0.h[1]
+	smlal	v26.4s, v21.4h, v0.h[1]
+	smlal2	v27.4s, v21.8h, v0.h[1]
 	sxtl	v22.8h, v17.8b
 	sxtl2	v23.8h, v17.16b
-	smlal	v24.4s, v22.4h, v0.h[2]
-	smlal2	v25.4s, v22.8h, v0.h[2]
-	smlal	v24.4s, v23.4h, v0.h[3]
-	smlal2	v25.4s, v23.8h, v0.h[3]
+	smlal	v28.4s, v22.4h, v0.h[2]
+	smlal2	v29.4s, v22.8h, v0.h[2]
+	smlal	v30.4s, v23.4h, v0.h[3]
+	smlal2	v31.4s, v23.8h, v0.h[3]
 	sxtl	v20.8h, v18.8b
 	sxtl2	v21.8h, v18.16b
 	smlal	v24.4s, v20.4h, v0.h[4]
 	smlal2	v25.4s, v20.8h, v0.h[4]
-	smlal	v24.4s, v21.4h, v0.h[5]
-	smlal2	v25.4s, v21.8h, v0.h[5]
+	smlal	v26.4s, v21.4h, v0.h[5]
+	smlal2	v27.4s, v21.8h, v0.h[5]
 	sxtl	v22.8h, v19.8b
 	sxtl2	v23.8h, v19.16b
-	smlal	v24.4s, v22.4h, v0.h[6]
-	smlal2	v25.4s, v22.8h, v0.h[6]
-	smlal	v24.4s, v23.4h, v0.h[7]
-	smlal2	v25.4s, v23.8h, v0.h[7]
+	smlal	v28.4s, v22.4h, v0.h[6]
+	smlal2	v29.4s, v22.8h, v0.h[6]
+	smlal	v30.4s, v23.4h, v0.h[7]
+	smlal2	v31.4s, v23.8h, v0.h[7]
 	ldp	q16, q17, [x1], #32
 	ldp	q18, q19, [x1], #32
 	sxtl	v20.8h, v16.8b
 	sxtl2	v21.8h, v16.16b
 	smlal	v24.4s, v20.4h, v1.h[0]
 	smlal2	v25.4s, v20.8h, v1.h[0]
-	smlal	v24.4s, v21.4h, v1.h[1]
-	smlal2	v25.4s, v21.8h, v1.h[1]
+	smlal	v26.4s, v21.4h, v1.h[1]
+	smlal2	v27.4s, v21.8h, v1.h[1]
 	sxtl	v22.8h, v17.8b
 	sxtl2	v23.8h, v17.16b
-	smlal	v24.4s, v22.4h, v1.h[2]
-	smlal2	v25.4s, v22.8h, v1.h[2]
-	smlal	v24.4s, v23.4h, v1.h[3]
-	smlal2	v25.4s, v23.8h, v1.h[3]
+	smlal	v28.4s, v22.4h, v1.h[2]
+	smlal2	v29.4s, v22.8h, v1.h[2]
+	smlal	v30.4s, v23.4h, v1.h[3]
+	smlal2	v31.4s, v23.8h, v1.h[3]
 	sxtl	v20.8h, v18.8b
 	sxtl2	v21.8h, v18.16b
 	smlal	v24.4s, v20.4h, v1.h[4]
 	smlal2	v25.4s, v20.8h, v1.h[4]
-	smlal	v24.4s, v21.4h, v1.h[5]
-	smlal2	v25.4s, v21.8h, v1.h[5]
+	smlal	v26.4s, v21.4h, v1.h[5]
+	smlal2	v27.4s, v21.8h, v1.h[5]
 	sxtl	v22.8h, v19.8b
 	sxtl2	v23.8h, v19.16b
-	smlal	v24.4s, v22.4h, v1.h[6]
-	smlal2	v25.4s, v22.8h, v1.h[6]
-	smlal	v24.4s, v23.4h, v1.h[7]
-	smlal2	v25.4s, v23.8h, v1.h[7]
+	smlal	v28.4s, v22.4h, v1.h[6]
+	smlal2	v29.4s, v22.8h, v1.h[6]
+	smlal	v30.4s, v23.4h, v1.h[7]
+	smlal2	v31.4s, v23.8h, v1.h[7]
 	ldr	q16, [x0, #64]
 	sxtl	v0.8h, v16.8b
 	sxtl2	v1.8h, v16.16b
@@ -234,52 +234,52 @@ mtl5_row_i8i32_k256:
 	sxtl2	v21.8h, v16.16b
 	smlal	v24.4s, v20.4h, v0.h[0]
 	smlal2	v25.4s, v20.8h, v0.h[0]
-	smlal	v24.4s, v21.4h, v0.h[1]
-	smlal2	v25.4s, v21.8h, v0.h[1]
+	smlal	v26.4s, v21.4h, v0.h[1]
+	smlal2	v27.4s, v21.8h, v0.h[1]
 	sxtl	v22.8h, v17.8b
 	sxtl2	v23.8h, v17.16b
-	smlal	v24.4s, v22.4h, v0.h[2]
-	smlal2	v25.4s, v22.8h, v0.h[2]
-	smlal	v24.4s, v23.4h, v0.h[3]
-	smlal2	v25.4s, v23.8h, v0.h[3]
+	smlal	v28.4s, v22.4h, v0.h[2]
+	smlal2	v29.4s, v22.8h, v0.h[2]
+	smlal	v30.4s, v23.4h, v0.h[3]
+	smlal2	v31.4s, v23.8h, v0.h[3]
 	sxtl	v20.8h, v18.8b
 	sxtl2	v21.8h, v18.16b
 	smlal	v24.4s, v20.4h, v0.h[4]
 	smlal2	v25.4s, v20.8h, v0.h[4]
-	smlal	v24.4s, v21.4h, v0.h[5]
-	smlal2	v25.4s, v21.8h, v0.h[5]
+	smlal	v26.4s, v21.4h, v0.h[5]
+	smlal2	v27.4s, v21.8h, v0.h[5]
 	sxtl	v22.8h, v19.8b
 	sxtl2	v23.8h, v19.16b
-	smlal	v24.4s, v22.4h, v0.h[6]
-	smlal2	v25.4s, v22.8h, v0.h[6]
-	smlal	v24.4s, v23.4h, v0.h[7]
-	smlal2	v25.4s, v23.8h, v0.h[7]
+	smlal	v28.4s, v22.4h, v0.h[6]
+	smlal2	v29.4s, v22.8h, v0.h[6]
+	smlal	v30.4s, v23.4h, v0.h[7]
+	smlal2	v31.4s, v23.8h, v0.h[7]
 	ldp	q16, q17, [x1], #32
 	ldp	q18, q19, [x1], #32
 	sxtl	v20.8h, v16.8b
 	sxtl2	v21.8h, v16.16b
 	smlal	v24.4s, v20.4h, v1.h[0]
 	smlal2	v25.4s, v20.8h, v1.h[0]
-	smlal	v24.4s, v21.4h, v1.h[1]
-	smlal2	v25.4s, v21.8h, v1.h[1]
+	smlal	v26.4s, v21.4h, v1.h[1]
+	smlal2	v27.4s, v21.8h, v1.h[1]
 	sxtl	v22.8h, v17.8b
 	sxtl2	v23.8h, v17.16b
-	smlal	v24.4s, v22.4h, v1.h[2]
-	smlal2	v25.4s, v22.8h, v1.h[2]
-	smlal	v24.4s, v23.4h, v1.h[3]
-	smlal2	v25.4s, v23.8h, v1.h[3]
+	smlal	v28.4s, v22.4h, v1.h[2]
+	smlal2	v29.4s, v22.8h, v1.h[2]
+	smlal	v30.4s, v23.4h, v1.h[3]
+	smlal2	v31.4s, v23.8h, v1.h[3]
 	sxtl	v20.8h, v18.8b
 	sxtl2	v21.8h, v18.16b
 	smlal	v24.4s, v20.4h, v1.h[4]
 	smlal2	v25.4s, v20.8h, v1.h[4]
-	smlal	v24.4s, v21.4h, v1.h[5]
-	smlal2	v25.4s, v21.8h, v1.h[5]
+	smlal	v26.4s, v21.4h, v1.h[5]
+	smlal2	v27.4s, v21.8h, v1.h[5]
 	sxtl	v22.8h, v19.8b
 	sxtl2	v23.8h, v19.16b
-	smlal	v24.4s, v22.4h, v1.h[6]
-	smlal2	v25.4s, v22.8h, v1.h[6]
-	smlal	v24.4s, v23.4h, v1.h[7]
-	smlal2	v25.4s, v23.8h, v1.h[7]
+	smlal	v28.4s, v22.4h, v1.h[6]
+	smlal2	v29.4s, v22.8h, v1.h[6]
+	smlal	v30.4s, v23.4h, v1.h[7]
+	smlal2	v31.4s, v23.8h, v1.h[7]
 	ldr	q16, [x0, #80]
 	sxtl	v0.8h, v16.8b
 	sxtl2	v1.8h, v16.16b
@@ -289,52 +289,52 @@ mtl5_row_i8i32_k256:
 	sxtl2	v21.8h, v16.16b
 	smlal	v24.4s, v20.4h, v0.h[0]
 	smlal2	v25.4s, v20.8h, v0.h[0]
-	smlal	v24.4s, v21.4h, v0.h[1]
-	smlal2	v25.4s, v21.8h, v0.h[1]
+	smlal	v26.4s, v21.4h, v0.h[1]
+	smlal2	v27.4s, v21.8h, v0.h[1]
 	sxtl	v22.8h, v17.8b
 	sxtl2	v23.8h, v17.16b
-	smlal	v24.4s, v22.4h, v0.h[2]
-	smlal2	v25.4s, v22.8h, v0.h[2]
-	smlal	v24.4s, v23.4h, v0.h[3]
-	smlal2	v25.4s, v23.8h, v0.h[3]
+	smlal	v28.4s, v22.4h, v0.h[2]
+	smlal2	v29.4s, v22.8h, v0.h[2]
+	smlal	v30.4s, v23.4h, v0.h[3]
+	smlal2	v31.4s, v23.8h, v0.h[3]
 	sxtl	v20.8h, v18.8b
 	sxtl2	v21.8h, v18.16b
 	smlal	v24.4s, v20.4h, v0.h[4]
 	smlal2	v25.4s, v20.8h, v0.h[4]
-	smlal	v24.4s, v21.4h, v0.h[5]
-	smlal2	v25.4s, v21.8h, v0.h[5]
+	smlal	v26.4s, v21.4h, v0.h[5]
+	smlal2	v27.4s, v21.8h, v0.h[5]
 	sxtl	v22.8h, v19.8b
 	sxtl2	v23.8h, v19.16b
-	smlal	v24.4s, v22.4h, v0.h[6]
-	smlal2	v25.4s, v22.8h, v0.h[6]
-	smlal	v24.4s, v23.4h, v0.h[7]
-	smlal2	v25.4s, v23.8h, v0.h[7]
+	smlal	v28.4s, v22.4h, v0.h[6]
+	smlal2	v29.4s, v22.8h, v0.h[6]
+	smlal	v30.4s, v23.4h, v0.h[7]
+	smlal2	v31.4s, v23.8h, v0.h[7]
 	ldp	q16, q17, [x1], #32
 	ldp	q18, q19, [x1], #32
 	sxtl	v20.8h, v16.8b
 	sxtl2	v21.8h, v16.16b
 	smlal	v24.4s, v20.4h, v1.h[0]
 	smlal2	v25.4s, v20.8h, v1.h[0]
-	smlal	v24.4s, v21.4h, v1.h[1]
-	smlal2	v25.4s, v21.8h, v1.h[1]
+	smlal	v26.4s, v21.4h, v1.h[1]
+	smlal2	v27.4s, v21.8h, v1.h[1]
 	sxtl	v22.8h, v17.8b
 	sxtl2	v23.8h, v17.16b
-	smlal	v24.4s, v22.4h, v1.h[2]
-	smlal2	v25.4s, v22.8h, v1.h[2]
-	smlal	v24.4s, v23.4h, v1.h[3]
-	smlal2	v25.4s, v23.8h, v1.h[3]
+	smlal	v28.4s, v22.4h, v1.h[2]
+	smlal2	v29.4s, v22.8h, v1.h[2]
+	smlal	v30.4s, v23.4h, v1.h[3]
+	smlal2	v31.4s, v23.8h, v1.h[3]
 	sxtl	v20.8h, v18.8b
 	sxtl2	v21.8h, v18.16b
 	smlal	v24.4s, v20.4h, v1.h[4]
 	smlal2	v25.4s, v20.8h, v1.h[4]
-	smlal	v24.4s, v21.4h, v1.h[5]
-	smlal2	v25.4s, v21.8h, v1.h[5]
+	smlal	v26.4s, v21.4h, v1.h[5]
+	smlal2	v27.4s, v21.8h, v1.h[5]
 	sxtl	v22.8h, v19.8b
 	sxtl2	v23.8h, v19.16b
-	smlal	v24.4s, v22.4h, v1.h[6]
-	smlal2	v25.4s, v22.8h, v1.h[6]
-	smlal	v24.4s, v23.4h, v1.h[7]
-	smlal2	v25.4s, v23.8h, v1.h[7]
+	smlal	v28.4s, v22.4h, v1.h[6]
+	smlal2	v29.4s, v22.8h, v1.h[6]
+	smlal	v30.4s, v23.4h, v1.h[7]
+	smlal2	v31.4s, v23.8h, v1.h[7]
 	ldr	q16, [x0, #96]
 	sxtl	v0.8h, v16.8b
 	sxtl2	v1.8h, v16.16b
@@ -344,52 +344,52 @@ mtl5_row_i8i32_k256:
 	sxtl2	v21.8h, v16.16b
 	smlal	v24.4s, v20.4h, v0.h[0]
 	smlal2	v25.4s, v20.8h, v0.h[0]
-	smlal	v24.4s, v21.4h, v0.h[1]
-	smlal2	v25.4s, v21.8h, v0.h[1]
+	smlal	v26.4s, v21.4h, v0.h[1]
+	smlal2	v27.4s, v21.8h, v0.h[1]
 	sxtl	v22.8h, v17.8b
 	sxtl2	v23.8h, v17.16b
-	smlal	v24.4s, v22.4h, v0.h[2]
-	smlal2	v25.4s, v22.8h, v0.h[2]
-	smlal	v24.4s, v23.4h, v0.h[3]
-	smlal2	v25.4s, v23.8h, v0.h[3]
+	smlal	v28.4s, v22.4h, v0.h[2]
+	smlal2	v29.4s, v22.8h, v0.h[2]
+	smlal	v30.4s, v23.4h, v0.h[3]
+	smlal2	v31.4s, v23.8h, v0.h[3]
 	sxtl	v20.8h, v18.8b
 	sxtl2	v21.8h, v18.16b
 	smlal	v24.4s, v20.4h, v0.h[4]
 	smlal2	v25.4s, v20.8h, v0.h[4]
-	smlal	v24.4s, v21.4h, v0.h[5]
-	smlal2	v25.4s, v21.8h, v0.h[5]
+	smlal	v26.4s, v21.4h, v0.h[5]
+	smlal2	v27.4s, v21.8h, v0.h[5]
 	sxtl	v22.8h, v19.8b
 	sxtl2	v23.8h, v19.16b
-	smlal	v24.4s, v22.4h, v0.h[6]
-	smlal2	v25.4s, v22.8h, v0.h[6]
-	smlal	v24.4s, v23.4h, v0.h[7]
-	smlal2	v25.4s, v23.8h, v0.h[7]
+	smlal	v28.4s, v22.4h, v0.h[6]
+	smlal2	v29.4s, v22.8h, v0.h[6]
+	smlal	v30.4s, v23.4h, v0.h[7]
+	smlal2	v31.4s, v23.8h, v0.h[7]
 	ldp	q16, q17, [x1], #32
 	ldp	q18, q19, [x1], #32
 	sxtl	v20.8h, v16.8b
 	sxtl2	v21.8h, v16.16b
 	smlal	v24.4s, v20.4h, v1.h[0]
 	smlal2	v25.4s, v20.8h, v1.h[0]
-	smlal	v24.4s, v21.4h, v1.h[1]
-	smlal2	v25.4s, v21.8h, v1.h[1]
+	smlal	v26.4s, v21.4h, v1.h[1]
+	smlal2	v27.4s, v21.8h, v1.h[1]
 	sxtl	v22.8h, v17.8b
 	sxtl2	v23.8h, v17.16b
-	smlal	v24.4s, v22.4h, v1.h[2]
-	smlal2	v25.4s, v22.8h, v1.h[2]
-	smlal	v24.4s, v23.4h, v1.h[3]
-	smlal2	v25.4s, v23.8h, v1.h[3]
+	smlal	v28.4s, v22.4h, v1.h[2]
+	smlal2	v29.4s, v22.8h, v1.h[2]
+	smlal	v30.4s, v23.4h, v1.h[3]
+	smlal2	v31.4s, v23.8h, v1.h[3]
 	sxtl	v20.8h, v18.8b
 	sxtl2	v21.8h, v18.16b
 	smlal	v24.4s, v20.4h, v1.h[4]
 	smlal2	v25.4s, v20.8h, v1.h[4]
-	smlal	v24.4s, v21.4h, v1.h[5]
-	smlal2	v25.4s, v21.8h, v1.h[5]
+	smlal	v26.4s, v21.4h, v1.h[5]
+	smlal2	v27.4s, v21.8h, v1.h[5]
 	sxtl	v22.8h, v19.8b
 	sxtl2	v23.8h, v19.16b
-	smlal	v24.4s, v22.4h, v1.h[6]
-	smlal2	v25.4s, v22.8h, v1.h[6]
-	smlal	v24.4s, v23.4h, v1.h[7]
-	smlal2	v25.4s, v23.8h, v1.h[7]
+	smlal	v28.4s, v22.4h, v1.h[6]
+	smlal2	v29.4s, v22.8h, v1.h[6]
+	smlal	v30.4s, v23.4h, v1.h[7]
+	smlal2	v31.4s, v23.8h, v1.h[7]
 	ldr	q16, [x0, #112]
 	sxtl	v0.8h, v16.8b
 	sxtl2	v1.8h, v16.16b
@@ -399,52 +399,52 @@ mtl5_row_i8i32_k256:
 	sxtl2	v21.8h, v16.16b
 	smlal	v24.4s, v20.4h, v0.h[0]
 	smlal2	v25.4s, v20.8h, v0.h[0]
-	smlal	v24.4s, v21.4h, v0.h[1]
-	smlal2	v25.4s, v21.8h, v0.h[1]
+	smlal	v26.4s, v21.4h, v0.h[1]
+	smlal2	v27.4s, v21.8h, v0.h[1]
 	sxtl	v22.8h, v17.8b
 	sxtl2	v23.8h, v17.16b
-	smlal	v24.4s, v22.4h, v0.h[2]
-	smlal2	v25.4s, v22.8h, v0.h[2]
-	smlal	v24.4s, v23.4h, v0.h[3]
-	smlal2	v25.4s, v23.8h, v0.h[3]
+	smlal	v28.4s, v22.4h, v0.h[2]
+	smlal2	v29.4s, v22.8h, v0.h[2]
+	smlal	v30.4s, v23.4h, v0.h[3]
+	smlal2	v31.4s, v23.8h, v0.h[3]
 	sxtl	v20.8h, v18.8b
 	sxtl2	v21.8h, v18.16b
 	smlal	v24.4s, v20.4h, v0.h[4]
 	smlal2	v25.4s, v20.8h, v0.h[4]
-	smlal	v24.4s, v21.4h, v0.h[5]
-	smlal2	v25.4s, v21.8h, v0.h[5]
+	smlal	v26.4s, v21.4h, v0.h[5]
+	smlal2	v27.4s, v21.8h, v0.h[5]
 	sxtl	v22.8h, v19.8b
 	sxtl2	v23.8h, v19.16b
-	smlal	v24.4s, v22.4h, v0.h[6]
-	smlal2	v25.4s, v22.8h, v0.h[6]
-	smlal	v24.4s, v23.4h, v0.h[7]
-	smlal2	v25.4s, v23.8h, v0.h[7]
+	smlal	v28.4s, v22.4h, v0.h[6]
+	smlal2	v29.4s, v22.8h, v0.h[6]
+	smlal	v30.4s, v23.4h, v0.h[7]
+	smlal2	v31.4s, v23.8h, v0.h[7]
 	ldp	q16, q17, [x1], #32
 	ldp	q18, q19, [x1], #32
 	sxtl	v20.8h, v16.8b
 	sxtl2	v21.8h, v16.16b
 	smlal	v24.4s, v20.4h, v1.h[0]
 	smlal2	v25.4s, v20.8h, v1.h[0]
-	smlal	v24.4s, v21.4h, v1.h[1]
-	smlal2	v25.4s, v21.8h, v1.h[1]
+	smlal	v26.4s, v21.4h, v1.h[1]
+	smlal2	v27.4s, v21.8h, v1.h[1]
 	sxtl	v22.8h, v17.8b
 	sxtl2	v23.8h, v17.16b
-	smlal	v24.4s, v22.4h, v1.h[2]
-	smlal2	v25.4s, v22.8h, v1.h[2]
-	smlal	v24.4s, v23.4h, v1.h[3]
-	smlal2	v25.4s, v23.8h, v1.h[3]
+	smlal	v28.4s, v22.4h, v1.h[2]
+	smlal2	v29.4s, v22.8h, v1.h[2]
+	smlal	v30.4s, v23.4h, v1.h[3]
+	smlal2	v31.4s, v23.8h, v1.h[3]
 	sxtl	v20.8h, v18.8b
 	sxtl2	v21.8h, v18.16b
 	smlal	v24.4s, v20.4h, v1.h[4]
 	smlal2	v25.4s, v20.8h, v1.h[4]
-	smlal	v24.4s, v21.4h, v1.h[5]
-	smlal2	v25.4s, v21.8h, v1.h[5]
+	smlal	v26.4s, v21.4h, v1.h[5]
+	smlal2	v27.4s, v21.8h, v1.h[5]
 	sxtl	v22.8h, v19.8b
 	sxtl2	v23.8h, v19.16b
-	smlal	v24.4s, v22.4h, v1.h[6]
-	smlal2	v25.4s, v22.8h, v1.h[6]
-	smlal	v24.4s, v23.4h, v1.h[7]
-	smlal2	v25.4s, v23.8h, v1.h[7]
+	smlal	v28.4s, v22.4h, v1.h[6]
+	smlal2	v29.4s, v22.8h, v1.h[6]
+	smlal	v30.4s, v23.4h, v1.h[7]
+	smlal2	v31.4s, v23.8h, v1.h[7]
 	ldr	q16, [x0, #128]
 	sxtl	v0.8h, v16.8b
 	sxtl2	v1.8h, v16.16b
@@ -454,52 +454,52 @@ mtl5_row_i8i32_k256:
 	sxtl2	v21.8h, v16.16b
 	smlal	v24.4s, v20.4h, v0.h[0]
 	smlal2	v25.4s, v20.8h, v0.h[0]
-	smlal	v24.4s, v21.4h, v0.h[1]
-	smlal2	v25.4s, v21.8h, v0.h[1]
+	smlal	v26.4s, v21.4h, v0.h[1]
+	smlal2	v27.4s, v21.8h, v0.h[1]
 	sxtl	v22.8h, v17.8b
 	sxtl2	v23.8h, v17.16b
-	smlal	v24.4s, v22.4h, v0.h[2]
-	smlal2	v25.4s, v22.8h, v0.h[2]
-	smlal	v24.4s, v23.4h, v0.h[3]
-	smlal2	v25.4s, v23.8h, v0.h[3]
+	smlal	v28.4s, v22.4h, v0.h[2]
+	smlal2	v29.4s, v22.8h, v0.h[2]
+	smlal	v30.4s, v23.4h, v0.h[3]
+	smlal2	v31.4s, v23.8h, v0.h[3]
 	sxtl	v20.8h, v18.8b
 	sxtl2	v21.8h, v18.16b
 	smlal	v24.4s, v20.4h, v0.h[4]
 	smlal2	v25.4s, v20.8h, v0.h[4]
-	smlal	v24.4s, v21.4h, v0.h[5]
-	smlal2	v25.4s, v21.8h, v0.h[5]
+	smlal	v26.4s, v21.4h, v0.h[5]
+	smlal2	v27.4s, v21.8h, v0.h[5]
 	sxtl	v22.8h, v19.8b
 	sxtl2	v23.8h, v19.16b
-	smlal	v24.4s, v22.4h, v0.h[6]
-	smlal2	v25.4s, v22.8h, v0.h[6]
-	smlal	v24.4s, v23.4h, v0.h[7]
-	smlal2	v25.4s, v23.8h, v0.h[7]
+	smlal	v28.4s, v22.4h, v0.h[6]
+	smlal2	v29.4s, v22.8h, v0.h[6]
+	smlal	v30.4s, v23.4h, v0.h[7]
+	smlal2	v31.4s, v23.8h, v0.h[7]
 	ldp	q16, q17, [x1], #32
 	ldp	q18, q19, [x1], #32
 	sxtl	v20.8h, v16.8b
 	sxtl2	v21.8h, v16.16b
 	smlal	v24.4s, v20.4h, v1.h[0]
 	smlal2	v25.4s, v20.8h, v1.h[0]
-	smlal	v24.4s, v21.4h, v1.h[1]
-	smlal2	v25.4s, v21.8h, v1.h[1]
+	smlal	v26.4s, v21.4h, v1.h[1]
+	smlal2	v27.4s, v21.8h, v1.h[1]
 	sxtl	v22.8h, v17.8b
 	sxtl2	v23.8h, v17.16b
-	smlal	v24.4s, v22.4h, v1.h[2]
-	smlal2	v25.4s, v22.8h, v1.h[2]
-	smlal	v24.4s, v23.4h, v1.h[3]
-	smlal2	v25.4s, v23.8h, v1.h[3]
+	smlal	v28.4s, v22.4h, v1.h[2]
+	smlal2	v29.4s, v22.8h, v1.h[2]
+	smlal	v30.4s, v23.4h, v1.h[3]
+	smlal2	v31.4s, v23.8h, v1.h[3]
 	sxtl	v20.8h, v18.8b
 	sxtl2	v21.8h, v18.16b
 	smlal	v24.4s, v20.4h, v1.h[4]
 	smlal2	v25.4s, v20.8h, v1.h[4]
-	smlal	v24.4s, v21.4h, v1.h[5]
-	smlal2	v25.4s, v21.8h, v1.h[5]
+	smlal	v26.4s, v21.4h, v1.h[5]
+	smlal2	v27.4s, v21.8h, v1.h[5]
 	sxtl	v22.8h, v19.8b
 	sxtl2	v23.8h, v19.16b
-	smlal	v24.4s, v22.4h, v1.h[6]
-	smlal2	v25.4s, v22.8h, v1.h[6]
-	smlal	v24.4s, v23.4h, v1.h[7]
-	smlal2	v25.4s, v23.8h, v1.h[7]
+	smlal	v28.4s, v22.4h, v1.h[6]
+	smlal2	v29.4s, v22.8h, v1.h[6]
+	smlal	v30.4s, v23.4h, v1.h[7]
+	smlal2	v31.4s, v23.8h, v1.h[7]
 	ldr	q16, [x0, #144]
 	sxtl	v0.8h, v16.8b
 	sxtl2	v1.8h, v16.16b
@@ -509,52 +509,52 @@ mtl5_row_i8i32_k256:
 	sxtl2	v21.8h, v16.16b
 	smlal	v24.4s, v20.4h, v0.h[0]
 	smlal2	v25.4s, v20.8h, v0.h[0]
-	smlal	v24.4s, v21.4h, v0.h[1]
-	smlal2	v25.4s, v21.8h, v0.h[1]
+	smlal	v26.4s, v21.4h, v0.h[1]
+	smlal2	v27.4s, v21.8h, v0.h[1]
 	sxtl	v22.8h, v17.8b
 	sxtl2	v23.8h, v17.16b
-	smlal	v24.4s, v22.4h, v0.h[2]
-	smlal2	v25.4s, v22.8h, v0.h[2]
-	smlal	v24.4s, v23.4h, v0.h[3]
-	smlal2	v25.4s, v23.8h, v0.h[3]
+	smlal	v28.4s, v22.4h, v0.h[2]
+	smlal2	v29.4s, v22.8h, v0.h[2]
+	smlal	v30.4s, v23.4h, v0.h[3]
+	smlal2	v31.4s, v23.8h, v0.h[3]
 	sxtl	v20.8h, v18.8b
 	sxtl2	v21.8h, v18.16b
 	smlal	v24.4s, v20.4h, v0.h[4]
 	smlal2	v25.4s, v20.8h, v0.h[4]
-	smlal	v24.4s, v21.4h, v0.h[5]
-	smlal2	v25.4s, v21.8h, v0.h[5]
+	smlal	v26.4s, v21.4h, v0.h[5]
+	smlal2	v27.4s, v21.8h, v0.h[5]
 	sxtl	v22.8h, v19.8b
 	sxtl2	v23.8h, v19.16b
-	smlal	v24.4s, v22.4h, v0.h[6]
-	smlal2	v25.4s, v22.8h, v0.h[6]
-	smlal	v24.4s, v23.4h, v0.h[7]
-	smlal2	v25.4s, v23.8h, v0.h[7]
+	smlal	v28.4s, v22.4h, v0.h[6]
+	smlal2	v29.4s, v22.8h, v0.h[6]
+	smlal	v30.4s, v23.4h, v0.h[7]
+	smlal2	v31.4s, v23.8h, v0.h[7]
 	ldp	q16, q17, [x1], #32
 	ldp	q18, q19, [x1], #32
 	sxtl	v20.8h, v16.8b
 	sxtl2	v21.8h, v16.16b
 	smlal	v24.4s, v20.4h, v1.h[0]
 	smlal2	v25.4s, v20.8h, v1.h[0]
-	smlal	v24.4s, v21.4h, v1.h[1]
-	smlal2	v25.4s, v21.8h, v1.h[1]
+	smlal	v26.4s, v21.4h, v1.h[1]
+	smlal2	v27.4s, v21.8h, v1.h[1]
 	sxtl	v22.8h, v17.8b
 	sxtl2	v23.8h, v17.16b
-	smlal	v24.4s, v22.4h, v1.h[2]
-	smlal2	v25.4s, v22.8h, v1.h[2]
-	smlal	v24.4s, v23.4h, v1.h[3]
-	smlal2	v25.4s, v23.8h, v1.h[3]
+	smlal	v28.4s, v22.4h, v1.h[2]
+	smlal2	v29.4s, v22.8h, v1.h[2]
+	smlal	v30.4s, v23.4h, v1.h[3]
+	smlal2	v31.4s, v23.8h, v1.h[3]
 	sxtl	v20.8h, v18.8b
 	sxtl2	v21.8h, v18.16b
 	smlal	v24.4s, v20.4h, v1.h[4]
 	smlal2	v25.4s, v20.8h, v1.h[4]
-	smlal	v24.4s, v21.4h, v1.h[5]
-	smlal2	v25.4s, v21.8h, v1.h[5]
+	smlal	v26.4s, v21.4h, v1.h[5]
+	smlal2	v27.4s, v21.8h, v1.h[5]
 	sxtl	v22.8h, v19.8b
 	sxtl2	v23.8h, v19.16b
-	smlal	v24.4s, v22.4h, v1.h[6]
-	smlal2	v25.4s, v22.8h, v1.h[6]
-	smlal	v24.4s, v23.4h, v1.h[7]
-	smlal2	v25.4s, v23.8h, v1.h[7]
+	smlal	v28.4s, v22.4h, v1.h[6]
+	smlal2	v29.4s, v22.8h, v1.h[6]
+	smlal	v30.4s, v23.4h, v1.h[7]
+	smlal2	v31.4s, v23.8h, v1.h[7]
 	ldr	q16, [x0, #160]
 	sxtl	v0.8h, v16.8b
 	sxtl2	v1.8h, v16.16b
@@ -564,52 +564,52 @@ mtl5_row_i8i32_k256:
 	sxtl2	v21.8h, v16.16b
 	smlal	v24.4s, v20.4h, v0.h[0]
 	smlal2	v25.4s, v20.8h, v0.h[0]
-	smlal	v24.4s, v21.4h, v0.h[1]
-	smlal2	v25.4s, v21.8h, v0.h[1]
+	smlal	v26.4s, v21.4h, v0.h[1]
+	smlal2	v27.4s, v21.8h, v0.h[1]
 	sxtl	v22.8h, v17.8b
 	sxtl2	v23.8h, v17.16b
-	smlal	v24.4s, v22.4h, v0.h[2]
-	smlal2	v25.4s, v22.8h, v0.h[2]
-	smlal	v24.4s, v23.4h, v0.h[3]
-	smlal2	v25.4s, v23.8h, v0.h[3]
+	smlal	v28.4s, v22.4h, v0.h[2]
+	smlal2	v29.4s, v22.8h, v0.h[2]
+	smlal	v30.4s, v23.4h, v0.h[3]
+	smlal2	v31.4s, v23.8h, v0.h[3]
 	sxtl	v20.8h, v18.8b
 	sxtl2	v21.8h, v18.16b
 	smlal	v24.4s, v20.4h, v0.h[4]
 	smlal2	v25.4s, v20.8h, v0.h[4]
-	smlal	v24.4s, v21.4h, v0.h[5]
-	smlal2	v25.4s, v21.8h, v0.h[5]
+	smlal	v26.4s, v21.4h, v0.h[5]
+	smlal2	v27.4s, v21.8h, v0.h[5]
 	sxtl	v22.8h, v19.8b
 	sxtl2	v23.8h, v19.16b
-	smlal	v24.4s, v22.4h, v0.h[6]
-	smlal2	v25.4s, v22.8h, v0.h[6]
-	smlal	v24.4s, v23.4h, v0.h[7]
-	smlal2	v25.4s, v23.8h, v0.h[7]
+	smlal	v28.4s, v22.4h, v0.h[6]
+	smlal2	v29.4s, v22.8h, v0.h[6]
+	smlal	v30.4s, v23.4h, v0.h[7]
+	smlal2	v31.4s, v23.8h, v0.h[7]
 	ldp	q16, q17, [x1], #32
 	ldp	q18, q19, [x1], #32
 	sxtl	v20.8h, v16.8b
 	sxtl2	v21.8h, v16.16b
 	smlal	v24.4s, v20.4h, v1.h[0]
 	smlal2	v25.4s, v20.8h, v1.h[0]
-	smlal	v24.4s, v21.4h, v1.h[1]
-	smlal2	v25.4s, v21.8h, v1.h[1]
+	smlal	v26.4s, v21.4h, v1.h[1]
+	smlal2	v27.4s, v21.8h, v1.h[1]
 	sxtl	v22.8h, v17.8b
 	sxtl2	v23.8h, v17.16b
-	smlal	v24.4s, v22.4h, v1.h[2]
-	smlal2	v25.4s, v22.8h, v1.h[2]
-	smlal	v24.4s, v23.4h, v1.h[3]
-	smlal2	v25.4s, v23.8h, v1.h[3]
+	smlal	v28.4s, v22.4h, v1.h[2]
+	smlal2	v29.4s, v22.8h, v1.h[2]
+	smlal	v30.4s, v23.4h, v1.h[3]
+	smlal2	v31.4s, v23.8h, v1.h[3]
 	sxtl	v20.8h, v18.8b
 	sxtl2	v21.8h, v18.16b
 	smlal	v24.4s, v20.4h, v1.h[4]
 	smlal2	v25.4s, v20.8h, v1.h[4]
-	smlal	v24.4s, v21.4h, v1.h[5]
-	smlal2	v25.4s, v21.8h, v1.h[5]
+	smlal	v26.4s, v21.4h, v1.h[5]
+	smlal2	v27.4s, v21.8h, v1.h[5]
 	sxtl	v22.8h, v19.8b
 	sxtl2	v23.8h, v19.16b
-	smlal	v24.4s, v22.4h, v1.h[6]
-	smlal2	v25.4s, v22.8h, v1.h[6]
-	smlal	v24.4s, v23.4h, v1.h[7]
-	smlal2	v25.4s, v23.8h, v1.h[7]
+	smlal	v28.4s, v22.4h, v1.h[6]
+	smlal2	v29.4s, v22.8h, v1.h[6]
+	smlal	v30.4s, v23.4h, v1.h[7]
+	smlal2	v31.4s, v23.8h, v1.h[7]
 	ldr	q16, [x0, #176]
 	sxtl	v0.8h, v16.8b
 	sxtl2	v1.8h, v16.16b
@@ -619,52 +619,52 @@ mtl5_row_i8i32_k256:
 	sxtl2	v21.8h, v16.16b
 	smlal	v24.4s, v20.4h, v0.h[0]
 	smlal2	v25.4s, v20.8h, v0.h[0]
-	smlal	v24.4s, v21.4h, v0.h[1]
-	smlal2	v25.4s, v21.8h, v0.h[1]
+	smlal	v26.4s, v21.4h, v0.h[1]
+	smlal2	v27.4s, v21.8h, v0.h[1]
 	sxtl	v22.8h, v17.8b
 	sxtl2	v23.8h, v17.16b
-	smlal	v24.4s, v22.4h, v0.h[2]
-	smlal2	v25.4s, v22.8h, v0.h[2]
-	smlal	v24.4s, v23.4h, v0.h[3]
-	smlal2	v25.4s, v23.8h, v0.h[3]
+	smlal	v28.4s, v22.4h, v0.h[2]
+	smlal2	v29.4s, v22.8h, v0.h[2]
+	smlal	v30.4s, v23.4h, v0.h[3]
+	smlal2	v31.4s, v23.8h, v0.h[3]
 	sxtl	v20.8h, v18.8b
 	sxtl2	v21.8h, v18.16b
 	smlal	v24.4s, v20.4h, v0.h[4]
 	smlal2	v25.4s, v20.8h, v0.h[4]
-	smlal	v24.4s, v21.4h, v0.h[5]
-	smlal2	v25.4s, v21.8h, v0.h[5]
+	smlal	v26.4s, v21.4h, v0.h[5]
+	smlal2	v27.4s, v21.8h, v0.h[5]
 	sxtl	v22.8h, v19.8b
 	sxtl2	v23.8h, v19.16b
-	smlal	v24.4s, v22.4h, v0.h[6]
-	smlal2	v25.4s, v22.8h, v0.h[6]
-	smlal	v24.4s, v23.4h, v0.h[7]
-	smlal2	v25.4s, v23.8h, v0.h[7]
+	smlal	v28.4s, v22.4h, v0.h[6]
+	smlal2	v29.4s, v22.8h, v0.h[6]
+	smlal	v30.4s, v23.4h, v0.h[7]
+	smlal2	v31.4s, v23.8h, v0.h[7]
 	ldp	q16, q17, [x1], #32
 	ldp	q18, q19, [x1], #32
 	sxtl	v20.8h, v16.8b
 	sxtl2	v21.8h, v16.16b
 	smlal	v24.4s, v20.4h, v1.h[0]
 	smlal2	v25.4s, v20.8h, v1.h[0]
-	smlal	v24.4s, v21.4h, v1.h[1]
-	smlal2	v25.4s, v21.8h, v1.h[1]
+	smlal	v26.4s, v21.4h, v1.h[1]
+	smlal2	v27.4s, v21.8h, v1.h[1]
 	sxtl	v22.8h, v17.8b
 	sxtl2	v23.8h, v17.16b
-	smlal	v24.4s, v22.4h, v1.h[2]
-	smlal2	v25.4s, v22.8h, v1.h[2]
-	smlal	v24.4s, v23.4h, v1.h[3]
-	smlal2	v25.4s, v23.8h, v1.h[3]
+	smlal	v28.4s, v22.4h, v1.h[2]
+	smlal2	v29.4s, v22.8h, v1.h[2]
+	smlal	v30.4s, v23.4h, v1.h[3]
+	smlal2	v31.4s, v23.8h, v1.h[3]
 	sxtl	v20.8h, v18.8b
 	sxtl2	v21.8h, v18.16b
 	smlal	v24.4s, v20.4h, v1.h[4]
 	smlal2	v25.4s, v20.8h, v1.h[4]
-	smlal	v24.4s, v21.4h, v1.h[5]
-	smlal2	v25.4s, v21.8h, v1.h[5]
+	smlal	v26.4s, v21.4h, v1.h[5]
+	smlal2	v27.4s, v21.8h, v1.h[5]
 	sxtl	v22.8h, v19.8b
 	sxtl2	v23.8h, v19.16b
-	smlal	v24.4s, v22.4h, v1.h[6]
-	smlal2	v25.4s, v22.8h, v1.h[6]
-	smlal	v24.4s, v23.4h, v1.h[7]
-	smlal2	v25.4s, v23.8h, v1.h[7]
+	smlal	v28.4s, v22.4h, v1.h[6]
+	smlal2	v29.4s, v22.8h, v1.h[6]
+	smlal	v30.4s, v23.4h, v1.h[7]
+	smlal2	v31.4s, v23.8h, v1.h[7]
 	ldr	q16, [x0, #192]
 	sxtl	v0.8h, v16.8b
 	sxtl2	v1.8h, v16.16b
@@ -674,52 +674,52 @@ mtl5_row_i8i32_k256:
 	sxtl2	v21.8h, v16.16b
 	smlal	v24.4s, v20.4h, v0.h[0]
 	smlal2	v25.4s, v20.8h, v0.h[0]
-	smlal	v24.4s, v21.4h, v0.h[1]
-	smlal2	v25.4s, v21.8h, v0.h[1]
+	smlal	v26.4s, v21.4h, v0.h[1]
+	smlal2	v27.4s, v21.8h, v0.h[1]
 	sxtl	v22.8h, v17.8b
 	sxtl2	v23.8h, v17.16b
-	smlal	v24.4s, v22.4h, v0.h[2]
-	smlal2	v25.4s, v22.8h, v0.h[2]
-	smlal	v24.4s, v23.4h, v0.h[3]
-	smlal2	v25.4s, v23.8h, v0.h[3]
+	smlal	v28.4s, v22.4h, v0.h[2]
+	smlal2	v29.4s, v22.8h, v0.h[2]
+	smlal	v30.4s, v23.4h, v0.h[3]
+	smlal2	v31.4s, v23.8h, v0.h[3]
 	sxtl	v20.8h, v18.8b
 	sxtl2	v21.8h, v18.16b
 	smlal	v24.4s, v20.4h, v0.h[4]
 	smlal2	v25.4s, v20.8h, v0.h[4]
-	smlal	v24.4s, v21.4h, v0.h[5]
-	smlal2	v25.4s, v21.8h, v0.h[5]
+	smlal	v26.4s, v21.4h, v0.h[5]
+	smlal2	v27.4s, v21.8h, v0.h[5]
 	sxtl	v22.8h, v19.8b
 	sxtl2	v23.8h, v19.16b
-	smlal	v24.4s, v22.4h, v0.h[6]
-	smlal2	v25.4s, v22.8h, v0.h[6]
-	smlal	v24.4s, v23.4h, v0.h[7]
-	smlal2	v25.4s, v23.8h, v0.h[7]
+	smlal	v28.4s, v22.4h, v0.h[6]
+	smlal2	v29.4s, v22.8h, v0.h[6]
+	smlal	v30.4s, v23.4h, v0.h[7]
+	smlal2	v31.4s, v23.8h, v0.h[7]
 	ldp	q16, q17, [x1], #32
 	ldp	q18, q19, [x1], #32
 	sxtl	v20.8h, v16.8b
 	sxtl2	v21.8h, v16.16b
 	smlal	v24.4s, v20.4h, v1.h[0]
 	smlal2	v25.4s, v20.8h, v1.h[0]
-	smlal	v24.4s, v21.4h, v1.h[1]
-	smlal2	v25.4s, v21.8h, v1.h[1]
+	smlal	v26.4s, v21.4h, v1.h[1]
+	smlal2	v27.4s, v21.8h, v1.h[1]
 	sxtl	v22.8h, v17.8b
 	sxtl2	v23.8h, v17.16b
-	smlal	v24.4s, v22.4h, v1.h[2]
-	smlal2	v25.4s, v22.8h, v1.h[2]
-	smlal	v24.4s, v23.4h, v1.h[3]
-	smlal2	v25.4s, v23.8h, v1.h[3]
+	smlal	v28.4s, v22.4h, v1.h[2]
+	smlal2	v29.4s, v22.8h, v1.h[2]
+	smlal	v30.4s, v23.4h, v1.h[3]
+	smlal2	v31.4s, v23.8h, v1.h[3]
 	sxtl	v20.8h, v18.8b
 	sxtl2	v21.8h, v18.16b
 	smlal	v24.4s, v20.4h, v1.h[4]
 	smlal2	v25.4s, v20.8h, v1.h[4]
-	smlal	v24.4s, v21.4h, v1.h[5]
-	smlal2	v25.4s, v21.8h, v1.h[5]
+	smlal	v26.4s, v21.4h, v1.h[5]
+	smlal2	v27.4s, v21.8h, v1.h[5]
 	sxtl	v22.8h, v19.8b
 	sxtl2	v23.8h, v19.16b
-	smlal	v24.4s, v22.4h, v1.h[6]
-	smlal2	v25.4s, v22.8h, v1.h[6]
-	smlal	v24.4s, v23.4h, v1.h[7]
-	smlal2	v25.4s, v23.8h, v1.h[7]
+	smlal	v28.4s, v22.4h, v1.h[6]
+	smlal2	v29.4s, v22.8h, v1.h[6]
+	smlal	v30.4s, v23.4h, v1.h[7]
+	smlal2	v31.4s, v23.8h, v1.h[7]
 	ldr	q16, [x0, #208]
 	sxtl	v0.8h, v16.8b
 	sxtl2	v1.8h, v16.16b
@@ -729,52 +729,52 @@ mtl5_row_i8i32_k256:
 	sxtl2	v21.8h, v16.16b
 	smlal	v24.4s, v20.4h, v0.h[0]
 	smlal2	v25.4s, v20.8h, v0.h[0]
-	smlal	v24.4s, v21.4h, v0.h[1]
-	smlal2	v25.4s, v21.8h, v0.h[1]
+	smlal	v26.4s, v21.4h, v0.h[1]
+	smlal2	v27.4s, v21.8h, v0.h[1]
 	sxtl	v22.8h, v17.8b
 	sxtl2	v23.8h, v17.16b
-	smlal	v24.4s, v22.4h, v0.h[2]
-	smlal2	v25.4s, v22.8h, v0.h[2]
-	smlal	v24.4s, v23.4h, v0.h[3]
-	smlal2	v25.4s, v23.8h, v0.h[3]
+	smlal	v28.4s, v22.4h, v0.h[2]
+	smlal2	v29.4s, v22.8h, v0.h[2]
+	smlal	v30.4s, v23.4h, v0.h[3]
+	smlal2	v31.4s, v23.8h, v0.h[3]
 	sxtl	v20.8h, v18.8b
 	sxtl2	v21.8h, v18.16b
 	smlal	v24.4s, v20.4h, v0.h[4]
 	smlal2	v25.4s, v20.8h, v0.h[4]
-	smlal	v24.4s, v21.4h, v0.h[5]
-	smlal2	v25.4s, v21.8h, v0.h[5]
+	smlal	v26.4s, v21.4h, v0.h[5]
+	smlal2	v27.4s, v21.8h, v0.h[5]
 	sxtl	v22.8h, v19.8b
 	sxtl2	v23.8h, v19.16b
-	smlal	v24.4s, v22.4h, v0.h[6]
-	smlal2	v25.4s, v22.8h, v0.h[6]
-	smlal	v24.4s, v23.4h, v0.h[7]
-	smlal2	v25.4s, v23.8h, v0.h[7]
+	smlal	v28.4s, v22.4h, v0.h[6]
+	smlal2	v29.4s, v22.8h, v0.h[6]
+	smlal	v30.4s, v23.4h, v0.h[7]
+	smlal2	v31.4s, v23.8h, v0.h[7]
 	ldp	q16, q17, [x1], #32
 	ldp	q18, q19, [x1], #32
 	sxtl	v20.8h, v16.8b
 	sxtl2	v21.8h, v16.16b
 	smlal	v24.4s, v20.4h, v1.h[0]
 	smlal2	v25.4s, v20.8h, v1.h[0]
-	smlal	v24.4s, v21.4h, v1.h[1]
-	smlal2	v25.4s, v21.8h, v1.h[1]
+	smlal	v26.4s, v21.4h, v1.h[1]
+	smlal2	v27.4s, v21.8h, v1.h[1]
 	sxtl	v22.8h, v17.8b
 	sxtl2	v23.8h, v17.16b
-	smlal	v24.4s, v22.4h, v1.h[2]
-	smlal2	v25.4s, v22.8h, v1.h[2]
-	smlal	v24.4s, v23.4h, v1.h[3]
-	smlal2	v25.4s, v23.8h, v1.h[3]
+	smlal	v28.4s, v22.4h, v1.h[2]
+	smlal2	v29.4s, v22.8h, v1.h[2]
+	smlal	v30.4s, v23.4h, v1.h[3]
+	smlal2	v31.4s, v23.8h, v1.h[3]
 	sxtl	v20.8h, v18.8b
 	sxtl2	v21.8h, v18.16b
 	smlal	v24.4s, v20.4h, v1.h[4]
 	smlal2	v25.4s, v20.8h, v1.h[4]
-	smlal	v24.4s, v21.4h, v1.h[5]
-	smlal2	v25.4s, v21.8h, v1.h[5]
+	smlal	v26.4s, v21.4h, v1.h[5]
+	smlal2	v27.4s, v21.8h, v1.h[5]
 	sxtl	v22.8h, v19.8b
 	sxtl2	v23.8h, v19.16b
-	smlal	v24.4s, v22.4h, v1.h[6]
-	smlal2	v25.4s, v22.8h, v1.h[6]
-	smlal	v24.4s, v23.4h, v1.h[7]
-	smlal2	v25.4s, v23.8h, v1.h[7]
+	smlal	v28.4s, v22.4h, v1.h[6]
+	smlal2	v29.4s, v22.8h, v1.h[6]
+	smlal	v30.4s, v23.4h, v1.h[7]
+	smlal2	v31.4s, v23.8h, v1.h[7]
 	ldr	q16, [x0, #224]
 	sxtl	v0.8h, v16.8b
 	sxtl2	v1.8h, v16.16b
@@ -784,52 +784,52 @@ mtl5_row_i8i32_k256:
 	sxtl2	v21.8h, v16.16b
 	smlal	v24.4s, v20.4h, v0.h[0]
 	smlal2	v25.4s, v20.8h, v0.h[0]
-	smlal	v24.4s, v21.4h, v0.h[1]
-	smlal2	v25.4s, v21.8h, v0.h[1]
+	smlal	v26.4s, v21.4h, v0.h[1]
+	smlal2	v27.4s, v21.8h, v0.h[1]
 	sxtl	v22.8h, v17.8b
 	sxtl2	v23.8h, v17.16b
-	smlal	v24.4s, v22.4h, v0.h[2]
-	smlal2	v25.4s, v22.8h, v0.h[2]
-	smlal	v24.4s, v23.4h, v0.h[3]
-	smlal2	v25.4s, v23.8h, v0.h[3]
+	smlal	v28.4s, v22.4h, v0.h[2]
+	smlal2	v29.4s, v22.8h, v0.h[2]
+	smlal	v30.4s, v23.4h, v0.h[3]
+	smlal2	v31.4s, v23.8h, v0.h[3]
 	sxtl	v20.8h, v18.8b
 	sxtl2	v21.8h, v18.16b
 	smlal	v24.4s, v20.4h, v0.h[4]
 	smlal2	v25.4s, v20.8h, v0.h[4]
-	smlal	v24.4s, v21.4h, v0.h[5]
-	smlal2	v25.4s, v21.8h, v0.h[5]
+	smlal	v26.4s, v21.4h, v0.h[5]
+	smlal2	v27.4s, v21.8h, v0.h[5]
 	sxtl	v22.8h, v19.8b
 	sxtl2	v23.8h, v19.16b
-	smlal	v24.4s, v22.4h, v0.h[6]
-	smlal2	v25.4s, v22.8h, v0.h[6]
-	smlal	v24.4s, v23.4h, v0.h[7]
-	smlal2	v25.4s, v23.8h, v0.h[7]
+	smlal	v28.4s, v22.4h, v0.h[6]
+	smlal2	v29.4s, v22.8h, v0.h[6]
+	smlal	v30.4s, v23.4h, v0.h[7]
+	smlal2	v31.4s, v23.8h, v0.h[7]
 	ldp	q16, q17, [x1], #32
 	ldp	q18, q19, [x1], #32
 	sxtl	v20.8h, v16.8b
 	sxtl2	v21.8h, v16.16b
 	smlal	v24.4s, v20.4h, v1.h[0]
 	smlal2	v25.4s, v20.8h, v1.h[0]
-	smlal	v24.4s, v21.4h, v1.h[1]
-	smlal2	v25.4s, v21.8h, v1.h[1]
+	smlal	v26.4s, v21.4h, v1.h[1]
+	smlal2	v27.4s, v21.8h, v1.h[1]
 	sxtl	v22.8h, v17.8b
 	sxtl2	v23.8h, v17.16b
-	smlal	v24.4s, v22.4h, v1.h[2]
-	smlal2	v25.4s, v22.8h, v1.h[2]
-	smlal	v24.4s, v23.4h, v1.h[3]
-	smlal2	v25.4s, v23.8h, v1.h[3]
+	smlal	v28.4s, v22.4h, v1.h[2]
+	smlal2	v29.4s, v22.8h, v1.h[2]
+	smlal	v30.4s, v23.4h, v1.h[3]
+	smlal2	v31.4s, v23.8h, v1.h[3]
 	sxtl	v20.8h, v18.8b
 	sxtl2	v21.8h, v18.16b
 	smlal	v24.4s, v20.4h, v1.h[4]
 	smlal2	v25.4s, v20.8h, v1.h[4]
-	smlal	v24.4s, v21.4h, v1.h[5]
-	smlal2	v25.4s, v21.8h, v1.h[5]
+	smlal	v26.4s, v21.4h, v1.h[5]
+	smlal2	v27.4s, v21.8h, v1.h[5]
 	sxtl	v22.8h, v19.8b
 	sxtl2	v23.8h, v19.16b
-	smlal	v24.4s, v22.4h, v1.h[6]
-	smlal2	v25.4s, v22.8h, v1.h[6]
-	smlal	v24.4s, v23.4h, v1.h[7]
-	smlal2	v25.4s, v23.8h, v1.h[7]
+	smlal	v28.4s, v22.4h, v1.h[6]
+	smlal2	v29.4s, v22.8h, v1.h[6]
+	smlal	v30.4s, v23.4h, v1.h[7]
+	smlal2	v31.4s, v23.8h, v1.h[7]
 	ldr	q16, [x0, #240]
 	sxtl	v0.8h, v16.8b
 	sxtl2	v1.8h, v16.16b
@@ -839,52 +839,58 @@ mtl5_row_i8i32_k256:
 	sxtl2	v21.8h, v16.16b
 	smlal	v24.4s, v20.4h, v0.h[0]
 	smlal2	v25.4s, v20.8h, v0.h[0]
-	smlal	v24.4s, v21.4h, v0.h[1]
-	smlal2	v25.4s, v21.8h, v0.h[1]
+	smlal	v26.4s, v21.4h, v0.h[1]
+	smlal2	v27.4s, v21.8h, v0.h[1]
 	sxtl	v22.8h, v17.8b
 	sxtl2	v23.8h, v17.16b
-	smlal	v24.4s, v22.4h, v0.h[2]
-	smlal2	v25.4s, v22.8h, v0.h[2]
-	smlal	v24.4s, v23.4h, v0.h[3]
-	smlal2	v25.4s, v23.8h, v0.h[3]
+	smlal	v28.4s, v22.4h, v0.h[2]
+	smlal2	v29.4s, v22.8h, v0.h[2]
+	smlal	v30.4s, v23.4h, v0.h[3]
+	smlal2	v31.4s, v23.8h, v0.h[3]
 	sxtl	v20.8h, v18.8b
 	sxtl2	v21.8h, v18.16b
 	smlal	v24.4s, v20.4h, v0.h[4]
 	smlal2	v25.4s, v20.8h, v0.h[4]
-	smlal	v24.4s, v21.4h, v0.h[5]
-	smlal2	v25.4s, v21.8h, v0.h[5]
+	smlal	v26.4s, v21.4h, v0.h[5]
+	smlal2	v27.4s, v21.8h, v0.h[5]
 	sxtl	v22.8h, v19.8b
 	sxtl2	v23.8h, v19.16b
-	smlal	v24.4s, v22.4h, v0.h[6]
-	smlal2	v25.4s, v22.8h, v0.h[6]
-	smlal	v24.4s, v23.4h, v0.h[7]
-	smlal2	v25.4s, v23.8h, v0.h[7]
+	smlal	v28.4s, v22.4h, v0.h[6]
+	smlal2	v29.4s, v22.8h, v0.h[6]
+	smlal	v30.4s, v23.4h, v0.h[7]
+	smlal2	v31.4s, v23.8h, v0.h[7]
 	ldp	q16, q17, [x1], #32
 	ldp	q18, q19, [x1], #32
 	sxtl	v20.8h, v16.8b
 	sxtl2	v21.8h, v16.16b
 	smlal	v24.4s, v20.4h, v1.h[0]
 	smlal2	v25.4s, v20.8h, v1.h[0]
-	smlal	v24.4s, v21.4h, v1.h[1]
-	smlal2	v25.4s, v21.8h, v1.h[1]
+	smlal	v26.4s, v21.4h, v1.h[1]
+	smlal2	v27.4s, v21.8h, v1.h[1]
 	sxtl	v22.8h, v17.8b
 	sxtl2	v23.8h, v17.16b
-	smlal	v24.4s, v22.4h, v1.h[2]
-	smlal2	v25.4s, v22.8h, v1.h[2]
-	smlal	v24.4s, v23.4h, v1.h[3]
-	smlal2	v25.4s, v23.8h, v1.h[3]
+	smlal	v28.4s, v22.4h, v1.h[2]
+	smlal2	v29.4s, v22.8h, v1.h[2]
+	smlal	v30.4s, v23.4h, v1.h[3]
+	smlal2	v31.4s, v23.8h, v1.h[3]
 	sxtl	v20.8h, v18.8b
 	sxtl2	v21.8h, v18.16b
 	smlal	v24.4s, v20.4h, v1.h[4]
 	smlal2	v25.4s, v20.8h, v1.h[4]
-	smlal	v24.4s, v21.4h, v1.h[5]
-	smlal2	v25.4s, v21.8h, v1.h[5]
+	smlal	v26.4s, v21.4h, v1.h[5]
+	smlal2	v27.4s, v21.8h, v1.h[5]
 	sxtl	v22.8h, v19.8b
 	sxtl2	v23.8h, v19.16b
-	smlal	v24.4s, v22.4h, v1.h[6]
-	smlal2	v25.4s, v22.8h, v1.h[6]
-	smlal	v24.4s, v23.4h, v1.h[7]
-	smlal2	v25.4s, v23.8h, v1.h[7]
+	smlal	v28.4s, v22.4h, v1.h[6]
+	smlal2	v29.4s, v22.8h, v1.h[6]
+	smlal	v30.4s, v23.4h, v1.h[7]
+	smlal2	v31.4s, v23.8h, v1.h[7]
+	add	v24.4s, v24.4s, v26.4s
+	add	v25.4s, v25.4s, v27.4s
+	add	v28.4s, v28.4s, v30.4s
+	add	v29.4s, v29.4s, v31.4s
+	add	v24.4s, v24.4s, v28.4s
+	add	v25.4s, v25.4s, v29.4s
 	stp	q24, q25, [x2]
 	ret
 	.size	mtl5_row_i8i32_k256, .-mtl5_row_i8i32_k256

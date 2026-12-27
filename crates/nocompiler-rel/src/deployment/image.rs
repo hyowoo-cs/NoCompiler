@@ -437,6 +437,16 @@ pub(crate) fn enclosing_function(window: &Side) -> Result<Side, String> {
     Ok(side)
 }
 
+pub(crate) fn is_a64_function(spec: &str) -> bool {
+    let Some(path) = elf_path(spec) else {
+        return false;
+    };
+    crate::equivalence::elf_machine(path) == Some(EM_AARCH64)
+        && spec[path.len()..]
+            .strip_prefix(':')
+            .is_some_and(|name| !name.is_empty() && !name.contains([':', ',']))
+}
+
 /// A Thumb ELF spec containing only explicit numeric ranges.
 pub(crate) fn are_thumb_ranges(spec: &str) -> bool {
     let Some(path) = elf_path(spec) else {

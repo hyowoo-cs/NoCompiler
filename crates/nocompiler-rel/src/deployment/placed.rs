@@ -280,6 +280,9 @@ fn link_at(
     let elf = dir.join(format!("{tag}.elf"));
     let out = Command::new(nocompiler_typed::toolchain::ld_lld())
         .args(nocompiler_typed::toolchain::ldflags_for(&text))
+        // ET_DYN text can lie below LLD's default executable base (2 MiB).
+        // The temporary link must use the shared object's addresses verbatim.
+        .arg("--image-base=0")
         .arg(format!("-Ttext={}", hex(at)))
         .arg("--entry=0")
         .args(&defsym)

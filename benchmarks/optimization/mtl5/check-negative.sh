@@ -6,7 +6,8 @@
 #   3. int8 row: the two output halves stored in swapped order (C(0..3) <-> C(4..7));
 #   4. quad micro-kernel (loop, certs/quad-loop.rel): row 0's first SDOT takes A quad 1
 #      (`v24.4b[1]`) instead of quad 0;
-#   5. quad micro-kernel: the flush steps C by 2 ldc per row (`lsl x11, x4, #3`).
+#   5. quad micro-kernel: B advances by half a group;
+#   6. int8 row: the final reduction doubles the first pair of partial sums.
 # The GEMV `sep` precondition has no negative here: without it the alias cases make
 # the Lean check run past ten minutes, so it is not part of the regular run.
 set -euo pipefail
@@ -31,6 +32,8 @@ sed '0,/smull\tv24.4s, v20.4h, v0.h\[0\]/s//smull\tv24.4s, v20.4h, v0.h[1]/' \
 sed -e '/movi\tv24.2d/d' -e '0,/fmla\tv24.2d, v18.2d, v1.d\[0\]/s//fmul\tv24.2d, v18.2d, v1.d[0]/' \
     candidates/mtl5_row_f32f64_k64.s > "$neg/fmul.s"
 sed 's/stp\tq24, q25, \[x2\]/stp\tq25, q24, [x2]/' candidates/mtl5_row_i8i32_k64.s > "$neg/swap.s"
+sed 's/add\tv24.4s, v24.4s, v28.4s/add\tv24.4s, v24.4s, v24.4s/' \
+    candidates/mtl5_row_i8i32_k64.s > "$neg/reduce.s"
 sed '0,/sdot\tv23.4s, v26.16b, v24.4b\[0\]/s//sdot\tv23.4s, v26.16b, v24.4b[1]/' \
     candidates/mtl5_quad_i8i32.s > "$neg/quad-lane.s"
 # B stepped by half a group of k in the loop. A wrong flush (C stepped by two rows, or the
@@ -45,6 +48,7 @@ for f in quad-lane quad-step; do
     fi
 done
 reject lane mtl5_row_i8i32_k64 "$neg/lane.s" "$PWD/certs/row.rel"
+reject reduce mtl5_row_i8i32_k64 "$neg/reduce.s" "$PWD/certs/row.rel"
 reject fmul mtl5_row_f32f64_k64 "$neg/fmul.s" "$PWD/certs/row.rel"
 reject swap mtl5_row_i8i32_k64 "$neg/swap.s" "$PWD/certs/row.rel"
 reject quad-lane mtl5_quad_i8i32 "$neg/quad-lane.s" "$PWD/certs/quad-loop.rel" cortex_a78ae/quad

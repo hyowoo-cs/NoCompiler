@@ -1,0 +1,227 @@
+nosearch
+frame 16
+zone 16
+outs x19 x20 x21 x22 x23 x24 x25 x26 x27 x28 x29 x30 sp
+pre x0 <=u 0x7fffffff
+sep x1, 52, x4, x0
+pre 0 - lw(M0, x1 + 32) <=u 31
+pre 0 - lw(M0, x1 + 40) <=u 31
+pre 0 - lw(M0, x1 + 20) <=u 31
+cut L 0x104cc R 0x103f8
+  vars i
+  flags baseR
+  mem 1
+  L x6 = i
+  L x7 = 1
+  L x8 = 0xffffffffc0000001
+  L x9 = 0x40000000
+  L x10 = 0x80000000
+  L x11 = 0x7fffffff
+  L x12 = x0
+  L sp = sp - 16
+  L x29 = sp - 16
+  slot L sp - 16 8 = x29
+  slot L sp - 8 8 = x30
+  L free x0 x5 x13 x14 x15 x16 x17 x18 x30
+  R x0 = x0 - i
+  R x2 = x2 + i
+  R x3 = x3 + i
+  R x4 = x4 + i
+  R x5 = lwu(M1, x1 + 4)
+  R x6 = lwu(M1, x1 + 8)
+  R x7 = lwu(M1, x1 + 24)
+  R x8 = (0 - lwu(M1, x1 + 32)) & 0xffffffff
+  R x9 = (0 - lwu(M1, x1 + 40)) & 0xffffffff
+  R x10 = (0 - lwu(M1, x1 + 20)) & 0xffffffff
+  R x11 = sll(1, (0 - lwu(M1, x1 + 32) - 1) & 0xffffffff)
+  R x12 = sll(1, (0 - lwu(M1, x1 + 40) - 1) & 0xffffffff)
+  R x13 = sll(1, (0 - lwu(M1, x1 + 20) - 1) & 0xffffffff)
+  R x14 = lwu(M1, x1 + 12)
+  R x15 = lwu(M1, x1 + 44)
+  R x16 = lwu(M1, x1 + 48)
+  R v0.d0 = lwu(M1, x1 + 16)
+  R v1.d0 = lwu(M1, x1 + 28)
+  R v2.d0 = lwu(M1, x1 + 36)
+  R free x1 x17 x18
+  fact i <u x0
+  fact 0 - lw(M1, x1 + 32) <=u 31
+  fact 0 - lw(M1, x1 + 40) <=u 31
+  fact 0 - lw(M1, x1 + 20) <=u 31
+cut L 0x103f8 R 0x10434
+  vars i first next
+  flags baseR
+  mem 1
+  L x6 = i
+  L x7 = 1
+  L x8 = 0xffffffffc0000001
+  L x9 = 0x40000000
+  L x10 = 0x80000000
+  L x11 = 0x7fffffff
+  L x12 = x0
+  L sp = sp - 16
+  L x29 = sp - 16
+  slot L sp - 16 8 = x29
+  slot L sp - 8 8 = x30
+  L x0 = lwu(M1, x1 + 36)
+  L x5 = first
+  L x13 = next
+  L x14 = lwu(M1, x1 + 40)
+  L free x15 x16 x17 x18 x30
+  R x0 = x0 - i
+  R x2 = x2 + i + 1
+  R x3 = x3 + i + 1
+  R x4 = x4 + i
+  R x5 = lwu(M1, x1 + 4)
+  R x6 = lwu(M1, x1 + 8)
+  R x7 = lwu(M1, x1 + 24)
+  R x8 = (0 - lwu(M1, x1 + 32)) & 0xffffffff
+  R x9 = (0 - lwu(M1, x1 + 40)) & 0xffffffff
+  R x10 = (0 - lwu(M1, x1 + 20)) & 0xffffffff
+  R x11 = sll(1, (0 - lwu(M1, x1 + 32) - 1) & 0xffffffff)
+  R x12 = sll(1, (0 - lwu(M1, x1 + 40) - 1) & 0xffffffff)
+  R x13 = sll(1, (0 - lwu(M1, x1 + 20) - 1) & 0xffffffff)
+  R x14 = lwu(M1, x1 + 12)
+  R x15 = lwu(M1, x1 + 44)
+  R x16 = lwu(M1, x1 + 48)
+  R v0.d0 = lwu(M1, x1 + 16)
+  R v1.d0 = lwu(M1, x1 + 28)
+  R v2.d0 = lwu(M1, x1 + 36)
+  R x17 = first
+  R x18 = next
+  R free x1
+  fact i <u x0
+  fact 0 - lw(M1, x1 + 32) <=u 31
+  fact 0 - lw(M1, x1 + 40) <=u 31
+  fact 0 - lw(M1, x1 + 20) <=u 31
+cut L 0x1044c R 0x1045c
+  vars i sum
+  flags baseR
+  mem 1
+  L x6 = i
+  L x7 = 1
+  L x8 = 0xffffffffc0000001
+  L x9 = 0x40000000
+  L x10 = 0x80000000
+  L x11 = 0x7fffffff
+  L x12 = x0
+  L sp = sp - 16
+  L x29 = sp - 16
+  slot L sp - 16 8 = x29
+  slot L sp - 8 8 = x30
+  L x0 = sum
+  L free x5 x13 x14 x15 x16 x17 x18 x30
+  R x0 = x0 - i
+  R x2 = x2 + i + 1
+  R x3 = x3 + i + 1
+  R x4 = x4 + i
+  R x5 = lwu(M1, x1 + 4)
+  R x6 = lwu(M1, x1 + 8)
+  R x7 = lwu(M1, x1 + 24)
+  R x8 = (0 - lwu(M1, x1 + 32)) & 0xffffffff
+  R x9 = (0 - lwu(M1, x1 + 40)) & 0xffffffff
+  R x10 = (0 - lwu(M1, x1 + 20)) & 0xffffffff
+  R x11 = sll(1, (0 - lwu(M1, x1 + 32) - 1) & 0xffffffff)
+  R x12 = sll(1, (0 - lwu(M1, x1 + 40) - 1) & 0xffffffff)
+  R x13 = sll(1, (0 - lwu(M1, x1 + 20) - 1) & 0xffffffff)
+  R x14 = lwu(M1, x1 + 12)
+  R x15 = lwu(M1, x1 + 44)
+  R x16 = lwu(M1, x1 + 48)
+  R v0.d0 = lwu(M1, x1 + 16)
+  R v1.d0 = lwu(M1, x1 + 28)
+  R v2.d0 = lwu(M1, x1 + 36)
+  R x17 = sum
+  R free x1 x18
+  fact i <u x0
+  fact 0 - lw(M1, x1 + 32) <=u 31
+  fact 0 - lw(M1, x1 + 40) <=u 31
+  fact 0 - lw(M1, x1 + 20) <=u 31
+cut L 0x104a8 R 0x10480
+  vars i sum
+  flags baseR
+  mem 1
+  L x6 = i
+  L x7 = 1
+  L x8 = 0xffffffffc0000001
+  L x9 = 0x40000000
+  L x10 = 0x80000000
+  L x11 = 0x7fffffff
+  L x12 = x0
+  L sp = sp - 16
+  L x29 = sp - 16
+  slot L sp - 16 8 = x29
+  slot L sp - 8 8 = x30
+  L x0 = sum
+  L x14 = lwu(M1, x1 + 44)
+  L x5 = lwu(M1, x1 + 48)
+  L x17 = lwu(M1, x1 + 12)
+  L free x13 x15 x16 x18 x30
+  R x0 = x0 - i
+  R x2 = x2 + i + 1
+  R x3 = x3 + i + 1
+  R x4 = x4 + i
+  R x5 = lwu(M1, x1 + 4)
+  R x6 = lwu(M1, x1 + 8)
+  R x7 = lwu(M1, x1 + 24)
+  R x8 = (0 - lwu(M1, x1 + 32)) & 0xffffffff
+  R x9 = (0 - lwu(M1, x1 + 40)) & 0xffffffff
+  R x10 = (0 - lwu(M1, x1 + 20)) & 0xffffffff
+  R x11 = sll(1, (0 - lwu(M1, x1 + 32) - 1) & 0xffffffff)
+  R x12 = sll(1, (0 - lwu(M1, x1 + 40) - 1) & 0xffffffff)
+  R x13 = sll(1, (0 - lwu(M1, x1 + 20) - 1) & 0xffffffff)
+  R x14 = lwu(M1, x1 + 12)
+  R x15 = lwu(M1, x1 + 44)
+  R x16 = lwu(M1, x1 + 48)
+  R v0.d0 = lwu(M1, x1 + 16)
+  R v1.d0 = lwu(M1, x1 + 28)
+  R v2.d0 = lwu(M1, x1 + 36)
+  R x17 = sum
+  R free x1 x18
+  fact i <u x0
+  fact 0 - lw(M1, x1 + 32) <=u 31
+  fact 0 - lw(M1, x1 + 40) <=u 31
+  fact 0 - lw(M1, x1 + 20) <=u 31
+cut L 0x10540 R 0x10480
+  vars i sum
+  flags baseR
+  mem 1
+  L x6 = i
+  L x7 = 1
+  L x8 = 0xffffffffc0000001
+  L x9 = 0x40000000
+  L x10 = 0x80000000
+  L x11 = 0x7fffffff
+  L x12 = x0
+  L sp = sp - 16
+  L x29 = sp - 16
+  slot L sp - 16 8 = x29
+  slot L sp - 8 8 = x30
+  L x0 = sum
+  L x13 = lwu(M1, x1 + 44)
+  L x5 = lwu(M1, x1 + 48)
+  L x14 = lwu(M1, x1 + 12)
+  L free x15 x16 x17 x18 x30
+  R x0 = x0 - i
+  R x2 = x2 + i + 1
+  R x3 = x3 + i + 1
+  R x4 = x4 + i
+  R x5 = lwu(M1, x1 + 4)
+  R x6 = lwu(M1, x1 + 8)
+  R x7 = lwu(M1, x1 + 24)
+  R x8 = (0 - lwu(M1, x1 + 32)) & 0xffffffff
+  R x9 = (0 - lwu(M1, x1 + 40)) & 0xffffffff
+  R x10 = (0 - lwu(M1, x1 + 20)) & 0xffffffff
+  R x11 = sll(1, (0 - lwu(M1, x1 + 32) - 1) & 0xffffffff)
+  R x12 = sll(1, (0 - lwu(M1, x1 + 40) - 1) & 0xffffffff)
+  R x13 = sll(1, (0 - lwu(M1, x1 + 20) - 1) & 0xffffffff)
+  R x14 = lwu(M1, x1 + 12)
+  R x15 = lwu(M1, x1 + 44)
+  R x16 = lwu(M1, x1 + 48)
+  R v0.d0 = lwu(M1, x1 + 16)
+  R v1.d0 = lwu(M1, x1 + 28)
+  R v2.d0 = lwu(M1, x1 + 36)
+  R x17 = sum
+  R free x1 x18
+  fact i <u x0
+  fact 0 - lw(M1, x1 + 32) <=u 31
+  fact 0 - lw(M1, x1 + 40) <=u 31
+  fact 0 - lw(M1, x1 + 20) <=u 31

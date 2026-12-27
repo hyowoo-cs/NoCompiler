@@ -1,7 +1,7 @@
-# updateWithMax region [0xedb10, 0xedb90): original vs the branchless candidate. Two cuts: the row loop and
-# the cell loop heads. The candidate's costmap_ pointer is ld(M0, x20 + 272); the precondition keeps the
-# master stores off that field, so the original's per-cell reload is the same value.
-outs
+# updateWithMax region [0xedb10, 0xedb74) of libnav2_costmap_2d_core.so: original vs the branchless
+# candidate (exit 0xedb74, the epilogue). Cuts at the row and the cell loop heads. The candidate loads
+# costmap_ (this + 272) once; at each cut it is the load from the cut's memory, which the master stores
+# leave unchanged by the precondition (the field is outside [master, master + 2^32)).
 zone 0
 exit 0xedb74
 sep x20 + 272, 8, x19, 0x100000000
@@ -26,10 +26,9 @@ cut L 0xedb20 R 0xedb2c
   R x23 = x23
   L x24 = x24
   R x24 = x24
-  R x6 = ld(M0, x20 + 272)
-  fact ld(M1, x20 + 272) == ld(M0, x20 + 272)
+  R x6 = ld(M1, x20 + 272)
   L free x1 x6 x7 x8
-  R free x1 x7 x10 x11
+  R free x1 x7 x8 x10 x11
 
 cut L 0xedb30 R 0xedb38
   vars r1 r2 r9 r21
@@ -53,7 +52,6 @@ cut L 0xedb30 R 0xedb38
   R x23 = x23
   L x24 = x24
   R x24 = x24
-  R x6 = ld(M0, x20 + 272)
-  fact ld(M2, x20 + 272) == ld(M0, x20 + 272)
+  R x6 = ld(M2, x20 + 272)
   L free x6 x7 x8
-  R free x7 x10 x11
+  R free x7 x8 x10 x11

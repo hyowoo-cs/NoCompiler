@@ -9,6 +9,8 @@ for variant in $VARIANTS; do
     for symbol in $(kernels "$variant"); do
         if [[ -n ${SYMBOLS:-} && " $SYMBOLS " != *" $symbol "* ]]; then continue; fi
         log="$WORK/$variant/$symbol.prove"
+        # Invalidate an earlier success before touching the log or image.
+        printf 'pending\n' > "$log.status"
         rc=0
         /usr/bin/time -p ./prove.sh "$variant" "$symbol" "$@" > "$log.log" 2>&1 || rc=$?
         printf '%s\n' "$rc" > "$log.status"

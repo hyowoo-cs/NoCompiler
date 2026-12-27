@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
-"""Render the animated benchmark figures used in README section 2.
+"""Render the animated benchmark figures used in the README.
 
     python3 scripts/render_benchmarks.py
 
 Writes media/bench-memory-safety.gif and media/bench-equivalence.gif.
-Needs Pillow and the Inter / DejaVu fonts (fonts-inter, fonts-dejavu).
+Needs Pillow, fonts-inter and fonts-noto-core.
 Numbers below must be kept in sync with the README.
 """
 
 from __future__ import annotations
 
-import math
 import os
 import pathlib
 import sys
@@ -26,23 +25,15 @@ FRAME_MS = 40
 
 # ---------------------------------------------------------------- palette
 BG = "#0d1117"
-PANEL = "#161b22"
 GRID = "#21262d"
 TEXT = "#e6edf3"
 MUTED = "#8b949e"
 DIM = "#484f58"
 GREEN = "#3fb950"
-CLANG15 = "#545d68"
-CLANG23 = "#8b949e"
-SONNET = "#f0883e"
-GPT = "#58a6ff"
+BLUE = "#58a6ff"
 
 INTER_DIR = os.environ.get("INTER_DIR", "/usr/share/fonts/opentype/inter")
-DEJAVU_DIR = os.environ.get("DEJAVU_DIR", "/usr/share/fonts/truetype/dejavu")
 INTER = INTER_DIR + "/Inter-{}.otf"
-MONO = DEJAVU_DIR + "/DejaVuSansMono.ttf"
-MONO_B = DEJAVU_DIR + "/DejaVuSansMono-Bold.ttf"
-SYM = DEJAVU_DIR + "/DejaVuSans-Bold.ttf"
 
 
 def font(path: str, size: float) -> ImageFont.FreeTypeFont:
@@ -92,12 +83,6 @@ class Canvas:
         return self.im.resize((W, self.h), Image.LANCZOS)
 
 
-def header(c: Canvas, kicker: str, title: str, sub: str):
-    c.text((56, 44), kicker, inter("SemiBold", 15), MUTED)
-    c.text((56, 68), title, inter("Bold", 30))
-    c.text((56, 114), sub, inter("Regular", 16), MUTED)
-
-
 def save_gif(frames: list[Image.Image], hold_ms: int, path: pathlib.Path):
     # One shared palette (taken from the final, fullest frame) keeps colours
     # stable between frames and lets the encoder diff them efficiently.
@@ -116,7 +101,7 @@ def save_gif(frames: list[Image.Image], hold_ms: int, path: pathlib.Path):
     print(f"wrote {path.relative_to(ROOT)}  ({len(q)} frames, {path.stat().st_size // 1024} KiB)")
 
 
-# ======================================================= 2.1 memory safety
+# ======================================================= memory safety
 NOTO_DIR = os.environ.get("NOTO_DIR", "/usr/share/fonts/truetype/noto")
 
 
@@ -185,95 +170,54 @@ def memory_safety():
     save_gif(frames, 5000, OUT / "bench-memory-safety.gif")
 
 
-# =================================================== 2.2 equivalence / AI
-SERIES = [
-    ("Clang 15 -O3", CLANG15),
-    ("Clang 23 (tuned)", CLANG23),
-    ("Sonnet 5.5", SONNET),
-    ("gpt-6.2-sol", GPT),
-]
-FUNCS = [
-    ("TFLM", "MultiplyByQuantizedMultiplier", [20, 18, 12, 11]),
-    ("TFLM", "RoundingDivideByPOT", [7, 7, 5, 5]),
-    ("libfixmath", "fix16_mul", [9, 9, 8, 7]),
-    ("libfixmath", "fix16_sadd", [8, 7, 4, 3]),
-    ("libfixmath", "fix16_lerp16", [9, 8, 7, 5]),
-    ("ESP-DSP", "dsps_dp_s8_ansi", [585, 404, 424, 377]),
+# =================================================== native equivalence
+# benchmarks/optimization/mtl5/README.md, cortex_a78ae current kernel column
+# benchmarks/optimization/native/arrays.md, Add RDM (vector), medium input
+KERNELS = [
+    ("MTL5", "INT8 GEMM row", "K = 256", 3.404),
+    ("MTL5", "INT8 GEMM row", "K = 64", 2.546),
+    ("TFLM", "INT8 Add (vector RDM)", "n = 4096", 2.014),
+    ("MTL5", "INT8 GEMV", "8 × 64", 1.744),
+    ("MTL5", "INT8 Quad GEMM", "kp = 512", 1.490),
+    ("MTL5", "FP32 → FP64 GEMM row", "K = 64", 1.106),
 ]
 
 
 def equivalence():
-    bar_h, bar_gap = 13, 4
-    group_h = 4 * bar_h + 3 * bar_gap
-    group_gap = 26
-    top = 220
-    H = top + len(FUNCS) * (group_h + group_gap) + 60
-    x0, x1 = 400, 940  # 100 % of Clang 15 -O3 spans x0..x1
-    stagger, grow = 5, 26
-    check_start = (len(FUNCS) - 1) * stagger + grow + 4
-    n_frames = check_start + 2 * len(FUNCS) + 12
-
-    f_lib = inter("Medium", 13)
-    f_sym = font(MONO_B, 15)
-    f_val = inter("SemiBold", 13)
-    f_best = inter("Bold", 13)
-    f_leg = inter("Medium", 14)
-    f_check = font(SYM, 13)
-
+    x0, unit = 490, 155
+    top, pitch = 198, 55
+    stagger, grow = 3, 25
     frames = []
-    for fi in range(n_frames):
-        c = Canvas(H)
-        header(
-            c,
-            "BENCHMARK 2.2",
-            "AI-optimized machine code, proved equivalent",
-            "Estimated cycles on SiFive U74 (llvm-mca), relative to Clang 15 -O3. Shorter is faster.",
-        )
+    for fi in range(grow + stagger * (len(KERNELS) - 1) + 1):
+        c = Canvas(560)
+        c.text((52, 56), "AArch64 kernel speedups", inter("Bold", 34), anchor="lm")
+        c.text((52, 100), "Qualcomm AArch64  ·  Ubuntu on WSL2  ·  Median of five process medians",
+               inter("Regular", 19), MUTED, anchor="lm")
+        c.text((1148, 56), "Partial equivalence proved in Lean 4",
+               inter("SemiBold", 19), GREEN, anchor="rm")
 
-        # legend
-        lx = 56
-        for name, col in SERIES:
-            c.rrect(lx, 166, lx + 14, 180, 3, col)
-            c.text((lx + 22, 164), name, f_leg, TEXT)
-            lx += 22 + c.width(name, f_leg) + 30
-        c.text((lx + 10, 165), "✓", font(SYM, 14), GREEN)
-        c.text((lx + 28, 164), "proved equivalent in Lean 4", f_leg, GREEN)
+        for x, label in [(52, "LIBRARY"), (148, "KERNEL"), (378, "INPUT"), (1050, "SPEEDUP")]:
+            c.text((x, 150), label, inter("SemiBold", 15), MUTED, anchor="lm")
+        for tick in (1, 2, 3):
+            x = x0 + tick * unit
+            c.line(x, 172, x, 497, DIM if tick == 1 else GRID, 2)
+            label = "1× original" if tick == 1 else f"{tick}×"
+            c.text((x, 150), label, inter("Medium", 17), MUTED, anchor="mm")
 
-        # gridlines at 25 % steps
-        g_top, g_bot = top - 10, top + len(FUNCS) * (group_h + group_gap) - group_gap + 10
-        for p in (0, 25, 50, 75, 100):
-            gx = x0 + (x1 - x0) * p / 100
-            c.line(gx, g_top, gx, g_bot, GRID if p else "#30363d")
-            c.text((gx, g_bot + 8), f"{p}%", inter("Medium", 12), DIM, anchor="ma")
+        for i, (library, kernel, size, speedup) in enumerate(KERNELS):
+            y = top + i * pitch
+            c.text((52, y), library, inter("SemiBold", 18), MUTED, anchor="lm")
+            c.text((148, y), kernel, inter("Medium", 18), anchor="lm")
+            c.text((378, y), size, inter("Regular", 18), MUTED, anchor="lm")
+            progress = ease_out((fi - i * stagger) / grow)
+            baseline = x0 + unit
+            end = baseline + unit * (speedup - 1) * progress
+            c.rrect(x0, y - 11, baseline - 2, y + 11, 3, DIM)
+            c.rrect(baseline, y - 11, end, y + 11, 3, BLUE)
+            c.text((1148, y), f"{speedup:.2f}×", inter("Bold", 25), BLUE, anchor="rm")
 
-        for gi, (lib, sym, vals) in enumerate(FUNCS):
-            gy = top + gi * (group_h + group_gap)
-            c.text((56, gy + group_h / 2 - 19), lib, f_lib, MUTED)
-            c.text((56, gy + group_h / 2 + 1), sym, f_sym, TEXT)
-            base = vals[0]
-            best = min(vals)
-            t = ease_out((fi - gi * stagger) / grow)
-            for si, v in enumerate(vals):
-                by = gy + si * (bar_h + bar_gap)
-                frac = v / base
-                bx1 = x0 + (x1 - x0) * frac * t
-                c.rrect(x0, by, bx1, by + bar_h, 3, SERIES[si][1])
-                if t <= 0:
-                    continue
-                shown = round(v * t) if t < 1 else v
-                label = f"{shown}"
-                if si >= 1 and t >= 1 and v != base:
-                    label += f"  {round((v - base) / base * 100):+d}%".replace("-", "−")
-                is_best = si >= 2 and v == best and v < base
-                fnt = f_best if is_best else f_val
-                col = TEXT if is_best else MUTED
-                c.text((bx1 + 8, by + bar_h / 2), label, fnt, col, anchor="lm")
-                if si >= 2:
-                    ct = (fi - check_start - gi * 2) / 4
-                    if ct > 0:
-                        lx = bx1 + 8 + c.width(label, fnt) + 8
-                        c.text((lx, by + bar_h / 2), "✓", f_check, mix(BG, GREEN, ct), anchor="lm")
-
+        c.text((52, 524), "Speedup = original time ÷ patched time. Higher is faster.",
+               inter("Medium", 18), MUTED, anchor="lm")
         frames.append(c.frame())
     save_gif(frames, 6000, OUT / "bench-equivalence.gif")
 

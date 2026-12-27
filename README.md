@@ -155,9 +155,9 @@ nocompiler analyze diff /bin/true /bin/false
 
 <p align="center"><img src="media/bench-memory-safety.gif" alt="libc functions accepted by the Rust checker and checked in Lean on linked code: musl 1.2.5 RV64 23 of 29, AArch64 20 of 29; relibc RV64 20 of 29 (18 with the musl contracts as copied)." width="800"></p>
 
-**Machine-Code Equivalence & AI-Driven Optimization:** AI agents can optimize machine code beyond `-O3`, cutting estimated cycles by up to 62%, and NoCompiler formally proves each rewrite equivalent to the original.
+**Machine-code equivalence and optimization** — On a Qualcomm AArch64 CPU, the optimized [MTL5](benchmarks/optimization/mtl5/README.md#native-timings) INT8 GEMM row kernel achieved a **3.40× speedup** at K = 256. The [TFLM](benchmarks/optimization/native/arrays.md#add-with-vector-sqrdmulh) vector Add kernel achieved **2.01×** at 4,096 elements. Lean 4 proves function-level partial equivalence under each kernel’s contract. The timings cover individual kernels.
 
-<p align="center"><img src="media/bench-equivalence.gif" alt="Estimated cycles relative to Clang 15 -O3 for six functions; AI-generated rewrites are up to 62% faster and proved equivalent in Lean 4" width="800"></p>
+<p align="center"><img src="media/bench-equivalence.gif" alt="Measured AArch64 speedups over the original kernels. MTL5 INT8 GEMM row 3.40× at K=256 and 2.55× at K=64, TFLM vector Add 2.01×, MTL5 INT8 GEMV 1.74×, INT8 Quad GEMM 1.49× and FP32 to FP64 GEMM row 1.11×." width="800"></p>
 
 ## 5. Trust
 

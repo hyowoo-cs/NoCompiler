@@ -4,11 +4,25 @@
 set -eu
 W=${WORK:-$HOME/work/nav2}
 V=1.3.14-1noble.20261106.010725
-DEB=ros-jazzy-nav2-costmap-2d_${V}_arm64.deb
 SHA=340bd9e37effbb6dc9d494ce1afa93a9f5b555274a99b5b7ef145ba379b12060
+case ${1:-} in
+    --native)
+        V=1.3.14-1noble.20261213.053003
+        SHA=6c463857842ac37aa2ceaa8572389ee42d2470f003bb43da1543b4c392108e4e
+        W=$W/$V ;;
+    "") ;;
+    *) echo "usage: $0 [--native]" >&2; exit 2 ;;
+esac
+DEB=ros-jazzy-nav2-costmap-2d_${V}_arm64.deb
 mkdir -p "$W/dl" "$W/x"
 cd "$W/dl"
-[ -f "$DEB" ] || curl -sfLO "http://packages.ros.org/ros2/ubuntu/pool/main/r/ros-jazzy-nav2-costmap-2d/$DEB"
+if [ ! -f "$DEB" ]; then
+    url=ros2/ubuntu/pool/main/r/ros-jazzy-nav2-costmap-2d/$DEB
+    curl -fsSL "http://packages.ros.org/$url" -o "$DEB.part" ||
+        curl -fsSL "https://mirrors.tuna.tsinghua.edu.cn/$url" -o "$DEB.part"
+    echo "$SHA  $DEB.part" | sha256sum -c -
+    mv "$DEB.part" "$DEB"
+fi
 echo "$SHA  $DEB" | sha256sum -c -
 ar x "$DEB" data.tar.zst
 tar --zstd -xf data.tar.zst -C "$W/x"

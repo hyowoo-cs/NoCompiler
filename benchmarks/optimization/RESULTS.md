@@ -1,7 +1,9 @@
 # Proved replacements in released AArch64 libraries
 
+See [native AArch64 measurements](native/README.md) for paired timings of the Nav2, GStreamer, AprilTag and OctoMap kernels.
+
 Each row is a function of a shared library built from a pinned release, replaced in place in a copy of the
-library by a faster candidate and proved with `nocompiler equiv prove ORIG.so PATCHED.so --function F --in-place`.
+library by a candidate and proved with `nocompiler equiv prove ORIG.so PATCHED.so --function F --in-place`.
 Each proof gives `RelCheck.deployed_equiv` (both files parse, the function's bytes in each file are the code the
 check ran on, and the two functions are partially equivalent under the certificate's precondition) and
 `RelCheck.in_place` (outside the replaced region the two files have the same ELF header, program headers, and bytes and

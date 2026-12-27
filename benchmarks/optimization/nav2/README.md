@@ -1,5 +1,10 @@
 # Nav2 (ROS 2 Jazzy) nav2_costmap_2d: costmap layer merges
 
+The [December package check](../native/README.md#nav2-package-check) covers
+the branchless updateWithMax patch and its native timings. Fetch that release
+with `sh scripts/fetch.sh --native`. The historical results below use the
+November package.
+
 The deployed binary is the official arm64 package `ros-jazzy-nav2-costmap-2d` 1.3.14-1noble.20261106.010725
 from packages.ros.org (`.deb` sha256 `340bd9e37effbb6dc9d494ce1afa93a9f5b555274a99b5b7ef145ba379b12060`).
 It is extracted without install by `scripts/fetch.sh` (about 6 MB). Library hashes:
@@ -130,9 +135,13 @@ Tests: `harness/merge_diff.c` with the composed function (`scripts/compose.sh`) 
 on 1000 random cases (bd55c183). The mca numbers are per-path traces in `orig/mca_paths/` (`o_*` original,
 `h_*` candidate).
 
+The [branchless csel candidate](candidates/updateWithMax_csel.s) now has a
+[region proof and native timings](../native/README.md#replacements-selected-after-timing).
+Its unconditional store assumes a writable master grid. The proof uses
+[byte and flag lemmas](lean/UpdateWithMaxCsel.lean) and the same separation
+condition as the scalar rewrite. The combined library above uses scalar_index.
+
 Not provable yet:
-- [updateWithMax_csel.s](candidates/updateWithMax_csel.s), branchless with an unconditional store:
-  the checker does not fold a store of the loaded byte back into memory (Rust: "R memory").
 - [updateWithMax_ccmp.s](candidates/updateWithMax_ccmp.s), one branch (`cmp; ccmp; ccmp`): Rust
   accepts ([certs/updateWithMax_ccmp.rel](certs/updateWithMax_ccmp.rel)); Lean leaves one path condition
   open (the nested flag `ite`), and the hand proof of it runs out of memory in the kernel.

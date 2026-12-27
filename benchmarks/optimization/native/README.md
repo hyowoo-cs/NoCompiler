@@ -2,6 +2,8 @@
 
 Measured on 2026-12-27.
 
+See [Fast-CDR and TFLM](arrays.md) for package downloads, proof replay and native timings.
+
 Run on Linux/AArch64 with Bash, GNU tools and GCC. Pick an available CPU.
 
 ```sh

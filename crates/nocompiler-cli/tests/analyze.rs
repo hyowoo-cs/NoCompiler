@@ -54,7 +54,6 @@ fn top_level_help_contains_only_top_level_commands() {
             "compile",
             "analyze",
             "archive-check",
-            "completions",
             "help"
         ]
     );
@@ -135,7 +134,7 @@ fn batch_serializes_nested_text_results_and_errors() {
         "--command",
         "repl",
         "--command",
-        "completions bash",
+        "unknown-command",
         "--command",
         "info",
     ]);
@@ -214,41 +213,4 @@ fn listing_budgets_validate_and_report_only_real_truncation() {
         assert!(complete.status.success());
         assert!(json(&complete).get("truncation").is_none());
     }
-}
-
-#[test]
-fn generated_bash_completes_analysis_namespace_and_options() {
-    let output = Command::new("bash")
-        .args([
-            "-c",
-            r#"
-            source <("$1" completions bash)
-            COMP_WORDS=(nocompiler dec)
-            COMP_CWORD=1
-            _nocompiler
-            [[ "${COMPREPLY[*]}" != *decompile* ]] || exit 1
-            COMP_WORDS=(nocompiler analyze dec)
-            COMP_CWORD=2
-            _nocompiler
-            [[ "${COMPREPLY[*]}" == decompile ]] || exit 1
-            COMP_WORDS=(nocompiler analyze disasm /bin/true all --bud)
-            COMP_CWORD=5
-            _nocompiler
-            [[ "${COMPREPLY[*]}" == --budget ]]
-        "#,
-            "bash",
-            env!("CARGO_BIN_EXE_nocompiler"),
-        ])
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let zsh = String::from_utf8(run(&["completions", "zsh"]).stdout).unwrap();
-    assert!(zsh.contains("analyze)"));
-    assert!(zsh.contains("commands=(") && zsh.contains("'decompile'"));
-    let fish = String::from_utf8(run(&["completions", "fish"]).stdout).unwrap();
-    assert!(fish.contains("completion_path 1 analyze' -a 'decompile'"));
 }

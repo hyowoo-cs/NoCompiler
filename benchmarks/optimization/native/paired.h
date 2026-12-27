@@ -31,8 +31,9 @@ inline long now_ns() {
     return ts.tv_sec * 1000000000L + ts.tv_nsec;
 }
 
-template<class Call> void measure(const char* name, int size, Call call) {
+template<class Call, class Prepare> void measure(const char* name, int size, Call call, Prepare prepare) {
     auto batch = [&](int variant, int count) {
+        prepare(variant);
         long start = now_ns();
         for (int i = 0; i < count; ++i) call(variant);
         return now_ns() - start;
@@ -51,4 +52,8 @@ template<class Call> void measure(const char* name, int size, Call call) {
     std::printf("%-18s %6d %10.1f -> %10.1f ns  %.3fx [%.3f, %.3f]\n",
                 name, size, median(times[0]), median(times[1]), median(ratios),
                 (ratios[4]+ratios[5])/2, (ratios[14]+ratios[15])/2);
+}
+
+template<class Call> void measure(const char* name, int size, Call call) {
+    measure(name, size, call, [](int) {});
 }

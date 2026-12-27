@@ -58,7 +58,8 @@ static void quad(void* libs[2], const char* name) {
         call(0);
         call(1);
         require(std::memcmp(c[0], c[1], sizeof c[0]) == 0, "quad mismatch");
-        measure("quad kp", kp, call);
+        // C += A*B. Reset outside the timer before every batch, including warmup.
+        measure("quad kp", kp, call, [&](int j) { std::fill_n(c[j], 64, 0); });
     }
 }
 

@@ -148,6 +148,12 @@ hot patch's fallback.
 - Ends at different exits do not pair.
 - An exit inside either region is rejected.
 
+For an in-place proof of one named AArch64 function, `--outs` selects the
+return registers to observe in addition to the certificate and ABI requirements.
+The default includes X0. A void function such as TFLM's `baseline_add` can
+specify `--outs x19,x20,x21,x22,x23,x24,x25,x26,x27,x28,x29,x30,sp`.
+The in-place check still compares the ELF images outside the function.
+
 For in-place Thumb proofs of explicit numeric address ranges, `--outs` can specify
 the live registers at the region's exits instead of the default ABI register `r0`.
 Use comma-separated register names for one range. For several ranges, use

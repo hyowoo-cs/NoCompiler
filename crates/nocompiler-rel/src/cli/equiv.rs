@@ -176,7 +176,8 @@ pub struct EquivArgs {
 #[derive(Args)]
 pub struct FunctionOptions {
     /// Output registers (a0 on RV64, x0 on AArch64, r0 on Thumb by default).
-    /// With --in-place, accepted for explicit Thumb ranges. For several ranges, supply
+    /// With --in-place, accepted for a single named AArch64 function or explicit Thumb ranges.
+    /// For several Thumb ranges, supply
     /// RANGE="REG REG", optionally repeated in the same argument with commas between ranges.
     #[arg(long)]
     #[arg(help_heading = "Custom observations and assumptions")]
@@ -531,15 +532,17 @@ impl EquivArgs {
         let elf_pair = crate::deployment::image::is_elf_pair(&self.orig, &self.cand)
             || self.replacement.patched.is_some();
         let (left, right) = fold_functions(&self.orig, &self.cand, self.function.as_deref())?;
-        let range_outs = self.replacement.in_place
+        let in_place_outs = self.replacement.in_place
             && self.functions.outs.is_some()
-            && crate::deployment::image::are_thumb_ranges(&left)
-            && crate::deployment::image::are_thumb_ranges(&right);
+            && ((crate::deployment::image::are_thumb_ranges(&left)
+                && crate::deployment::image::are_thumb_ranges(&right))
+                || (crate::deployment::image::is_a64_function(&left)
+                    && crate::deployment::image::is_a64_function(&right)));
         let only = self
             .functions
             .given()
             .find(|f| {
-                !(range_outs && *f == "--outs"
+                !(in_place_outs && *f == "--outs"
                     || elf_pair
                         && matches!(
                             *f,
@@ -1173,6 +1176,21 @@ mod tests {
         };
         let (a, b) = (file("o.elf"), file("c.elf"));
         (Elves(dir), a, b)
+    }
+
+    #[test]
+    fn in_place_a64_outputs_require_single_functions() {
+        let (_guard, a, b) = elves();
+        for path in [&a, &b] {
+            let mut header = std::fs::read(path).unwrap();
+            header[4] = 2;
+            header[18] = 183;
+            std::fs::write(path, header).unwrap();
+        }
+        let args = |name: &str| format!("prove {a}:{name} {b}:{name} --in-place --outs x19,sp");
+        assert!(matches!(route(&args("f")), Ok(Route::Replacement { .. })));
+        assert!(route(&args("f,g")).is_err());
+        assert!(route(&args("0x100:0x120")).is_err());
     }
 
     #[test]

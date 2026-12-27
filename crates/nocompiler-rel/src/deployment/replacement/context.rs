@@ -779,7 +779,7 @@ impl VerifyArgs {
         };
         if outs.is_some() && !matches!(route, Route::InPlace | Route::InPlaceFunctions) {
             return finish(invalid(
-                "--outs requires an in-place Thumb region proof".into(),
+                "--outs requires an in-place AArch64 function or Thumb region proof".into(),
             ));
         }
         let partial_range = matches!(

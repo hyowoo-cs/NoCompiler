@@ -84,6 +84,7 @@ The Linux/AArch64 vector variant of `add_rdm.s` uses the two-lane
 SQRDMULH encoding. [Replay the function check and native benchmark](../../native/arrays.md#function-equivalence-and-trust-boundary)
 with `native/arrays.sh tflm SOURCE WORK --rdm`. NoCompiler checks both
 `baseline_add` symbols with the loop invariants in `certs/add_rdm.rel`
-and the Lean proofs in `certs/Add.lean.in`. The JSON report is written to
+and the Lean proofs in `certs/Add.lean.in`. The L2 in-place proof also checks
+that the ELF images agree outside the replaced function. The JSON report is written to
 `WORK/add-rdm.json`. See the linked contract for the count, shift, memory,
 stack and observation restrictions.

@@ -173,16 +173,25 @@ against the same originals. The driver column uses the current kernels.
 | cortex_a78ae | INT8 row K=256 | 1.343× | 3.404× | 3.420× |
 | cortex_a78ae | FP32 → FP64 row K=64 | — | 1.106× | 1.097× |
 | cortex_a78ae | INT8 GEMV 8 × 64 | — | 1.744× | 1.792× |
-| cortex_a78ae | INT8 quad kp=64 | — | 1.492× | — |
-| cortex_a78ae | INT8 quad kp=256 | — | 1.498× | — |
-| cortex_a78ae | INT8 quad kp=512 | — | 1.481× | — |
+| cortex_a78ae | INT8 quad kp=64 | — | 1.484× | — |
+| cortex_a78ae | INT8 quad kp=256 | — | 1.496× | — |
+| cortex_a78ae | INT8 quad kp=512 | — | 1.490× | — |
 
-[native.sh](native.sh) first runs 4,000 differential cases on each of the
+[native.sh](native.sh) checks all selected pairs before running any tests.
+It requires exit status 0 from `prove-all.sh` (including the SIMD replay)
+and a successful function-level L2 report for each symbol. It copies both
+ELFs into a private directory, compares their SHA-256 digests with
+`images.left` and `images.right` in the report, then uses those copies
+for testing and timing. This assumes trusted local proof logs.
+
+The harness runs 4,000 differential cases on each of the
 eight library pairs. All 32,000 matched. [harness/native.cpp](harness/native.cpp)
 also compares the timed fixtures before measuring. Its GEMM driver packs
 eight columns at a time and computes a 128 × 128 output. GEMV computes
 128 outputs. Quad timings cover a single 8 × 8 tile on prepacked panels
-with ldc=8. They exclude packing and the outer matrix loops.
+with ldc=8. Before each warmup or measured batch, the harness zeros C
+outside the timer. Both sides accumulate for the same number of calls in
+each measured pair. Quad timings exclude packing and the outer matrix loops.
 
 Each cell is the median of five process medians. In each process
 [paired.h](../native/paired.h) warms both versions, scales the batch to
@@ -493,7 +502,8 @@ export WORK=~/work/nc-mtl5 NOCOMPILER=$PWD/../../../target/release/nocompiler
 ./fetch.sh && ./build.sh                 # originals, sha256 below
 ./prove-all.sh                           # $WORK/VARIANT/SYMBOL.{so,prove.log,prove.status}
 ./check-negative.sh
-CPU=4 RUNS=5 ./native.sh                 # AArch64 Linux, glibc, dot product
+CPU=4 RUNS=5 ./native.sh                 # AArch64 Linux, glibc, dot product, jq, sha256sum
+CPU=4 ./check-native.sh                  # missing proof success or changed ELF must fail
 source ../rust-crates/cross-env.sh       # on x86-64: CC and RUNNER for AArch64
 LLVM_MCA=llvm-mca ./measure.sh           # $WORK/results/
 ```

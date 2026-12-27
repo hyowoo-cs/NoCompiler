@@ -48,7 +48,17 @@ int main(int argc, char** argv) {
         a.input2_offset = int8_t(rng());
         a.output_offset = int8_t(rng());
         a.left_shift = 20;
-        a.input1_multiplier = a.input2_multiplier = a.output_multiplier = 1<<30;
+        // Preserve the timing fixtures. Exercise both signs and Q31 rounding
+        // boundaries independently in the three scales of the differential cases.
+        constexpr int32_t multipliers[] = {
+            INT32_MIN, INT32_MAX, -(1<<30), -1, 0, 1, (1<<30)-1, 1<<30, (1<<30)+1
+        };
+        auto multiplier = [&](int index) {
+            return timed ? 1<<30 : multipliers[index % 9];
+        };
+        a.input1_multiplier = multiplier(i);
+        a.input2_multiplier = multiplier(i / 9);
+        a.output_multiplier = multiplier(i / 81);
         a.input1_shift = timed ? -1 : -int(rng()%32);
         a.input2_shift = timed ? -2 : -int(rng()%32);
         a.output_shift = timed ? -17 : -int(rng()%32);

@@ -43,7 +43,8 @@ unmodified library. It also checks the timed fixtures.
 | --- | ---: | ---: | ---: | --- |
 | Add schedule | 1.019× | 1.012× | 1.013× | L2 region |
 | Depthwise keep spill | 0.999× | 0.997× | 1.007× | L2 region |
-| Add RDM | 2.015× | 2.049× | 1.953× | Experimental |
+| Add RDM (scalar) | 2.015× | 2.049× | 1.953× | Experimental |
+| Add RDM (vector) | 2.026× | 2.014× | 1.991× | L2 function and in-place |
 | Depthwise index | 1.014× | 1.022× | 0.990× | Experimental |
 | Conv dot | 1.085× | 1.322× | 1.566× | Experimental |
 
@@ -63,6 +64,12 @@ Over five processes the median paired speedups were **2.026×**, **2.014×**
 and **1.991×** at 256, 4096 and 65536 elements. The unmodified Depthwise
 measurements serve as a control.
 
+The differential cases vary all three Q31 multipliers independently across
+nine values including INT32_MIN, INT32_MAX and both sides of 2^30. Timed
+cases keep the original 2^30 multipliers. The separate
+[`SQRDMULH` regression](../../../examples/equivalence/a64/sqrdmulh.s)
+checks signed ties, adjacent products and saturation against explicit bytes.
+
 ### Function equivalence and trust boundary
 
 The `--rdm` run checks the complete `baseline_add` call from entry through
@@ -70,7 +77,7 @@ RET before timing it. The original scalar candidate remains available via
 `--experimental`. The proof applies only to the vector candidate.
 
 [check-rdm.sh](../tflm/aarch64-reference/check-rdm.sh) passes both ELF
-symbols to `nocompiler equiv prove` with the path checker. The report goes
+symbols to `nocompiler equiv prove --in-place` with the path checker. The report goes
 to `WORK/add-rdm.json`. The benchmark uses Python to assemble and install
 the candidate in a copy of the ELF. The proof reads the resulting machine
 code through NoCompiler.
@@ -83,12 +90,14 @@ discharge the signed product, saturation, shifts, counter and disjointness
 conditions in [the goal list](../tflm/aarch64-reference/certs/add_rdm.lem).
 The checker handles instruction execution, control flow and memory.
 
-The standard native proof run returned `status=proved`, `scope=function`
-and exit 0. It used 44 hand goals and checked the entry and five cuts.
+The L2 run returned `status=proved`, `scope=function` and exit 0.
+`RelCheck.deployed_equiv` binds the function proof to the two ELF images.
+`RelCheck.in_place` checks that the images agree outside [0x103a0, 0x1057c)
+at link-time addresses, including byte values and permissions, and verifies
+the ELF and program headers. Add returns void, so the explicit outputs
+exclude X0. The path checker used 44 hand goals and checked the entry and five cuts.
 This mode trusts Lean's native evaluation for `native_decide` and
-`bv_decide`. The report lists the axioms. The CLI sets
-`optimization_verified=false` for function equivalence. Timing is measured
-separately.
+`bv_decide`. The report lists the axioms. Timing is measured separately.
 
 The result is partial equivalence for completed runs. It does not prove
 termination or speed. The certificate assumes a zero-extended nonnegative
@@ -151,7 +160,13 @@ cp "$d/rdm/patched.so" "$bad"
 echo "a0af7f023ea2d75273393410b04b9698eac912e9f2f8c61b60c7961dceb233a2  $bad" | sha256sum -c -
 printf '\xeb' | dd of="$bad" bs=1 seek=$((0x3a4)) conv=notrunc status=none
 if tflm/aarch64-reference/check-rdm.sh "$d/rdm/reference.so" "$bad"; then exit 1; fi
-jq -e '.verdict == "reject" and .first_failure.seg == "entry"' "$d/negative/add-rdm.json"
+jq -e '.level1.verdict == "reject" and .level1.first_failure.seg == "entry"' "$d/negative/add-rdm.json"
+
+# Corrupt only baseline_conv. The Add proof must pass and the ELF check must fail.
+cp "$d/rdm/patched.so" "$bad"
+printf '\0\0\0\0' | dd of="$bad" bs=1 seek=$((0x580)) conv=notrunc status=none
+if tflm/aarch64-reference/check-rdm.sh "$d/rdm/reference.so" "$bad"; then exit 1; fi
+jq -e '.level1.verdict == "accept" and (.error | contains("sameOutside is false"))' "$d/negative/add-rdm.json"
 ```
 
 Both combined L2 runs returned `region-proved` with exit 0 and an in-place

@@ -25,7 +25,7 @@ def benchmarks():
     # and native/arrays.md (Fast-CDR, 1024 big-endian i32 elements).
     # CMSIS-NN uses estimated Cortex-M cycles.
     rows = [
-        ("GStreamer", "Video color conversion", 1.172),
+        ("GStreamer", "Audio mixer 1→2", 1.568),
         ("AprilTag", "Tile min/max", 3.82),  # 3.815 rounded to two decimals
         ("OctoMap", "Average color of 8 children", 1.059),
         ("QuantLib", "Heston Express ×50", float(heston["speedup_median"])),

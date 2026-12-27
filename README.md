@@ -153,7 +153,7 @@ nocompiler analyze diff /bin/true /bin/false
 
 Machine-code rewrites show **1.06× to 3.82× speedups** on selected kernels and workloads. NoCompiler uses Lean to prove that each rewrite preserves the specified behavior under its stated preconditions.
 
-<p align="center"><img src="media/bench-equivalence.gif" alt="Speedups over original code. AprilTag tile min/max 3.82×, Fast-CDR 32-bit array serialization (1,024 big-endian elements) 3.76×, QuantLib Heston Express ×50 1.89×, CMSIS-NN 8-to-16-bit conversion 1.33×, GStreamer color conversion 1.17×, OctoMap child color averaging 1.06×. CMSIS-NN uses estimated cycles and the others use measured time." width="800"></p>
+<p align="center"><img src="media/bench-equivalence.gif" alt="Speedups over original code. AprilTag tile min/max 3.82×, Fast-CDR 32-bit array serialization (1,024 big-endian elements) 3.76×, QuantLib Heston Express ×50 1.89×, GStreamer audio mixer 1→2 1.57×, CMSIS-NN 8-to-16-bit conversion 1.33×, OctoMap child color averaging 1.06×. CMSIS-NN uses estimated cycles and the others use measured time." width="800"></p>
 
 [Full results, benchmark methods and proof scopes](benchmarks/optimization/README.md)
 

@@ -589,13 +589,6 @@ pub fn run(cli: &Cli, w: &mut out::Out) -> Result<u8, String> {
             }
             return Ok(exit::OK);
         }
-        Command::Manpage => {
-            let page = shell::manpage(&Cli::command());
-            for line in page.lines() {
-                out::outln!(w, "{line}");
-            }
-            return Ok(exit::OK);
-        }
         _ => {}
     }
     let command = cli

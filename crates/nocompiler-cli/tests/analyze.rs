@@ -55,7 +55,6 @@ fn top_level_help_contains_only_top_level_commands() {
             "analyze",
             "archive-check",
             "completions",
-            "manpage",
             "help"
         ]
     );
@@ -252,6 +251,4 @@ fn generated_bash_completes_analysis_namespace_and_options() {
     assert!(zsh.contains("commands=(") && zsh.contains("'decompile'"));
     let fish = String::from_utf8(run(&["completions", "fish"]).stdout).unwrap();
     assert!(fish.contains("completion_path 1 analyze' -a 'decompile'"));
-    let man = String::from_utf8(run(&["manpage"]).stdout).unwrap();
-    assert!(man.contains(".B analyze decompile\n"));
 }

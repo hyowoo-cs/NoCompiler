@@ -134,8 +134,6 @@ pub enum Command {
         /// Which shell.
         shell: shell::Shell,
     },
-    /// Write the manual page, in roff.
-    Manpage,
 }
 
 impl Command {
@@ -143,10 +141,7 @@ impl Command {
     /// for a program rather than for a person.
     fn terminal_options(&self) -> Option<(out::When, bool)> {
         match self {
-            // Both writers are redirected into a file the first time and
-            // never read on screen.
             Command::Completions { .. }
-            | Command::Manpage
             | Command::ArchiveCheck(..)
             | Command::Safe { .. }
             | Command::Compile { .. }

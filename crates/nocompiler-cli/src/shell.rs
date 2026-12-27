@@ -1,9 +1,9 @@
-//! Shell completions and a man page, written from the command tree itself.
+//! Shell completions, written from the command tree itself.
 //!
 //! Generated rather than checked in, because a completion script that lists
 //! yesterday's subcommands is worse than none: it tells the user a command
 //! exists that does not. Everything here walks clap's own tree, so adding a
-//! subcommand adds it to all four outputs and nothing has to be remembered.
+//! subcommand adds it to every completion script and nothing has to be remembered.
 
 use std::fmt::Write as _;
 
@@ -224,81 +224,6 @@ fn fish_children(out: &mut String, root: &Command, parent: &Command, name: &str,
     }
 }
 
-/// A man page in roff, section one.
-pub fn manpage(root: &Command) -> String {
-    let name = root.get_name().to_uppercase();
-    let lower = root.get_name();
-    let mut out = String::new();
-    let _ = writeln!(
-        out,
-        ".TH {name} 1 \"\" \"{lower} {}\" \"Reverse engineering\"",
-        root.get_version().unwrap_or("")
-    );
-    out.push_str(".SH NAME\n");
-    let _ = writeln!(
-        out,
-        "{lower} \\- {}",
-        root.get_about().map(|a| a.to_string()).unwrap_or_default()
-    );
-    out.push_str(".SH SYNOPSIS\n");
-    let _ = writeln!(out, ".B {lower}\n[\\fICOMMAND\\fR] [\\fIOPTIONS\\fR]");
-
-    if let Some(long) = root.get_long_about() {
-        out.push_str(".SH DESCRIPTION\n");
-        for line in long.to_string().lines() {
-            if line.trim().is_empty() {
-                out.push_str(".PP\n");
-            } else {
-                let _ = writeln!(out, "{}", escape(line));
-            }
-        }
-    }
-
-    out.push_str(".SH COMMANDS\n");
-    man_commands(&mut out, root, root, "");
-
-    out.push_str(".SH EXIT STATUS\n");
-    out.push_str(".TP\n.B 0\nThe command did what was asked.\n");
-    out.push_str(".TP\n.B 1\nWhat was asked for was not found.\n");
-    out.push_str(".TP\n.B 2\nThe command line was wrong.\n");
-    out.push_str(".TP\n.B 3\nThe input could not be read.\n");
-    out
-}
-
-fn man_commands(out: &mut String, root: &Command, parent: &Command, prefix: &str) {
-    for sub in subcommands(parent) {
-        let path = command_path(prefix, sub.get_name());
-        let _ = writeln!(out, ".TP\n.B {path}");
-        let about = sub
-            .get_long_about()
-            .or_else(|| sub.get_about())
-            .map(|a| a.to_string())
-            .unwrap_or_default();
-        for line in about.lines() {
-            if line.trim().is_empty() {
-                out.push_str(".PP\n");
-            } else {
-                let _ = writeln!(out, "{}", escape(line));
-            }
-        }
-        let taken = options(sub, root);
-        if taken.len() > 1 {
-            let _ = writeln!(out, ".RS\n.PP\nOptions: {}\n.RE", taken.join(", "));
-        }
-        man_commands(out, root, sub, &path);
-    }
-}
-
-/// Roff takes a leading dot as a request, and a backslash as an escape.
-fn escape(line: &str) -> String {
-    let line = line.replace('\\', "\\\\");
-    if line.starts_with('.') || line.starts_with('\'') {
-        format!("\\&{line}")
-    } else {
-        line
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -325,25 +250,5 @@ mod tests {
                 );
             }
         }
-    }
-
-    #[test]
-    fn the_man_page_names_every_command() {
-        let page = manpage(&command());
-        for sub in command().get_subcommands() {
-            assert!(
-                page.contains(sub.get_name()),
-                "the man page does not mention {}",
-                sub.get_name()
-            );
-        }
-        assert!(page.starts_with(".TH NOCOMPILER 1"));
-    }
-
-    #[test]
-    fn a_roff_request_in_the_text_is_escaped() {
-        // A line starting with a dot would be a formatting request.
-        assert_eq!(escape(".notarequest"), "\\&.notarequest");
-        assert_eq!(escape("ordinary"), "ordinary");
     }
 }

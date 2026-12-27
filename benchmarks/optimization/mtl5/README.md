@@ -8,37 +8,10 @@ and proves every replacement exactly equivalent to the compiled original with
 
 ## Summary
 
-Per-call numbers for the generic build (the Cortex-A78AE build differs by at most
-four original instructions and has the same cycles), and for the two kernels that
-exist only in the Cortex-A78AE build:
-
-| Kernel | Types | Proof | QEMU instructions per call | llvm-mca cycles per call |
-| --- | --- | --- | --- | --- |
-| GEMM row, K = 64 | int8 → int32 | exact, proved | 710 → 223 | 192.2 → 126.2 (−34 %) |
-| GEMM row, K = 256 | int8 → int32 | exact, proved | 2,822 → 883 | 768.1 → 510.2 (−34 %) |
-| GEMM row, K = 64 | float → double | exact, proved | 969 → 632 | 323.1 → 291.1 (−10 %) |
-| GEMV 8 × 64 (Cortex-A78AE build) | int8 → int32 | exact, proved | 193 → 92 | 56.1 → 29.2 (−48 %) |
-| Quad GEMM 8 × 8 tile, kp = 512 (Cortex-A78AE build) | int8 → int32 | exact, proved for every kp | 4,693 → 2,625 | 1,552.7 → 1,040.7 (−33 %) |
-
-- **Same ISA only.** All numbers in this table compare the original and the
-  optimized AArch64 code. No AArch64 hardware was available: the numbers are
-  executed-instruction counts under QEMU and llvm-mca estimates for Cortex-A78AE,
-  not hardware timings. The harness also runs natively on AArch64 Linux.
-- **Exact equivalence only.** No rewrite reassociates or changes a rounding.
-  Approximate rewrites were not obtained (see [Limitations](#limitations)).
-- **Whole GEMM, n = 64, int8, K = 64:** the same MTL5 driver with the proved row
-  runs 383,536 → 132,137 instructions and 129,155 → 74,379 llvm-mca cycles (−42 %).
-- **Differential tests:** 4,000 boundary and random inputs per kernel and build,
-  0 differ.
-- **INT8 quad GEMM (`mult_quad`, SDOT):** the replacement of MTL5's 8 × 8 micro-kernel
-  is proved with one loop cut, so the theorem holds for every panel depth and, through
-  MTL5's kc = 512 blocking, for every K (126 s, once). On transformer layers with K = 768
-  to 11,008 its calls run 44 % fewer instructions and 33 % fewer llvm-mca cycles. Whole
-  products traced at reduced M and N, packing included: 14–26 % fewer instructions in
-  prefill GEMM, 7 % in decode, where MTL5's GEMV path is 25–28× cheaper than any quad
-  GEMM (see [Transformer shapes](#same-isa-transformer-shapes)).
-- **FP16 → FP32 is not covered.** MTL5 has no hardware FP16 path to optimize, and
-  NoCompiler's floating-point model covers binary32 and binary64 only.
+See [native timings](#native-timings) for the deployed kernels on Qualcomm AArch64.
+NoCompiler checks each function against the corresponding compiled original.
+The integer row kernels split the accumulation into four independent chains.
+The floating-point kernel preserves the order of all operations.
 
 ## Kernels
 
@@ -71,8 +44,12 @@ the dot product). The build is byte-reproducible.
 
 ## What the optimized code changes
 
-[candidates/gen.py](candidates/gen.py) writes the replacements. Each computes
-every output with the same operations in the same order as the original.
+[candidates/gen.py](candidates/gen.py) writes the assembly. For INT8 rows,
+the products with a given k modulo four share an accumulator pair. The
+first four products initialize v24–v31 with SMULL and SMULL2. Six ADDs
+combine the four pairs in a binary tree. Addition modulo 2^32 preserves
+the result, while independent chains let the CPU overlap the multiplies.
+The checker proves the resulting byte equality directly from the instructions.
 
 | Kernel | Compiled original, per k | Replacement |
 | --- | --- | --- |
@@ -116,19 +93,18 @@ The replacement goes into the original's bytes when it fits, otherwise into a ne
 
 | Build | Kernel | Precondition | Placement | Proof time |
 | --- | --- | --- | --- | --- |
-| generic | `mtl5_row_i8i32_k64` | none | new segment, 888 B | 8.5 s |
-| generic | `mtl5_row_i8i32_k256` | none | new segment, 3,528 B | 68.2 s |
-| generic | `mtl5_row_f32f64_k64` | none | new segment, 2,524 B | 6.5 s |
-| cortex_a78ae | `mtl5_row_i8i32_k64` | none | new segment, 888 B | 6.8 s |
-| cortex_a78ae | `mtl5_row_i8i32_k256` | none | new segment, 3,528 B | 79.3 s |
-| cortex_a78ae | `mtl5_row_f32f64_k64` | none | new segment, 2,524 B | 9.6 s |
-| cortex_a78ae | `mtl5_gemv_i8i32_8x64` | y disjoint from A and x | in place, 368 B | 115.9 s |
-| cortex_a78ae | `mtl5_quad_i8i32` (`quad.so`) | none | in place, 340 B | 126.0 s |
+| generic | `mtl5_row_i8i32_k64` | none | new segment, 912 B | 7.8 s |
+| generic | `mtl5_row_i8i32_k256` | none | new segment, 3,552 B | 50.2 s |
+| generic | `mtl5_row_f32f64_k64` | none | new segment, 2,524 B | 7.0 s |
+| cortex_a78ae | `mtl5_row_i8i32_k64` | none | new segment, 912 B | 7.5 s |
+| cortex_a78ae | `mtl5_row_i8i32_k256` | none | new segment, 3,552 B | 52.0 s |
+| cortex_a78ae | `mtl5_row_f32f64_k64` | none | new segment, 2,524 B | 6.7 s |
+| cortex_a78ae | `mtl5_gemv_i8i32_8x64` | y disjoint from A and x | in place, 368 B | 82.2 s |
+| cortex_a78ae | `mtl5_quad_i8i32` (`quad.so`) | none | in place, 340 B | 119.1 s |
 
-The original equivalence timings exclude the separate SIMD replay. They are wall-clock on a shared, heavily loaded 16-core x86-64 host (the last
-run of each). Every run reports `"status":"proved"` with no `sorryAx`. The quad
-theorem is about MTL5's micro-kernel for every kp and ldc, so this one 126 s proof
-covers all the transformer shapes below.
+The times above come from the CLI reports for the native run and exclude
+the additional SIMD replay. All eight L2 reports give `status=proved` and
+`scope=function`. The quad theorem covers every panel depth and stride.
 
 Details:
 
@@ -138,7 +114,7 @@ Details:
   the original stores y(r) before it reads row r + 1.
 - Hypotheses: each file's code is in memory at its link-time address and is
   executable. Axioms: `propext`, `Classical.choice`, `Quot.sound` and the
-  `native_decide` auxiliaries. No hand-written Lean.
+  `native_decide` auxiliaries. The separate SIMD check uses [SavedD.lean.inc](SavedD.lean.inc).
 - [certs/quad-loop.rel](certs/quad-loop.rel) has one cut, at the two loop heads. It
   binds the loop counter, the A and B pointers and the 64-bit halves of the 16
   accumulators (the same registers on both sides). kp and ldc are inputs, so the one
@@ -150,10 +126,10 @@ Details:
   stack word. `prove.sh` allows exactly this `str`/`ldr d8` pair of v8–v15 names.
 - The float row is exact because FP operations are uninterpreted in the exact
   check: the same operations on the same operands in the same order are required.
-- [check-negative.sh](check-negative.sh) checks that five wrong candidates are
-  rejected: a wrong SMLAL lane, FMUL instead of FMLA from +0.0 (−0.0 vs +0.0), the
+- [check-negative.sh](check-negative.sh) checks that six wrong candidates are
+  rejected: a wrong SMULL lane, a duplicated partial sum, FMUL instead of FMLA from +0.0 (−0.0 vs +0.0), the
   two output halves swapped, a quad SDOT reading the wrong A quad, and the quad loop
-  stepping B by half a group. All five are rejected, in 7–18 s each.
+  stepping B by half a group. All six returned `reject`.
 
 **Checker extension.** The original quad kernel reads A through `ld1r` (32-bit
 lanes, held as a masked 32-bit load), the replacement through `ldp` (bytes). The
@@ -179,7 +155,48 @@ The shell name check and differential harness give additional diagnostics.
 
 ## Measurements
 
+### Native timings
+
+On 2026-12-27 we timed the original and patched shared libraries on CPU 4
+of a Qualcomm AArch64 host (part 0x001, Ubuntu 24.04 under WSL2).
+The build names select compiler targets. Both variants ran on the same CPU.
+Each speedup divides the original time by the patched time. The previous
+INT8 column uses the single accumulator pair from `78ba7309b`, rebuilt
+against the same originals. The driver column uses the current kernels.
+
+| Build | Kernel | Previous INT8 | Current kernel | Driver |
+| --- | --- | ---: | ---: | ---: |
+| generic | INT8 row K=64 | 1.590× | 2.559× | 2.592× |
+| generic | INT8 row K=256 | 1.335× | 3.389× | 3.379× |
+| generic | FP32 → FP64 row K=64 | — | 1.088× | 1.039× |
+| cortex_a78ae | INT8 row K=64 | 1.589× | 2.546× | 2.599× |
+| cortex_a78ae | INT8 row K=256 | 1.343× | 3.404× | 3.420× |
+| cortex_a78ae | FP32 → FP64 row K=64 | — | 1.106× | 1.097× |
+| cortex_a78ae | INT8 GEMV 8 × 64 | — | 1.744× | 1.792× |
+| cortex_a78ae | INT8 quad kp=64 | — | 1.492× | — |
+| cortex_a78ae | INT8 quad kp=256 | — | 1.498× | — |
+| cortex_a78ae | INT8 quad kp=512 | — | 1.481× | — |
+
+[native.sh](native.sh) first runs 4,000 differential cases on each of the
+eight library pairs. All 32,000 matched. [harness/native.cpp](harness/native.cpp)
+also compares the timed fixtures before measuring. Its GEMM driver packs
+eight columns at a time and computes a 128 × 128 output. GEMV computes
+128 outputs. Quad timings cover a single 8 × 8 tile on prepacked panels
+with ldc=8. They exclude packing and the outer matrix loops.
+
+Each cell is the median of five process medians. In each process
+[paired.h](../native/paired.h) warms both versions, scales the batch to
+at least 3 ms for the original, and measures 20 pairs in alternating
+AB/BA order using CLOCK_MONOTONIC_RAW. Buffers are reused. The generic
+FP driver had the smallest gain, with process medians from 1.005× to
+1.102×. These measurements depend on the CPU and workload.
+
 ### Same ISA: whole GEMM
+
+The QEMU and llvm-mca tables below record the earlier schedule at
+`78ba7309b`, before the four-way INT8 row reduction. The current rows
+execute six more ADD instructions per call. See the native timings above
+for the current code.
 
 [mca.py](mca.py) traces one GEMM between two markers under QEMU and runs llvm-mca
 on the trace. *original* and *optimized* are the same MTL5 driver around the two
@@ -476,6 +493,7 @@ export WORK=~/work/nc-mtl5 NOCOMPILER=$PWD/../../../target/release/nocompiler
 ./fetch.sh && ./build.sh                 # originals, sha256 below
 ./prove-all.sh                           # $WORK/VARIANT/SYMBOL.{so,prove.log,prove.status}
 ./check-negative.sh
+CPU=4 RUNS=5 ./native.sh                 # AArch64 Linux, glibc, dot product
 source ../rust-crates/cross-env.sh       # on x86-64: CC and RUNNER for AArch64
 LLVM_MCA=llvm-mca ./measure.sh           # $WORK/results/
 ```
@@ -486,21 +504,19 @@ LLVM_MCA=llvm-mca ./measure.sh           # $WORK/results/
 `$WORK/prefill-cortex_a78ae $WORK/cortex_a78ae 20 128x768x2304 512x4096x4096 …`
 (built by the prefill part).
 
-`build.sh` with zig 0.16.0 and ld.lld 15.0.7 gives, from any `$WORK`:
+The native run used Zig 0.16.0 and LLD 22.1.2. SHA-256 for the original
+and deployed images, relative to `$WORK`, follows.
 
 ```
-6e654fe03b37e1173f6a473b4095d44539e7371a11c27bb6ceec6f04909e44d5  generic/original.so
-76ea56aad8afc55f237d061d59c1e9eb9fa0bb790465b8f762ca1603b3d2bfb5  cortex_a78ae/original.so
-c959a9c0dccf410e7c05e1e480f9b4cffdb9b7b427b2aae7b6a4a43f35d36b12  cortex_a78ae/quad.so
+4281d284512f7456b56ca9199c3735c6ae23a8679a7ddff43258a5f61748fe97  generic/mtl5_row_f32f64_k64.so
+56aeec2178a834b54b1c0d50670f946adf1481c8710d1d7e7520d506fb79e5b2  generic/mtl5_row_i8i32_k256.so
+f7fab479e5cc6ba7fa3501d801f8c8e586148ad6fb403e1afdee4e6893a473b0  generic/mtl5_row_i8i32_k64.so
+30ccf459746f95571d3d4913575117e8d7caf7d089f013d6971b3460ac7a95c3  generic/original.so
+179a142665ab6a3ba23f019b8cacc1cddd640368099b7f8742d14a3ec7789680  cortex_a78ae/mtl5_gemv_i8i32_8x64.so
+fee1252cf7285fe9b46e15674f562361cfe5c89013f770df98bfb6d0a621120e  cortex_a78ae/mtl5_quad_i8i32.so
+a4fa5fd630f55ba22867d517db30a19ef3ce527a39ec2e18186ca6078351bb97  cortex_a78ae/mtl5_row_f32f64_k64.so
+77a11381f598ee097709e3d70b8d4199ba5f37ee94697062dbe0deb5e80afc9f  cortex_a78ae/mtl5_row_i8i32_k256.so
+5616e4f2b36fd10519e993b96299a104b7c1c487f4dbfb8f796ac0e389998e7f  cortex_a78ae/mtl5_row_i8i32_k64.so
+718a4f977082d3c9f224b1bd375dc1bced5e348a4ac2ace55066b8a7de6283ad  cortex_a78ae/original.so
+3efdc4376bc21f65972f8b34c261aae99afa1578688de3e3f0725b1e39f808f5  cortex_a78ae/quad.so
 ```
-
-| Build | Kernel | Patched sha256 |
-| --- | --- | --- |
-| generic | `mtl5_row_i8i32_k64` | `607578cf…9f69ba2d` |
-| generic | `mtl5_row_i8i32_k256` | `e35f9f34…b58a9eab` |
-| generic | `mtl5_row_f32f64_k64` | `a5f844e8…5ca00721` |
-| cortex_a78ae | `mtl5_row_i8i32_k64` | `3e381962…11ca831c` |
-| cortex_a78ae | `mtl5_row_i8i32_k256` | `9573b373…0dca88b8` |
-| cortex_a78ae | `mtl5_row_f32f64_k64` | `e8254c2c…608a1a68` |
-| cortex_a78ae | `mtl5_gemv_i8i32_8x64` | `257e6af8…2357e6ee` |
-| cortex_a78ae | `mtl5_quad_i8i32` | `4784164d…d8f3f8a1` |

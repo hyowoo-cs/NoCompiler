@@ -1,14 +1,12 @@
 #!/usr/bin/env python3
 """Write the straight-line AArch64 candidates for the kernels of kernels.cpp.
 
-Each candidate keeps the C ABI and the memory layout of its MTL5 instantiation and
-performs, for every output element, the same arithmetic in the same order as the
-compiled original. Only the instruction selection and the schedule change:
+Each candidate keeps the C ABI and memory layout of its MTL5 instantiation.
+Only the integer rows regroup sums, exactly modulo 2^32.
 
 * i8i32 rows: sixteen A bytes and the panel rows are sign-extended to int16 with
-  full-width loads, then SMLAL/SMLAL2 by element add A(k) * P(k, 0..7) into the two
-  int32 accumulators, k ascending, as the original's loop does (ldrsb + dup + sshll +
-  smlal per k).
+  full-width loads, then SMLAL/SMLAL2 by element add A(k) * P(k, 0..7) into
+  four independent pairs of int32 accumulators, selected by k modulo four.
 * f32f64 rows: four A values are widened with one FCVTL/FCVTL2 pair, and FMLA by element
   accumulates from +0.0 with k ascending, operands in the original's order
   (accumulator, panel, A).
@@ -41,7 +39,7 @@ def row_i8(k_total):
     """C(0, 0..7) int32 = A(0, 0..K-1) int8 x P[K x 8] int8 (k-major); x0 = A, x1 = P, x2 = C.
 
     v0, v1: A(0, 16c .. 16c+15) as int16; v16-v19: raw panel bytes (two k per register);
-    v20-v23: panel rows as int16; v24, v25: the accumulators of columns 0-3 and 4-7.
+    v20-v23: panel rows as int16; v24-v31: four pairs for columns 0-3 and 4-7.
     The panel pointer x1 advances by 32 bytes per load pair (post-index).
     """
     out = []
@@ -54,9 +52,14 @@ def row_i8(k_total):
                 out += [f"sxtl\tv{pr}.8h, v{16 + i}.8b", f"sxtl2\tv{pr + 1}.8h, v{16 + i}.16b"]
                 for j in range(2):
                     k = 16 * c + 8 * h + 2 * i + j
-                    op = "smull" if k == 0 else "smlal"
-                    out += [f"{op}\tv24.4s, v{pr + j}.4h, v{h}.h[{2 * i + j}]",
-                            f"{op}2\tv25.4s, v{pr + j}.8h, v{h}.h[{2 * i + j}]"]
+                    acc = 24 + 2 * (k % 4)
+                    op = "smull" if k < 4 else "smlal"
+                    out += [f"{op}\tv{acc}.4s, v{pr + j}.4h, v{h}.h[{2 * i + j}]",
+                            f"{op}2\tv{acc + 1}.4s, v{pr + j}.8h, v{h}.h[{2 * i + j}]"]
+    # Pairwise reduction keeps the final dependency depth at two additions.
+    for lo, hi in ((24, 26), (28, 30), (24, 28)):
+        for j in range(2):
+            out.append(f"add\tv{lo+j}.4s, v{lo+j}.4s, v{hi+j}.4s")
     return out + ["stp\tq24, q25, [x2]", "ret"]
 
 

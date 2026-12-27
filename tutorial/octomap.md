@@ -95,7 +95,7 @@ nocompiler equiv prove \
   --goal-secs 60 --goal-rounds 1 --keep octomap-open-proof
 ```
 
-`--goal-secs` sets how long the checker tries to decide a condition before reporting it for a handwritten proof. `--goal-rounds` allows checking to continue under a provisional assumption of such a condition, and `--keep` saves the generated artifacts. In the recorded benchmark, one condition remained undecided. Look for the generated `goals.lem` (you can locate it with `find octomap-open-proof -name goals.lem`). Depending on the NoCompiler version and proof search, the automatic checker may resolve more conditions.
+`--goal-secs` sets how long the checker tries to decide a condition before reporting it for a handwritten proof. `--goal-rounds` allows checking to continue under a provisional assumption of such a condition, and `--keep` saves the generated artifacts. In the recorded benchmark, one condition remained undecided. Read `goals_file` and `lemma_slots` from the JSON report. Complete only the open slots, check them with `diagnostic.lean.check` and register the theorems before using `diagnostic.rerun`. See the [worked parity example](../docs/guides/handwritten-proofs.md#resume-an-equivalence-proof). Depending on the NoCompiler version and proof search, the automatic checker may resolve more conditions.
 
 An undecided condition is a mathematical claim that still needs a proof. The claim here is that, when the candidate takes its fast path, the two functions return the same packed RGB value. The essential mathematical identity is:
 

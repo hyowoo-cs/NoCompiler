@@ -207,7 +207,7 @@ fn stages_of(v: &Value, at: &str, out: &mut Vec<Value>) {
 }
 
 /// Add `run` to a report (total wall time, the stages' times, the exit reason, Stage 1's check
-/// numbers) and append the report to `--log`'s file.
+/// numbers). The CLI appends the final report after adding recovery guidance.
 pub fn finish(res: &mut Map<String, Value>, code: u8) {
     let mut stages = vec![];
     stages_of(&Value::Object(res.clone()), "", &mut stages);
@@ -227,9 +227,11 @@ pub fn finish(res: &mut Map<String, Value>, code: u8) {
             json!(s.get("check_ns").and_then(Value::as_u64).unwrap_or(0) as f64 / 1e9);
     }
     res.insert("run".into(), run);
+}
+
+pub(crate) fn append_log(line: &str) {
     if let Some(f) = LOG.get() {
         use std::io::Write;
-        let line = Value::Object(res.clone()).to_string();
         if let Err(e) = std::fs::OpenOptions::new()
             .create(true)
             .append(true)

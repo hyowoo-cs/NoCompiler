@@ -22,7 +22,7 @@ pub const KERNEL_ONLY_FLAG: &str = "--kernel-only";
 pub const KERNEL_ONLY_HELP: &str = "Proof mode: `--kernel-only`, anywhere on the command line (or \
     NOCOMPILER_KERNEL_ONLY=1), selects the high-assurance mode for every Lean job of this run: \
     kernel checking, the standard axioms only. Default: `native_decide`/`bv_decide`, whose \
-    compiler axioms are reported (docs/trust.md).";
+    compiler axioms are reported (https://github.com/nocompiler-dev/NoCompiler/blob/main/docs/trust.md).";
 /// The native tactics whose per-call axioms the native mode accepts.
 pub const NATIVE_KINDS: [&str; 2] = ["native_decide", "bv_decide"];
 

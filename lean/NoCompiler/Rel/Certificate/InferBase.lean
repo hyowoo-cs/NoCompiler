@@ -330,4 +330,133 @@ def Cert.toLean (X : Cert) : String :=
     s!"selfReads := {listLean (fun (r : Reg) => toString r.val) X.selfReads}, ") ++
   s!"  cuts := {listLean cutLean X.cuts} }"
 
+
+/-! Shared search over the generic certificate. The ISA supplies the exploration and
+checking functions. None of these proposals participates in the soundness proof. -/
+namespace InferBase
+
+def entryVars (isArg : Nat → Bool) (ts : List Tm) : List Tm :=
+  (ts.flatMap fun t => (lin t).ts.map (·.2) ++ [t]).filter (fun t =>
+    match t with | .var i => isArg i | _ => false) |>.eraseDups
+
+def candFacts (entry : List Tm → List Tm) (signed : Bool)
+    (vars : List Nat) (pre inv : List Tm) : List Tm :=
+  let args := entry (inv ++ pre.flatMap fun f => (opsOf (litOf (norm f))))
+  let vs : List Tm := vars.map Tm.var
+  let others := (vs ++ args).eraseDups
+  pre ++ vs.map (fun x => .bnot (.br .beq x (.lit 0))) ++
+    vs.flatMap (fun x => others.filterMap fun y => if x == y then none else
+      some (.bnot (.br .bltu y x))) ++
+    if !signed then [] else
+    vs.map (fun x => .bnot (.br .blt x (.lit 0))) ++
+    vs.flatMap (fun x => others.filterMap fun y => if x == y then none else
+      some (.br .blt x y))
+
+
+abbrev Arrival := Nat × Side × Side × Path × List (Nat × Tm)
+
+/-- A round removes a fact unless all incoming paths establish it. -/
+def houdini1 (X : Cert) (arr : List Arrival) : Cert :=
+  { X with cuts := X.cuts.zipIdx.map fun (C, i) =>
+      let here := arr.filter (·.1 == i)
+      { C with facts := C.facts.filter fun f => here.all fun (_, σL, σR, P, cr) =>
+          decInfer P (norm (substUsing (NoCompiler.Rel.Gen.pin C cr σL σR) (C.memories σL σR) f)) == some true } }
+
+
+def houdini (arrivals : Cert → List Arrival) (X : Cert) : Nat → Cert
+  | 0 => X
+  | n + 1 =>
+    if X.cuts.all (·.facts.isEmpty) then X else
+    let Y := houdini1 X (arrivals X)
+    if Y.cuts.map (·.facts.length) == X.cuts.map (·.facts.length) then Y
+    else houdini arrivals Y n
+
+/-- Greedy deletion in replay order. Only RV64 also minimizes unary facts. -/
+def minimize (X : Cert) (ok : Cert → Bool) (unary : Bool) : Cert := Id.run do
+  let prune := fun (C : Cut) =>
+    { C with vars := C.vars.filter fun v => (C.regsL ++ C.regsR).any (·.2 == .var v) ||
+        (C.slotsL ++ C.slotsR).any (·.2.2 == .var v) }
+  let mut Y := X
+  for i in [0:Y.cuts.length] do
+    for q in (Y.cuts.getD i default).regsR.reverse do
+      let Z := { Y with cuts := Y.cuts.modify i fun C => prune { C with regsR := C.regsR.erase q } }
+      if ok Z then Y := Z
+    for q in (Y.cuts.getD i default).slotsR.reverse do
+      let Z := { Y with cuts := Y.cuts.modify i fun C => prune { C with slotsR := C.slotsR.erase q } }
+      if ok Z then Y := Z
+    for q in (Y.cuts.getD i default).slotsL.reverse do
+      let Z := { Y with cuts := Y.cuts.modify i fun C => prune { C with slotsL := C.slotsL.erase q } }
+      if ok Z then Y := Z
+    for q in (Y.cuts.getD i default).regsL.reverse do
+      let Z := { Y with cuts := Y.cuts.modify i fun C => prune { C with regsL := C.regsL.erase q } }
+      if ok Z then Y := Z
+    for f in (Y.cuts.getD i default).facts.reverse do
+      let Z := { Y with cuts := Y.cuts.modify i fun C => { C with facts := C.facts.erase f } }
+      if ok Z then Y := Z
+    if unary then
+      for f in (Y.cuts.getD i default).uniL.reverse do
+        let Z := { Y with cuts := Y.cuts.modify i fun C => { C with uniL := C.uniL.erase f } }
+        if ok Z then Y := Z
+      for f in (Y.cuts.getD i default).uniR.reverse do
+        let Z := { Y with cuts := Y.cuts.modify i fun C => { C with uniR := C.uniR.erase f } }
+        if ok Z then Y := Z
+  for f in Y.pre.reverse do
+    let Z := { Y with pre := Y.pre.erase f }
+    if ok Z then Y := Z
+  return Y
+
+
+abbrev Replay := (List (Tm × Bool) → Bool) → Bool
+
+/-- Evaluate the checker before reading the refutation log. -/
+unsafe def collectRefs (run : Replay) : Bool × List (List (Tm × Bool)) := unsafeBaseIO do
+  let r ← IO.mkRef ([] : List (List (Tm × Bool)))
+  if run (recordRefutation r) then
+    let ls ← r.get
+    pure (true, ls)
+  else
+    let ls ← r.get
+    pure (false, ls)
+
+def withTable (X : Cert) (queries : List (List (Tm × Bool))) (run : Replay) : Cert :=
+  let tbl := (subsumeRefs (queries.map shrinkRef)).filterMap proveRef
+  { X with table := orderByUse tbl run, search := false }
+
+abbrev Invariant := List (Reg × Tm) × List (Reg × Tm) × List (Tm × Nat × Tm) ×
+  List (Tm × Nat × Tm) × List Nat × Bool × List Nat × List Tm
+
+def propose (X : Cert) (ss : List Sample) (invOf : List Sample → Invariant)
+    (facts : List Nat → List Tm → List Tm → List Tm) : Cert :=
+  let cuts := X.cuts.zipIdx.map fun (C, i) =>
+    let (rL, rR, sL, sR, vars, bR, ints, rels) := invOf (ss.filter (·.cut == i))
+    { C with vars := vars, regsL := rL, regsR := rR, slotsL := sL, slotsR := sR, baseR := bR,
+             facts := facts ints X.pre
+               (((rL ++ rR).filter fun (q : Reg × Tm) => q.2 != .var q.1.val).map (·.2) ++
+                 (sL ++ sR).map (·.2.2)) ++ rels }
+  { X with cuts := cuts }
+
+/-- Try at most 24 aligned candidates. The oracle only filters candidates. The checker
+    must accept the minimized certificate or its original before we report success. -/
+def search (base : Cert) (tries : List (List (Word × Word) × (Nat × Nat)))
+    (prepare : Cut → Cut) (aligned : Cert → Bool) (propose : Cert → Cert)
+    (oracle check : Cert → Bool) (minimize finish : Cert → Cert) : Cert × Bool := Id.run do
+  let mut last := base
+  let mut solved := 0
+  for (choice, (kL, kR)) in tries do
+    if solved ≥ 24 then break
+    let cuts := choice.zipIdx.map fun ((pL, pR), i) =>
+      prepare { pcL := pL, pcR := pR, kL := kL, kR := kR, mem := i + 1 }
+    let seed := { base with cuts := cuts }
+    if !aligned seed then continue
+    solved := solved + 1
+    let X := propose seed
+    last := X
+    if oracle X then
+      let Y := minimize X
+      if check Y then return (finish Y, true)
+      if check X then return (finish X, true)
+  return (last, false)
+
+end InferBase
+
 end NoCompiler.Rel

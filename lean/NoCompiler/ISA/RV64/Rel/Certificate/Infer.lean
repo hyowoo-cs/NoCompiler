@@ -233,18 +233,10 @@ def invOf (zone : Nat) (ss : List Sample) :
 
 /-- The entry registers (`var r`, other than `ra`/`sp`) an invariant mentions. -/
 def entryVars (ts : List Tm) : List Tm :=
-  (ts.flatMap fun t => (lin t).ts.map (·.2) ++ [t]).filter (fun t =>
-    match t with | .var i => 3 ≤ i ∧ i < 32 | _ => false) |>.eraseDups
+  InferBase.entryVars (fun i => decide (3 ≤ i ∧ i < 32)) ts
 
-/-- Candidate facts at a cut: each variable nonzero, and unsigned comparisons of each variable
-    with the other variables and the entry registers the invariant and the entry facts mention. -/
 def candFacts (vars : List Nat) (pre : List Tm) (inv : List Tm) : List Tm :=
-  let args := entryVars (inv ++ pre.flatMap fun f => (opsOf (litOf (norm f))))
-  let vs : List Tm := vars.map Tm.var
-  let others := (vs ++ args).eraseDups
-  pre ++ vs.map (fun x => .bnot (.br .beq x (.lit 0))) ++
-    vs.flatMap fun x => others.filterMap fun y => if x == y then none else
-      some (.bnot (.br .bltu y x))
+  InferBase.candFacts entryVars false vars pre inv
 
 /-- Every arrival at a cut, with the cut's valuation of the variables. -/
 def arrivals (X : Cert) (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) :
@@ -270,55 +262,14 @@ def pathCount (X : Cert) (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Do
 
 /-- One Houdini round: drop the facts some arrival does not establish. -/
 def houdini1 (X : Cert) (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) : Cert :=
-  let arr := arrivals X cL DL eL cR DR eR
-  { X with cuts := X.cuts.zipIdx.map fun (C, i) =>
-      let here := arr.filter (·.1 == i)
-      { C with facts := C.facts.filter fun f => here.all fun (_, σL, σR, P, cr) =>
-          decInfer P (norm (substUsing (Gen.pin C cr σL σR) (C.memories σL σR) f)) == some true } }
+  InferBase.houdini1 X (arrivals X cL DL eL cR DR eR)
 
 def houdini (X : Cert) (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) :
-    Nat → Cert
-  | 0 => X
-  | n + 1 =>
-    -- no cut, no fact to prune (and the arrivals would be every path of the function)
-    if X.cuts.all (·.facts.isEmpty) then X else
-    let Y := houdini1 X cL DL eL cR DR eR
-    if Y.cuts.map (·.facts.length) == X.cuts.map (·.facts.length) then Y
-    else houdini Y cL DL eL cR DR eR n
+    Nat → Cert :=
+  InferBase.houdini (fun Y => arrivals Y cL DL eL cR DR eR) X
 
-/-- Drop invariant entries and facts the check does not need (greedy). -/
-def minimize (X : Cert) (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) : Cert := Id.run do
-  let ok := fun (Z : Cert) => checkI cL DL eL cR DR eR Z
-  let prune := fun (C : Cut) =>
-    { C with vars := C.vars.filter fun v => (C.regsL ++ C.regsR).any (·.2 == .var v) ||
-        (C.slotsL ++ C.slotsR).any (·.2.2 == .var v) }
-  let mut Y := X
-  for i in [0:Y.cuts.length] do
-    for q in (Y.cuts.getD i default).regsR.reverse do
-      let Z := { Y with cuts := Y.cuts.modify i fun C => prune { C with regsR := C.regsR.erase q } }
-      if ok Z then Y := Z
-    for q in (Y.cuts.getD i default).slotsR.reverse do
-      let Z := { Y with cuts := Y.cuts.modify i fun C => prune { C with slotsR := C.slotsR.erase q } }
-      if ok Z then Y := Z
-    for q in (Y.cuts.getD i default).slotsL.reverse do
-      let Z := { Y with cuts := Y.cuts.modify i fun C => prune { C with slotsL := C.slotsL.erase q } }
-      if ok Z then Y := Z
-    for q in (Y.cuts.getD i default).regsL.reverse do
-      let Z := { Y with cuts := Y.cuts.modify i fun C => prune { C with regsL := C.regsL.erase q } }
-      if ok Z then Y := Z
-    for f in (Y.cuts.getD i default).facts.reverse do
-      let Z := { Y with cuts := Y.cuts.modify i fun C => { C with facts := C.facts.erase f } }
-      if ok Z then Y := Z
-    for f in (Y.cuts.getD i default).uniL.reverse do
-      let Z := { Y with cuts := Y.cuts.modify i fun C => { C with uniL := C.uniL.erase f } }
-      if ok Z then Y := Z
-    for f in (Y.cuts.getD i default).uniR.reverse do
-      let Z := { Y with cuts := Y.cuts.modify i fun C => { C with uniR := C.uniR.erase f } }
-      if ok Z then Y := Z
-  for f in Y.pre.reverse do
-    let Z := { Y with pre := Y.pre.erase f }
-    if ok Z then Y := Z
-  return Y
+def minimize (X : Cert) (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) : Cert :=
+  InferBase.minimize X (checkI cL DL eL cR DR eR) true
 
 /-- Signed bounds of an entry register tighter than 32 bits (a shift amount, a small index):
     `lo ≤ r` and `r ≤ hi` for the tightest candidates the signature entails. -/
@@ -384,15 +335,9 @@ def sigBounds (σ : Typed.Sig) : List Tm := sigBounds0 σ ++ sigSeps σ ++ sigAl
 /-! ## Refutation certificates for the kernel -/
 
 unsafe def refutationsImpl (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word)
-    (X : Cert) : Bool × List (List (Tm × Bool)) := unsafeBaseIO do
-  let r ← IO.mkRef ([] : List (List (Tm × Bool)))
-  let ok := checkWith (decArithWith (recordRefutation r)) cL DL eL cR DR eR X
-  if ok then
-    let ls ← r.get
-    pure (true, ls)
-  else
-    let ls ← r.get
-    pure (false, ls)
+    (X : Cert) : Bool × List (List (Tm × Bool)) :=
+  InferBase.collectRefs fun ref =>
+    checkWith (decArithWith ref) cL DL eL cR DR eR X
 
 @[implemented_by refutationsImpl]
 opaque refutations (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word)
@@ -401,12 +346,8 @@ opaque refutations (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR
 
 /-- The certificate with the refutations it needs, so the kernel searches nothing. -/
 def withTable (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) (X : Cert) : Cert :=
-  let ls := subsumeRefs ((refutations cL DL eL cR DR eR X).2.map shrinkRef)
-  -- each certificate cut down to the steps its contradiction uses (`pruneCerts`, kept only if
-  -- the query still checks): the kernel replays a step in time linear in the steps before it
-  let tbl := ls.filterMap proveRef
-  { X with table := orderByUse tbl (fun ref => checkWith (decArithWith ref) cL DL eL cR DR eR X),
-           search := false }
+  InferBase.withTable X (refutations cL DL eL cR DR eR X).2 fun ref =>
+    checkWith (decArithWith ref) cL DL eL cR DR eR X
 
 /-- `refutations` with refutations proved by hand taken as they are (not searched, not recorded). -/
 unsafe def refutationsHImpl (hs : HandRefs) (cL : Code) (DL : Dom) (eL : Word) (cR : Code)
@@ -431,50 +372,28 @@ def withTableH (hs : HandRefs) (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (D
 def infer (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) (outs : List Reg)
     (zone : Nat) (pre : List Tm) (uni : Bool → Word → List Tm := fun _ _ => [])
     (table : Bool := true) : Cert × Bool := Id.run do
-  let withTable := fun cL DL eL cR DR eR (X : Cert) =>
-    if table then withTable cL DL eL cR DR eR X else X
+  let finish := fun X => if table then withTable cL DL eL cR DR eR X else X
   let lL := loopCands cL DL
   let lR := loopCands cR DR
   let base : Cert := { outs := outs, zone := zone, pre := pre }
   if lL.isEmpty && lR.isEmpty then
     -- no loop: one check, the checker's own
     if check cL DL eL cR DR eR base then
-      return (withTable cL DL eL cR DR eR base, true)
+      return (finish base, true)
     return (base, false)
   -- the unary facts at each candidate point, once
   let memoL := lL.flatten.eraseDups.map fun p => (p, uni false p)
   let memoR := lR.flatten.eraseDups.map fun p => (p, uni true p)
-  let mut last := base
-  -- the heads first at every ratio, then the other cut points; a choice whose path ends do not
-  -- pair up (`endsAlign`) is skipped before its invariants are solved; at most 24 solved
   let tries := loopTries lL lR
-  let mut solved := 0
-  for (choice, (kL, kR)) in tries do
-    if solved ≥ 24 then break
-    let cuts0 : List Cut := choice.zipIdx.map fun ((pL, pR), i) =>
-      { pcL := pL, pcR := pR, kL := kL, kR := kR, mem := i + 1,
-        uniL := ((memoL.find? (·.1 == pL)).map (·.2)).getD [],
-        uniR := ((memoR.find? (·.1 == pR)).map (·.2)).getD [] }
-    let X0 := { base with cuts := cuts0 }
-    if !endsAlign X0 cL DL eL cR DR eR then continue
-    solved := solved + 1
-    let ss := samples X0 cL DL eL cR DR eR 3 24
-    let cuts1 := cuts0.zipIdx.map fun (C, i) =>
-      let (rL, rR, sL, sR, vars, bR, ints, rels) := invOf zone (ss.filter (·.cut == i))
-      { C with vars := vars, regsL := rL, regsR := rR, slotsL := sL, slotsR := sR, baseR := bR,
-               facts := candFacts ints pre
-                 (((rL ++ rR).filter fun (q : Reg × Tm) => q.2 != .var q.1.val).map (·.2) ++
-                   (sL ++ sR).map (·.2.2)) ++ rels }
-    let X1 := { X0 with cuts := cuts1 }
-    let X2 := houdini X1 cL DL eL cR DR eR 8
-    last := X2
-    if checkI cL DL eL cR DR eR X2 then
-      -- the oracle accepts: the checker's own procedure decides (minimised if it still checks)
-      -- minimised only for the kernel (its proof's cost grows with the certificate)
-      let X3 := if table then minimize X2 cL DL eL cR DR eR else X2
-      if check cL DL eL cR DR eR X3 then return (withTable cL DL eL cR DR eR X3, true)
-      if check cL DL eL cR DR eR X2 then return (withTable cL DL eL cR DR eR X2, true)
-  return (last, false)
+  let prepare := fun (C : Cut) => { C with
+    uniL := ((memoL.find? (·.1 == C.pcL)).map (·.2)).getD [],
+    uniR := ((memoR.find? (·.1 == C.pcR)).map (·.2)).getD [] }
+  let propose := fun X =>
+    let ss := samples X cL DL eL cR DR eR 3 24
+    houdini (InferBase.propose X ss (invOf zone) candFacts) cL DL eL cR DR eR 8
+  return InferBase.search base tries prepare (fun X => endsAlign X cL DL eL cR DR eR)
+    propose (checkI cL DL eL cR DR eR) (check cL DL eL cR DR eR)
+    (fun X => if table then minimize X cL DL eL cR DR eR else X) finish
 
 /-! ### The goals of a check, for `prove`'s goal export
 

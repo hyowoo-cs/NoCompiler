@@ -4,7 +4,7 @@
 
 use crate::{checker::sigpre, isa::rv64::rules};
 use nocompiler_proof::{
-    axioms::{AxiomPolicy, Evidence},
+    axioms::AxiomPolicy,
     lean_runtime::{self, Completion, Limits, Mode, Run},
 };
 use serde_json::{Map, Value, json};
@@ -361,62 +361,6 @@ pub(crate) fn goals_head(head: &str, goals: &[GoalItem]) -> Result<String, Strin
     Ok(imports.join("\n") + "\n" + head + &defs)
 }
 
-/// The lemma file with every goal (the given file, then each goal found here as
-/// `(goal NAME (lits …))`, to which a proof is added as `(proof lean FILE THEOREM)`), and a Lean
-/// file with a `sorry` slot per open goal.
-pub(crate) fn write_goal_files(
-    given: Option<&str>,
-    goals: &[GoalItem],
-    tmp: &Path,
-) -> Result<(PathBuf, PathBuf), String> {
-    let lem = tmp.join("goals.lem");
-    let slots = tmp.join("goals.slots.lean");
-    let mut text = match given {
-        Some(f) => std::fs::read_to_string(f).map_err(|e| format!("{f}: {e}"))? + "\n",
-        None => String::new(),
-    };
-    for g in goals {
-        if let Some(why) = &g.found {
-            text += &format!(
-                "; {why}; {}\n; {}\n(goal {}\n  (lits {}))\n\n",
-                g.proof.how(),
-                crate::certificate::explain_text(crate::certificate::Target::Riscv64, &g.lits)
-                    .replace('\n', " "),
-                g.name,
-                g.lits
-            );
-        }
-    }
-    write(&lem, &text)?;
-    let mut parts = vec![
-        GOAL_IMPORTS.join("\n"),
-        String::new(),
-        "/-! Proof slots for the goals the path checker could not decide (or decided too slowly),".into(),
-        "and that `bv_decide` and `omega` did not prove: no environment satisfies the literals (the".into(),
-        "path, and the condition with the polarity the check needs). Replace each `sorry` with a".into(),
-        "proof (`goal_unfold` unfolds the literals to words), and name it in `goals.lem` with".into(),
-        "`(proof lean FILE THEOREM)`; a goal may drop literals (it then settles every path that".into(),
-        "contains the rest). `prove … --lemmas goals.lem` checks that each theorem states its goal. -/".into(),
-        String::new(),
-        "open NoCompiler NoCompiler.Rel".into(),
-        String::new(),
-    ];
-    for g in goals {
-        if let GoalProof::Open(why) = &g.proof {
-            parts.push(format!(
-                "-- {}\n-- tried: {}\ntheorem {} : HandGoal {} := by\n  goal_unfold\n  sorry\n",
-                crate::certificate::explain_text(crate::certificate::Target::Riscv64, &g.lits)
-                    .replace('\n', " "),
-                why.join("; "),
-                g.name,
-                g.lits
-            ));
-        }
-    }
-    write(&slots, &parts.join("\n"))?;
-    Ok((lem, slots))
-}
-
 pub(crate) struct Gen<'a> {
     pub(crate) o: &'a Opts,
     pub(crate) l: &'a Side,
@@ -605,7 +549,6 @@ theorem uni_ok : cert.uniOkWith fnL fnR = true := (and5 all_ok).2.2.2.2
         replacement_obs ▸ obs⟩
 "#;
         }
-        let f2 = self.tmp.join("Stage2.lean");
         if !o.kernel {
             thms += "#eval IO.println s!\"REL cert {cert.toLean}\"\n#eval IO.println \"REL end\"\n";
         }
@@ -636,13 +579,17 @@ theorem uni_ok : cert.uniOkWith fnL fnR = true := (and5 all_ok).2.2.2.2
         } else {
             module
         };
-        let evidence = Evidence {
-            theorem,
-            policy: path_policy(o.kernel, self.goals),
+        let policy = path_policy(o.kernel, self.goals);
+        let route = if o.replacement {
+            ModuleRoute::Replacement
+        } else {
+            ModuleRoute::Rv64Path
         };
-        write(&f2, &evidence.module(&module))?;
-        let (lr, pending) = run_stage2(&f2, !o.kernel, o.replacement, None)?;
-        res.insert("kernel_seconds".into(), json!(lr.secs));
+        let Proved {
+            good,
+            run: lr,
+            audit: axioms,
+        } = prove_module_at(&module, theorem, policy, o.kernel, self.tmp, route, res)?;
         if let Some(c) = rel_cert(&lr.out) {
             match crate::certificate::format_certificate(
                 &c,
@@ -665,15 +612,11 @@ theorem uni_ok : cert.uniOkWith fnL fnR = true := (and5 all_ok).2.2.2.2
                 res.insert("pre_weaker".into(), json!(w.trim() == "true"));
             }
         }
-        let errs = errors(&lr.out);
-        let axioms = evidence
-            .report(&lr)
-            .filter(|a| o.replacement || !a.is_empty());
         if o.replacement {
             match &axioms {
                 Some(axioms) => {
                     res.insert("axioms".into(), json!(axioms));
-                    if !evidence.policy.accepts(axioms) {
+                    if !policy.accepts(axioms) {
                         res.insert(
                             "error".into(),
                             json!("replacement theorem depends on nonstandard axioms"),
@@ -692,23 +635,9 @@ theorem uni_ok : cert.uniOkWith fnL fnR = true := (and5 all_ok).2.2.2.2
                 res.insert("error".into(), json!(lr.out.trim()));
             }
         }
-        res.insert(
-            "mode".into(),
-            json!(if o.kernel { "kernel" } else { "native" }),
-        );
-        let good = evidence.accepts(&lr, axioms.as_deref()) && errs.is_empty();
-        if good && let Some(proof) = pending {
-            proof.publish(evidence.theorem, axioms.as_deref().unwrap_or_default(), res)?;
-        }
-        if let (false, Some(axioms)) = (o.replacement, &axioms) {
-            res.insert("axioms".into(), json!(axioms));
-        }
         if good {
             // an earlier attempt's error (the fast route) does not describe this theorem
             res.remove("error");
-        }
-        if good && (o.replacement || o.typed_images.is_some()) {
-            res.insert("theorem".into(), json!(theorem));
         }
         res.insert(
             "proof".into(),
@@ -718,9 +647,10 @@ theorem uni_ok : cert.uniOkWith fnL fnR = true := (and5 all_ok).2.2.2.2
                 "failed"
             }),
         );
-        res.insert("module".into(), json!(f2.to_string_lossy()));
-        if let Some(e) = errs.first() {
-            res.insert("error".into(), json!(e));
+        if !good && !o.replacement {
+            record_proof_failure(res, &lr, axioms.as_deref());
+        } else if good {
+            res.remove("proof_failure");
         }
         Ok(good)
     }
@@ -832,7 +762,7 @@ pub(crate) fn general(
         auto_pre = sig;
     }
     // goals proved by hand (`(goal …)` in `--lemmas`), and those assumed for a further round
-    let mut goals = if o.replacement {
+    let goals = if o.replacement {
         vec![]
     } else {
         load_goals(o, tmp)?
@@ -1139,10 +1069,17 @@ pub(crate) fn general(
         format!("let _ ← IO.asTask (watchGoals log {goal_secs} stop) .dedicated")
     };
     // the goals in the header of the run (the others were found by it)
-    let mut in_head = goals.len();
-    let mut round = 0u32;
-    let (lr, ok) = loop {
-        let stage1 = format!(
+    use crate::checker::pipeline::{Runner, Search};
+    let runner = Runner {
+        target: crate::certificate::Target::Riscv64,
+        o,
+        tmp,
+        timeout: None,
+        slow_limit: None,
+        retry_slow: false,
+    };
+    let render = |head: &str| {
+        format!(
         "import NoCompiler.Rel.Checker.Gen.Observe\n{}
 #eval do
   let log ← NoCompiler.ISA.RV64.Rel.GoalLog.new
@@ -1165,7 +1102,7 @@ pub(crate) fn general(
   if !ok && {explain} && (!X.cuts.isEmpty || ((loopCands codeL DL).isEmpty && (loopCands codeR DR).isEmpty)) then
     for l in explain codeL DL eL codeR DR eR X do IO.println s!\"REL why {{l}}\"
 ",
-        g.head,
+        head,
         if o.kernel {
             "checkVH codeL DL eL codeR DR eR X hand"
         } else {
@@ -1178,181 +1115,20 @@ pub(crate) fn general(
         // `REL_EXPLAIN_FULL=1`)
         explain = !observed || std::env::var_os("REL_EXPLAIN_FULL").is_some(),
         paths = !observed,
-    );
-        let f1 = tmp.join("Stage1.lean");
-        write(&f1, &stage1)?;
-        // Verify's proposal uses #eval, and its certificate is checked separately by the kernel.
-        let lr = run_lean_with_mem(&f1, !o.replacement, None, o.replacement);
-        res.insert("infer_seconds".into(), json!(lr.secs));
-        if o.replacement {
-            if let Some(status) = replacement_lean_failure(&lr) {
-                res.insert("status".into(), json!(status));
-                res.insert("error".into(), json!(lr.out.trim()));
-                return Ok(if status == "resource-limit" { 5 } else { 6 });
-            }
-        }
-        let verdict = rel_line(&lr.out, "verdict")
-            .filter(|_| !o.replacement || lr.success() && errors(&lr.out).is_empty());
-        let Some(verdict) = verdict else {
-            let err = lean_diagnostic(&lr.out);
-            res.insert("verdict".into(), json!("lean-error"));
-            res.insert("error".into(), json!(err));
-            return Ok(if o.replacement { 6 } else { 2 });
-        };
-        let ok = verdict.trim() == "true";
-        if let Some(inf) = rel_line(&lr.out, "inference") {
-            res.insert("inference".into(), json!(inf.trim()));
-        }
-        // a named proof that does not state its goal (or does not check) is an error, not a
-        // goal left open
-        if g.goals {
-            let errs = errors(&lr.out);
-            if !errs.is_empty() {
-                res.insert("verdict".into(), json!("lean-error"));
-                res.insert(
-                    "error".into(),
-                    json!(format!(
-                        "the goals' proofs (hg_NAME_ok : HandGoal hg_NAME := PROOF) do not check: {}",
-                        errs.join("; ").chars().take(2000).collect::<String>()
-                    )),
-                );
-                return Ok(2);
-            }
-        }
-        // the goals: each one undecided after `goal_secs` s, and the one a rejection left open;
-        // each tried with the tactics
-        let mut found: Vec<(String, String, String)> = Vec::new();
-        for line in lr.out.lines() {
-            if let Some((secs, lits)) = line
-                .strip_prefix("REL slow ")
-                .and_then(|x| x.split_once(' '))
-            {
-                found.push((
-                    "slow".into(),
-                    lits.to_string(),
-                    format!("undecided after {secs} s"),
-                ));
-            }
-        }
-        if !ok {
-            if let Some(lits) = rel_line(&lr.out, "goal") {
-                found.push((
-                    "goal".into(),
-                    lits.to_string(),
-                    format!("the goal the rejection left open (round {})", round + 1),
-                ));
-            }
-        }
-        let mut fresh = None;
-        for (kind, lits, why) in found {
-            if goals.iter().any(|x| x.lits == lits) {
-                continue;
-            }
-            let name = format!("{kind}_{}", goals.len() + 1);
-            let proof = auto_goal(&name, &lits, o.kernel, tmp)?;
-            if kind == "goal" {
-                fresh = Some(proof.proved());
-            }
-            goals.push(GoalItem {
-                name,
-                lits,
-                proof,
-                found: Some(why),
-            });
-        }
-        // again with the goal: while `--goal-rounds` allows, or (a few times) when a tactic
-        // proved it
-        if !ok
-            && fresh.is_some_and(|auto| round < o.goal_rounds || auto && round < o.goal_rounds + 8)
-        {
-            round += 1;
-            in_head = goals.len();
-            g.head = mk_head(&goals)?;
-            g.goals = true;
-            continue;
-        }
-        break (lr, ok);
+    )
     };
-    res.insert("goal_rounds".into(), json!(round));
-    // the report, as for the rewrite lemmas of `--lemmas`: how each goal is proved, the slots
-    if !goals.is_empty() {
-        let how: Map<String, Value> = goals
-            .iter()
-            .map(|x| (x.name.clone(), json!(x.proof.how())))
-            .collect();
-        res.insert("lemma_proofs".into(), Value::Object(how));
-    }
-    let mut slots_path = None;
-    if goals.iter().any(|x| x.found.is_some() || !x.proof.proved()) {
-        let (lem, slots) = write_goal_files(o.lemmas.as_deref(), &goals, tmp)?;
-        res.insert("lemma_slots".into(), json!(slots.to_string_lossy()));
-        res.insert("goals_file".into(), json!(lem.to_string_lossy()));
-        res.insert(
-            "open_goals".into(),
-            json!(
-                goals
-                    .iter()
-                    .filter(|x| x.found.is_some())
-                    .map(|x| format!(
-                        "{}: {} ({}; {})",
-                        x.name,
-                        crate::certificate::explain_text(
-                            crate::certificate::Target::Riscv64,
-                            &x.lits
-                        ),
-                        x.found.as_deref().unwrap_or_default(),
-                        x.proof.how()
-                    ))
-                    .collect::<Vec<_>>()
-            ),
-        );
-        slots_path = Some(slots);
-    }
-    let slots_s = slots_path
-        .as_ref()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let lem_s = tmp.join("goals.lem").to_string_lossy().into_owned();
-    let assumed: Vec<&str> = goals[..in_head]
-        .iter()
-        .filter(|x| !x.proof.proved())
-        .map(|x| x.name.as_str())
-        .collect();
-    if ok && !assumed.is_empty() {
-        res.insert("verdict".into(), json!("accept (checker)"));
-        res.insert(
-            "note".into(),
-            json!(format!(
-                "the path checker accepts; goals without a Lean proof: {}; fill the slots in {slots_s} and name the proofs in {lem_s} (proof lean FILE THEOREM) for a theorem",
-                assumed.join(", ")
-            )),
-        );
-        return Ok(0);
-    }
-    if !ok && goals.iter().any(|x| x.found.is_some()) {
-        res.insert(
-            "goal_note".into(),
-            json!(format!(
-                "the checker could not decide the goals in {lem_s}: pass --lemmas {lem_s} to use them (a goal without a proof is assumed: verdict accept (checker)); the slots of the open ones are in {slots_s}"
-            )),
-        );
-    }
-    let cert = rel_cert(&lr.out).ok_or("no certificate printed")?;
-    res.insert(
-        "verdict".into(),
-        json!(if ok { "accept" } else { "reject" }),
-    );
-    if let Some(p) = rel_line(&lr.out, "paths") {
-        let nums: Vec<u64> = p
-            .trim_matches(|c| c == '(' || c == ')')
-            .split(',')
-            .filter_map(|x| x.trim().parse().ok())
-            .collect();
-        if nums.len() == 2 {
-            res.insert("paths_max".into(), json!(nums[0]));
-            res.insert("paths".into(), json!(nums[1]));
-        }
-    }
+    let (lr, ok, head, hand, cert) = match runner.search(goals, mk_head, render, (l, r), res)? {
+        Search::Exit(code) => return Ok(code),
+        Search::Checked {
+            run,
+            ok,
+            head,
+            hand,
+            cert,
+        } => (run, ok, head, hand, cert),
+    };
+    g.head = head;
+    g.goals = hand;
     if let Some(u) = rel_line(&lr.out, "unis").and_then(|u| u.trim().parse::<u64>().ok()) {
         res.insert("uni_facts".into(), json!(u));
     }
@@ -1381,42 +1157,7 @@ pub(crate) fn general(
         "blocks".into(),
         json!(rel_line(&lr.out, "blocks").is_some_and(|b| b.trim() == "true")),
     );
-    res.insert("nodes".into(), json!(cert.matches("pcL :=").count()));
-    let mut why: Vec<String> = lr
-        .out
-        .lines()
-        .filter_map(|x| x.strip_prefix("REL why "))
-        .map(|w| crate::certificate::explain_text(crate::certificate::Target::Riscv64, w))
-        .collect();
-    crate::equivalence::observe::stage1(
-        &lr.out,
-        res,
-        &mut why,
-        crate::certificate::Target::Riscv64,
-    );
-    res.insert("why".into(), json!(why));
-    let cert_lean = tmp.join("cert.lean");
-    write(&cert_lean, &format!("{cert}\n"))?;
-    // the certificate as text: what to edit when it is rejected (then `--cert cert.txt`)
-    match crate::certificate::format_certificate(
-        &cert,
-        crate::certificate::Target::Riscv64,
-        Some(&l.labels),
-        Some(&r.labels),
-    ) {
-        Ok(t) => {
-            let p = tmp.join("cert.txt");
-            write(&p, &t)?;
-            res.insert("cert_text".into(), json!(p.to_string_lossy()));
-        }
-        Err(e) => {
-            res.insert("cert_text_error".into(), json!(e));
-        }
-    }
     if !ok || !o.proves() {
-        if ok {
-            res.insert("cert".into(), json!(cert_lean.to_string_lossy()));
-        }
         return Ok(if ok { 0 } else { 1 });
     }
     let good = g.prove(&cert, weaker, res)?;

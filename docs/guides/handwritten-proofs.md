@@ -18,6 +18,33 @@ The theorem is about the machine code itself:
 - A hand proof adds a property of the original program.
 - It never replaces the program by a specification.
 
+## Resume an equivalence proof
+
+From a checkout, try the [RV64 parity example](../../examples/equivalence/goals).
+
+```sh
+nocompiler equiv prove examples/equivalence/goals/parity_l.s:parity_l \
+  examples/equivalence/goals/parity_r.s:parity_r \
+  --outs a0 --strategy path --kernel-only --keep proof
+```
+
+1. If the report says `unresolved-obligations`, open the files named by `goals_file` and
+   `lemma_slots`. Existing goal files are preserved, so a subsequent run may use a subdirectory.
+2. Read the path literals and the hypotheses after `goal_unfold`. In this example the low bit
+   of a word agrees with the low bit of its square. Copy the helper `low_bit_sq` from
+   [parity.lean](../../examples/equivalence/goals/parity.lean) before the generated theorem.
+   Replace its `sorry` with the lines following `goal_unfold` in `low_bit_parity`.
+3. Run `diagnostic.lean.check` to check the file in the selected Lake project. Lean may accept
+   placeholders with a warning. NoCompiler requires a completed proof.
+4. Inside `(goal goal_1 ...)`, after the closing parenthesis of `(lits ...)`, insert
+   `(proof lean goals.slots.lean goal_1)`. The path is relative to the lemma file.
+5. Run `diagnostic.rerun` from the same directory with the same environment. Verify the final
+   theorem, scope and assumptions. Preserve the observations and preconditions throughout.
+
+The [OctoMap tutorial](../../tutorial/octomap.md) applies this workflow to AArch64.
+For a rejected RV64 safety check, `--export-lean OUT.lean --export-rejected` exports available
+definitions for hand proofs. The export leaves the rejection in force.
+
 ## 1. The function and what the checker proves
 
 ### 1.1 The function as Lean data

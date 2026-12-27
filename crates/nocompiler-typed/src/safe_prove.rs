@@ -646,6 +646,9 @@ impl Args {
                 row.extend(r);
                 invalid_input |= row["result"] == "invalid-input";
                 all_proved &= row.get("result").and_then(|x| x.as_str()) == Some("proved");
+                let mut unified = row_report(&src, row.clone()).to_json();
+                nocompiler_proof::diagnostic::attach(&mut unified);
+                row.insert("diagnostic".into(), unified["diagnostic"].take());
                 let line = Value::Object(row.clone()).to_string();
                 println!("{line}");
                 if let Some(fh) = &mut out

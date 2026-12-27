@@ -877,13 +877,7 @@ fn safe_prove_reports_missing_input_and_output_errors() {
 
 #[test]
 fn linked_ranges_and_relational_reports() {
-    if !["clang", "ld.lld"].iter().all(|tool| {
-        Command::new(tool)
-            .arg("--version")
-            .output()
-            .is_ok_and(|o| o.status.success())
-    }) {
-        eprintln!("SKIPPED: clang or ld.lld unavailable");
+    if !link_tools_ready() {
         return;
     }
     let dir = Temp::new("relational");
@@ -2478,4 +2472,114 @@ fn thumb_compile_resolves_weak_callee_from_linked_image() {
     args.extend(["--function", "hook"]);
     let output = nc(&args, 3);
     assert!(String::from_utf8_lossy(&output.stderr).contains("--extern-contracts"));
+}
+
+fn link_tools_ready() -> bool {
+    ["clang", "ld.lld"].iter().all(|tool| {
+        Command::new(tool)
+            .arg("--version")
+            .output()
+            .is_ok_and(|o| o.status.success())
+    })
+}
+
+#[test]
+fn resume_parity_with_generated_slots() {
+    if !link_tools_ready() || !lean_ready("resume_parity_with_generated_slots") {
+        return;
+    }
+    let dir = Temp::new("parity");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/equivalence/goals");
+    let left = format!("{}/parity_l.s:parity_l", root.display());
+    let right = format!("{}/parity_r.s:parity_r", root.display());
+    let keep = dir.path("proof with spaces");
+    let first = report(&nc(
+        &[
+            "equiv",
+            "prove",
+            &left,
+            &right,
+            "--outs",
+            "a0",
+            "--strategy",
+            "path",
+            "--kernel-only",
+            "--keep",
+            &keep,
+        ],
+        1,
+    ));
+    let d = &first["diagnostic"];
+    assert_eq!(d["reason"], "unresolved-obligations");
+    assert_eq!(d["proof_established"], false);
+    assert_eq!(d["remaining_obligations"], 1);
+    let slots = first["lemma_slots"].as_str().unwrap();
+    let lem = first["goals_file"].as_str().unwrap();
+    let template = std::fs::read_to_string(slots).unwrap();
+    let example = std::fs::read_to_string(root.join("parity.lean")).unwrap();
+    let helper = example
+        .split_once("theorem low_bit_sq")
+        .unwrap()
+        .1
+        .split_once("/--")
+        .unwrap()
+        .0;
+    let body = example.split_once("  goal_unfold\n").unwrap().1;
+    let completed = template
+        .replace(
+            "theorem goal_1",
+            &format!("theorem low_bit_sq{helper}\ntheorem goal_1"),
+        )
+        .replace("  sorry\n", body);
+    std::fs::write(slots, &completed).unwrap();
+    let goals = std::fs::read_to_string(lem).unwrap();
+    std::fs::write(
+        lem,
+        format!(
+            "{}\n  (proof lean goals.slots.lean goal_1))\n",
+            goals.trim_end().strip_suffix(')').unwrap()
+        ),
+    )
+    .unwrap();
+    let args: Vec<_> = d["rerun_argv"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .skip(1)
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    let result = report(&nc(&args, 0));
+    assert_eq!(result["diagnostic"]["proof_established"], true);
+    assert_eq!(result["manual_goals"], serde_json::json!(["goal_1"]));
+    assert_eq!(result["open_goals"], serde_json::json!([]));
+    assert_eq!(std::fs::read_to_string(slots).unwrap(), completed);
+}
+
+#[test]
+fn recovery_diagnostics_by_isa_and_rule() {
+    let dir = Temp::new("guidance");
+    let file = dir.path("goal");
+    std::fs::write(&file, "(.rop NoCompiler.ROp.and (.var 10) (.lit 0x1#64))").unwrap();
+    for (isa, reg) in [("riscv64", "a0"), ("aarch64", "x10"), ("thumb", "r10")] {
+        let o = nc(&["equiv", "cert", "explain", &file, "--target", isa], 0);
+        assert!(String::from_utf8(o.stdout).unwrap().contains(reg));
+    }
+    let src = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/corpus/typed/neg_bounds_off_by_one.s"
+    );
+    let o = nc(&["safe", "check", src, "--ledger", "-"], 1);
+    let d = &report(&o)["diagnostic"];
+    assert_eq!(d["reason"], "memory-safety");
+    assert_eq!(d["next_actions"][0]["rule"], "mem-bounds");
+    assert!(
+        String::from_utf8(o.stderr)
+            .unwrap()
+            .contains("--export-rejected")
+    );
+    let missing = report(&nc(
+        &["equiv", "prove", "missing.elf:f", "missing.elf:f"],
+        3,
+    ));
+    assert_eq!(missing["diagnostic"]["reason"], "invalid-input");
 }

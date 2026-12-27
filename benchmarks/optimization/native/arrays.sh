@@ -1,9 +1,9 @@
 #!/bin/bash
-# Usage: arrays.sh {fastcdr|tflm} SOURCE_ROOT WORK_DIR [--prove|--experimental]
+# Usage: arrays.sh {fastcdr|tflm} SOURCE_ROOT WORK_DIR [--prove|--experimental|--rdm]
 set -euo pipefail
 if (( $# < 3 || $# > 4 )) || [[ ${4:-} != "" && ${4:-} != --prove &&
-    ( $1 != tflm || ${4:-} != --experimental ) ]]; then
-    echo "Usage: $0 {fastcdr|tflm} SOURCE_ROOT WORK_DIR [--prove|--experimental]" >&2
+    ( $1 != tflm || ( ${4:-} != --experimental && ${4:-} != --rdm ) ) ]]; then
+    echo "Usage: $0 {fastcdr|tflm} SOURCE_ROOT WORK_DIR [--prove|--experimental|--rdm]" >&2
     exit 2
 fi
 src=$(realpath "$2")
@@ -41,7 +41,11 @@ tflm)
     bash "$dir/build.sh" "$src" "$out"
     old=$out/reference.so
     echo "e91d35be35c5b21395adb1e07ceca2748b1ff7c47fd13024e18870b51e7db32b  $old" | sha256sum -c -
-    if [[ ${4:-} == --experimental ]]; then
+    if [[ ${4:-} == --rdm ]]; then
+        { echo '.set VECTOR_RDM, 1'; cat "$dir/candidates/add_rdm.s"; } > "$out/vector.s"
+        python3 cmsis-nn/scripts/patch.py "$old" "$new" 0x103a0 476 "$out/vector.s"
+        "$dir/check-rdm.sh" "$old" "$new"
+    elif [[ ${4:-} == --experimental ]]; then
         echo "Experimental TFLM candidates without an equivalence proof"
         grep -qw asimddp /proc/cpuinfo || { echo "DotProd required"; exit 1; }
         python3 cmsis-nn/scripts/patch.py "$old" "$new" \

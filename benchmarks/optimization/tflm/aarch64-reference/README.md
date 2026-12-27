@@ -77,3 +77,14 @@ b=0x10e30:0x10e78
 nocompiler equiv prove OUT/reference.so OUT/reference-proved.so --in-place \
   --function "$a,$b" --cert "$a=certs/add_requant_schedule.rel,$b=certs/depthwise_keep_spill.rel"
 ```
+
+## Vector Add function equivalence
+
+The Linux/AArch64 vector variant of `add_rdm.s` uses the two-lane
+SQRDMULH encoding. [Replay the function check and native benchmark](../../native/arrays.md#function-equivalence-and-trust-boundary)
+with `native/arrays.sh tflm SOURCE WORK --rdm`. The script checks the
+reference and candidate images and produces `WORK/Lifted.lean` containing
+`Tflm.Add.baseline_add`. The proof combines symbolic execution and Z3
+checks from entry to return with a Lean proof for the lifted functions
+over byte memory. The linked contract describes the trusted translation,
+the private stack frame, the parameter separation and the FPSR limitation.

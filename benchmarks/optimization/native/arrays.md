@@ -55,6 +55,65 @@ right shifts, and the four-term dot product identity over integers. It does
 not certify instruction semantics, lane reduction, control flow or memory
 accesses of these experimental kernels.
 
+## Add with vector SQRDMULH
+
+The optional `--rdm` run replaces only Add. It uses the two-lane instruction
+because the Lean decoder supports that encoding. FMOV reads only lane zero.
+Over five processes the median paired speedups were **2.026×**, **2.014×**
+and **1.991×** at 256, 4096 and 65536 elements. The unmodified Depthwise
+measurements serve as a control.
+
+### Function equivalence and trust boundary
+
+The `--rdm` run checks the complete `baseline_add` call from entry through
+RET before timing it. The original scalar candidate remains available via
+`--experimental`. The proof applies only to the vector candidate.
+
+[check-rdm.sh](../tflm/aarch64-reference/check-rdm.sh) ties the proof to
+the two ELF digests. It also compares the 27 words of the three multiply
+and rounding sequences with [Rdm.lean](../tflm/aarch64-reference/Rdm.lean).
+Those local lemmas directly use the repository's Arm64 decoder and execution
+semantics. The whole-function result uses a separate proof route.
+
+1. [function.py](../tflm/aarch64-reference/function.py) disassembles the
+   pinned functions with Capstone. A specialized symbolic interpreter walks
+   both successors of every conditional branch. It checks memory events,
+   the product operands, the two overflow tails, the entry and return paths
+   and the loop invariant with Z3. Every decoded instruction before the
+   candidate padding must be visited. Unsupported paths and unknown solver
+   results fail the run.
+2. At iteration `i`, the original holds the index in X6. The candidate holds
+   the remaining count in W0 and three pointers advanced by `i`. Both read
+   the two current bytes before storing the same output byte. The remaining
+   count decreases strictly and both return after the last store. Signed
+   nonpositive sizes return immediately. The stack save and restore are
+   checked separately from the shared byte memory.
+3. [emit_add.py](../tflm/aarch64-reference/emit_add.py) writes the lifted
+   expressions and theorem to `Lifted.lean` beside the benchmark images.
+   [Function.lean](../tflm/aarch64-reference/Function.lean) proves the
+   signed product bounds and stability of the original parameter reads.
+   Lean proves `Tflm.Add.baseline_add` by induction for every signed 32-bit
+   count and every initial byte memory satisfying the contract, including
+   overlapping inputs and output. The conclusion is equality of the entire
+   shared memory. The checker prints the theorem's axioms, including native
+   `bv_decide` evaluation.
+
+The contract is a void Linux AArch64 call with valid code and ordinary
+readable inputs, writable output, and a private aligned 16-byte stack frame
+below entry SP. Buffers must stay within valid storage. No concurrent mutation,
+memory-mapped I/O or writes to code are modeled. For positive lengths the
+three shifts at parameter offsets 20, 32 and 40 must be in [-31, 0], and
+the output must be separate from the first 52 bytes of the parameter object.
+The observed state includes the return target, SP, preserved registers and
+memory outside the private frame. Caller-saved registers, NZCV and FPSR.QC
+are unobserved. The candidate can set QC on saturation. Applications that
+observe that flag need a stronger contract.
+
+This is a mixed SMT and Lean proof. It trusts Capstone, the specialized
+Python instruction semantics and translation, Z3 and Lean's native evaluation.
+The link from all ELF instructions to the lifted functions has no independent
+Lean refinement proof. This route does not emit a NoCompiler L2 certificate.
+
 ## Replay
 
 From benchmarks/optimization on Linux AArch64 with glibc, g++, Clang,
@@ -85,6 +144,13 @@ export PATH="$(rustc +1.95.0 --print sysroot)/lib/rustlib/aarch64-unknown-linux-
 native/arrays.sh tflm "$d/src" "$d/t" --prove
 native/arrays.sh tflm "$d/src" "$d/t"
 native/arrays.sh tflm "$d/src" "$d/ex" --experimental
+(cd ../../lean && lake build Arm64.Trusted.ISA.Decode Arm64.Trusted.ISA.Eval)
+python3 -m venv "$d/proof-env"
+export RDM_PYTHON="$d/proof-env/bin/python"
+"$RDM_PYTHON" -m pip install capstone==5.0.9 z3-solver==5.5.0.0
+native/arrays.sh tflm "$d/src" "$d/rdm" --rdm
+# Negative controls mutate decoded instructions after the ELF hash check.
+"$RDM_PYTHON" -B tflm/aarch64-reference/mutations.py "$d/rdm/reference.so" "$d/rdm/patched.so"
 (cd ../../lean && lean ../benchmarks/optimization/tflm/aarch64-reference/Arithmetic.lean)
 ```
 
@@ -103,3 +169,4 @@ equivalence or performance.
 | Fast-CDR | `e8c8855e8f565e51de2003635510c41a110559a945b89a15b25defad899e36af` |
 | TFLM schedules | `5da0fc966d1d71f75ce644d7eccb3bc85129766059a8100a393545c749803d64` |
 | TFLM experimental | `6d6772b1fb18bb65ca381ef23d9f29cacf2db9eed8025793ff33233a738c087f` |
+| TFLM vector Add | `a0af7f023ea2d75273393410b04b9698eac912e9f2f8c61b60c7961dceb233a2` |

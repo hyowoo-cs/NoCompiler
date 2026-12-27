@@ -2493,8 +2493,9 @@ fn resume_parity_with_generated_slots() {
     let left = format!("{}/parity_l.s:parity_l", root.display());
     let right = format!("{}/parity_r.s:parity_r", root.display());
     let keep = dir.path("proof with spaces");
-    let first = report(&nc(
-        &[
+    let output = Command::new(env!("CARGO_BIN_EXE_nocompiler"))
+        .env("NOCOMPILER_KERNEL_ONLY", "1")
+        .args([
             "equiv",
             "prove",
             &left,
@@ -2503,12 +2504,13 @@ fn resume_parity_with_generated_slots() {
             "a0",
             "--strategy",
             "path",
-            "--kernel-only",
             "--keep",
             &keep,
-        ],
-        1,
-    ));
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let first = report(&output);
     let d = &first["diagnostic"];
     assert_eq!(d["reason"], "unresolved-obligations");
     assert_eq!(d["proof_established"], false);
@@ -2548,7 +2550,15 @@ fn resume_parity_with_generated_slots() {
         .skip(1)
         .map(|v| v.as_str().unwrap())
         .collect();
-    let result = report(&nc(&args, 0));
+    assert_eq!(args.iter().filter(|a| **a == "--kernel-only").count(), 1);
+    let output = Command::new(env!("CARGO_BIN_EXE_nocompiler"))
+        .env_remove("NOCOMPILER_KERNEL_ONLY")
+        .args(&args)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let result = report(&output);
+    assert_eq!(result["mode"], "kernel");
     assert_eq!(result["diagnostic"]["proof_established"], true);
     assert_eq!(result["manual_goals"], serde_json::json!(["goal_1"]));
     assert_eq!(result["open_goals"], serde_json::json!([]));
@@ -2582,4 +2592,173 @@ fn recovery_diagnostics_by_isa_and_rule() {
         3,
     ));
     assert_eq!(missing["diagnostic"]["reason"], "invalid-input");
+}
+
+// The bit-vector tactics abstract the two applications independently.
+// Congruence discharges the goal once the arguments are known equal.
+const UF_GOAL: &str = "(goal uf_eq (lits [(.br .beq (.var 1) (.var 2), true), (.br .beq (.uf 0 (.var 1) (.var 1) (.var 1)) (.uf 0 (.var 2) (.var 2) (.var 2)), false)]))";
+
+fn complete_uf_goal(d: &Value, name: &str) {
+    let slots = d["artifacts"]["lean_template"].as_str().unwrap();
+    let lem = d["artifacts"]["goals"].as_str().unwrap();
+    let template = std::fs::read_to_string(slots).unwrap();
+    // Only submit the first open theorem. Later rounds get their own file.
+    assert!(template.contains(&format!("theorem {name} :")));
+    let (prefix, _) = template.split_once("  sorry").unwrap();
+    let completed = format!("{prefix}  simp at h\n  grind\n");
+    std::fs::write(slots, completed).unwrap();
+    let goals = std::fs::read_to_string(lem).unwrap();
+    let (before, goal) = goals.split_once(&format!("(goal {name} ")).unwrap();
+    let (lits, after) = goal.split_once("])").unwrap();
+    std::fs::write(
+        lem,
+        format!("{before}(goal {name} {lits}]) (proof lean goals.slots.lean {name}){after}"),
+    )
+    .unwrap();
+}
+
+fn retry_report(d: &Value, code: i32) -> Value {
+    let args: Vec<_> = d["rerun_argv"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .skip(1)
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    report(&nc(&args, code))
+}
+
+#[test]
+fn resume_a64_deployment_with_handwritten_goal() {
+    if !link_tools_ready() || !lean_ready("resume_a64_deployment_with_handwritten_goal") {
+        return;
+    }
+    let dir = Temp::new("a64-deployment");
+    let asm = dir.path("f.s");
+    let obj = dir.path("f.o");
+    let elf = dir.path("f.elf");
+    std::fs::write(
+        &asm,
+        ".text\n.globl f\n.type f,@function\nf:\nmov x0, #1\nret\n.size f, .-f\n",
+    )
+    .unwrap();
+    assert!(
+        Command::new("clang")
+            .args(["--target=aarch64-none-elf", "-c", &asm, "-o", &obj])
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert!(
+        Command::new("ld.lld")
+            .args(["-e", "f", "-o", &elf, &obj])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let side = format!("{elf}:f");
+    let lem = dir.path("open.lem");
+    std::fs::write(&lem, UF_GOAL).unwrap();
+    let first = report(&nc(
+        &[
+            "equiv",
+            "prove",
+            &side,
+            &side,
+            "--in-place",
+            "--strategy",
+            "path",
+            "--lemmas",
+            &lem,
+            "--keep",
+            &dir.path("proof"),
+        ],
+        1,
+    ));
+    let d = &first["diagnostic"];
+    assert_eq!(d["level1_failures"][0]["function"], "f");
+    assert_eq!(d["remaining_obligations"], 1);
+    for key in ["cert", "cert_text"] {
+        assert!(Path::new(first["level1"][key].as_str().unwrap()).is_file());
+    }
+    complete_uf_goal(d, "uf_eq");
+    let result = retry_report(d, 0);
+    assert_eq!(result["level"], "L2");
+    assert_eq!(
+        result["level1"]["manual_goals"],
+        serde_json::json!(["uf_eq"])
+    );
+}
+
+#[test]
+fn resume_thumb_goals_in_two_rounds() {
+    if !lean_ready("resume_thumb_goals_in_two_rounds") {
+        return;
+    }
+    let dir = Temp::new("thumb-goals");
+    let elf = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/armv7em/kernels-cortex-m4.elf");
+    let side = format!("{}:init_pair", elf.display());
+    let cert = dir.path("cert.txt");
+    std::fs::write(&cert, "outs r0\nzone 0\n").unwrap();
+    let lem = dir.path("open.lem");
+    let second = UF_GOAL
+        .replace("uf_eq", "uf_other")
+        .replace(".uf 0", ".uf 1");
+    std::fs::write(&lem, format!("{UF_GOAL}\n{second}")).unwrap();
+    let first = report(&nc(
+        &[
+            "equiv",
+            "prove",
+            &side,
+            &side,
+            "--cert",
+            &cert,
+            "--lemmas",
+            &lem,
+            "--keep",
+            &dir.path("proof"),
+        ],
+        1,
+    ));
+    assert_eq!(first["verdict"], "accept-assuming-goals");
+    complete_uf_goal(&first["diagnostic"], "uf_eq");
+    let partial = retry_report(&first["diagnostic"], 1);
+    assert_eq!(partial["diagnostic"]["remaining_obligations"], 1);
+    assert_eq!(partial["manual_goals"], serde_json::json!(["uf_eq"]));
+    complete_uf_goal(&partial["diagnostic"], "uf_other");
+    let result = retry_report(&partial["diagnostic"], 0);
+    assert_eq!(result["status"], "proved");
+    assert_eq!(
+        result["manual_goals"],
+        serde_json::json!(["uf_eq", "uf_other"])
+    );
+}
+
+#[test]
+fn thumb_rejection_with_open_goals_is_still_a_rejection() {
+    if !lean_ready("thumb_rejection_with_open_goals_is_still_a_rejection") {
+        return;
+    }
+    let dir = Temp::new("thumb-reject");
+    let elf = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/armv7em/kernels-cortex-m4.elf");
+    let cert = dir.path("cert.txt");
+    std::fs::write(&cert, "outs r0\nzone 0\n").unwrap();
+    let result = report(&nc(
+        &[
+            "equiv",
+            "prove",
+            &format!("{}:sat_add", elf.display()),
+            &format!("{}:mac16", elf.display()),
+            "--cert",
+            &cert,
+            "--keep",
+            &dir.path("proof"),
+        ],
+        1,
+    ));
+    assert_eq!(result["verdict"], "reject");
+    assert!(!result["open_goals"].as_array().unwrap().is_empty());
+    assert_eq!(result["diagnostic"]["proof_established"], false);
 }

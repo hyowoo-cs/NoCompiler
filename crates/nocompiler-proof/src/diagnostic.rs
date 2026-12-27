@@ -78,6 +78,24 @@ pub fn attach(r: &mut Value) {
             "Inspect stage timings and memory use before retrying.",
             CLI,
         )
+    } else if reason == "missing-axiom-audit" {
+        (
+            reason,
+            "The theorem replay produced no axiom audit. Check the Stage 2 log and run proof inspect FILE --theorem NAME to inspect its axioms.",
+            TRUST,
+        )
+    } else if reason == "theorem-not-established" {
+        (
+            reason,
+            "Check the requested theorem and allowed axioms with proof inspect FILE --theorem NAME. Replay with proof check against the original statement.",
+            TRUST,
+        )
+    } else if reason == "spawn-failure" {
+        (
+            reason,
+            "Lean could not start. Check the project directory, executable permissions, PATH and lake env lean --version.",
+            CLI,
+        )
     } else if status == "unsupported"
         || r["checker_outcome"] == "unsupported"
         || verdict == "unsupported"
@@ -231,6 +249,27 @@ pub fn display(r: &Value) {
     if let Some(error) = r["error"].as_str() {
         eprintln!("{error}");
     }
+    if let Some(failures) = d["level1_failures"].as_array() {
+        for failure in failures {
+            eprintln!(
+                "  {} (level 1): {}",
+                field(&failure["function"]),
+                field(&failure["reason"])
+            );
+            if let Some(goals) = failure["open_goals"].as_array() {
+                for goal in goals {
+                    eprintln!("    {}", field(goal));
+                }
+            }
+            if r["functions"].is_array() {
+                for role in ["goals", "lean_template", "log"] {
+                    if let Some(path) = failure["artifacts"][role].as_str() {
+                        eprintln!("    {role}: {path}");
+                    }
+                }
+            }
+        }
+    }
     if let Some(a) = d["artifacts"].as_object() {
         for (role, path) in a {
             if let Some(p) = path.as_str().or_else(|| path["path"].as_str()) {
@@ -274,5 +313,27 @@ fn rejection_does_not_imply_refutation_or_a_proof() {
         attach(&mut r);
         assert_eq!(r["diagnostic"]["reason"], why);
         assert_eq!(r["diagnostic"]["proof_established"], false);
+    }
+}
+
+#[test]
+fn theorem_failures_take_priority_over_unused_goals() {
+    for (reason, hint) in [
+        ("missing-axiom-audit", "proof inspect"),
+        ("theorem-not-established", "proof check"),
+        ("spawn-failure", "lake env lean"),
+    ] {
+        let mut report = json!({"status":"not-established", "proof_failure":{"stage":"theorem","reason":reason},
+            "lemma_slots":"unused", "open_goals":["slow"]});
+        attach(&mut report);
+        let d = &report["diagnostic"];
+        assert_eq!(d["reason"], reason);
+        assert_eq!(d["proof_established"], false);
+        assert!(
+            d["next_actions"][0]["message"]
+                .as_str()
+                .unwrap()
+                .contains(hint)
+        );
     }
 }

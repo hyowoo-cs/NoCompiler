@@ -901,7 +901,7 @@ impl EquivArgs {
 }
 
 /// Replace the lemma input without changing any proof option or positional argument.
-fn retry(mut args: Vec<String>, file: &str, dir: &str) -> Vec<String> {
+fn retry(mut args: Vec<String>, file: &str, dir: &str, kernel: bool) -> Vec<String> {
     let mut i = 1;
     let (mut lemmas, mut keep) = (false, false);
     while i < args.len() && args[i] != "--" {
@@ -925,6 +925,9 @@ fn retry(mut args: Vec<String>, file: &str, dir: &str) -> Vec<String> {
         i += 1;
     }
     let mut extra = Vec::new();
+    if kernel && !args[..i].iter().any(|a| a == "--kernel-only") {
+        extra.push("--kernel-only".to_string());
+    }
     if !lemmas {
         extra.extend(["--lemmas".to_string(), file.into()]);
     }
@@ -933,6 +936,102 @@ fn retry(mut args: Vec<String>, file: &str, dir: &str) -> Vec<String> {
     }
     args.splice(i..i, extra);
     args
+}
+
+fn recoverable(r: &Value) -> bool {
+    matches!(
+        r["diagnostic"]["reason"].as_str(),
+        Some("unresolved-obligations" | "timeout" | "resource-limit")
+    ) && r["diagnostic"]["remaining_obligations"]
+        .as_u64()
+        .is_some_and(|n| n > 0)
+        && r["goals_file"].is_string()
+        && r["lemma_slots"].is_string()
+}
+
+/// Only recover failed L1 checks. A later deployment failure must not reopen
+/// unused slow queries from an already established L1 theorem.
+fn recovery_files(r: &mut Value) -> Option<(String, Vec<String>)> {
+    use nocompiler_proof::diagnostic;
+    diagnostic::attach(r);
+    if recoverable(r) {
+        return Some((
+            r["goals_file"].as_str()?.into(),
+            vec![r["lemma_slots"].as_str()?.into()],
+        ));
+    }
+    if r["status"] != "not-established" {
+        return None;
+    }
+    let multi = r["functions"].is_array();
+    let entries = if multi {
+        r["functions"].as_array_mut()?.as_mut_slice()
+    } else {
+        std::slice::from_mut(r)
+    };
+    let mut files = Vec::new();
+    let mut slots = Vec::new();
+    let mut failures = Vec::new();
+    for entry in entries {
+        let name = entry["function"].as_str()?.to_owned();
+        let mut file = entry["lemmas"].as_str().map(String::from);
+        if matches!(
+            entry["level1"]["status"].as_str(),
+            Some(
+                "not-established"
+                    | "resource-limit"
+                    | "tool-error"
+                    | "unsupported"
+                    | "invalid-input"
+            )
+        ) {
+            let inner = &mut entry["level1"];
+            diagnostic::attach(inner);
+            if recoverable(inner) {
+                file = Some(inner["goals_file"].as_str()?.into());
+                slots.push(inner["lemma_slots"].as_str()?.into());
+            }
+            let mut d = inner["diagnostic"].clone();
+            d["function"] = json!(name);
+            d["open_goals"] = inner["open_goals"].clone();
+            failures.push(d);
+        }
+        if let Some(file) = file {
+            files.push(if multi {
+                format!("{name}={file}")
+            } else {
+                file
+            });
+        }
+    }
+    let first = failures
+        .iter()
+        .find(|f| f["reason"] == "unresolved-obligations")
+        .or_else(|| failures.first())?;
+    let d = &mut r["diagnostic"];
+    d["reason"] = first["reason"].clone();
+    d["documentation"] = first["documentation"].clone();
+    d["remaining_obligations"] = json!(
+        failures
+            .iter()
+            .filter_map(|f| f["remaining_obligations"].as_u64())
+            .sum::<u64>()
+    );
+    d["next_actions"] = json!([]);
+    for failure in &failures {
+        let name = failure["function"].as_str()?;
+        for action in failure["next_actions"].as_array()? {
+            let mut action = action.clone();
+            action["function"] = json!(name);
+            action["message"] = json!(format!("{name}: {}", action["message"].as_str()?));
+            d["next_actions"].as_array_mut()?.push(action);
+        }
+    }
+    if !multi {
+        d["artifacts"] = first["artifacts"].clone();
+    }
+    d["level1_failures"] = Value::Array(failures);
+    (!slots.is_empty()).then(|| (files.join(","), slots))
 }
 
 pub(crate) fn print_report(mut r: Value) {
@@ -949,7 +1048,7 @@ pub(crate) fn print_report(mut r: Value) {
         r["open_goals"] = json!([]);
         r.as_object_mut().unwrap().remove("goal_note");
     }
-    diagnostic::attach(&mut r);
+    let recovery = recovery_files(&mut r);
     let project = equivalence::lean_dir();
     if let Some(dir) = r["dir"].as_str().map(std::path::PathBuf::from) {
         r["diagnostic"]["lean"] = diagnostic::lean_environment(&project);
@@ -975,27 +1074,24 @@ pub(crate) fn print_report(mut r: Value) {
             }
         }
     }
-    if matches!(
-        r["diagnostic"]["reason"].as_str(),
-        Some("unresolved-obligations" | "timeout" | "resource-limit")
-    ) && r["diagnostic"]["remaining_obligations"]
-        .as_u64()
-        .is_some_and(|n| n > 0)
-        && let (Some(lem), Some(slots), Some(dir)) = (
-            r["goals_file"].as_str(),
-            r["lemma_slots"].as_str(),
-            r["dir"].as_str(),
-        )
+    if let Some((lem, slots)) = recovery
+        && let Some(dir) = r["dir"].as_str()
         && let Ok(args) = std::env::args_os()
             .map(|s| s.into_string())
             .collect::<Result<Vec<_>, _>>()
     {
-        let args = retry(args, lem, dir);
+        let kernel = nocompiler_proof::axioms::kernel_only()
+            || r["requested_conditions"]["kernel_only"] == true;
+        let args = retry(args, &lem, dir, kernel);
         let rerun = args.iter().map(|s| quote(s)).collect::<Vec<_>>().join(" ");
         let check = format!(
             "(cd {} && lake env lean {})",
             quote(&project.to_string_lossy()),
-            quote(slots)
+            slots
+                .iter()
+                .map(|path| quote(path))
+                .collect::<Vec<_>>()
+                .join(" && lake env lean ")
         );
         let d = &mut r["diagnostic"];
         d["rerun_argv"] = json!(args);
@@ -1453,6 +1549,46 @@ mod tests {
     }
 
     #[test]
+    fn deployment_recovery_preserves_other_functions_and_outer_workspace() {
+        let failure = |name: &str| {
+            json!({
+                "function":name, "lemmas":"old.lem",
+                "level1":{"status":"not-established","dir":name, "open_goals":["goal_1"],
+                          "goals_file":format!("{name}/goals.lem"), "lemma_slots":format!("{name}/slots.lean")}
+            })
+        };
+        let mut r = json!({"status":"not-established","dir":"outer","functions":[
+            failure("f"), {"function":"g","lemmas":"old.lem","status":"verified-l2"},
+            failure("h"), {"function":"i","lemmas":null}
+        ]});
+        let (files, slots) = recovery_files(&mut r).unwrap();
+        assert_eq!(slots, ["f/slots.lean", "h/slots.lean"]);
+        assert_eq!(r["diagnostic"]["remaining_obligations"], 2);
+        assert_eq!(r["diagnostic"]["level1_failures"][1]["function"], "h");
+        assert_eq!(r["diagnostic"]["proof_established"], false);
+        let args = retry(
+            vec!["nc".into(), "--lemmas".into(), "old.lem".into()],
+            &files,
+            r["dir"].as_str().unwrap(),
+            true,
+        );
+        assert_eq!(
+            args[2..],
+            [
+                "f=f/goals.lem,g=old.lem,h=h/goals.lem",
+                "--kernel-only",
+                "--keep",
+                "outer"
+            ]
+        );
+        let mut single = failure("f");
+        single["status"] = json!("not-established");
+        assert_eq!(recovery_files(&mut single).unwrap().0, "f/goals.lem");
+        single["level1"]["status"] = json!("proved");
+        assert!(recovery_files(&mut single).is_none());
+    }
+
+    #[test]
     fn retry_preserves_options_and_replaces_lemmas_once() {
         let args = [
             "nc",
@@ -1470,12 +1606,12 @@ mod tests {
             "b",
         ]
         .map(String::from);
-        let result = retry(args.to_vec(), "new file", "proof");
+        let result = retry(args.to_vec(), "new file", "proof", true);
         assert_eq!(result[..9], args[..9]);
         assert_eq!(
             result[9..],
             ["--lemmas=new file", "--keep", "proof", "--", "a", "b"]
         );
-        assert_eq!(retry(result.clone(), "new file", "proof"), result);
+        assert_eq!(retry(result.clone(), "new file", "proof", true), result);
     }
 }

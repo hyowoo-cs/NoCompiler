@@ -100,25 +100,26 @@ impl Runner<'_> {
             }
             report_goals(target, o.lemmas.as_deref(), &goals, tmp, res)?;
             let assumed = goals[..used].iter().any(|g| !g.proof.proved());
-            if ok && assumed && target != Target::Thumb {
-                res.insert("verdict".into(), json!("accept (checker)"));
-                res.insert("note".into(), res["goal_note"].clone());
-                return Ok(Search::Exit(0));
-            }
             let cert = rel_cert(&lr.out).ok_or("no certificate printed")?;
             res.insert(
                 "verdict".into(),
                 json!(if ok { "accept" } else { "reject" }),
             );
             self.certificate(&lr.out, &cert, sides, res)?;
+            if ok && assumed && target != Target::Thumb {
+                res.insert("verdict".into(), json!("accept (checker)"));
+                res.insert("cert".into(), json!(tmp.join("cert.lean")));
+                res.insert("note".into(), res["goal_note"].clone());
+                return Ok(Search::Exit(0));
+            }
             // Thumb historically requires every recorded query to be proved, even
             // if it was first reported as slow during the final round.
             if target == Target::Thumb && goals.iter().any(|g| !g.proof.proved()) {
                 if ok {
                     res.insert("proof".into(), json!("open-goals"));
                     res.insert("cert".into(), json!(tmp.join("cert.lean")));
+                    res.insert("verdict".into(), json!("accept-assuming-goals"));
                 }
-                res.insert("verdict".into(), json!("accept-assuming-goals"));
                 return Ok(Search::Exit(1));
             }
             if ok && !o.proves() {

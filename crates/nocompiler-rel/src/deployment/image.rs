@@ -1164,17 +1164,20 @@ pub fn verify(
         goal_rounds: l1.goal_rounds,
         ..Default::default()
     };
-    let (l1, code) = match equivalence::prove(&o) {
+    let (mut l1, code) = match equivalence::prove(&o) {
         Ok(x) => x,
         Err(e) => return fail(res, "tool-error", e, 6),
     };
-    res.insert("level1".into(), Value::Object(l1.clone()));
     let field = |k: &str| l1.get(k).and_then(Value::as_str);
     if code != 0
         || field("verdict") != Some("accept")
         || field("mode") != Some(if o.kernel { "kernel" } else { "native" })
         || !matches!(field("proof"), Some("partial" | "total"))
     {
+        l1.entry("status").or_insert(json!("not-established"));
+        res.insert("level1".into(), Value::Object(l1));
+        res.insert("function".into(), json!(sides.0.func));
+        res.insert("dir".into(), json!(dir));
         return fail(
             res,
             "not-established",
@@ -1182,6 +1185,7 @@ pub fn verify(
             1,
         );
     }
+    res.insert("level1".into(), Value::Object(l1.clone()));
     let Some(module_path) = l1.get("module").and_then(Value::as_str) else {
         return fail(res, "tool-error", "no Stage2 module".into(), 6);
     };
@@ -1216,18 +1220,15 @@ pub fn verify(
         )
         .unwrap_or_default();
         std::fs::write(&out, text).map_err(|e| e.to_string())?;
-        // a Stage 2 in modules (`prove_split`) imports them from its directory
+        // Replay against the same local imports as Stage 2. Split proofs keep
+        // all parts in the root, other proofs use hand/ for both kinds of goal.
+        let imports = crate::api::reuse::local_imports(&module);
         let extra = lean_runtime::Extra {
-            lean_path: dir
-                .join("RelSHead.olean")
-                .is_file()
-                .then(|| dir.to_path_buf())
-                .or_else(|| {
-                    module
-                        .lines()
-                        .any(|l| l.trim() == "import NcCheck.Proof")
-                        .then(|| dir.join("hand"))
-                }),
+            lean_path: if imports.iter().any(|name| name.starts_with("RelS")) {
+                Some(dir.clone())
+            } else {
+                (!imports.is_empty()).then(|| dir.join("hand"))
+            },
             ..Default::default()
         };
         // the module re-checks the Stage 2 theorem: with native proofs, `lake lean` (the

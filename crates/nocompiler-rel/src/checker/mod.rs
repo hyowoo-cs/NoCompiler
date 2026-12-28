@@ -3,5 +3,6 @@
 pub mod bv;
 pub mod dag;
 pub mod general;
+pub(crate) mod pipeline;
 pub mod sigpre;
 pub mod straight_line;

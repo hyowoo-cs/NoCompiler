@@ -27,7 +27,6 @@ mod print;
 mod progress;
 mod projects;
 mod repl;
-mod shell;
 mod skeleton;
 mod work;
 
@@ -70,11 +69,11 @@ pub(crate) mod exit {
                   and the remaining assumptions; `equiv cert` infers, explores, replays, \
                   explains and converts certificates; `proof` exports, checks and inspects Lean \
                   proofs; `typed` ties typed-assembly text to compiled objects \
-                  (docs/reference/cli.md). \
+                  (https://github.com/nocompiler-dev/NoCompiler/blob/main/docs/reference/cli.md). \
                   Proofs use `native_decide`/`bv_decide` by default (they trust the Lean \
                   compiler; the extra axioms are reported); `--kernel-only`, anywhere on the \
                   command line, is the high-assurance mode: kernel checking, the standard axioms \
-                  only (docs/trust.md). \
+                  only (https://github.com/nocompiler-dev/NoCompiler/blob/main/docs/trust.md). \
                   `compile` builds C, C++ or Rust source for RV64, AArch64 or Thumb-2 and \
                   type-checks it.\n\n\
                   Use `analyze` to load a binary, recover functions, \
@@ -90,16 +89,19 @@ pub struct Cli {
 #[derive(Subcommand)]
 pub enum Command {
     /// Memory safety of typed assembly: `check` (Rust checker), `prove` (Lean).
+    #[command(after_help = nocompiler_proof::diagnostic::SYNTAX)]
     Safe {
         #[command(subcommand)]
         command: SafeCommand,
     },
     /// Equivalence or refinement at every scope: `check`, `prove`; certificates: `cert`.
+    #[command(after_help = nocompiler_proof::diagnostic::RESIDUAL)]
     Equiv {
         #[command(subcommand)]
         command: nocompiler_rel::cli::equiv::EquivCommand,
     },
     /// Lean proofs on their own: `export`, `check`, `inspect`.
+    #[command(after_help = nocompiler_proof::diagnostic::HAND)]
     Proof {
         #[command(subcommand)]
         command: commands::proof::ProofCommand,
@@ -116,22 +118,13 @@ pub enum Command {
         args: Vec<std::ffi::OsString>,
     },
     /// Inspect, disassemble, decompile, and compare binaries.
+    #[command(after_help = nocompiler_proof::diagnostic::CLI)]
     Analyze {
         #[command(subcommand)]
         command: AnalysisCommand,
     },
     /// Check and optionally apply a byte-exact Thumb archive patch using a firmware verdict.
     ArchiveCheck(archive_check::ArchiveCheck),
-    /// Write a completion script for a shell.
-    ///
-    /// Generated from the command tree, so it cannot describe a command that
-    /// does not exist.
-    Completions {
-        /// Which shell.
-        shell: shell::Shell,
-    },
-    /// Write the manual page, in roff.
-    Manpage,
 }
 
 impl Command {
@@ -139,11 +132,7 @@ impl Command {
     /// for a program rather than for a person.
     fn terminal_options(&self) -> Option<(out::When, bool)> {
         match self {
-            // Both writers are redirected into a file the first time and
-            // never read on screen.
-            Command::Completions { .. }
-            | Command::Manpage
-            | Command::ArchiveCheck(..)
+            Command::ArchiveCheck(..)
             | Command::Safe { .. }
             | Command::Compile { .. }
             | Command::Equiv { .. }

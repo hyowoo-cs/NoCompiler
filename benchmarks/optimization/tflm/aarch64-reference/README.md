@@ -32,7 +32,7 @@ All 4,000 QEMU cases matched for each function. The convolution tests
 include original vector and scalar paths, varying channel counts, dilation,
 padding, bias and batch size. The patched SHA-256 is
 `3fbb30f2fcebfec6d5c395afd5a61688216d20a6946291f9ccc457bacc80c74e`.
-The dot-product and rounded-multiply candidates remain under proof.
+The dot-product and scalar rounded-multiply candidates remain under proof.
 
 ## DepthwiseConvPerChannel index block (proved)
 
@@ -77,3 +77,14 @@ b=0x10e30:0x10e78
 nocompiler equiv prove OUT/reference.so OUT/reference-proved.so --in-place \
   --function "$a,$b" --cert "$a=certs/add_requant_schedule.rel,$b=certs/depthwise_keep_spill.rel"
 ```
+
+## Vector Add function equivalence
+
+The Linux/AArch64 vector variant of `add_rdm.s` uses the two-lane
+SQRDMULH encoding. [Replay the function check and native benchmark](../../native/arrays.md#function-equivalence-and-trust-boundary)
+with `native/arrays.sh tflm SOURCE WORK --rdm`. NoCompiler checks both
+`baseline_add` symbols with the loop invariants in `certs/add_rdm.rel`
+and the Lean proofs in `certs/Add.lean.in`. The L2 in-place proof also checks
+that the ELF images agree outside the replaced function. The JSON report is written to
+`WORK/add-rdm.json`. See the linked contract for the count, shift, memory,
+stack and observation restrictions.

@@ -1,5 +1,8 @@
 # GStreamer (gst-plugins-base video) on AArch64 — NoCompiler
 
+See the [native measurements and assembly proof](../native/README.md#replacements-selected-after-timing)
+for the indexed resampler. The library hashes below refer to the earlier candidates.
+
 The same method as `../apriltag`: find the C kernels that actually run, rewrite one,
 prove the rewrite equivalent to the compiler's code *in the shipped .so* (`equiv prove ORIG.so PATCHED.so
 --function F --in-place`), estimate with llvm-mca, test under qemu.

@@ -13,6 +13,7 @@ or increased estimated cycles. Edit distance counts instruction edits.
 
 | Library | Genre | Function | Arch | Performance evidence | Edit distance | Precondition | Hand-written Lean (lines) | Theorem |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| QuantLib | finance | Seven regions including Sobol, cache, stencils and two Thomas solvers | AArch64 Oryon | [Heston Express ×50](quantlib/results.csv) 107.14 → 56.73 ms per call, 1.89× median paired speedup | 6 hooks and 2 Sobol edits | conditional entry-to-return refinement on seven paths, memory and trace assumptions | [Lean](quantlib/lean/QuantLib/All.lean) | [region contracts and measurements](quantlib/README.md#proof-scope) |
 | TFLM person detection | ML inference | `MultiplyByQuantizedMultiplier` | RV64GC | 2.3 % (whole program) ᵠ | 34 | x, m are int32 and s ∈ [−31, 31] | 226 (12 goals) + 598 (composition) | [whole program](person/README.md) |
 | CMSIS-NN v8.0.0 | ML inference | `arm_q7_to_q15_with_offset` | Cortex-M7 (Thumb-2 DSP) | 11.1 % ᵐ | 12 | none | 182 (7 goals) | [function, in place](cmsis-nn/cortex-m/README.md) |
 | CMSIS-NN v8.0.0 | ML inference | `arm_s8_to_s16_unordered_with_offset` | Cortex-M7 (Thumb-2 DSP) | 25.0 % ᵐ | 7 | private 16-byte stack frame | 0 | [function, in place](cmsis-nn/cortex-m/README.md#arm_s8_to_s16_unordered_with_offset-proved) |
@@ -133,6 +134,10 @@ installed ELF files and the scope of each proved region.
 
 The [AArch64 Rust crate examples](rust-crates/README.md) measure and prove
 error-bounded rewrites of floating-point functions from public Rust crates.
+
+The [MTL5 mixed-precision GEMM benchmark](mtl5/README.md) proves exact rewrites of
+MTL5's `mult<Accumulator>` kernels (int8 → int32 and float → double) on AArch64, and
+compares them with MTL5's own blocked and dot-product paths on the same ISA.
 
 The library notes give the original and patched ELF recipes, QEMU comparisons and
 loop estimates for the [CMSIS-NN Cortex-M7](cmsis-nn/cortex-m/README.md),

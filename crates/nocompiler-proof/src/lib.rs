@@ -11,6 +11,7 @@ pub mod artifact;
 pub mod audit;
 pub mod axioms;
 pub mod check;
+pub mod diagnostic;
 pub mod lean_dir;
 pub mod lean_runtime;
 pub mod replay;

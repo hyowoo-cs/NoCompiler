@@ -1,9 +1,9 @@
 import NoCompiler.ISA.AArch64.Rel.SoundVecDot
-import NoCompiler.ISA.AArch64.Rel.SoundVecShift
 import NoCompiler.ISA.AArch64.Rel.SoundFp
 import NoCompiler.ISA.AArch64.Rel.SoundVecInterp
 import NoCompiler.ISA.AArch64.Rel.SoundVecAcross
 import NoCompiler.ISA.AArch64.Rel.SoundVecShl
+import NoCompiler.ISA.AArch64.Rel.SoundVecCmp
 
 /-!
 Saturating and narrowing vector lanes (VecExec.lean, "Saturating and narrowing lanes"): each lane
@@ -568,7 +568,11 @@ theorem cov_vTwoMiscAll (C : Ctx ld ρ σ s p) (q u : Bool) (size : BitVec 2) (o
       · rename_i x hx
         cases hv
         exact cov_vTwoMisc C q u size opc rn rd hx
-      · exact cov_vPairLong C q u size opc rn rd hv
+      · split at hv
+        · rename_i x hx
+          cases hv
+          exact cov_vPairLong C q u size opc rn rd hx
+        · exact cov_vTwoMiscCmp C q u size opc rn rd hv
   · trivial
 
 theorem narrowShOp_lt (op : Bool) (opc : BitVec 5) : narrowShOp op opc < 32 := by
@@ -668,6 +672,17 @@ theorem cov_vSatSame (C : Ctx ld ρ σ s p) (q u : Bool) (size : BitVec 2) (rm o
     simp only [Option.some.injEq] at ho; subst ho
     obtain ⟨rfl, _⟩ := h
     cases u <;> exact cov_sat_ok rd (hg _ (fun A B => by simp [vlaneR, satF]) (by decide)) _
+
+  split at ho
+  · rename_i h
+    obtain ⟨rfl, rfl, rfl⟩ := h
+    simp only [Option.some.injEq] at ho; subst ho
+    have hx : exec (.simdThreeSame q true 2#2 rm 22#5 rn rd) s =
+        applySimdSatResult s rd (.ok (zipSimdLanes q 32 (s.readVReg128 rn) (s.readVReg128 rm)
+          (vlaneR 23 32 0))) (evalSimdThreeSameExtSatFlags q true 2#2 22#5
+            (s.readVReg128 rd) (s.readVReg128 rn) (s.readVReg128 rm)) := by cases q <;> rfl
+    rw [hx]
+    exact cov_sat_ok rd (hg (vlaneR 23 32 0) (fun _ _ => rfl) (by decide)) _
   · cases ho
 
 theorem exec_halve (q : Bool) (size : BitVec 2) (opc rm rn rd : BitVec 5) (s : Arm64.State)
@@ -741,7 +756,11 @@ theorem cov_vThreeSameAll (C : Ctx ld ρ σ s p) (q u : Bool) (size : BitVec 2) 
         · rename_i x hx
           cases hv
           exact cov_vHalve C q u size rm opc rn rd hx
-        · exact cov_vShlReg C q u size rm opc rn rd hv
+        · split at hv
+          · rename_i x hx
+            cases hv
+            exact cov_vShlReg C q u size rm opc rn rd hx
+          · exact cov_vCmpReg C q u size rm opc rn rd hv
   · trivial
 
 theorem bestT_fold (C : Ctx ld ρ σ s p) {op size : Nat} (ho : op < 32) (hs : size < 4) (isMin u : Bool)

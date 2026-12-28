@@ -1,5 +1,6 @@
 import NoCompiler.ISA.AArch64.Rel.SigPre
 import NoCompiler.Rel.Checker.Gen.InferPoints
+import NoCompiler.Rel.Checker.Gen.Reason
 import NoCompiler.ISA.AArch64.Rel.Main
 import NoCompiler.Rel.Certificate.InferBase
 
@@ -56,10 +57,32 @@ def setsFlags : Arm64.Instr → Bool
   | .condCompareReg .. | .condCompareImm .. | .fpCompare .. | .fpCondCompare .. => true
   | _ => false
 
+/-- Static reachability for cut discovery only. A register-indirect
+    transfer may reach any instruction, so keep the full domain in that case. -/
+def reachablePcs (c : Code) (D : Dom) (entry : Word) : List Word :=
+  let all := domPcs D
+  let rec visit : Nat → List Word → List Word → List Word
+    | _, [], seen => all.filter seen.contains
+    | 0, _, _ => all
+    | n + 1, p :: todo, seen =>
+      if !D.mem p || seen.contains p then visit n todo seen else
+      let next := p + 4
+      let seen := p :: seen
+      match instrAt c p with
+      | some (.br ..) | some (.blr ..) => all
+      | some (.ret ..) => visit n todo seen
+      | some (.b off) => visit n ((p + off) :: todo) seen
+      | some (.bl off) => visit n ((p + off) :: next :: todo) seen
+      | _ => visit n (next :: (target c p).toList ++ todo) seen
+  -- Each reachable word adds at most two edges to the work list.
+  visit (2 * all.length + 1) [entry] []
+
 /-- Each loop (by back edge): the head, then the block leaders up to its last back edge. A
     backward branch counts only if its target reaches it (otherwise it closes no loop). -/
-def loopCands (c : Code) (D : Dom) : List (List Word) :=
-  let pcs := domPcs D
+def loopCands (c : Code) (D : Dom) (entry : Option Word := none) : List (List Word) :=
+  let pcs := match entry with
+    | some e => reachablePcs c D e
+    | none => domPcs D
   let leaders := (pcs.flatMap fun pc => match target c pc with
     | some t => [t, pc + 4]
     | none => []).eraseDups
@@ -74,14 +97,14 @@ def loopCands (c : Code) (D : Dom) : List (List Word) :=
     | some (.bCond _ _) =>
       let setter := (List.range 16).find? fun k =>
         let p := b.2 - BitVec.ofNat 64 (4 * (k + 1))
-        h0le b.1 p && ((instrAt c p).map setsFlags).getD false
+        h0le b.1 p && pcs.contains p && ((instrAt c p).map setsFlags).getD false
       match setter with
       | some k => (b.1, b.2 - BitVec.ofNat 64 (4 * (k + 1)))
-      | none => if h0le b.1 (b.2 - 4) then (b.1, b.2 - 4) else b
+      | none => if h0le b.1 (b.2 - 4) && pcs.contains (b.2 - 4) then (b.1, b.2 - 4) else b
     | _ => b
   heads.map fun h => withLatches (backs.map latchPt) h <|
     let last := (backs.filter (·.1 == h)).foldl (fun m b => if m.toNat < b.2.toNat then b.2 else m) h
-    h :: ((leaders.filter fun l => h.toNat < l.toNat ∧ l.toNat ≤ last.toNat ∧ D.mem l).toArray.qsort
+    h :: ((leaders.filter fun l => h.toNat < l.toNat ∧ l.toNat ≤ last.toNat ∧ pcs.contains l).toArray.qsort
       (fun a b => a.toNat < b.toNat)).toList
 
 /-- The pairs of path ends of one segment (as the checker explores them). -/
@@ -220,20 +243,10 @@ def invOf (zone : Nat) (ss : List Sample) :
 
 /-- The entry registers (other than x30 and sp) a list of terms mentions. -/
 def entryVars (ts : List Tm) : List Tm :=
-  (ts.flatMap fun t => (lin t).ts.map (·.2) ++ [t]).filter (fun t =>
-    match t with | .var i => i < 30 | _ => false) |>.eraseDups
+  InferBase.entryVars (fun i => decide (i < 30)) ts
 
 def candFacts (vars : List Nat) (pre : List Tm) (inv : List Tm) : List Tm :=
-  let args := entryVars (inv ++ pre.flatMap fun f => (opsOf (litOf (norm f))))
-  let vs : List Tm := vars.map Tm.var
-  let others := (vs ++ args).eraseDups
-  pre ++ vs.map (fun x => .bnot (.br .beq x (.lit 0))) ++
-    vs.flatMap (fun x => others.filterMap fun y => if x == y then none else
-      some (.bnot (.br .bltu y x))) ++
-    -- signed comparisons too (int loop counters, -O0's `cmp; cset ge`)
-    vs.map (fun x => .bnot (.br .blt x (.lit 0))) ++
-    vs.flatMap (fun x => others.filterMap fun y => if x == y then none else
-      some (.br .blt x y))
+  InferBase.candFacts entryVars true vars pre inv
 
 /-- Every arrival at a cut, with the cut's valuation of the variables. -/
 def arrivals (X : Cert) (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) :
@@ -255,120 +268,115 @@ def pathCount (X : Cert) (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Do
   (ns.foldl max 0, ns.foldl (· + ·) 0)
 
 def houdini1 (X : Cert) (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) : Cert :=
-  let arr := arrivals X cL DL eL cR DR eR
-  { X with cuts := X.cuts.zipIdx.map fun (C, i) =>
-      let here := arr.filter (·.1 == i)
-      { C with facts := C.facts.filter fun f => here.all fun (_, σL, σR, P, cr) =>
-          decInfer P (norm (substUsing (NoCompiler.Rel.Gen.pin C cr σL σR) (C.memories σL σR) f)) == some true } }
+  InferBase.houdini1 X (arrivals X cL DL eL cR DR eR)
 
 def houdini (X : Cert) (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) :
-    Nat → Cert
-  | 0 => X
-  | n + 1 =>
-    if X.cuts.all (·.facts.isEmpty) then X else
-    let Y := houdini1 X cL DL eL cR DR eR
-    if Y.cuts.map (·.facts.length) == X.cuts.map (·.facts.length) then Y
-    else houdini Y cL DL eL cR DR eR n
+    Nat → Cert :=
+  InferBase.houdini (fun Y => arrivals Y cL DL eL cR DR eR) X
 
-def minimize (X : Cert) (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) : Cert := Id.run do
-  let ok := fun (Z : Cert) => checkI cL DL eL cR DR eR Z
-  let prune := fun (C : Cut) =>
-    { C with vars := C.vars.filter fun v => (C.regsL ++ C.regsR).any (·.2 == .var v) ||
-        (C.slotsL ++ C.slotsR).any (·.2.2 == .var v) }
-  let mut Y := X
-  for i in [0:Y.cuts.length] do
-    for q in (Y.cuts.getD i default).regsR.reverse do
-      let Z := { Y with cuts := Y.cuts.modify i fun C => prune { C with regsR := C.regsR.erase q } }
-      if ok Z then Y := Z
-    for q in (Y.cuts.getD i default).slotsR.reverse do
-      let Z := { Y with cuts := Y.cuts.modify i fun C => prune { C with slotsR := C.slotsR.erase q } }
-      if ok Z then Y := Z
-    for q in (Y.cuts.getD i default).slotsL.reverse do
-      let Z := { Y with cuts := Y.cuts.modify i fun C => prune { C with slotsL := C.slotsL.erase q } }
-      if ok Z then Y := Z
-    for q in (Y.cuts.getD i default).regsL.reverse do
-      let Z := { Y with cuts := Y.cuts.modify i fun C => prune { C with regsL := C.regsL.erase q } }
-      if ok Z then Y := Z
-    for f in (Y.cuts.getD i default).facts.reverse do
-      let Z := { Y with cuts := Y.cuts.modify i fun C => { C with facts := C.facts.erase f } }
-      if ok Z then Y := Z
-  for f in Y.pre.reverse do
-    let Z := { Y with pre := Y.pre.erase f }
-    if ok Z then Y := Z
-  return Y
+def minimize (X : Cert) (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) : Cert :=
+  InferBase.minimize X (checkI cL DL eL cR DR eR) false
 
 /-! ## Refutation certificates for the kernel -/
 
 unsafe def refutationsImpl (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word)
-    (X : Cert) : Bool × List (List (Tm × Bool)) := unsafeBaseIO do
-  let r ← IO.mkRef ([] : List (List (Tm × Bool)))
-  let ok := NoCompiler.Rel.Gen.checkWith isa (decArithWith (recordRefutation r)) keep cL DL eL cR DR eR X
-  -- branch on `ok` so that the check runs before the record is read
-  if ok then
-    let ls ← r.get
-    pure (true, ls)
-  else
-    let ls ← r.get
-    pure (false, ls)
+    (X : Cert) : Bool × List (List (Tm × Bool)) :=
+  InferBase.collectRefs fun ref =>
+    NoCompiler.Rel.Gen.checkWith isa (decArithWith ref) keep cL DL eL cR DR eR X
 
 @[implemented_by refutationsImpl]
 opaque refutations (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word)
     (X : Cert) : Bool × List (List (Tm × Bool))
 
 def withTable (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) (X : Cert) : Cert :=
-  let ls := subsumeRefs ((refutations cL DL eL cR DR eR X).2.map shrinkRef)
-  -- each certificate cut down to the steps its contradiction uses (`pruneCerts`, kept only if
-  -- the query still checks): the kernel replays a step in time linear in the steps before it
-  let tbl := ls.filterMap proveRef
-  { X with table := orderByUse tbl
-             (fun ref => NoCompiler.Rel.Gen.checkWith isa (decArithWith ref) keep cL DL eL cR DR eR X),
-           search := false }
+  InferBase.withTable X (refutations cL DL eL cR DR eR X).2 fun ref =>
+    NoCompiler.Rel.Gen.checkWith isa (decArithWith ref) keep cL DL eL cR DR eR X
 
 /-- The invariants of the cuts of `X0` (points and visits given) from samples, the facts that
     are not inductive dropped. -/
 def propose (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) (X0 : Cert) : Cert :=
   let ss := samples X0 cL DL eL cR DR eR 3 24
-  let cuts1 := X0.cuts.zipIdx.map fun (C, i) =>
-    let (rL, rR, sL, sR, vars, bR, ints, rels) := invOf X0.zone (ss.filter (·.cut == i))
-    { C with vars := vars, regsL := rL, regsR := rR, slotsL := sL, slotsR := sR, baseR := bR,
-             facts := candFacts ints X0.pre
-               (((rL ++ rR).filter fun (q : Reg × Tm) => q.2 != .var q.1.val).map (·.2) ++
-                 (sL ++ sR).map (·.2.2)) ++ rels }
-  houdini { X0 with cuts := cuts1 } cL DL eL cR DR eR 8
+  let X := InferBase.propose X0 ss (invOf X0.zone) candFacts
+  houdini X cL DL eL cR DR eR 8
 
 /-- Propose a certificate; `pre` is kept as given. -/
 def infer (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) (outs : List Reg)
     (zone : Nat) (pre : List Tm) (table : Bool := true) : Cert × Bool := Id.run do
-  let withTable := fun cL DL eL cR DR eR (X : Cert) =>
-    if table then withTable cL DL eL cR DR eR X else X
-  let lL := loopCands cL DL
-  let lR := loopCands cR DR
+  let finish := fun X => if table then withTable cL DL eL cR DR eR X else X
+  let lL := loopCands cL DL (some eL)
+  let lR := loopCands cR DR (some eR)
   let base : Cert := { outs := outs, zone := zone, pre := pre }
   if lL.isEmpty && lR.isEmpty then
     -- the memoised check (`checkI`); Stage 2 proves the result with `check`
     if checkI cL DL eL cR DR eR base then
-      return (withTable cL DL eL cR DR eR base, true)
+      return (finish base, true)
     return (base, false)
-  let mut last := base
-  -- as Rel/Infer.lean's `infer`: loop pairings, ratios, choices; unaligned ones skipped
   let tries := loopTries lL lR
-  let mut solved := 0
-  for (choice, (kL, kR)) in tries do
-    if solved ≥ 24 then break
-    let cuts0 : List Cut := choice.zipIdx.map fun ((pL, pR), i) =>
-      { pcL := pL, pcR := pR, kL := kL, kR := kR, mem := i + 1 }
-    if !endsAlign { base with cuts := cuts0 } cL DL eL cR DR eR then continue
-    solved := solved + 1
-    let X2 := propose cL DL eL cR DR eR { base with cuts := cuts0 }
-    last := X2
-    if checkI cL DL eL cR DR eR X2 then
-      let X3 := if table then minimize X2 cL DL eL cR DR eR else X2
-      if check cL DL eL cR DR eR X3 then return (withTable cL DL eL cR DR eR X3, true)
-      if check cL DL eL cR DR eR X2 then return (withTable cL DL eL cR DR eR X2, true)
-  return (last, false)
+  return InferBase.search base tries id (fun X => endsAlign X cL DL eL cR DR eR)
+    (propose cL DL eL cR DR eR) (checkI cL DL eL cR DR eR) (check cL DL eL cR DR eR)
+    (fun X => if table then minimize X cL DL eL cR DR eR else X) finish
 
-/-- Why the checker rejects, with decider `dec`: the failing pairs of path ends, in words. -/
-def explainWith (dec : Path → Tm → Option Bool) (cL : Code) (DL : Dom) (eL : Word) (cR : Code)
+/-- `Gen.explore` saying where it fails: the pc and why. -/
+partial def exploreWhy (I : NoCompiler.Rel.Gen.Isa) (K : NoCompiler.Rel.Gen.Cfg Code Dom) :
+    Nat → List (Word × Nat) → Side → Path → Except String (List (Side × Path))
+  | 0, _, σ, _ => .error s!"out of fuel at {showPc σ.pc}"
+  | fuel + 1, cnt, σ, P =>
+    match σ.pc with
+    | none => .ok [(σ, P)]
+    | some pc =>
+      if !K.inDom K.D pc then .error s!"{showPc (some pc)} outside the domain" else
+      let go := NoCompiler.Rel.Gen.arriveWith K (fun s path => .ok [(s, path)]) (exploreWhy I K fuel)
+      let cap (r : Except String (List (Side × Path))) : Except String (List (Side × Path)) :=
+        match r with
+        | .ok a => if a.length ≤ NoCompiler.Rel.Gen.pathCap then .ok a else .error s!"more than pathCap ends (at {showPc (some pc)})"
+        | e => e
+      match NoCompiler.Rel.Gen.callAt I K fuel pc σ P with
+      | some next => go cnt next P
+      | none =>
+      match I.sym K.c (NoCompiler.Rel.Gen.ldT K (I.memFacts σ.mem) P) pc σ with
+      | .stuck =>
+        let why := match instrAt K.c pc with
+          | some (.bCond ..) => "conditional branch could not resolve NZCV"
+          | some (.br ..) => "unresolved indirect branch"
+          | some (.ret ..) => "unresolved return address"
+          | _ => "symbolic step unsupported for this instruction or state"
+        let word := match K.c.fetch pc with
+          | some w => s!"0x{String.ofList (Nat.toDigits 16 w.toNat)}"
+          | none => "missing"
+        .error s!"{why} at {showPc σ.pc} (word {word}, {P.length} path facts)"
+      | .dead => .ok []
+      | .next σ' => go cnt σ' P
+      | .fork cnd t f =>
+        match K.dec P cnd with
+        | some true => go cnt t P
+        | some false => go cnt f P
+        | none =>
+          let l := litOf cnd
+          match go cnt t ((l.1, l.2) :: P), go cnt f ((l.1, !l.2) :: P) with
+          | .ok a, .ok b => cap (.ok (a ++ b))
+          | .error e, _ => .error e
+          | _, .error e => .error e
+      | .cases bs =>
+        let rs := bs.filterMap fun (c, σ') =>
+          match K.dec P c with
+          | some false => none
+          | some true => some (go cnt σ' P)
+          | none => let l := litOf c; some (go cnt σ' ((l.1, l.2) :: P))
+        match rs.find? (fun r => match r with | .error _ => true | _ => false) with
+        | some e => e
+        | none => cap (.ok (rs.flatMap fun r => match r with | .ok a => a | _ => []))
+
+/-- Replay only failed explorations. A diagnostic never changes checker acceptance. -/
+def explorationFailure (I : NoCompiler.Rel.Gen.Isa) (K : NoCompiler.Rel.Gen.Cfg Code Dom)
+    (fuel : Nat) (σ : Side) (P : Path) : String :=
+  match exploreWhy I K fuel [] σ P with
+  | .error e => e
+  | .ok _ => s!"failure from {showPc σ.pc} not reproduced during diagnostic replay"
+
+/-- Why the checker on the instruction set `I` rejects, with decider `dec`: the failing pairs of
+    path ends, in words. -/
+def explainI (I : NoCompiler.Rel.Gen.Isa) (dec : Path → Tm → Option Bool) (cL : Code) (DL : Dom)
+    (eL : Word) (cR : Code)
     (DR : Dom) (eR : Word) (X : Cert) : List String := Id.run do
   let mut out : List String := []
   for C in X.cuts do
@@ -379,23 +387,31 @@ def explainWith (dec : Path → Tm → Option Bool) (cL : Code) (DL : Dom) (eL :
       cutSide false C.pcLo C.regsL C.slotsL C.mem C.xregsL, cutSide true (some C.pcR) C.regsR C.slotsR C.rightMemory C.xregsR,
       factsPath C.facts, C.stepL, C.stepR, C.carry)
   for (nm, σL, σR, P, sl, sr, cr) in starts do
+    -- the first failing pair only: a failing pair costs the most (every split of `eqUnder`)
+    if !out.isEmpty then return out
     let en := nm == "entry"
-    match NoCompiler.Rel.Gen.sideRun isa (NoCompiler.Rel.Gen.cfgL isa dec X cL DL en) X.fuel sl σL P with
-    | none => out := out ++ [s!"{nm}: left exploration failed (unsupported instruction, unknown flags, jump out of the function, or fuel)"]
+    match NoCompiler.Rel.Gen.sideRun I (NoCompiler.Rel.Gen.cfgL I dec X cL DL en) X.fuel sl σL P with
+    | none =>
+      let why := explorationFailure I (Gen.cfgL I dec X cL DL en) X.fuel σL P
+      return [s!"{nm}: left exploration failed: {why}"]
     | some outsL =>
       for oL in outsL do
-        match NoCompiler.Rel.Gen.sideRun isa (NoCompiler.Rel.Gen.cfgR isa dec X cR DR en) X.fuel sr σR oL.2 with
-        | none => out := out ++ [s!"{nm}: right exploration failed after left end {showPc oL.1.pc}"]
+        if !out.isEmpty then return out
+        match NoCompiler.Rel.Gen.sideRun I (NoCompiler.Rel.Gen.cfgR I dec X cR DR en) X.fuel sr σR oL.2 with
+        | none =>
+          let why := explorationFailure I (Gen.cfgR I dec X cR DR en) X.fuel σR oL.2
+          return [s!"{nm}: right exploration failed after left end {showPc oL.1.pc}: {why}"]
         | some outsR =>
           for oR0 in outsR do
+            if !out.isEmpty then return out
             let oL := (atCut oL.1, oL.2)
             let oR := (atCut oR0.1, oR0.2)
-            if !NoCompiler.Rel.Gen.checkPair isa dec keep X cr oL.1 oR.1 oR.2 then
+            if !NoCompiler.Rel.Gen.checkPair I dec keep X cr oL.1 oR.1 oR.2 then
               let what := match oL.1.pc, oR.1.pc with
                 | none, none =>
                   let bad := (X.outs ++ keep).filter fun (r : Reg) =>
                     !eqUnder dec 4 oR.2 (NoCompiler.Rel.Gen.get oL.1 r) (NoCompiler.Rel.Gen.get oR.1 r)
-                  let mem := NoCompiler.Rel.Gen.memEq isa (eqUnder dec 4 oR.2) (some X.zone) oL.1.mem oR.1.mem
+                  let mem := NoCompiler.Rel.Gen.memEq I (eqUnder dec 4 oR.2) (some X.zone) oL.1.mem oR.1.mem
                   let terms := bad.map fun (r : Reg) =>
                     s!"x{r.val}: left {tmLean (norm (simpP dec oR.2 (NoCompiler.Rel.Gen.get oL.1 r)))} right {tmLean (norm (simpP dec oR.2 (NoCompiler.Rel.Gen.get oR.1 r)))}"
                   s!"both return; differing result registers {bad.map (fun (r : Reg) => r.val)}; memory equal: {mem}; {"; ".intercalate terms}; path {listLean (fun (q : Tm × Bool) => s!"{tmLean q.1}={q.2}") oR.2}"
@@ -404,13 +420,24 @@ def explainWith (dec : Path → Tm → Option Bool) (cL : Code) (DL : Dom) (eL :
                   | none => "the two sides stop at points that are not a cut pair"
                   | some C =>
                     let θ := NoCompiler.Rel.Gen.pin C cr oL.1 oR.1
-                    let bl := C.regsL.filter fun (q : Reg × Tm) => !eqUnder dec 4 oR.2 (substUsing θ (C.memories oL.1 oR.1) q.2) (NoCompiler.Rel.Gen.get oL.1 q.1)
-                    let br := C.regsR.filter fun (q : Reg × Tm) => !eqUnder dec 4 oR.2 (substUsing θ (C.memories oL.1 oR.1) q.2) (NoCompiler.Rel.Gen.get oR.1 q.1)
-                    let bf := C.facts.filter fun (f : Tm) => dec oR.2 (norm (substUsing θ (C.memories oL.1 oR.1) f)) != some true
-                    s!"invariant fails: left regs {bl.map (fun (q : Reg × Tm) => q.1.val)}, right regs {br.map (fun (q : Reg × Tm) => q.1.val)}, facts {bf.length}"
+                    -- the first failing register (each costs every split of `eqUnder`)
+                    let su := substUsing θ (C.memories oL.1 oR.1)
+                    match C.regsL.find? (fun (q : Reg × Tm) => !eqUnder dec 4 oR.2 (su q.2) (NoCompiler.Rel.Gen.get oL.1 q.1)) with
+                    | some q => s!"invariant fails: left reg {q.1.val}: cut {(tmLean (norm (simpP dec oR.2 (su q.2)))).take 4000} vs path {(tmLean (norm (simpP dec oR.2 (NoCompiler.Rel.Gen.get oL.1 q.1)))).take 4000}"
+                    | none =>
+                    match C.regsR.find? (fun (q : Reg × Tm) => !eqUnder dec 4 oR.2 (su q.2) (NoCompiler.Rel.Gen.get oR.1 q.1)) with
+                    | some q => s!"invariant fails: right reg {q.1.val}: cut {(tmLean (norm (simpP dec oR.2 (su q.2)))).take 4000} vs path {(tmLean (norm (simpP dec oR.2 (NoCompiler.Rel.Gen.get oR.1 q.1)))).take 4000}"
+                    | none =>
+                    let bf := C.facts.filter fun (f : Tm) => dec oR.2 (norm (su f)) != some true
+                    s!"invariant fails: registers agree; facts failing {bf.length} (or the memory)"
                 | _, _ => "one side returns while the other reaches a cut"
               out := out ++ [s!"{nm}: left end {showPc oL.1.pc}, right end {showPc oR.1.pc}: {what}"]
   return out
+
+/-- `explainI` on AArch64's own instruction set. -/
+def explainWith (dec : Path → Tm → Option Bool) (cL : Code) (DL : Dom) (eL : Word) (cR : Code)
+    (DR : Dom) (eR : Word) (X : Cert) : List String :=
+  explainI isa dec cL DL eL cR DR eR X
 
 /-- Why the checker rejects: the failing pairs of path ends, in words (the full decider). -/
 def explain (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom) (eR : Word) (X : Cert) :
@@ -443,8 +470,8 @@ def inferU (fL fR : Fn) (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom
     (outs : List Reg) (zone : Nat) (pre : List Tm) (table : Bool := true) : Rel.Cert × Bool := Id.run do
   let (X, ok) := infer cL DL eL cR DR eR outs zone pre table
   if ok then return (X, ok)
-  let lL := loopCands cL DL
-  let lR := loopCands cR DR
+  let lL := loopCands cL DL (some eL)
+  let lR := loopCands cR DR (some eR)
   if lL.isEmpty && lR.isEmpty then return (X, ok)
   let base : Rel.Cert := { outs := outs, zone := zone, pre := pre }
   -- the alignments `infer` tries (k:1 ratios, latches), those whose segment ends can align
@@ -503,5 +530,18 @@ def inferT (fL fR : Fn) (cL : Code) (DL : Dom) (eL : Word) (cR : Code) (DR : Dom
     let (X, ok) := inferU fL fR cL DL eL cR DR eR outs zone pre table
     if ok && table && uniCount X > 0 then (withTableU cL DL eL cR DR eR X, ok) else (X, ok)
   else infer cL DL eL cR DR eR outs zone pre table
+
+end NoCompiler.ISA.AArch64.Rel
+
+namespace NoCompiler.ISA.AArch64.Rel
+open NoCompiler.Rel
+
+/-- A rejection's reason (`Gen.checkWithR`) in words: the segment, the two path ends, what failed,
+    the terms compared (each cut at 4000 characters) and the path's conditions. -/
+def failLean (f : NoCompiler.Rel.Gen.Fail) : String :=
+  let terms := f.terms.map fun t => s!"{(tmLean (norm t)).take 4000}"
+  s!"{f.seg}: left end {showPc f.pcL}, right end {showPc f.pcR}: {f.what}" ++
+    (if terms.isEmpty then "" else s!"; terms {" vs ".intercalate terms}") ++
+    s!"; path ({f.path.length} conditions) {(listLean (fun (q : Tm × Bool) => s!"{tmLean q.1}={q.2}") f.path).take 8000}"
 
 end NoCompiler.ISA.AArch64.Rel

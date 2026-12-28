@@ -20,14 +20,14 @@ pub enum SafeCommand {
     ///
     /// Reports `checker-accepted` or `checker-rejected`; never a proof. Use `safe prove` for a
     /// Lean theorem.
-    #[command(after_help = nocompiler_proof::axioms::KERNEL_ONLY_HELP)]
+    #[command(after_help = verification_help())]
     Check(CheckArgs),
     /// Prove memory safety in Lean; exits 0 only when every requested theorem is established.
     ///
     /// With `--image LINKED.elf --export-lean OUT.lean` the theorems are about the linked
     /// machine code (all targets); without `--image`, each function of `FILE.s[:F1,F2]` is
     /// proved on its own (RV64).
-    #[command(after_help = nocompiler_proof::axioms::KERNEL_ONLY_HELP)]
+    #[command(after_help = verification_help())]
     Prove(ProveArgs),
     /// Tooling: run LOG.lean, whose point types carry `CertMode.log k`, and print the recorded
     /// certificates per point as JSON (`{"done", "tables": {POINT|"entry": ".table …"}}`).
@@ -109,16 +109,16 @@ pub struct CheckerOptions {
     /// The Lean project (default: the installed or source-tree lean/).
     #[arg(long, value_name = "DIR")]
     pub lean_dir: Option<String>,
-    /// Also export the functions the checker rejected (definitions only), for hand-written
+    /// RV64 only. Also export the functions the checker rejected (definitions only), for hand-written
     /// region proofs (`proof export`, `equiv prove --region-proof`, which call `safe check` with it).
-    #[arg(long, hide = true, requires = "export_lean")]
+    #[arg(long, requires = "export_lean")]
     pub export_rejected: bool,
 }
 
 /// Options that only the single-file checker has.
 #[derive(Args, Default)]
 pub struct SingleFileOptions {
-    /// Write a JSON ledger: checker status, per-function evidence and assumptions.
+    /// Write a JSON ledger of evidence and assumptions. Use - for stdout with the single-file checker.
     #[arg(long, value_name = "FILE")]
     pub ledger: Option<String>,
     /// Print the abstract state at each instruction.
@@ -159,10 +159,10 @@ pub struct ProveArgs {
     /// Without --image: rebuild the ledger from an existing JSON Lines file (needs --ledger).
     #[arg(long, value_name = "FILE")]
     pub ledger_from: Option<String>,
-    /// Without --image: memory limit per Lean job, e.g. 4G (KERNEL_MEM).
+    /// Memory limit per Lean job, e.g. 4G (KERNEL_MEM).
     #[arg(long)]
     pub mem: Option<String>,
-    /// Without --image: time limit per Lean job in seconds (KERNEL_TIMEOUT).
+    /// Time limit per Lean job in seconds (KERNEL_TIMEOUT).
     #[arg(long, value_name = "SECONDS")]
     pub timeout: Option<String>,
     /// Without --image: directory for Lean logs (KERNEL_LOGDIR).
@@ -272,8 +272,6 @@ impl ProveArgs {
             let kernel_only = [
                 ("--out", self.out.is_some()),
                 ("--ledger-from", self.ledger_from.is_some()),
-                ("--mem", self.mem.is_some()),
-                ("--timeout", self.timeout.is_some()),
                 ("--log-dir", self.log_dir.is_some()),
             ];
             if let Some((name, _)) = kernel_only.iter().find(|(_, on)| *on) {
@@ -284,7 +282,10 @@ impl ProveArgs {
             if self.checker.image.is_none() || self.checker.export_lean.is_none() {
                 return Err("a linked proof needs both --image and --export-lean".into());
             }
-            return checker_argv(&self.files, &self.checker, &self.single, true).map(Route::Linked);
+            let mut argv = checker_argv(&self.files, &self.checker, &self.single, true)?;
+            opt(&mut argv, "mem", &self.mem);
+            opt(&mut argv, "timeout", &self.timeout);
+            return Ok(Route::Linked(argv));
         }
         let c = &self.checker;
         let linked_only = [
@@ -353,6 +354,11 @@ impl SafeCommand {
     }
 }
 
+fn verification_help() -> String {
+    use nocompiler_proof::diagnostic::*;
+    [nocompiler_proof::axioms::KERNEL_ONLY_HELP, SYNTAX, HAND].join("\n")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -417,6 +423,29 @@ mod tests {
     }
 
     #[test]
+    fn linked_proofs_forward_limits_for_one_file_and_groups() {
+        for files in [vec!["a.s"], vec!["a.s", "b.s"]] {
+            let mut args = files;
+            args.extend([
+                "--image",
+                "a.elf",
+                "--export-lean",
+                "A.lean",
+                "--timeout",
+                "23",
+                "--mem",
+                "2G",
+            ]);
+            let Route::Linked(argv) = prove(&args).unwrap() else {
+                panic!("expected linked checker")
+            };
+            assert!(
+                argv.ends_with(&["--prove", "--mem", "2G", "--timeout", "23"].map(String::from))
+            );
+        }
+    }
+
+    #[test]
     fn options_of_the_other_route_are_refused() {
         assert!(
             prove(&[
@@ -425,8 +454,8 @@ mod tests {
                 "a.elf",
                 "--export-lean",
                 "A.lean",
-                "--mem",
-                "4G"
+                "--out",
+                "rows.jsonl"
             ])
             .is_err()
         );

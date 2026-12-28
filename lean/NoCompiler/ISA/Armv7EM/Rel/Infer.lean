@@ -177,19 +177,10 @@ def invOf (prof : Profile) (zone : Nat) (ss : List Sample) :
 
 /-- The entry registers (other than `sp` = 13 and `lr` = 14) a list of terms mentions. -/
 def entryVars (ts : List Tm) : List Tm :=
-  (ts.flatMap fun t => (lin t).ts.map (·.2) ++ [t]).filter (fun t =>
-    match t with | .var i => i < 13 | _ => false) |>.eraseDups
+  InferBase.entryVars (fun i => decide (i < 13)) ts
 
 def candFacts (vars : List Nat) (pre : List Tm) (inv : List Tm) : List Tm :=
-  let args := entryVars (inv ++ pre.flatMap fun f => (opsOf (litOf (norm f))))
-  let vs : List Tm := vars.map Tm.var
-  let others := (vs ++ args).eraseDups
-  pre ++ vs.map (fun x => .bnot (.br .beq x (.lit 0))) ++
-    vs.flatMap (fun x => others.filterMap fun y => if x == y then none else
-      some (.bnot (.br .bltu y x))) ++
-    vs.map (fun x => .bnot (.br .blt x (.lit 0))) ++
-    vs.flatMap (fun x => others.filterMap fun y => if x == y then none else
-      some (.br .blt x y))
+  InferBase.candFacts entryVars true vars pre inv
 
 /-- Every arrival at a cut, with the cut's valuation of the variables. -/
 def arrivals (prof : Profile) (X : Cert) (cL : Code) (DL : Dom32) (eL : Addr32)
@@ -205,63 +196,24 @@ def arrivals (prof : Profile) (X : Cert) (cL : Code) (DL : Dom32) (eL : Addr32)
 
 def houdini1 (prof : Profile) (X : Cert) (cL : Code) (DL : Dom32) (eL : Addr32)
     (cR : Code) (DR : Dom32) (eR : Addr32) : Cert :=
-  let arr := arrivals prof X cL DL eL cR DR eR
-  { X with cuts := X.cuts.zipIdx.map fun (C, i) =>
-      let here := arr.filter (·.1 == i)
-      { C with facts := C.facts.filter fun f => here.all fun (_, σL, σR, P, cr) =>
-          decInfer P (norm (substUsing (NoCompiler.Rel.Gen.pin C cr σL σR) (C.memories σL σR) f)) == some true } }
+  InferBase.houdini1 X (arrivals prof X cL DL eL cR DR eR)
 
 def houdini (prof : Profile) (X : Cert) (cL : Code) (DL : Dom32) (eL : Addr32)
-    (cR : Code) (DR : Dom32) (eR : Addr32) : Nat → Cert
-  | 0 => X
-  | n + 1 =>
-    if X.cuts.all (·.facts.isEmpty) then X else
-    let Y := houdini1 prof X cL DL eL cR DR eR
-    if Y.cuts.map (·.facts.length) == X.cuts.map (·.facts.length) then Y
-    else houdini prof Y cL DL eL cR DR eR n
+    (cR : Code) (DR : Dom32) (eR : Addr32) : Nat → Cert :=
+  InferBase.houdini (fun Y => arrivals prof Y cL DL eL cR DR eR) X
 
 def minimize (prof : Profile) (X : Cert) (cL : Code) (DL : Dom32) (eL : Addr32)
-    (cR : Code) (DR : Dom32) (eR : Addr32) : Cert := Id.run do
-  let ok := fun (Z : Cert) => checkI prof cL DL eL cR DR eR Z
-  let prune := fun (C : Cut) =>
-    { C with vars := C.vars.filter fun v => (C.regsL ++ C.regsR).any (·.2 == .var v) ||
-        (C.slotsL ++ C.slotsR).any (·.2.2 == .var v) }
-  let mut Y := X
-  for i in [0:Y.cuts.length] do
-    for q in (Y.cuts.getD i default).regsR.reverse do
-      let Z := { Y with cuts := Y.cuts.modify i fun C => prune { C with regsR := C.regsR.erase q } }
-      if ok Z then Y := Z
-    for q in (Y.cuts.getD i default).slotsR.reverse do
-      let Z := { Y with cuts := Y.cuts.modify i fun C => prune { C with slotsR := C.slotsR.erase q } }
-      if ok Z then Y := Z
-    for q in (Y.cuts.getD i default).slotsL.reverse do
-      let Z := { Y with cuts := Y.cuts.modify i fun C => prune { C with slotsL := C.slotsL.erase q } }
-      if ok Z then Y := Z
-    for q in (Y.cuts.getD i default).regsL.reverse do
-      let Z := { Y with cuts := Y.cuts.modify i fun C => prune { C with regsL := C.regsL.erase q } }
-      if ok Z then Y := Z
-    for f in (Y.cuts.getD i default).facts.reverse do
-      let Z := { Y with cuts := Y.cuts.modify i fun C => { C with facts := C.facts.erase f } }
-      if ok Z then Y := Z
-  for f in Y.pre.reverse do
-    let Z := { Y with pre := Y.pre.erase f }
-    if ok Z then Y := Z
-  return Y
+    (cR : Code) (DR : Dom32) (eR : Addr32) : Cert :=
+  InferBase.minimize X (checkI prof cL DL eL cR DR eR) false
 
 /-! ## Refutation certificates for the kernel -/
 
 unsafe def refutationsImpl (prof : Profile) (cL : Code) (DL : Dom32) (eL : Addr32)
     (cR : Code) (DR : Dom32) (eR : Addr32) (X : Cert) :
-    Bool × List (List (Tm × Bool)) := unsafeBaseIO do
-  let r ← IO.mkRef ([] : List (List (Tm × Bool)))
-  let ok := NoCompiler.Rel.Gen.checkWith (isa prof) (decArithWith (recordRefutation r)) keepRegs
-    cL DL (eL.zeroExtend 64) cR DR (eR.zeroExtend 64) X
-  if ok then
-    let ls ← r.get
-    pure (true, ls)
-  else
-    let ls ← r.get
-    pure (false, ls)
+    Bool × List (List (Tm × Bool)) :=
+  InferBase.collectRefs fun ref =>
+    NoCompiler.Rel.Gen.checkWith (isa prof) (decArithWith ref) keepRegs
+      cL DL (eL.zeroExtend 64) cR DR (eR.zeroExtend 64) X
 
 @[implemented_by refutationsImpl]
 opaque refutations (prof : Profile) (cL : Code) (DL : Dom32) (eL : Addr32)
@@ -269,51 +221,36 @@ opaque refutations (prof : Profile) (cL : Code) (DL : Dom32) (eL : Addr32)
 
 def withTable (prof : Profile) (cL : Code) (DL : Dom32) (eL : Addr32)
     (cR : Code) (DR : Dom32) (eR : Addr32) (X : Cert) : Cert :=
-  let ls := subsumeRefs ((refutations prof cL DL eL cR DR eR X).2.map shrinkRef)
-  let tbl := ls.filterMap proveRef
-  { X with table := orderByUse tbl
-             (fun ref => NoCompiler.Rel.Gen.checkWith (isa prof) (decArithWith ref) keepRegs
-               cL DL (eL.zeroExtend 64) cR DR (eR.zeroExtend 64) X),
-           search := false }
+  InferBase.withTable X (refutations prof cL DL eL cR DR eR X).2 fun ref =>
+    NoCompiler.Rel.Gen.checkWith (isa prof) (decArithWith ref) keepRegs
+      cL DL (eL.zeroExtend 64) cR DR (eR.zeroExtend 64) X
 
 /-- The invariants of the cuts of `X0` from samples, non-inductive facts dropped. -/
 def propose (prof : Profile) (cL : Code) (DL : Dom32) (eL : Addr32)
     (cR : Code) (DR : Dom32) (eR : Addr32) (X0 : Cert) : Cert :=
   let ss := samples prof X0 cL DL eL cR DR eR 3 24
-  let cuts1 := X0.cuts.zipIdx.map fun (C, i) =>
-    let (rL, rR, sL, sR, vars, bR, ints) := invOf prof X0.zone (ss.filter (·.cut == i))
-    { C with vars := vars, regsL := rL, regsR := rR, slotsL := sL, slotsR := sR, baseR := bR,
-             facts := candFacts ints X0.pre
-               (((rL ++ rR).filter fun (q : NoCompiler.Reg × Tm) => q.2 != .var q.1.val).map (·.2) ++
-                 (sL ++ sR).map (·.2.2)) }
-  houdini prof { X0 with cuts := cuts1 } cL DL eL cR DR eR 8
+  let X := InferBase.propose X0 ss (fun samples =>
+    let (l, r, sl, sr, vars, b, ints) := invOf prof X0.zone samples
+    (l, r, sl, sr, vars, b, ints, [])) candFacts
+  houdini prof X cL DL eL cR DR eR 8
 
 /-- Propose a certificate for an ARMv7E-M / Thumb-2 pair; `pre` is kept as given. -/
 def infer (prof : Profile) (cL : Code) (DL : Dom32) (eL : Addr32)
     (cR : Code) (DR : Dom32) (eR : Addr32) (outs : List NoCompiler.Reg)
     (zone : Nat) (pre : List Tm) (table : Bool := true) : Cert × Bool := Id.run do
-  let withTable := fun (X : Cert) =>
-    if table then withTable prof cL DL eL cR DR eR X else X
+  let finish := fun X => if table then withTable prof cL DL eL cR DR eR X else X
   let lL := loopCands cL DL
   let lR := loopCands cR DR
   let base : Cert := { outs := outs, zone := zone, pre := pre }
   if lL.isEmpty && lR.isEmpty then
     if checkI prof cL DL eL cR DR eR base then
-      return (withTable base, true)
+      return (finish base, true)
     return (base, false)
   let ratios : List (Nat × Nat) := [(1, 1), (2, 1), (1, 2)]
-  let mut last := base
-  let tries := (ratios.flatMap fun r => (cutChoices (lL.zip lR)).map fun c => (c, r)).take 24
-  for (choice, (kL, kR)) in tries do
-    let cuts0 : List Cut := choice.zipIdx.map fun ((pL, pR), i) =>
-      { pcL := pL, pcR := pR, kL := kL, kR := kR, mem := i + 1 }
-    let X2 := propose prof cL DL eL cR DR eR { base with cuts := cuts0 }
-    last := X2
-    if checkI prof cL DL eL cR DR eR X2 then
-      let X3 := if table then minimize prof X2 cL DL eL cR DR eR else X2
-      if check prof cL DL eL cR DR eR X3 then return (withTable X3, true)
-      if check prof cL DL eL cR DR eR X2 then return (withTable X2, true)
-  return (last, false)
+  let tries := ratios.flatMap fun r => (cutChoices (lL.zip lR)).map fun c => (c, r)
+  return InferBase.search base tries id (fun _ => true)
+    (propose prof cL DL eL cR DR eR) (checkI prof cL DL eL cR DR eR) (check prof cL DL eL cR DR eR)
+    (fun X => if table then minimize prof X cL DL eL cR DR eR else X) finish
 
 /-- Why the checker rejects: the failing pairs of path ends, in words, on an ISA of the checker
     (`Gen.Isa.framed` for `frame F`). -/

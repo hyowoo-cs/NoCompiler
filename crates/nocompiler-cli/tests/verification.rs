@@ -77,8 +77,8 @@ fn verification_usage_is_checked_before_inputs_are_opened() {
             "a.elf",
             "--export-lean",
             "A.lean",
-            "--mem",
-            "4G",
+            "--timeout",
+            "0",
         ],
         2,
     );
@@ -470,6 +470,10 @@ fn thumb_safe_check_accept_reject_and_prove() {
             elf.to_str().unwrap(),
             "--export-lean",
             &export,
+            "--timeout",
+            "120",
+            "--mem",
+            "4G",
             "--ledger",
             &proved_ledger,
         ],
@@ -574,6 +578,10 @@ bx lr
             &callee,
             "--image",
             &elf,
+            "--timeout",
+            "120",
+            "--mem",
+            "4G",
             "--certs",
             "--export-lean",
             &export,
@@ -745,6 +753,65 @@ fn a64_typed_equiv_native_minimizes_entry_facts() {
     }
 }
 
+/// Compare both widths against explicit result bytes, including a negative tie
+/// and the saturating MIN * MIN lane. A wrong tie rule must fail on memory.
+#[test]
+fn a64_sqrdmulh_rounding_and_saturation() {
+    if !lean_ready("a64_sqrdmulh_rounding_and_saturation") {
+        return;
+    }
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/equivalence/a64");
+    let left = format!("{}:f", dir.join("sqrdmulh.s").display());
+    for (file, code, verdict) in [
+        ("sqrdmulh_expected.s", 0, "accept"),
+        ("sqrdmulh_wrong.s", 1, "reject"),
+    ] {
+        let right = format!("{}:f", dir.join(file).display());
+        let res = report(&nc(
+            &[
+                "equiv",
+                "prove",
+                &left,
+                &right,
+                "--target",
+                "aarch64",
+                "--goal-rounds",
+                "0",
+            ],
+            code,
+        ));
+        assert_eq!(res["verdict"], verdict, "{file}");
+        if code == 0 {
+            assert_eq!(res["status"], "proved");
+        } else {
+            assert!(res["why"].to_string().contains("memory equal: false"));
+        }
+    }
+}
+
+/// SDOT by element on bytes loaded whole against SDOT on LD1R broadcasts: the bytes of a lane
+/// LD1R loaded (a masked 32-bit load) meet the same bytes loaded by `ldr d` (`cutT`). The same
+/// pair with the wrong element is not proved.
+#[test]
+fn a64_dot_by_element_meets_ld1r_broadcast() {
+    if !lean_ready("a64_dot_by_element_meets_ld1r_broadcast") {
+        return;
+    }
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/equivalence/a64");
+    let left = format!("{}:f", dir.join("dot_bcast_l.s").display());
+    for (right, code, status) in [
+        ("dot_elem_r.s", 0, "proved"),
+        ("dot_elem_wrong.s", 1, "unknown"),
+    ] {
+        let right = format!("{}:f", dir.join(right).display());
+        let res = report(&nc(
+            &["equiv", "prove", &left, &right, "--target", "aarch64"],
+            code,
+        ));
+        assert_eq!(res["status"], status, "{right}");
+    }
+}
+
 #[test]
 fn checker_ledgers_share_the_result_envelope() {
     let dir = Temp::new("ledger");
@@ -810,13 +877,7 @@ fn safe_prove_reports_missing_input_and_output_errors() {
 
 #[test]
 fn linked_ranges_and_relational_reports() {
-    if !["clang", "ld.lld"].iter().all(|tool| {
-        Command::new(tool)
-            .arg("--version")
-            .output()
-            .is_ok_and(|o| o.status.success())
-    }) {
-        eprintln!("SKIPPED: clang or ld.lld unavailable");
+    if !link_tools_ready() {
         return;
     }
     let dir = Temp::new("relational");
@@ -1433,6 +1494,467 @@ fn thumb_compile_cortex_m33_barriers() {
     assert!(assembly.contains("movwgt"), "{assembly}");
 }
 
+/// String literals and local constant arrays (LLVM private globals, `.L.str` / `.L__const.*`
+/// in the assembly) resolve like named static data: a read-only loan of the literal's bytes.
+/// Reading one byte past a literal, or lending a callee more than the literal, is rejected.
+#[test]
+fn thumb_compile_string_literals() {
+    if !lean_ready("thumb_compile_string_literals") {
+        return;
+    }
+    let dir = Temp::new("thumb-strings");
+    let lean = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../lean");
+    let source = dir.path("strings.c");
+    std::fs::write(
+        &source,
+        "void log_msg(const char *s, unsigned n);\n\
+         int at(unsigned i) { const char *s = \"hello\"; return i < 6 ? s[i] : -1; }\n\
+         int past(unsigned i) { const char *s = \"hello\"; return i < 7 ? s[i] : -1; }\n\
+         int weight(unsigned i) { const int t[5] = {7, 1, 8, 2, 8}; return i < 5 ? t[i] : 0; }\n\
+         void hello(void) { log_msg(\"hello\", 6); }\n\
+         void hello_long(void) { log_msg(\"hello\", 7); }\n",
+    )
+    .unwrap();
+    let contracts = dir.path("log.contracts");
+    std::fs::write(
+        &contracts,
+        "#: extern fn log_msg [s, n] in r0: int(s), r1: int(n) borrow s |-> bytes[n] ro \
+         where s + n < 4294967296, 0 <= n stack 16\n",
+    )
+    .unwrap();
+    let stub = dir.path("stub.s");
+    std::fs::write(
+        &stub,
+        ".syntax unified\n.thumb\n.text\n.globl log_msg\n.thumb_func\n\
+         .type log_msg,%function\nlog_msg:\n    bx lr\n",
+    )
+    .unwrap();
+    let object = dir.path("stub.o");
+    let output = Command::new("clang")
+        .args([
+            "--target=thumbv8m.main-none-eabi",
+            "-c",
+            &stub,
+            "-o",
+            &object,
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let out = dir.path("out");
+    let run = |function: &str, code: i32| {
+        nc(
+            &[
+                "compile",
+                &source,
+                "--target",
+                "thumb",
+                "--cpu",
+                "cortex-m33",
+                "--opt-level",
+                "s",
+                "--function",
+                function,
+                "--extern-contracts",
+                &contracts,
+                "--link",
+                &object,
+                "-o",
+                &out,
+                "--lean-dir",
+                lean.to_str().unwrap(),
+                "--prove",
+                "--allow-assumptions",
+            ],
+            code,
+        )
+    };
+    for function in ["at", "weight", "hello"] {
+        let accepted = run(function, 0);
+        let stdout = String::from_utf8_lossy(&accepted.stdout);
+        assert!(
+            stdout.contains(&format!("{function}: checked (lean")),
+            "{stdout}"
+        );
+        let assembly = std::fs::read_to_string(dir.path("out/current/annotated.s")).unwrap();
+        assert!(!assembly.contains(":lower16:"), "{assembly}");
+        assert!(assembly.contains("|-> bytes["), "{assembly}");
+    }
+    for (function, rule) in [("past", "[mem-bounds]"), ("hello_long", "[call-cap]")] {
+        let rejected = run(function, 1);
+        let stdout = String::from_utf8_lossy(&rejected.stdout);
+        assert!(
+            stdout.contains(&format!("{function}: REJECTED")) && stdout.contains(rule),
+            "{function}: {stdout}"
+        );
+    }
+}
+
+#[test]
+fn thumb_compile_source_requires() {
+    if !lean_ready("thumb_compile_source_requires") {
+        return;
+    }
+    // `nocompiler.requires` adds an entry condition: the function is checked under it (it reads
+    // A[0], so needs A_limbs >= 1) and each caller must establish it (`bad` may pass 0).
+    let dir = Temp::new("thumb-requires");
+    let lean = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../lean");
+    let source = dir.path("requires.c");
+    // Make the result depend on A_limbs so Clang must pass it even after optimization.
+    // The checker needs the actual argument to instantiate the callee's precondition.
+    let body = "__attribute__((noinline)) unsigned first_le(unsigned min, const unsigned *A, unsigned A_limbs) {\n\
+         return A[0] < min ? 0 : A_limbs;\n\
+         }\n\
+         unsigned buf[4];\n\
+         unsigned good(unsigned m) { return first_le(m, buf, 4); }\n\
+         unsigned bad(unsigned m, unsigned n) { return n <= 4 ? first_le(m, buf, n) : 0; }\n";
+    let annotations = "#define NC(s) __attribute__((annotate(s)))\n\
+         NC(\"nocompiler.borrow A 4*A_limbs ro\") NC(\"nocompiler.align A 4\")\n\
+         NC(\"nocompiler.requires A_limbs >= 1\") NC(\"nocompiler.requires A_limbs <= 1024\")\n";
+    std::fs::write(&source, format!("{annotations}{body}")).unwrap();
+    let out = dir.path("out");
+    let compile = |source: &str, out: &str, names: &[&str], code: i32| {
+        let mut args = vec![
+            "compile",
+            source,
+            "--target",
+            "thumb",
+            "--cpu",
+            "cortex-m33",
+            "--opt-level",
+            "s",
+            "-o",
+            out,
+            "--lean-dir",
+            lean.to_str().unwrap(),
+        ];
+        for name in names {
+            args.extend(["--function", name]);
+        }
+        String::from_utf8_lossy(&nc(&args, code).stdout).into_owned()
+    };
+    let stdout = compile(&source, &out, &["first_le", "good", "bad"], 1);
+    assert!(stdout.contains("first_le: checked (lean)"), "{stdout}");
+    assert!(stdout.contains("good: checked (lean)"), "{stdout}");
+    assert!(
+        stdout.contains("bad: REJECTED") && stdout.contains("[call-pre]"),
+        "{stdout}"
+    );
+    let assembly = std::fs::read_to_string(dir.path("out/current/annotated.s")).unwrap();
+    assert!(assembly.contains("(x2 >= 1), (x2 <= 1024)"), "{assembly}");
+    // Without the requirement the load of A[0] is out of bounds when A_limbs = 0.
+    let plain = dir.path("plain.c");
+    std::fs::write(
+        &plain,
+        format!(
+            "{}{body}",
+            annotations.replace("NC(\"nocompiler.requires A_limbs >= 1\") ", "")
+        ),
+    )
+    .unwrap();
+    let stdout = compile(&plain, &dir.path("plain"), &["first_le"], 1);
+    assert!(
+        stdout.contains("first_le: REJECTED") && stdout.contains("[mem-bounds]"),
+        "{stdout}"
+    );
+    // An unknown name is an error of the annotation, recorded with the contract; the formula is
+    // not used (the function is then checked without it).
+    let unknown = dir.path("unknown.c");
+    std::fs::write(
+        &unknown,
+        format!(
+            "{}{body}",
+            annotations.replace("A_limbs <= 1024", "limbs <= 1024")
+        ),
+    )
+    .unwrap();
+    compile(&unknown, &dir.path("unknown"), &["first_le"], 0);
+    let recorded = std::fs::read_to_string(dir.path("unknown/current/contracts.json")).unwrap();
+    assert!(recorded.contains("unknown name limbs"), "{recorded}");
+}
+
+#[test]
+fn thumb_compile_source_disjoint() {
+    if !lean_ready("thumb_compile_source_disjoint") {
+        return;
+    }
+    // `nocompiler.disjoint p SYMBOL`: the parameter's bytes and a static object are apart, an
+    // entry condition with the object's address from the image. `memcpy` between them then
+    // meets its callee's separation; without the annotation it does not.
+    let dir = Temp::new("thumb-disjoint");
+    let lean = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../lean");
+    let body = "typedef unsigned char uint8_t;\n\
+         __attribute__((noinline)) void *memcpy(void *d, const void *s, unsigned n)\n\
+         { uint8_t *a = d; const uint8_t *b = s; while (n--) *a++ = *b++; return d; }\n\
+         static uint8_t ImageValidHashRef[32];\n\
+         ANN_GET int hash_get(uint8_t *hash_ref, uint8_t size, uint8_t image_index) {\n\
+         if (size != 32 || image_index != 0) return -1;\n\
+         memcpy(hash_ref, ImageValidHashRef, 32); return 0; }\n\
+         ANN_SET int hash_set(uint8_t *hash_ref, uint8_t size, uint8_t image_index) {\n\
+         if (size != 32 || image_index != 0) return -1;\n\
+         memcpy(ImageValidHashRef, hash_ref, 32); return 0; }\n";
+    let contracts = dir.path("mem.contracts");
+    std::fs::write(
+        &contracts,
+        "#: extern fn memcpy [d, s, n] in r0: int(d), r1: int(s), r2: int(n) borrow d |-> bytes[n] rw, s |-> bytes[n] ro where d + n <= 4294967296, s + n <= 4294967296, 0 <= n out r0: int(d) stack 64\n",
+    )
+    .unwrap();
+    let compile = |name: &str, get: &str, set: &str, code: i32| {
+        let source = dir.path(&format!("{name}.c"));
+        std::fs::write(
+            &source,
+            format!("#define ANN_GET {get}\n#define ANN_SET {set}\n{body}"),
+        )
+        .unwrap();
+        let out = dir.path(name);
+        let args = [
+            "compile",
+            &source,
+            "--target",
+            "thumb",
+            "--cpu",
+            "cortex-m33",
+            "--opt-level",
+            "s",
+            "-o",
+            &out,
+            "--lean-dir",
+            lean.to_str().unwrap(),
+            "--extern-contracts",
+            &contracts,
+            "--function",
+            "hash_get",
+            "--function",
+            "hash_set",
+        ];
+        String::from_utf8_lossy(&nc(&args, code).stdout).into_owned()
+    };
+    let nc_ann = |mode: &str| {
+        format!(
+            "__attribute__((annotate(\"nocompiler.borrow hash_ref size {mode}\"), annotate(\"nocompiler.disjoint hash_ref ImageValidHashRef\")))"
+        )
+    };
+    let stdout = compile("apart", &nc_ann("rw"), &nc_ann("ro"), 0);
+    assert!(
+        stdout.contains("hash_get: checked (lean, assuming the contracts of memcpy)"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("hash_set: checked (lean, assuming the contracts of memcpy)"),
+        "{stdout}"
+    );
+    let plain = |mode: &str| {
+        format!("__attribute__((annotate(\"nocompiler.borrow hash_ref size {mode}\")))")
+    };
+    let stdout = compile("plain", &plain("rw"), &plain("ro"), 1);
+    assert!(
+        stdout.contains("hash_get: REJECTED") && stdout.contains("[call-cap]"),
+        "{stdout}"
+    );
+}
+
+#[test]
+fn thumb_compile_indirect_calls() {
+    if !lean_ready("thumb_compile_indirect_calls") {
+        return;
+    }
+    // `blx` through function pointers in static data: each pointer word is lent read-only with
+    // its value in the image (`ADDR |-> bytes[4] ro {0: i32(f + 1)}`), so the loaded register
+    // resolves to one callee. Callers of such a function establish the same field, and the fact
+    // survives calls that cannot write the word (a second call through the table).
+    let dir = Temp::new("thumb-indirect");
+    let lean = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../lean");
+    let source = dir.path("indirect.c");
+    std::fs::write(
+        &source,
+        "typedef struct { int (*read)(int); int (*write)(int, int); int calls; } drv_t;\n\
+         static int my_read(int a) { return a & 0xff; }\n\
+         static int my_write(int a, int b) { return (a & 0xff) - (b & 0xff); }\n\
+         drv_t DRV = { my_read, my_write, 0 };\n\
+         int use_read(int a) { return DRV.read(a); }\n\
+         int use_both(int a, int b) { int r = DRV.read(a); return r + DRV.write(a, b); }\n\
+         __attribute__((noinline)) int via(int a) { return DRV.read(a) + 1; }\n\
+         int caller(int a) { return via(a) + via(a + 1); }\n\
+         static int (*const volatile pick)(int) = my_read;\n\
+         int use_const(int a) { return pick(a); }\n\
+         int replace(int a) { DRV.read = my_read; return DRV.read(a); }\n\
+         int callback(int (*cb)(int), int a) { return cb(a); }\n\
+         void set_write(int (*w)(int, int)) { DRV.write = w; }\n",
+    )
+    .unwrap();
+    let out = dir.path("out");
+    let mut args = vec![
+        "compile",
+        &source,
+        "--target",
+        "thumb",
+        "--cpu",
+        "cortex-m33",
+        "--opt-level",
+        "s",
+        "-o",
+        &out,
+        "--lean-dir",
+        lean.to_str().unwrap(),
+    ];
+    for name in [
+        "use_read",
+        "use_both",
+        "via",
+        "caller",
+        "use_const",
+        "replace",
+        "callback",
+        "set_write",
+    ] {
+        args.extend(["--function", name]);
+    }
+    let output = nc(&args, 1);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    for name in [
+        "use_read",
+        "use_both",
+        "via",
+        "caller",
+        "use_const",
+        "my_read",
+        "my_write",
+        "set_write",
+    ] {
+        assert!(
+            stdout.contains(&format!("{name}: checked (lean)")),
+            "{name}: {stdout}"
+        );
+    }
+    // A function that calls through a pointer word borrows it read-only, so it cannot also write
+    // it (`replace`); a setter that never calls through it (`set_write`) borrows it writable.
+    // Calling a pointer from an argument (no callee) is not accepted.
+    assert!(!stdout.contains("replace: checked"), "{stdout}");
+    assert!(
+        stdout.contains("callback: REJECTED") && stdout.contains("[call-sig]"),
+        "{stdout}"
+    );
+    let assembly = std::fs::read_to_string(dir.path("out/current/annotated.s")).unwrap();
+    let caller = assembly
+        .lines()
+        .find(|line| line.starts_with("#: fn caller "))
+        .unwrap();
+    assert!(caller.contains("|-> bytes[4] ro {0: i32("), "{caller}");
+    // The accepted functions, proved in Lean on their own.
+    let proved = dir.path("proved");
+    let mut args = vec![
+        "compile",
+        &source,
+        "--target",
+        "thumb",
+        "--cpu",
+        "cortex-m33",
+        "--opt-level",
+        "s",
+        "-o",
+        &proved,
+        "--lean-dir",
+        lean.to_str().unwrap(),
+        "--prove",
+    ];
+    for name in ["use_read", "use_both", "caller", "use_const"] {
+        args.extend(["--function", name]);
+    }
+    let output = nc(&args, 0);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("program_ok"), "{stdout}");
+}
+
+#[test]
+fn thumb_compile_rechecks_callees_alone() {
+    if !lean_ready("thumb_compile_rechecks_callees_alone") {
+        return;
+    }
+    // One rejected function: the others get their verdicts from runs of their own, which
+    // check the callees they call (here a static, noreturn one) with them.
+    let dir = Temp::new("thumb-alone");
+    let lean = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../lean");
+    let source = dir.path("alone.c");
+    std::fs::write(
+        &source,
+        "#define AIRCR (*(volatile unsigned *)0xE000ED0CUL)\n\
+         static __attribute__((noreturn, noinline)) void nvic_reset(void) {\n\
+           __builtin_arm_dsb(15);\n\
+           AIRCR = (0x5FAUL << 16) | (AIRCR & (7UL << 8)) | (1UL << 2);\n\
+           __builtin_arm_dsb(15);\n\
+           for (;;) { __asm volatile (\"nop\"); }\n\
+         }\n\
+         void Error_Handler(void) { nvic_reset(); }\n\
+         __attribute__((noinline)) int bad(int *p, int n) { int s = 0; for (int i = 0; i < n; i++) s += p[i * i]; return s; }\n\
+         int user(int a) { if (a < 0) Error_Handler(); return a; }\n\
+         int uses_bad(int *p) { return bad(p, 4) + 1; }\n",
+    )
+    .unwrap();
+    let regions = dir.path("regions");
+    std::fs::write(&regions, "SCS 0xe000e000 0x1000 rw\n").unwrap();
+    let out = dir.path("out");
+    let output = nc(
+        &[
+            "compile",
+            &source,
+            "--target",
+            "thumb",
+            "--cpu",
+            "cortex-m33",
+            "--opt-level",
+            "s",
+            "--device-regions",
+            &regions,
+            "--function",
+            "Error_Handler",
+            "--function",
+            "bad",
+            "--function",
+            "user",
+            "--function",
+            "uses_bad",
+            "-o",
+            &out,
+            "--lean-dir",
+            lean.to_str().unwrap(),
+        ],
+        1,
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("bad: REJECTED"), "{stdout}");
+    // A caller of the rejected function is rejected for it, with a verdict of its own.
+    assert!(
+        stdout.contains("uses_bad: REJECTED")
+            && stdout.contains("[call-sig] callee bad is rejected"),
+        "{stdout}"
+    );
+    for name in ["Error_Handler", "user", "nvic_reset"] {
+        assert!(
+            stdout.contains(&format!("{name}: checked (lean)")),
+            "{name}: {stdout}"
+        );
+    }
+    let ledger: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(dir.path("out/current/ledger.json")).unwrap(),
+    )
+    .unwrap();
+    let names: Vec<&str> = ledger["functions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|f| f["name"].as_str())
+        .collect();
+    assert_eq!(
+        names.iter().filter(|n| **n == "nvic_reset").count(),
+        1,
+        "{names:?}"
+    );
+}
+
 /// Functions that never return (OEMiROT's `Error_Handler` and `NVIC_SystemReset`) and a polling
 /// loop: `partial` contracts (Lean `MeetsFP`), `ensures false` for the `noreturn` ones, and a
 /// caller whose code after the call is unreachable (a trap). Each is checked in Lean.
@@ -1466,6 +1988,13 @@ fn thumb_compile_noreturn() {
            __asm volatile (\"b fih_panic_loop\");\n\
            __asm volatile (\"b fih_panic_loop\");\n\
          }\n\
+         static __attribute__((noreturn, noinline)) void nvic_reset(void) {\n\
+           __builtin_arm_dsb(15);\n\
+           AIRCR = (0x5FAUL << 16) | (AIRCR & (7UL << 8)) | (1UL << 2);\n\
+           __builtin_arm_dsb(15);\n\
+           for (;;) { __asm volatile (\"nop\"); }\n\
+         }\n\
+         void Error_Handler_prod(void) { nvic_reset(); }\n\
          ",
     )
     .unwrap();
@@ -1494,6 +2023,8 @@ fn thumb_compile_noreturn() {
             "wait_ready",
             "--function",
             "fih_panic_loop",
+            "--function",
+            "Error_Handler_prod",
             "-o",
             &out,
             "--lean-dir",
@@ -1520,6 +2051,7 @@ fn thumb_compile_noreturn() {
         "system_reset",
         "wait_ready",
         "fih_panic_loop",
+        "Error_Handler_prod",
     ] {
         assert!(
             stdout.contains(&format!("{name}: checked (lean)")),
@@ -1535,6 +2067,26 @@ fn thumb_compile_noreturn() {
     // follows the call
     assert!(assembly.contains("bl\tError_Handler"), "{assembly}");
     assert!(assembly.contains(".inst.n\t0xdefe"), "{assembly}");
+    // A `noreturn` callee in the same module (production `Error_Handler` -> `NVIC_SystemReset`)
+    // is checked, not assumed.
+    assert!(
+        !stdout.contains("Error_Handler_prod: checked (lean, assuming"),
+        "{stdout}"
+    );
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(dir.path("out/current/report.json")).unwrap())
+            .unwrap();
+    assert_eq!(
+        report["noreturn_assumptions"],
+        serde_json::json!({}),
+        "{report}"
+    );
+    assert!(
+        assembly.contains(
+            "#: fn nvic_reset [] borrow 0xe000e000 |-> bytes[4096] rw partial ensures false"
+        ),
+        "{assembly}"
+    );
 }
 
 /// A callee that never returns, defined in another object and given as an assumed contract
@@ -1554,7 +2106,8 @@ fn thumb_compile_noreturn_assumed() {
          __attribute__((noinline)) int increment(int x) { return x + 1; }\n\
          int twice(int x) { return increment(x) + 1; }\n\
          void Error_Handler(void);\n\
-         int checked_add(int a, int b) { if (a < 0 || b < 0) Error_Handler(); return a + b; }\n",
+         int checked_add(int a, int b) { if (a < 0 || b < 0) Error_Handler(); return a + b; }\n\
+         void stop(void) { spin(); }\n",
     )
     .unwrap();
     let stub = dir.path("stub.s");
@@ -1583,7 +2136,10 @@ fn thumb_compile_noreturn_assumed() {
     let contracts = dir.path("eh.contracts");
     std::fs::write(
         &contracts,
-        "#: partial extern fn Error_Handler [] out r0: int where false stack 0\n",
+        // As OEMiROT's production Error_Handler (NVIC_SystemReset): it writes SCB->AIRCR, so
+        // its contract borrows the System Control Space, which its callers are lent in turn.
+        "#: partial extern fn Error_Handler [] borrow 0xe000e000 |-> bytes[4096] rw \
+         out r0: int where false stack 0\n",
     )
     .unwrap();
     let out = dir.path("out");
@@ -1605,6 +2161,8 @@ fn thumb_compile_noreturn_assumed() {
             "twice",
             "--function",
             "checked_add",
+            "--function",
+            "stop",
             "--link",
             &object,
             "--extern-contracts",
@@ -1624,6 +2182,21 @@ fn thumb_compile_noreturn_assumed() {
         "{stdout}"
     );
     assert!(stdout.contains("spin: checked (lean)"), "{stdout}");
+    // A call to a function checked in the same run, in a run with an assumed callee: its own
+    // theorem is stated under that callee's contract, and is proved.
+    assert!(
+        stdout.contains("stop: checked (lean, assuming the contracts of spin)")
+            && stdout.contains("meets_stop "),
+        "{stdout}"
+    );
+    let assembly = std::fs::read_to_string(dir.path("out/current/annotated.s")).unwrap();
+    assert!(
+        assembly
+            .lines()
+            .any(|line| line.starts_with("#: fn checked_add ")
+                && line.contains("0xe000e000 |-> bytes[4096] rw")),
+        "{assembly}"
+    );
     let ledger: Value =
         serde_json::from_slice(&std::fs::read(dir.path("out/current/ledger.json")).unwrap())
             .unwrap();
@@ -1779,4 +2352,413 @@ fn thumb_compile_stack_arguments() {
         stdout.contains("bad5: REJECTED") && stdout.contains("[mem-write]"),
         "{stdout}"
     );
+}
+
+#[test]
+fn compile_rejects_removed_options() {
+    for flag in ["--opaque", "--assume-rejected-callees"] {
+        let output = nc(&["compile", "input.c", "--function", "f", flag], 2);
+        assert!(String::from_utf8_lossy(&output.stderr).contains(flag));
+    }
+}
+
+#[test]
+fn thumb_compile_rejects_machine_invariants_in_source() {
+    if !lean_ready("thumb_compile_rejects_machine_invariants_in_source") {
+        return;
+    }
+    let dir = Temp::new("thumb-loop-inv");
+    let source = dir.path("inv.c");
+    std::fs::write(
+        &source,
+        r#"__attribute__((annotate("nocompiler.inv 2 r3 <= n decreases r3")))
+        int f(int n) { return n; }"#,
+    )
+    .unwrap();
+    let output = nc(
+        &[
+            "compile",
+            &source,
+            "--target",
+            "thumb",
+            "--function",
+            "f",
+            "-o",
+            &dir.path("out"),
+        ],
+        3,
+    );
+    let message = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        message.contains("nocompiler.inv") && message.contains("#: inv"),
+        "{message}"
+    );
+}
+
+#[test]
+fn thumb_compile_resolves_weak_callee_from_linked_image() {
+    if !lean_ready("thumb_compile_resolves_weak_callee_from_linked_image") {
+        return;
+    }
+    let dir = Temp::new("thumb-weak");
+    let source = dir.path("local.c");
+    let strong = dir.path("strong.c");
+    let object = dir.path("strong.o");
+    let contracts = dir.path("external.s");
+    std::fs::write(
+        &source,
+        r#"
+        __attribute__((weak,noinline)) int hook(int x) { return x+1; }
+        int caller(int x) { return hook(x)+3; }
+    "#,
+    )
+    .unwrap();
+    std::fs::write(&strong, "int hook(int x) { return x+2; }").unwrap();
+    std::fs::write(
+        &contracts,
+        "#: extern fn hook [x] in r0: int(x) out r0: int stack 0\n",
+    )
+    .unwrap();
+    assert!(
+        Command::new("clang")
+            .args([
+                "--target=thumbv8m.main-none-eabi",
+                "-O2",
+                "-c",
+                &strong,
+                "-o",
+                &object
+            ])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let lean = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../lean");
+    let out = dir.path("out");
+    let mut args = vec![
+        "compile",
+        &source,
+        "--target",
+        "thumb",
+        "--cpu",
+        "cortex-m33",
+        "--function",
+        "caller",
+        "-o",
+        &out,
+        "--lean-dir",
+        lean.to_str().unwrap(),
+    ];
+    let output = nc(&args, 0);
+    assert!(String::from_utf8_lossy(&output.stdout).contains("hook: checked"));
+    args.extend(["--link", &object]);
+    let output = nc(&args, 1);
+    assert!(String::from_utf8_lossy(&output.stdout).contains("callee hook has no Thumb contract"));
+    args.extend([
+        "--extern-contracts",
+        &contracts,
+        "--prove",
+        "--allow-assumptions",
+    ]);
+    nc(&args, 0);
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(dir.path("out/current/report.json")).unwrap())
+            .unwrap();
+    assert_eq!(report["functions"]["caller"]["status"], "proved_assuming");
+    assert_eq!(
+        report["functions"]["caller"]["assumed_contracts"],
+        serde_json::json!(["hook"])
+    );
+    args.extend(["--function", "hook"]);
+    let output = nc(&args, 3);
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--extern-contracts"));
+}
+
+fn link_tools_ready() -> bool {
+    ["clang", "ld.lld"].iter().all(|tool| {
+        Command::new(tool)
+            .arg("--version")
+            .output()
+            .is_ok_and(|o| o.status.success())
+    })
+}
+
+#[test]
+fn resume_parity_with_generated_slots() {
+    if !link_tools_ready() || !lean_ready("resume_parity_with_generated_slots") {
+        return;
+    }
+    let dir = Temp::new("parity");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/equivalence/goals");
+    let left = format!("{}/parity_l.s:parity_l", root.display());
+    let right = format!("{}/parity_r.s:parity_r", root.display());
+    let keep = dir.path("proof with spaces");
+    let output = Command::new(env!("CARGO_BIN_EXE_nocompiler"))
+        .env("NOCOMPILER_KERNEL_ONLY", "1")
+        .args([
+            "equiv",
+            "prove",
+            &left,
+            &right,
+            "--outs",
+            "a0",
+            "--strategy",
+            "path",
+            "--keep",
+            &keep,
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let first = report(&output);
+    let d = &first["diagnostic"];
+    assert_eq!(d["reason"], "unresolved-obligations");
+    assert_eq!(d["proof_established"], false);
+    assert_eq!(d["remaining_obligations"], 1);
+    let slots = first["lemma_slots"].as_str().unwrap();
+    let lem = first["goals_file"].as_str().unwrap();
+    let template = std::fs::read_to_string(slots).unwrap();
+    let example = std::fs::read_to_string(root.join("parity.lean")).unwrap();
+    let helper = example
+        .split_once("theorem low_bit_sq")
+        .unwrap()
+        .1
+        .split_once("/--")
+        .unwrap()
+        .0;
+    let body = example.split_once("  goal_unfold\n").unwrap().1;
+    let completed = template
+        .replace(
+            "theorem goal_1",
+            &format!("theorem low_bit_sq{helper}\ntheorem goal_1"),
+        )
+        .replace("  sorry\n", body);
+    std::fs::write(slots, &completed).unwrap();
+    let goals = std::fs::read_to_string(lem).unwrap();
+    std::fs::write(
+        lem,
+        format!(
+            "{}\n  (proof lean goals.slots.lean goal_1))\n",
+            goals.trim_end().strip_suffix(')').unwrap()
+        ),
+    )
+    .unwrap();
+    let args: Vec<_> = d["rerun_argv"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .skip(1)
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    assert_eq!(args.iter().filter(|a| **a == "--kernel-only").count(), 1);
+    let output = Command::new(env!("CARGO_BIN_EXE_nocompiler"))
+        .env_remove("NOCOMPILER_KERNEL_ONLY")
+        .args(&args)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let result = report(&output);
+    assert_eq!(result["mode"], "kernel");
+    assert_eq!(result["diagnostic"]["proof_established"], true);
+    assert_eq!(result["manual_goals"], serde_json::json!(["goal_1"]));
+    assert_eq!(result["open_goals"], serde_json::json!([]));
+    assert_eq!(std::fs::read_to_string(slots).unwrap(), completed);
+}
+
+#[test]
+fn recovery_diagnostics_by_isa_and_rule() {
+    let dir = Temp::new("guidance");
+    let file = dir.path("goal");
+    std::fs::write(&file, "(.rop NoCompiler.ROp.and (.var 10) (.lit 0x1#64))").unwrap();
+    for (isa, reg) in [("riscv64", "a0"), ("aarch64", "x10"), ("thumb", "r10")] {
+        let o = nc(&["equiv", "cert", "explain", &file, "--target", isa], 0);
+        assert!(String::from_utf8(o.stdout).unwrap().contains(reg));
+    }
+    let src = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/corpus/typed/neg_bounds_off_by_one.s"
+    );
+    let o = nc(&["safe", "check", src, "--ledger", "-"], 1);
+    let d = &report(&o)["diagnostic"];
+    assert_eq!(d["reason"], "memory-safety");
+    assert_eq!(d["next_actions"][0]["rule"], "mem-bounds");
+    assert!(
+        String::from_utf8(o.stderr)
+            .unwrap()
+            .contains("--export-rejected")
+    );
+    let missing = report(&nc(
+        &["equiv", "prove", "missing.elf:f", "missing.elf:f"],
+        3,
+    ));
+    assert_eq!(missing["diagnostic"]["reason"], "invalid-input");
+}
+
+// The bit-vector tactics abstract the two applications independently.
+// Congruence discharges the goal once the arguments are known equal.
+const UF_GOAL: &str = "(goal uf_eq (lits [(.br .beq (.var 1) (.var 2), true), (.br .beq (.uf 0 (.var 1) (.var 1) (.var 1)) (.uf 0 (.var 2) (.var 2) (.var 2)), false)]))";
+
+fn complete_uf_goal(d: &Value, name: &str) {
+    let slots = d["artifacts"]["lean_template"].as_str().unwrap();
+    let lem = d["artifacts"]["goals"].as_str().unwrap();
+    let template = std::fs::read_to_string(slots).unwrap();
+    // Only submit the first open theorem. Later rounds get their own file.
+    assert!(template.contains(&format!("theorem {name} :")));
+    let (prefix, _) = template.split_once("  sorry").unwrap();
+    let completed = format!("{prefix}  simp at h\n  grind\n");
+    std::fs::write(slots, completed).unwrap();
+    let goals = std::fs::read_to_string(lem).unwrap();
+    let (before, goal) = goals.split_once(&format!("(goal {name} ")).unwrap();
+    let (lits, after) = goal.split_once("])").unwrap();
+    std::fs::write(
+        lem,
+        format!("{before}(goal {name} {lits}]) (proof lean goals.slots.lean {name}){after}"),
+    )
+    .unwrap();
+}
+
+fn retry_report(d: &Value, code: i32) -> Value {
+    let args: Vec<_> = d["rerun_argv"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .skip(1)
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    report(&nc(&args, code))
+}
+
+#[test]
+fn resume_a64_deployment_with_handwritten_goal() {
+    if !link_tools_ready() || !lean_ready("resume_a64_deployment_with_handwritten_goal") {
+        return;
+    }
+    let dir = Temp::new("a64-deployment");
+    let asm = dir.path("f.s");
+    let obj = dir.path("f.o");
+    let elf = dir.path("f.elf");
+    std::fs::write(
+        &asm,
+        ".text\n.globl f\n.type f,@function\nf:\nmov x0, #1\nret\n.size f, .-f\n",
+    )
+    .unwrap();
+    assert!(
+        Command::new("clang")
+            .args(["--target=aarch64-none-elf", "-c", &asm, "-o", &obj])
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert!(
+        Command::new("ld.lld")
+            .args(["-e", "f", "-o", &elf, &obj])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let side = format!("{elf}:f");
+    let lem = dir.path("open.lem");
+    std::fs::write(&lem, UF_GOAL).unwrap();
+    let first = report(&nc(
+        &[
+            "equiv",
+            "prove",
+            &side,
+            &side,
+            "--in-place",
+            "--strategy",
+            "path",
+            "--lemmas",
+            &lem,
+            "--keep",
+            &dir.path("proof"),
+        ],
+        1,
+    ));
+    let d = &first["diagnostic"];
+    assert_eq!(d["level1_failures"][0]["function"], "f");
+    assert_eq!(d["remaining_obligations"], 1);
+    for key in ["cert", "cert_text"] {
+        assert!(Path::new(first["level1"][key].as_str().unwrap()).is_file());
+    }
+    complete_uf_goal(d, "uf_eq");
+    let result = retry_report(d, 0);
+    assert_eq!(result["level"], "L2");
+    assert_eq!(
+        result["level1"]["manual_goals"],
+        serde_json::json!(["uf_eq"])
+    );
+}
+
+#[test]
+fn resume_thumb_goals_in_two_rounds() {
+    if !lean_ready("resume_thumb_goals_in_two_rounds") {
+        return;
+    }
+    let dir = Temp::new("thumb-goals");
+    let elf = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/armv7em/kernels-cortex-m4.elf");
+    let side = format!("{}:init_pair", elf.display());
+    let cert = dir.path("cert.txt");
+    std::fs::write(&cert, "outs r0\nzone 0\n").unwrap();
+    let lem = dir.path("open.lem");
+    let second = UF_GOAL
+        .replace("uf_eq", "uf_other")
+        .replace(".uf 0", ".uf 1");
+    std::fs::write(&lem, format!("{UF_GOAL}\n{second}")).unwrap();
+    let first = report(&nc(
+        &[
+            "equiv",
+            "prove",
+            &side,
+            &side,
+            "--cert",
+            &cert,
+            "--lemmas",
+            &lem,
+            "--keep",
+            &dir.path("proof"),
+        ],
+        1,
+    ));
+    assert_eq!(first["verdict"], "accept-assuming-goals");
+    complete_uf_goal(&first["diagnostic"], "uf_eq");
+    let partial = retry_report(&first["diagnostic"], 1);
+    assert_eq!(partial["diagnostic"]["remaining_obligations"], 1);
+    assert_eq!(partial["manual_goals"], serde_json::json!(["uf_eq"]));
+    complete_uf_goal(&partial["diagnostic"], "uf_other");
+    let result = retry_report(&partial["diagnostic"], 0);
+    assert_eq!(result["status"], "proved");
+    assert_eq!(
+        result["manual_goals"],
+        serde_json::json!(["uf_eq", "uf_other"])
+    );
+}
+
+#[test]
+fn thumb_rejection_with_open_goals_is_still_a_rejection() {
+    if !lean_ready("thumb_rejection_with_open_goals_is_still_a_rejection") {
+        return;
+    }
+    let dir = Temp::new("thumb-reject");
+    let elf = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/armv7em/kernels-cortex-m4.elf");
+    let cert = dir.path("cert.txt");
+    std::fs::write(&cert, "outs r0\nzone 0\n").unwrap();
+    let result = report(&nc(
+        &[
+            "equiv",
+            "prove",
+            &format!("{}:sat_add", elf.display()),
+            &format!("{}:mac16", elf.display()),
+            "--cert",
+            &cert,
+            "--keep",
+            &dir.path("proof"),
+        ],
+        1,
+    ));
+    assert_eq!(result["verdict"], "reject");
+    assert!(!result["open_goals"].as_array().unwrap().is_empty());
+    assert_eq!(result["diagnostic"]["proof_established"], false);
 }

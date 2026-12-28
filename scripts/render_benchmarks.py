@@ -1,287 +1,91 @@
 #!/usr/bin/env python3
-"""Render the animated benchmark figures used in README section 2.
+"""Render README section 4 with Pillow and Droid Sans or DejaVu Sans.
 
     python3 scripts/render_benchmarks.py
-
-Writes media/bench-memory-safety.gif and media/bench-equivalence.gif.
-Needs Pillow and the Inter / DejaVu fonts (fonts-inter, fonts-dejavu).
-Numbers below must be kept in sync with the README.
 """
 
-from __future__ import annotations
-
-import math
-import os
-import pathlib
-import sys
+import csv
+from functools import lru_cache
+from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-ROOT = pathlib.Path(__file__).resolve().parents[1]
-OUT = ROOT / "media"
-
-S = 2  # supersampling factor; frames are drawn at S× and downscaled
-W = 1200
-FRAME_MS = 40
-
-# ---------------------------------------------------------------- palette
-BG = "#0d1117"
-PANEL = "#161b22"
-GRID = "#21262d"
-TEXT = "#e6edf3"
-MUTED = "#8b949e"
-DIM = "#484f58"
-GREEN = "#3fb950"
-CLANG15 = "#545d68"
-CLANG23 = "#8b949e"
-SONNET = "#f0883e"
-GPT = "#58a6ff"
-
-INTER_DIR = os.environ.get("INTER_DIR", "/usr/share/fonts/opentype/inter")
-DEJAVU_DIR = os.environ.get("DEJAVU_DIR", "/usr/share/fonts/truetype/dejavu")
-INTER = INTER_DIR + "/Inter-{}.otf"
-MONO = DEJAVU_DIR + "/DejaVuSansMono.ttf"
-MONO_B = DEJAVU_DIR + "/DejaVuSansMono-Bold.ttf"
-SYM = DEJAVU_DIR + "/DejaVuSans-Bold.ttf"
+ROOT = Path(__file__).resolve().parents[1]
+RESULTS = ROOT / "benchmarks/optimization/quantlib/results.csv"
+OUT = ROOT / "media/bench-equivalence.gif"
+BG, TEXT, MUTED = "#0d1117", "#f0f6fc", "#a7b5c6"
+GRID, GREEN, BASE = "#263342", "#54dfae", "#60758e"
+WIDTH, HEIGHT = 1200, 612
 
 
-def font(path: str, size: float) -> ImageFont.FreeTypeFont:
-    return ImageFont.truetype(path, round(size * S))
-
-
-def inter(weight: str, size: float) -> ImageFont.FreeTypeFont:
-    return font(INTER.format(weight), size)
-
-
-def ease_out(t: float) -> float:
-    t = min(max(t, 0.0), 1.0)
-    return 1 - (1 - t) ** 3
-
-
-def mix(c1: str, c2: str, t: float) -> tuple[int, int, int]:
-    a = [int(c1[i : i + 2], 16) for i in (1, 3, 5)]
-    b = [int(c2[i : i + 2], 16) for i in (1, 3, 5)]
-    t = min(max(t, 0.0), 1.0)
-    return tuple(round(x + (y - x) * t) for x, y in zip(a, b))
-
-
-class Canvas:
-    def __init__(self, h: int):
-        self.h = h
-        self.im = Image.new("RGB", (W * S, h * S), BG)
-        self.d = ImageDraw.Draw(self.im)
-
-    def text(self, xy, s, f, fill=TEXT, anchor="la"):
-        self.d.text((xy[0] * S, xy[1] * S), s, font=f, fill=fill, anchor=anchor)
-
-    def width(self, s, f) -> float:
-        return self.d.textlength(s, font=f) / S
-
-    def rrect(self, x0, y0, x1, y1, r, fill):
-        if x1 - x0 < 0.5:
-            return
-        r = min(r, (x1 - x0) / 2, (y1 - y0) / 2)
-        self.d.rounded_rectangle(
-            (x0 * S, y0 * S, x1 * S, y1 * S), radius=r * S, fill=fill
-        )
-
-    def line(self, x0, y0, x1, y1, fill, w=1):
-        self.d.line((x0 * S, y0 * S, x1 * S, y1 * S), fill=fill, width=w * S)
-
-    def frame(self) -> Image.Image:
-        return self.im.resize((W, self.h), Image.LANCZOS)
-
-
-def header(c: Canvas, kicker: str, title: str, sub: str):
-    c.text((56, 44), kicker, inter("SemiBold", 15), MUTED)
-    c.text((56, 68), title, inter("Bold", 30))
-    c.text((56, 114), sub, inter("Regular", 16), MUTED)
-
-
-def save_gif(frames: list[Image.Image], hold_ms: int, path: pathlib.Path):
-    # One shared palette (taken from the final, fullest frame) keeps colours
-    # stable between frames and lets the encoder diff them efficiently.
-    pal = frames[-1].quantize(colors=128, method=Image.Quantize.MEDIANCUT)
-    q = [f.quantize(palette=pal, dither=Image.Dither.NONE) for f in frames]
-    durations = [FRAME_MS] * (len(q) - 1) + [hold_ms]
-    q[0].save(
-        path,
-        save_all=True,
-        append_images=q[1:],
-        duration=durations,
-        loop=0,
-        optimize=True,
-        disposal=1,
-    )
-    print(f"wrote {path.relative_to(ROOT)}  ({len(q)} frames, {path.stat().st_size // 1024} KiB)")
-
-
-# ======================================================= 2.1 memory safety
-NOTO_DIR = os.environ.get("NOTO_DIR", "/usr/share/fonts/truetype/noto")
-
-
-def noto(weight: str, size: float) -> ImageFont.FreeTypeFont:
-    return font(f"{NOTO_DIR}/NotoSans-{weight}.ttf", size)
-
-
-def memory_safety():
-    H = 360  # keep the height: the README embeds the GIF at a fixed width
-    total = 29
-    # (label, accepted, mark); from benchmarks/memory-safety/{musl,relibc}-rv64/README.md
+def benchmarks():
+    with RESULTS.open(newline="") as source:
+        heston = next(r for r in csv.DictReader(source) if r["benchmark"] == "profileFdm (50x)")
+    # Paired time ratios from benchmarks/optimization/native/README.md
+    # and native/arrays.md (Fast-CDR, 1024 big-endian i32 elements).
+    # CMSIS-NN uses estimated Cortex-M cycles.
     rows = [
-        ("musl RV64", 23, ""),
-        ("musl AArch64", 20, ""),
-        ("relibc RV64", 20, ""),
+        ("GStreamer", "Audio mixer 1→2", 1.568),
+        ("AprilTag", "Tile min/max", 3.82),  # 3.815 rounded to two decimals
+        ("OctoMap", "Average color of 8 children", 1.059),
+        ("QuantLib", "Heston Express ×50", float(heston["speedup_median"])),
+        ("Fast-CDR", "32-bit array serialization", 3.762),
+        ("CMSIS-NN", "8-to-16-bit conversion", 8 / 6),
     ]
-    cell, gap = 22, 6
-    grid_x = 222
-    top, pitch, bar_h = 146, 50, 36
-    stagger = 7
-    n_frames = 6 + stagger * (len(rows) - 1) + int((total - 1) * 1.1) + 8
-
-    frames = []
-    for fi in range(n_frames):
-        c = Canvas(H)
-        c.text((56, 66), "Memory safety of compiler-generated libc", noto("Bold", 30), anchor="ls")
-        c.text(
-            (56, 106),
-            "Functions accepted by the Rust checker and checked in Lean on linked code.",
-            noto("Regular", 16),
-            MUTED,
-            anchor="ls",
-        )
-
-        for ri, (name, ok, mark) in enumerate(rows):
-            y = top + ri * pitch
-            c.text((56, y + bar_h / 2), name, noto("SemiBold", 19), anchor="lm")
-            start = 6 + ri * stagger
-            lit = 0
-            for k in range(total):
-                x = grid_x + k * (cell + gap)
-                t = (fi - start - k * 1.1) / 6
-                if k < ok:
-                    fill = mix(GRID, GREEN, ease_out(t))
-                    if t >= 1:
-                        lit += 1
-                else:
-                    fill = mix(GRID, "#30363d", ease_out(t))
-                c.rrect(x, y, x + cell, y + bar_h, 5, fill)
-            done = fi - start - (total - 1) * 1.1 > 6
-            num = f"{ok}{mark}" if done else f"{lit}"
-            right = grid_x + total * (cell + gap) + 18
-            c.text((right, y + bar_h / 2), num, noto("Bold", 32), TEXT, anchor="lm")
-            nx = right + c.width(num, noto("Bold", 32))
-            c.text((nx + 6, y + bar_h / 2 + 3), f"/ {total}", noto("Medium", 16), MUTED, anchor="lm")
-
-        c.text(
-            (56, 326),
-            "musl 1.2.5: 29 functions, allocator contracts excluded · relibc (Redox's Rust libc): "
-            "the 29 of musl's 31 contracts it provides",
-            noto("Regular", 15),
-            MUTED,
-            anchor="ls",
-        )
-        frames.append(c.frame())
-    save_gif(frames, 5000, OUT / "bench-memory-safety.gif")
+    return sorted(rows, key=lambda row: -row[2])
 
 
-# =================================================== 2.2 equivalence / AI
-SERIES = [
-    ("Clang 15 -O3", CLANG15),
-    ("Clang 23 (tuned)", CLANG23),
-    ("Sonnet 5.5", SONNET),
-    ("gpt-6.2-sol", GPT),
-]
-FUNCS = [
-    ("TFLM", "MultiplyByQuantizedMultiplier", [20, 18, 12, 11]),
-    ("TFLM", "RoundingDivideByPOT", [7, 7, 5, 5]),
-    ("libfixmath", "fix16_mul", [9, 9, 8, 7]),
-    ("libfixmath", "fix16_sadd", [8, 7, 4, 3]),
-    ("libfixmath", "fix16_lerp16", [9, 8, 7, 5]),
-    ("ESP-DSP", "dsps_dp_s8_ansi", [585, 404, 424, 377]),
-]
+@lru_cache(None)
+def font(size, bold):
+    suffix = "-Bold.ttf" if bold else ".ttf"
+    try:
+        return ImageFont.truetype("DroidSans" + suffix, size)
+    except OSError:
+        return ImageFont.truetype("DejaVuSans" + suffix, size)
 
 
-def equivalence():
-    bar_h, bar_gap = 13, 4
-    group_h = 4 * bar_h + 3 * bar_gap
-    group_gap = 26
-    top = 220
-    H = top + len(FUNCS) * (group_h + group_gap) + 60
-    x0, x1 = 400, 940  # 100 % of Clang 15 -O3 spans x0..x1
-    stagger, grow = 5, 26
-    check_start = (len(FUNCS) - 1) * stagger + grow + 4
-    n_frames = check_start + 2 * len(FUNCS) + 12
+def chart(rows, frame):
+    image = Image.new("RGB", (WIDTH, HEIGHT), BG)
+    draw = ImageDraw.Draw(image)
 
-    f_lib = inter("Medium", 13)
-    f_sym = font(MONO_B, 15)
-    f_val = inter("SemiBold", 13)
-    f_best = inter("Bold", 13)
-    f_leg = inter("Medium", 14)
-    f_check = font(SYM, 13)
+    def label(left, y, value, size=24, color=TEXT, bold=False, anchor="lm"):
+        draw.text((left, y), value, color, font(size, bold), anchor=anchor)
 
-    frames = []
-    for fi in range(n_frames):
-        c = Canvas(H)
-        header(
-            c,
-            "BENCHMARK 2.2",
-            "AI-optimized machine code, proved equivalent",
-            "Estimated cycles on SiFive U74 (llvm-mca), relative to Clang 15 -O3. Shorter is faster.",
-        )
+    left, unit = 458, 145
+    for tick in (1, 2, 3, 4):
+        x = left + round(unit * tick)
+        label(x, 34, "Original  1×" if tick == 1 else f"{tick}×",
+              22, TEXT if tick == 1 else MUTED, anchor="mm")
+        draw.line((x, 60, x, 540), BASE if tick == 1 else GRID, 2)
 
-        # legend
-        lx = 56
-        for name, col in SERIES:
-            c.rrect(lx, 166, lx + 14, 180, 3, col)
-            c.text((lx + 22, 164), name, f_leg, TEXT)
-            lx += 22 + c.width(name, f_leg) + 30
-        c.text((lx + 10, 165), "✓", font(SYM, 14), GREEN)
-        c.text((lx + 28, 164), "proved equivalent in Lean 4", f_leg, GREEN)
+    for i, (library, task, speed) in enumerate(rows):
+        y = 100 + i * 80
+        draw.line((38, y - 40, 1162, y - 40), GRID)
+        label(38, y - 14, library, 28, bold=True)
+        label(38, y + 16, task, 22, MUTED)
+        label(1162, y, f"{speed:.2f}×", 30, GREEN, True, "rm")
+        t = max(0, min(1, (frame - 4 * i) / 22))
+        gain = round(unit * (speed - 1) * (1 - (1 - t) ** 3))
+        draw.rectangle((left, y - 13, left + unit - 1, y + 13), BASE)
+        if gain:
+            draw.rectangle((left + unit, y - 13, left + unit + gain, y + 13), GREEN)
 
-        # gridlines at 25 % steps
-        g_top, g_bot = top - 10, top + len(FUNCS) * (group_h + group_gap) - group_gap + 10
-        for p in (0, 25, 50, 75, 100):
-            gx = x0 + (x1 - x0) * p / 100
-            c.line(gx, g_top, gx, g_bot, GRID if p else "#30363d")
-            c.text((gx, g_bot + 8), f"{p}%", inter("Medium", 12), DIM, anchor="ma")
+    draw.line((38, 540, 1162, 540), GRID)
+    label(38, 576, "Based on measured time for all kernels except CMSIS-NN (estimated cycles).",
+          22, MUTED)
+    return image
 
-        for gi, (lib, sym, vals) in enumerate(FUNCS):
-            gy = top + gi * (group_h + group_gap)
-            c.text((56, gy + group_h / 2 - 19), lib, f_lib, MUTED)
-            c.text((56, gy + group_h / 2 + 1), sym, f_sym, TEXT)
-            base = vals[0]
-            best = min(vals)
-            t = ease_out((fi - gi * stagger) / grow)
-            for si, v in enumerate(vals):
-                by = gy + si * (bar_h + bar_gap)
-                frac = v / base
-                bx1 = x0 + (x1 - x0) * frac * t
-                c.rrect(x0, by, bx1, by + bar_h, 3, SERIES[si][1])
-                if t <= 0:
-                    continue
-                shown = round(v * t) if t < 1 else v
-                label = f"{shown}"
-                if si >= 1 and t >= 1 and v != base:
-                    label += f"  {round((v - base) / base * 100):+d}%".replace("-", "−")
-                is_best = si >= 2 and v == best and v < base
-                fnt = f_best if is_best else f_val
-                col = TEXT if is_best else MUTED
-                c.text((bx1 + 8, by + bar_h / 2), label, fnt, col, anchor="lm")
-                if si >= 2:
-                    ct = (fi - check_start - gi * 2) / 4
-                    if ct > 0:
-                        lx = bx1 + 8 + c.width(label, fnt) + 8
-                        c.text((lx, by + bar_h / 2), "✓", f_check, mix(BG, GREEN, ct), anchor="lm")
 
-        frames.append(c.frame())
-    save_gif(frames, 6000, OUT / "bench-equivalence.gif")
+def main():
+    rows = benchmarks()
+    last = 4 * (len(rows) - 1) + 22
+    # Show the full chart in static previews and keep the palette stable.
+    still = chart(rows, last).quantize(colors=256)
+    frames = [chart(rows, i).quantize(palette=still, dither=Image.Dither.NONE)
+              for i in range(last)]
+    still.save(OUT, save_all=True, append_images=frames + [still], loop=0, disposal=1,
+               duration=[500] + [40] * last + [5500])
 
 
 if __name__ == "__main__":
-    OUT.mkdir(exist_ok=True)
-    which = sys.argv[1:] or ["memory", "equivalence"]
-    if "memory" in which:
-        memory_safety()
-    if "equivalence" in which:
-        equivalence()
+    main()

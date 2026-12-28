@@ -811,34 +811,31 @@ impl ObjectProof {
             write_new(path, &patched)?;
         }
         let contextual = self.function_scope && canonical && changed;
-        println!(
-            "{}",
-            json!({
-                "hand_proof_check": hand_workspace.as_ref().filter(|t|t.path().join("hand/NcCheck/Proof.olean").is_file()).map(|_| if crate::checker::general::independent_audit(nocompiler_proof::axioms::kernel_only()) {"independent"}else{"local"}),
-                "outside_window_verified": !self.compare_functions,
-                "status": if !changed { "unchanged" } else if terminal.is_some() { "proved-boundary" } else if contextual { "function-proved" } else { "region-proved" },
-                "optimization_verified": false,
-                "scope": if terminal.is_some() { "relocatable-call-boundary" } else if contextual { "relocatable-function" } else { "relocatable-region" },
-                "isa": format!("{isa:?}"),
-                "member": left.member, "function": selected.function, "offset": self.offset, "size": size,
-                "resolved_local_relocations": branches.len(),
-                "terminal_call_relocation": terminal.is_some(),
-                "terminal_data_relocation": data.is_some(),
-                "mode": if nocompiler_proof::axioms::kernel_only() { "kernel" } else { "native" },
-                "redistribution_verified": false,
-                "checker": if canonical { "relational-path" } else if mixed_block { "relational-mixed-block" }
-                    else { "reflexive" },
-                "total_function_equivalence": false,
-                "entry_and_live_out_verified": contextual,
-                "original_run_implies_candidate_run": self.refinement,
-                "independent_placements": self.function_scope,
-                "candidate_return_verified": self.refinement,
-                "proof_domain": [domain.start,domain.end],
-                "covers_whole_function": domain.start == 0 && domain.end == left.function.bytes.len(),
-                "theorem": "ObjectProof.deployed_equiv", "theorem_statement": statement, "axioms": axioms,
-                "sha256": format!("{:x}", Sha256::digest(&patched)),
-            })
-        );
+        super::equiv::print_report(json!({
+            "hand_proof_check": hand_workspace.as_ref().filter(|t|t.path().join("hand/NcCheck/Proof.olean").is_file()).map(|_| if crate::checker::general::independent_audit(nocompiler_proof::axioms::kernel_only()) {"independent"}else{"local"}),
+            "outside_window_verified": !self.compare_functions,
+            "status": if !changed { "unchanged" } else if terminal.is_some() { "proved-boundary" } else if contextual { "function-proved" } else { "region-proved" },
+            "optimization_verified": false,
+            "scope": if terminal.is_some() { "relocatable-call-boundary" } else if contextual { "relocatable-function" } else { "relocatable-region" },
+            "isa": format!("{isa:?}"),
+            "member": left.member, "function": selected.function, "offset": self.offset, "size": size,
+            "resolved_local_relocations": branches.len(),
+            "terminal_call_relocation": terminal.is_some(),
+            "terminal_data_relocation": data.is_some(),
+            "mode": if nocompiler_proof::axioms::kernel_only() { "kernel" } else { "native" },
+            "redistribution_verified": false,
+            "checker": if canonical { "relational-path" } else if mixed_block { "relational-mixed-block" }
+                else { "reflexive" },
+            "total_function_equivalence": false,
+            "entry_and_live_out_verified": contextual,
+            "original_run_implies_candidate_run": self.refinement,
+            "independent_placements": self.function_scope,
+            "candidate_return_verified": self.refinement,
+            "proof_domain": [domain.start,domain.end],
+            "covers_whole_function": domain.start == 0 && domain.end == left.function.bytes.len(),
+            "theorem": "ObjectProof.deployed_equiv", "theorem_statement": statement, "axioms": axioms,
+            "sha256": format!("{:x}", Sha256::digest(&patched)),
+        }));
         Ok(())
     }
 

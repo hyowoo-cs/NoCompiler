@@ -30,7 +30,7 @@ pub enum EquivCommand {
     ///
     /// `equiv check ORIG.s[:F] CAND.s[:F]` (or linked `FILE.elf:F`). Program scope has no check
     /// of its own: use `equiv prove` (or `proof export` for the modules).
-    #[command(after_help = nocompiler_proof::axioms::KERNEL_ONLY_HELP)]
+    #[command(after_help = verification_help())]
     Check(Box<EquivArgs>),
     /// Prove equivalence (or refinement) in Lean; exits 0 only when the theorem is established.
     ///
@@ -38,7 +38,7 @@ pub enum EquivCommand {
     /// programs. `equiv prove ORIG.elf CAND.s --function F[,G]`: the program with F, G replaced.
     /// The report's `scope` (function, region, program, deployment) and `property` say what
     /// was proved.
-    #[command(after_help = nocompiler_proof::axioms::KERNEL_ONLY_HELP)]
+    #[command(after_help = verification_help())]
     Prove(Box<EquivArgs>),
     /// Inspect or patch relocatable ELF objects and archives.
     Object {
@@ -176,7 +176,8 @@ pub struct EquivArgs {
 #[derive(Args)]
 pub struct FunctionOptions {
     /// Output registers (a0 on RV64, x0 on AArch64, r0 on Thumb by default).
-    /// With --in-place, accepted for explicit Thumb ranges. For several ranges, supply
+    /// With --in-place, accepted for a single named AArch64 function or explicit Thumb ranges.
+    /// For several Thumb ranges, supply
     /// RANGE="REG REG", optionally repeated in the same argument with commas between ranges.
     #[arg(long)]
     #[arg(help_heading = "Custom observations and assumptions")]
@@ -531,15 +532,17 @@ impl EquivArgs {
         let elf_pair = crate::deployment::image::is_elf_pair(&self.orig, &self.cand)
             || self.replacement.patched.is_some();
         let (left, right) = fold_functions(&self.orig, &self.cand, self.function.as_deref())?;
-        let range_outs = self.replacement.in_place
+        let in_place_outs = self.replacement.in_place
             && self.functions.outs.is_some()
-            && crate::deployment::image::are_thumb_ranges(&left)
-            && crate::deployment::image::are_thumb_ranges(&right);
+            && ((crate::deployment::image::are_thumb_ranges(&left)
+                && crate::deployment::image::are_thumb_ranges(&right))
+                || (crate::deployment::image::is_a64_function(&left)
+                    && crate::deployment::image::is_a64_function(&right)));
         let only = self
             .functions
             .given()
             .find(|f| {
-                !(range_outs && *f == "--outs"
+                !(in_place_outs && *f == "--outs"
                     || elf_pair
                         && matches!(
                             *f,
@@ -814,6 +817,9 @@ impl EquivArgs {
                 }),
         };
         let (mut report, code) = prove_functions(&o, f.target);
+        if let Some(raw) = report.get("status").cloned() {
+            report.insert("checker_outcome".into(), raw);
+        }
         let (status, code) = cli::prove_result(&report, code, o.proves(), o.kernel);
         if status == "proof-mode-mismatch" {
             report.insert("requested_mode".into(), json!("kernel"));
@@ -877,13 +883,237 @@ impl EquivArgs {
         }
         report.insert("status".into(), json!(status));
         report.insert("scope".into(), json!(scope.as_str()));
+        report.insert(
+            "requested_conditions".into(),
+            json!({
+                "outs":o.outs,"pre":o.pre,"sext":o.sext,"range":o.range,"region":o.region,
+                "zone":o.zone,"entry_zone":o.entry_zone,"approximate":o.approx.is_some(),
+                "kernel_only":o.kernel,"certificate":o.cert,"lemmas":o.lemmas,
+            }),
+        );
         report
             .entry("property")
             .or_insert_with(|| json!(Property::Equivalence.as_str()));
         crate::equivalence::observe::finish(&mut report, code);
-        println!("{}", Value::Object(report));
+        print_report(Value::Object(report));
         ExitCode::from(code)
     }
+}
+
+/// Replace the lemma input without changing any proof option or positional argument.
+fn retry(mut args: Vec<String>, file: &str, dir: &str, kernel: bool) -> Vec<String> {
+    let mut i = 1;
+    let (mut lemmas, mut keep) = (false, false);
+    while i < args.len() && args[i] != "--" {
+        match args[i].as_str() {
+            "--lemmas" if i + 1 < args.len() => {
+                i += 1;
+                args[i] = file.into();
+                lemmas = true;
+            }
+            s if s.starts_with("--lemmas=") => {
+                args[i] = format!("--lemmas={file}");
+                lemmas = true;
+            }
+            "--keep" => {
+                keep = true;
+                i += 1;
+            }
+            s if s.starts_with("--keep=") => keep = true,
+            _ => {}
+        }
+        i += 1;
+    }
+    let mut extra = Vec::new();
+    if kernel && !args[..i].iter().any(|a| a == "--kernel-only") {
+        extra.push("--kernel-only".to_string());
+    }
+    if !lemmas {
+        extra.extend(["--lemmas".to_string(), file.into()]);
+    }
+    if !keep {
+        extra.extend(["--keep".to_string(), dir.into()]);
+    }
+    args.splice(i..i, extra);
+    args
+}
+
+fn recoverable(r: &Value) -> bool {
+    matches!(
+        r["diagnostic"]["reason"].as_str(),
+        Some("unresolved-obligations" | "timeout" | "resource-limit")
+    ) && r["diagnostic"]["remaining_obligations"]
+        .as_u64()
+        .is_some_and(|n| n > 0)
+        && r["goals_file"].is_string()
+        && r["lemma_slots"].is_string()
+}
+
+/// Only recover failed L1 checks. A later deployment failure must not reopen
+/// unused slow queries from an already established L1 theorem.
+fn recovery_files(r: &mut Value) -> Option<(String, Vec<String>)> {
+    use nocompiler_proof::diagnostic;
+    diagnostic::attach(r);
+    if recoverable(r) {
+        return Some((
+            r["goals_file"].as_str()?.into(),
+            vec![r["lemma_slots"].as_str()?.into()],
+        ));
+    }
+    if r["status"] != "not-established" {
+        return None;
+    }
+    let multi = r["functions"].is_array();
+    let entries = if multi {
+        r["functions"].as_array_mut()?.as_mut_slice()
+    } else {
+        std::slice::from_mut(r)
+    };
+    let mut files = Vec::new();
+    let mut slots = Vec::new();
+    let mut failures = Vec::new();
+    for entry in entries {
+        let name = entry["function"].as_str()?.to_owned();
+        let mut file = entry["lemmas"].as_str().map(String::from);
+        if matches!(
+            entry["level1"]["status"].as_str(),
+            Some(
+                "not-established"
+                    | "resource-limit"
+                    | "tool-error"
+                    | "unsupported"
+                    | "invalid-input"
+            )
+        ) {
+            let inner = &mut entry["level1"];
+            diagnostic::attach(inner);
+            if recoverable(inner) {
+                file = Some(inner["goals_file"].as_str()?.into());
+                slots.push(inner["lemma_slots"].as_str()?.into());
+            }
+            let mut d = inner["diagnostic"].clone();
+            d["function"] = json!(name);
+            d["open_goals"] = inner["open_goals"].clone();
+            failures.push(d);
+        }
+        if let Some(file) = file {
+            files.push(if multi {
+                format!("{name}={file}")
+            } else {
+                file
+            });
+        }
+    }
+    let first = failures
+        .iter()
+        .find(|f| f["reason"] == "unresolved-obligations")
+        .or_else(|| failures.first())?;
+    let d = &mut r["diagnostic"];
+    d["reason"] = first["reason"].clone();
+    d["documentation"] = first["documentation"].clone();
+    d["remaining_obligations"] = json!(
+        failures
+            .iter()
+            .filter_map(|f| f["remaining_obligations"].as_u64())
+            .sum::<u64>()
+    );
+    d["next_actions"] = json!([]);
+    for failure in &failures {
+        let name = failure["function"].as_str()?;
+        for action in failure["next_actions"].as_array()? {
+            let mut action = action.clone();
+            action["function"] = json!(name);
+            action["message"] = json!(format!("{name}: {}", action["message"].as_str()?));
+            d["next_actions"].as_array_mut()?.push(action);
+        }
+    }
+    if !multi {
+        d["artifacts"] = first["artifacts"].clone();
+    }
+    d["level1_failures"] = Value::Array(failures);
+    (!slots.is_empty()).then(|| (files.join(","), slots))
+}
+
+pub(crate) fn print_report(mut r: Value) {
+    use nocompiler_proof::diagnostic::{self, quote};
+    if matches!(
+        r["status"].as_str(),
+        Some("proved" | "region-proved" | "function-proved" | "typed-code-proved" | "unchanged")
+    ) && r["open_goals"]
+        .as_array()
+        .is_some_and(|goals| !goals.is_empty())
+    {
+        // A slow query may have completed in Stage 1 without using the proposed lemma.
+        r["unused_goals"] = r["open_goals"].take();
+        r["open_goals"] = json!([]);
+        r.as_object_mut().unwrap().remove("goal_note");
+    }
+    let recovery = recovery_files(&mut r);
+    let project = equivalence::lean_dir();
+    if let Some(dir) = r["dir"].as_str().map(std::path::PathBuf::from) {
+        r["diagnostic"]["lean"] = diagnostic::lean_environment(&project);
+        for (key, name) in [
+            ("stage1", "Stage1.lean"),
+            ("stage2", "Stage2.lean"),
+            ("stage2_log", "Stage2.log"),
+            ("certificate_lean", "cert.lean"),
+        ] {
+            if key == "stage1" && r["infer_seconds"].is_null() {
+                continue;
+            }
+            if key.starts_with("stage2") && r["kernel_seconds"].is_null() && r["theorem"].is_null()
+            {
+                continue;
+            }
+            if key == "certificate_lean" && r["cert_text"].is_null() && r["cert"].is_null() {
+                continue;
+            }
+            let path = dir.join(name);
+            if path.is_file() {
+                r["diagnostic"]["artifacts"][key] = json!(path);
+            }
+        }
+    }
+    if let Some((lem, slots)) = recovery
+        && let Some(dir) = r["dir"].as_str()
+        && let Ok(args) = std::env::args_os()
+            .map(|s| s.into_string())
+            .collect::<Result<Vec<_>, _>>()
+    {
+        let kernel = nocompiler_proof::axioms::kernel_only()
+            || r["requested_conditions"]["kernel_only"] == true;
+        let args = retry(args, &lem, dir, kernel);
+        let rerun = args.iter().map(|s| quote(s)).collect::<Vec<_>>().join(" ");
+        let check = format!(
+            "(cd {} && lake env lean {})",
+            quote(&project.to_string_lossy()),
+            slots
+                .iter()
+                .map(|path| quote(path))
+                .collect::<Vec<_>>()
+                .join(" && lake env lean ")
+        );
+        let d = &mut r["diagnostic"];
+        d["rerun_argv"] = json!(args);
+        d["rerun"] = json!(rerun);
+        d["lean"]["check"] = json!(check);
+        d["guides"] = json!([diagnostic::HAND, diagnostic::RESIDUAL, diagnostic::TUTORIAL]);
+        if let Some(actions) = d["next_actions"].as_array_mut() {
+            actions.push(json!({"action":"check-template","message":format!("After completing the slots: {check}")}));
+            actions.push(json!({"action":"rerun","message":format!("After registering the proofs: {rerun}")}));
+        }
+    }
+    diagnostic::display(&r);
+    if let Some(guides) = r["diagnostic"]["guides"].as_array() {
+        for guide in guides {
+            if guide != &r["diagnostic"]["documentation"] {
+                eprintln!("{}", guide.as_str().unwrap_or_default());
+            }
+        }
+    }
+    let line = r.to_string();
+    crate::equivalence::observe::append_log(&line);
+    println!("{line}");
 }
 
 /// The stages' shares of the time budget (the defaults are the shares of 3600 s).
@@ -1082,6 +1312,19 @@ pub fn run(args: Vec<String>) -> ExitCode {
     }
 }
 
+fn verification_help() -> String {
+    use nocompiler_proof::diagnostic::*;
+    [
+        nocompiler_proof::axioms::KERNEL_ONLY_HELP,
+        RESIDUAL,
+        HAND,
+        CERT,
+        TUTORIAL,
+        SUPPORT,
+    ]
+    .join("\n")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1173,6 +1416,21 @@ mod tests {
         };
         let (a, b) = (file("o.elf"), file("c.elf"));
         (Elves(dir), a, b)
+    }
+
+    #[test]
+    fn in_place_a64_outputs_require_single_functions() {
+        let (_guard, a, b) = elves();
+        for path in [&a, &b] {
+            let mut header = std::fs::read(path).unwrap();
+            header[4] = 2;
+            header[18] = 183;
+            std::fs::write(path, header).unwrap();
+        }
+        let args = |name: &str| format!("prove {a}:{name} {b}:{name} --in-place --outs x19,sp");
+        assert!(matches!(route(&args("f")), Ok(Route::Replacement { .. })));
+        assert!(route(&args("f,g")).is_err());
+        assert!(route(&args("0x100:0x120")).is_err());
     }
 
     #[test]
@@ -1288,5 +1546,72 @@ mod tests {
             }
         );
         assert_eq!(stage_budgets(1).safe, 1);
+    }
+
+    #[test]
+    fn deployment_recovery_preserves_other_functions_and_outer_workspace() {
+        let failure = |name: &str| {
+            json!({
+                "function":name, "lemmas":"old.lem",
+                "level1":{"status":"not-established","dir":name, "open_goals":["goal_1"],
+                          "goals_file":format!("{name}/goals.lem"), "lemma_slots":format!("{name}/slots.lean")}
+            })
+        };
+        let mut r = json!({"status":"not-established","dir":"outer","functions":[
+            failure("f"), {"function":"g","lemmas":"old.lem","status":"verified-l2"},
+            failure("h"), {"function":"i","lemmas":null}
+        ]});
+        let (files, slots) = recovery_files(&mut r).unwrap();
+        assert_eq!(slots, ["f/slots.lean", "h/slots.lean"]);
+        assert_eq!(r["diagnostic"]["remaining_obligations"], 2);
+        assert_eq!(r["diagnostic"]["level1_failures"][1]["function"], "h");
+        assert_eq!(r["diagnostic"]["proof_established"], false);
+        let args = retry(
+            vec!["nc".into(), "--lemmas".into(), "old.lem".into()],
+            &files,
+            r["dir"].as_str().unwrap(),
+            true,
+        );
+        assert_eq!(
+            args[2..],
+            [
+                "f=f/goals.lem,g=old.lem,h=h/goals.lem",
+                "--kernel-only",
+                "--keep",
+                "outer"
+            ]
+        );
+        let mut single = failure("f");
+        single["status"] = json!("not-established");
+        assert_eq!(recovery_files(&mut single).unwrap().0, "f/goals.lem");
+        single["level1"]["status"] = json!("proved");
+        assert!(recovery_files(&mut single).is_none());
+    }
+
+    #[test]
+    fn retry_preserves_options_and_replaces_lemmas_once() {
+        let args = [
+            "nc",
+            "equiv",
+            "prove",
+            "--scope",
+            "function",
+            "--pre",
+            "a0 = 1",
+            "--kernel-only",
+            "--cert=x",
+            "--lemmas=old",
+            "--",
+            "a",
+            "b",
+        ]
+        .map(String::from);
+        let result = retry(args.to_vec(), "new file", "proof", true);
+        assert_eq!(result[..9], args[..9]);
+        assert_eq!(
+            result[9..],
+            ["--lemmas=new file", "--keep", "proof", "--", "a", "b"]
+        );
+        assert_eq!(retry(result.clone(), "new file", "proof", true), result);
     }
 }

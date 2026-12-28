@@ -24,10 +24,15 @@
 
 // SQrdMulH implements the saturating, rounding Q31 product.
 // The second rounding step subtracts one on negative ties.
-.macro scale value, xvalue, mul, shift, xshift, bias, simd
-    fmov \simd, \value
-    sqrdmulh \simd, \simd, \mul
-    fmov \value, \simd
+.macro scale value, xvalue, mul, shift, xshift, bias
+    fmov s3, \value
+    .ifdef VECTOR_RDM
+    // FMOV consumes lane zero. The vector form is modeled by Arm64.decode.
+    sqrdmulh v3.2s, v3.2s, v\mul\().2s
+    .else
+    sqrdmulh s3, s3, s\mul
+    .endif
+    fmov \value, s3
     cbz \shift, .Lscaled\@
     sxtw x1, \value
     sub x1, x1, \xvalue, lsr #31
@@ -41,13 +46,13 @@
     ldrsb w17, [x2], #1
     add w17, w17, w5
     lsl w17, w17, w7
-    scale w17, x17, s1, w8, x8, x11, s3
+    scale w17, x17, 1, w8, x8, x11
     ldrsb w18, [x3], #1
     add w18, w18, w6
     lsl w18, w18, w7
-    scale w18, x18, s2, w9, x9, x12, s3
+    scale w18, x18, 2, w9, x9, x12
     add w17, w17, w18
-    scale w17, x17, s0, w10, x10, x13, s3
+    scale w17, x17, 0, w10, x10, x13
     add w17, w17, w14
     cmp w17, w15
     csel w17, w17, w15, ge

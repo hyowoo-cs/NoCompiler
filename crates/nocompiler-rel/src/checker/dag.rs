@@ -302,7 +302,15 @@ pub(crate) fn write_slots(
         .unwrap()
         .to_string_lossy()
         .into_owned();
-    let f = tmp.join(format!("{stem}.slots.lean"));
+    let mut f = tmp.join(format!("{stem}.slots.lean"));
+    if f.symlink_metadata().is_ok() {
+        f = tempfile::Builder::new()
+            .prefix("slots-")
+            .tempdir_in(tmp)
+            .map_err(|e| e.to_string())?
+            .keep()
+            .join(format!("{stem}.slots.lean"));
+    }
     let fname = f.file_name().unwrap().to_string_lossy().into_owned();
     let mut parts = vec![
         LEMMA_IMPORTS.join("\n"),
@@ -600,6 +608,8 @@ theorem partial_equiv : PartialEquiv codeL DL eL codeR DR eR (PreN C) ⟨C.outs,
     );
     if ok {
         let names: Vec<&str> = open.iter().map(|x| x.0.as_str()).collect();
+        res.insert("open_goals".into(), json!(names));
+        res.insert("goals_file".into(), json!(o.lemmas));
         res.insert(
             "dagn_note".into(),
             json!(format!(

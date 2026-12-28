@@ -1,7 +1,9 @@
 # Proved replacements in released AArch64 libraries
 
+See [native AArch64 measurements](native/README.md) for paired timings of the Nav2, GStreamer, AprilTag and OctoMap kernels.
+
 Each row is a function of a shared library built from a pinned release, replaced in place in a copy of the
-library by a faster candidate and proved with `nocompiler equiv prove ORIG.so PATCHED.so --function F --in-place`.
+library by a candidate and proved with `nocompiler equiv prove ORIG.so PATCHED.so --function F --in-place`.
 Each proof gives `RelCheck.deployed_equiv` (both files parse, the function's bytes in each file are the code the
 check ran on, and the two functions are partially equivalent under the certificate's precondition) and
 `RelCheck.in_place` (outside the replaced region the two files have the same ELF header, program headers, and bytes and
@@ -42,6 +44,10 @@ NEON (Lean's stage 1 did not finish in an hour: the byte-lane decision enumerate
 
 Rerun on this tree (2026-12-13): every row's command, the three combined libraries' commands and the ncself one, one
 at a time, each `proved` at L2 on the files with the hashes above (16 runs, 10 s to 22 min; no `sorryAx`).
+
+The [MTL5 mixed-precision GEMM kernels](mtl5/README.md) are built from pinned source
+(not a released library) and proved with `equiv prove --patched` (`RelCheck.deployed_equiv`
+and `RelCheck.outside_zone`); their table is in that README.
 
 ## GStreamer experimental-only SIMD artifacts
 

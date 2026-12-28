@@ -287,6 +287,64 @@ fn sx_text(x: &Sx) -> String {
     }
 }
 
+/// A generated lemma file lives in the proof workspace. Preserve references to
+/// earlier handwritten modules, including paths split over multiple lines.
+pub(crate) fn relocated_lemmas(
+    file: &std::path::Path,
+    dir: &std::path::Path,
+) -> Result<String, String> {
+    let text = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let base = std::path::absolute(file).map_err(|e| e.to_string())?;
+    let base = base.parent().ok_or("missing lemma directory")?;
+    if base == dir {
+        return Ok(text + "\n");
+    }
+    let mut forms = sexps(&text)?;
+    for form in &mut forms {
+        let Sx::L(items) = form else {
+            continue;
+        };
+        for field in items.iter_mut().skip(2) {
+            let Sx::L(fields) = field else {
+                continue;
+            };
+            if let [Sx::A(key), Sx::A(lang), Sx::A(name), _] = fields.as_mut_slice()
+                && key == "proof"
+                && lang == "lean"
+                && std::path::Path::new(name).is_relative()
+            {
+                let path = base.join(&*name);
+                let path = path.to_str().ok_or("non-UTF-8 lemma path")?;
+                if path.contains(['(', ')', ';']) || path.contains(char::is_whitespace) {
+                    // Paths in the lemma grammar are atoms. Copy the exact source
+                    // to a fresh name beside the generated file in this case.
+                    let mut child = tempfile::Builder::new()
+                        .prefix("prior-")
+                        .suffix(".lean")
+                        .tempfile_in(dir)
+                        .map_err(|e| e.to_string())?;
+                    std::io::copy(
+                        &mut std::fs::File::open(path).map_err(|e| e.to_string())?,
+                        &mut child,
+                    )
+                    .map_err(|e| e.to_string())?;
+                    *name = child
+                        .keep()
+                        .map_err(|e| e.to_string())?
+                        .1
+                        .file_name()
+                        .unwrap()
+                        .to_string_lossy()
+                        .into_owned();
+                } else {
+                    *name = path.to_owned();
+                }
+            }
+        }
+    }
+    Ok(forms.iter().map(sx_text).collect::<Vec<_>>().join("\n") + "\n")
+}
+
 /// The `(goal …)` items of a lemma file (its `(lemma …)` items are `parse`'s).
 pub fn parse_goals(src: &str, dir: &std::path::Path) -> Result<Vec<Goal>, String> {
     let mut out = Vec::new();

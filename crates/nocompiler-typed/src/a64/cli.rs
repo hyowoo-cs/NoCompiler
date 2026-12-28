@@ -106,6 +106,7 @@ fn check_program(
     linked_sources: bool,
     location: impl Fn(usize) -> String,
 ) -> ExitCode {
+    let json_stdout = args.ledger.as_deref() == Some("-");
     let natural = args.natural_loops();
     let crate::cli::CheckArgs {
         ledger: ledger_out,
@@ -212,8 +213,22 @@ fn check_program(
             }
         }
     }
+    crate::cli::guide(
+        rep.global.iter().map(|e| e.rule.as_str()).chain(
+            rep.funcs
+                .iter()
+                .filter_map(|f| f.error.as_ref().map(|e| e.rule.as_str())),
+        ),
+        false,
+    );
     for e in &rep.global {
-        println!("{}: [{}] {}", location(e.line), e.rule.as_str(), e.msg);
+        crate::cli::checker_output!(
+            json_stdout,
+            "{}: [{}] {}",
+            location(e.line),
+            e.rule.as_str(),
+            e.msg
+        );
     }
     for f in &rep.funcs {
         let kind = match f.kind {
@@ -222,12 +237,20 @@ fn check_program(
             crate::language::syntax::FnKind::Extern => "extern",
         };
         match &f.error {
-            None if kind == "safe" => println!(
+            None if kind == "safe" => crate::cli::checker_output!(
+                json_stdout,
                 "{}: checked ({} queries, {} µs)",
-                f.name, f.nqueries, f.micros
+                f.name,
+                f.nqueries,
+                f.micros
             ),
-            None => println!("{}: {kind} (contract assumed, body not checked)", f.name),
-            Some(e) => println!(
+            None => crate::cli::checker_output!(
+                json_stdout,
+                "{}: {kind} (contract assumed, body not checked)",
+                f.name
+            ),
+            Some(e) => crate::cli::checker_output!(
+                json_stdout,
                 "{}: REJECTED {}: [{}] {}",
                 f.name,
                 location(e.line),
@@ -266,7 +289,12 @@ fn check_program(
                     for (c, e) in &t.slots.narrow {
                         regs.push(format!("[sp₀{c:+}, 4]: {}", e.display(&rep.names)));
                     }
-                    println!("  @{k}: {} | {}{flags}", regs.join(", "), facts.join(", "));
+                    crate::cli::checker_output!(
+                        json_stdout,
+                        "  @{k}: {} | {}{flags}",
+                        regs.join(", "),
+                        facts.join(", ")
+                    );
                 }
             }
         }
@@ -310,7 +338,7 @@ fn check_program(
         })
     };
     if let Some(reason) = &blocked {
-        println!("prove: blocked ({reason})");
+        crate::cli::checker_output!(json_stdout, "prove: blocked ({reason})");
     }
     let mut proof_errors = Vec::new();
     let stem = std::path::Path::new(file)
@@ -338,13 +366,15 @@ fn check_program(
             return ExitCode::from(3);
         }
         if prove && blocked.is_none() {
+            let options = args.limits.resolve();
+            let limits = options.limits();
             let dir = lean_dir
                 .clone()
                 .map(std::path::PathBuf::from)
                 .unwrap_or_else(nocompiler_proof::lean_dir::default_lean_dir);
             // --certs: one kernel theorem per point, the certificates recorded beforehand
             let prepared = if certs {
-                match crate::prove::certify_a64(&dir, &lean, &module) {
+                match crate::prove::certify_a64_with_limits(&dir, &lean, &module, limits) {
                     Ok(t) => {
                         if let Err(e) =
                             std::fs::write(crate::checker::certificate::artifact_path(out), &t)
@@ -354,7 +384,7 @@ fn check_program(
                         Some((t, String::new()))
                     }
                     Err(e) => {
-                        println!("prove: not proved: {e}");
+                        crate::cli::checker_output!(json_stdout, "prove: not proved: {e}");
                         proof_errors.push(e);
                         None
                     }
@@ -368,9 +398,18 @@ fn check_program(
                         "{prefix}meets_{}",
                         crate::rv64::export::lean_ident(&f.name).trim_matches(['«', '»'])
                     );
-                    match nocompiler_proof::axioms::run_lean(&dir, &proof_text, &thm) {
+                    match nocompiler_proof::axioms::run_lean_with_limits(
+                        &dir,
+                        &proof_text,
+                        &thm,
+                        limits,
+                    ) {
                         Ok(ax) if nocompiler_proof::axioms::accepted(&ax) => {
-                            println!("prove: {thm} (axioms: {})", ax.join(", "));
+                            crate::cli::checker_output!(
+                                json_stdout,
+                                "prove: {thm} (axioms: {})",
+                                ax.join(", ")
+                            );
                             let lean_module = if certs {
                                 crate::checker::certificate::artifact_path(out)
                             } else {
@@ -389,11 +428,15 @@ fn check_program(
                             );
                         }
                         Ok(ax) => {
-                            println!("prove: not proved: axioms not accepted {}", ax.join(", "));
+                            crate::cli::checker_output!(
+                                json_stdout,
+                                "prove: not proved: axioms not accepted {}",
+                                ax.join(", ")
+                            );
                             proof_errors.push(format!("axioms not accepted {}", ax.join(", ")));
                         }
                         Err(e) => {
-                            println!("prove: not proved: {e}");
+                            crate::cli::checker_output!(json_stdout, "prove: not proved: {e}");
                             proof_errors.push(e);
                         }
                     }
@@ -455,7 +498,7 @@ fn check_program(
             rep.ok(),
             proof_attempt,
         );
-        if let Err(e) = std::fs::write(out, serde_json::to_string_pretty(&j).unwrap()) {
+        if let Err(e) = crate::cli::write_ledger(out, &j) {
             eprintln!("{out}: {e}");
             return ExitCode::from(3);
         }

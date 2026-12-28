@@ -69,10 +69,33 @@ pub struct Args {
     files: Vec<String>,
 }
 
-struct Opts {
+pub(crate) struct Opts {
     mem: String,
     timeout: u64,
     log_dir: Option<String>,
+}
+
+impl Opts {
+    pub(crate) fn resolve(
+        mem: Option<String>,
+        timeout: Option<u64>,
+        log_dir: Option<String>,
+    ) -> Self {
+        Self {
+            mem: mem.unwrap_or_else(|| env_or("KERNEL_MEM", "4G")),
+            timeout: timeout
+                .unwrap_or_else(|| env_or("KERNEL_TIMEOUT", "3600").parse().unwrap_or(3600)),
+            log_dir: log_dir.or_else(|| std::env::var("KERNEL_LOGDIR").ok()),
+        }
+    }
+
+    pub(crate) fn limits(&self) -> Limits<'_> {
+        Limits {
+            wall_secs: (self.timeout != 0).then_some(self.timeout),
+            memory: Some(&self.mem),
+            ..Limits::default()
+        }
+    }
 }
 
 fn mem_bytes(s: &str) -> u64 {
@@ -311,11 +334,10 @@ fn prove(o: &Opts, head: &str, args: &str, name: &str, tmp: &Path) -> Map<String
         &f,
         Mode::Env,
         Limits {
-            wall_secs: (o.timeout != 0).then_some(o.timeout),
-            memory: Some(&o.mem),
             scope_secs: Some(o.timeout.saturating_add(60)),
             scope_name: Some(&scope),
             peak_memory: true,
+            ..o.limits()
         },
     );
     let out = &job.out;
@@ -533,19 +555,7 @@ fn rows_for(o: &Opts, src: &str, only: &[String]) -> Vec<Map<String, Value>> {
 
 impl Args {
     pub fn run(self) -> ExitCode {
-        let o = Opts {
-            mem: self
-                .mem
-                .clone()
-                .unwrap_or_else(|| env_or("KERNEL_MEM", "4G")),
-            timeout: self
-                .timeout
-                .unwrap_or_else(|| env_or("KERNEL_TIMEOUT", "3600").parse().unwrap_or(3600)),
-            log_dir: self
-                .log_dir
-                .clone()
-                .or_else(|| std::env::var("KERNEL_LOGDIR").ok()),
-        };
+        let o = Opts::resolve(self.mem.clone(), self.timeout, self.log_dir.clone());
         let mut srcs: Vec<String> = self
             .files
             .iter()
@@ -636,6 +646,9 @@ impl Args {
                 row.extend(r);
                 invalid_input |= row["result"] == "invalid-input";
                 all_proved &= row.get("result").and_then(|x| x.as_str()) == Some("proved");
+                let mut unified = row_report(&src, row.clone()).to_json();
+                nocompiler_proof::diagnostic::attach(&mut unified);
+                row.insert("diagnostic".into(), unified["diagnostic"].take());
                 let line = Value::Object(row.clone()).to_string();
                 println!("{line}");
                 if let Some(fh) = &mut out
@@ -737,19 +750,7 @@ pub fn prove_file(
     spec: &str,
     opts: &SafeProveOptions,
 ) -> Vec<nocompiler_proof::report::ProofReport> {
-    let o = Opts {
-        mem: opts
-            .mem
-            .clone()
-            .unwrap_or_else(|| env_or("KERNEL_MEM", "4G")),
-        timeout: opts
-            .timeout
-            .unwrap_or_else(|| env_or("KERNEL_TIMEOUT", "3600").parse().unwrap_or(3600)),
-        log_dir: opts
-            .log_dir
-            .clone()
-            .or_else(|| std::env::var("KERNEL_LOGDIR").ok()),
-    };
+    let o = Opts::resolve(opts.mem.clone(), opts.timeout, opts.log_dir.clone());
     let (src, only) = match spec.split_once(':') {
         Some((s, fs)) => (s.to_owned(), fs.split(',').map(String::from).collect()),
         None => (spec.to_owned(), vec![]),

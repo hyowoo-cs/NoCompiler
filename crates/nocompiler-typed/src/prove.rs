@@ -4,7 +4,8 @@
 //! docs/trust.md "Proof modes": native by default, `--kernel-only` the standard axioms only).
 
 use nocompiler_proof::axioms::{
-    AXIOM_REPORT, accepted, axiom_command, parse_axiom_report, run_module_with_limits,
+    AXIOM_IMPORTS, AXIOM_REPORT, accepted, axiom_command, parse_axiom_report,
+    run_module_with_limits,
 };
 use nocompiler_proof::lean_runtime::Limits;
 use std::path::Path;
@@ -185,7 +186,7 @@ fn audit_partial_job(
     leaves: &[&PartialLeaf],
     limits: Limits<'_>,
 ) -> Result<Vec<AxiomAudit>, String> {
-    let mut source = format!("import Lean\n{body}\n");
+    let mut source = format!("{AXIOM_IMPORTS}{body}\n");
     for leaf in leaves {
         source.push_str(&leaf.audit_command());
     }

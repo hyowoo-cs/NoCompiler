@@ -87,6 +87,9 @@ pub fn accepted(axioms: &[String]) -> bool {
 
 pub const AXIOM_REPORT: &str = "NOCOMPILER_AXIOMS ";
 
+/// Imports for the generated report. Avoid loading the entire Lean frontend for every proof.
+pub const AXIOM_IMPORTS: &str = "import Lean.Elab.Command\nimport Lean.Util.CollectAxioms\n";
+
 /// Ask Lean for the transitive axioms of a fully qualified theorem.
 pub fn axiom_command(theorem: &str) -> String {
     format!(
@@ -188,7 +191,7 @@ pub struct Evidence<'a> {
 
 impl Evidence<'_> {
     pub fn module(&self, body: &str) -> String {
-        format!("import Lean\n{body}\n{}", axiom_command(self.theorem))
+        format!("{AXIOM_IMPORTS}{body}\n{}", axiom_command(self.theorem))
     }
 
     pub fn report(&self, run: &Run) -> Option<Vec<String>> {

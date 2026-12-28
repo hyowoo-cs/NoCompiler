@@ -1,3 +1,4 @@
+import Lean.Meta.Eval
 import NoCompiler.Tactic.Safe
 import NoCompiler.ISA.RV64.Rel.Checker.Soundness
 import NoCompiler.ISA.RV64.Rel.Checker.Split

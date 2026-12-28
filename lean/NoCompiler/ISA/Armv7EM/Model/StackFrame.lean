@@ -1,4 +1,4 @@
-import NoCompiler.ISA.Armv7EM.Model.FunctionFrame
+import NoCompiler.ISA.Armv7EM.Model.Frame
 
 namespace NoCompiler.ISA.Armv7EM
 
@@ -26,7 +26,7 @@ theorem storeRegs_word (m : Addr32 → Byte) (a : Addr32) (s : State)
         simp [Machine.Region.mem]
         bv_omega
       have sep : separatesWords Q [a] = true := by
-        simp [separatesWords,Q,List.all_eq_true]
+        simp [separatesWords,Machine.separatesBytes,Q,List.all_eq_true]
         intro i hi
         bv_omega
       simp [storeRegs]

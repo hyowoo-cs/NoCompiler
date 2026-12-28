@@ -6,6 +6,8 @@ import NoCompiler.Core.Equiv
 import NoCompiler.Core.Rank
 import NoCompiler.Core.Reach
 import NoCompiler.Core.Refine
+import NoCompiler.Core.RunBlocks
+import NoCompiler.Core.Noninterference
 import NoCompiler.Core.RelCall
 import NoCompiler.Core.RelComposition
 import NoCompiler.Core.Point

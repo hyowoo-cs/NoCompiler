@@ -125,8 +125,10 @@ Part of base Armv8.0 AdvSIMD; no extra assembler flag.
 
 ### 3.1 The model
 
-Results are stated over `Armv7em.Step prof c P`: fetch a 16- or 32-bit instruction from the code image,
-decode, check permissions, execute. `prof` is `Profile.base` (ARMv7-M) or `Profile.withDsp` (ARMv7E-M).
+The CLI name `thumb` corresponds to the Lean namespace `NoCompiler.ISA.Armv7EM`.
+Its `Step prof c P` relation fetches a 16- or 32-bit instruction from the code image,
+decodes it, checks permissions and executes it. `prof` is `Profile.base` (ARMv7-M) or
+`Profile.withDsp` (ARMv7E-M).
 Cortex-M33 support covers only the instructions described here. TrustZone isolation, MPU enforcement, interrupt delivery and peripheral behavior are outside the proof scope.
 
 Cortex-M4 and Cortex-M7 share the model. So does Cortex-M33 (ARMv8-M Mainline with the DSP
@@ -134,6 +136,13 @@ extension): every encoding the decoder accepts means the same in ARMv8-M Mainlin
 encodings ARMv8-M adds (security-state changes `sg`/`bxns`/`blxns`, `tt`, acquire/release loads and
 stores, the stack-limit registers) decode to no step. `nocompiler compile --cpu cortex-m33` builds
 for it.
+
+The [Thumb erasure example](../../examples/lean/LeanExamples/ThumbErasure.lean)
+uses `Step` to prove that both executions terminate and agree on the PC, registers and
+memory at the handoff. `Erasure.Noninterference` compares the PC and the registers
+and bytes selected by an observation. The example's separate postcondition fixes
+the target PC and requires zeroes in r0 and the four secret bytes. Neither the
+observation nor the postcondition compares execution times.
 
 The model is compared with `qemu-arm` on random programs (all three CPUs):
 

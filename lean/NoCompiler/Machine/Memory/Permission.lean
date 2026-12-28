@@ -8,6 +8,15 @@ namespace NoCompiler.Machine
 
 variable {w : Nat}
 
+/-- Each byte of a modular access lies in at least one allowed region. -/
+def coversBytes (rs : List (Region w)) (a : BitVec w) (n : Nat) : Bool :=
+  (List.range n).all fun j => rs.any fun r => (a + BitVec.ofNat w j - r.base).toNat < r.size
+
+/-- Every n-byte access starting at one of the given addresses misses all regions. -/
+def separatesBytes (rs : List (Region w)) (starts : List (BitVec w)) (n : Nat) : Bool :=
+  starts.all fun a => (List.range n).all fun j => rs.all fun r =>
+    r.size ≤ (a + BitVec.ofNat w j - r.base).toNat
+
 /-- Check that one available region covers the requested region. -/
 def covers (available : List (Region w)) (need : Region w) : Bool :=
   available.any fun r => decide ((need.base - r.base).toNat + need.size ≤ r.size)

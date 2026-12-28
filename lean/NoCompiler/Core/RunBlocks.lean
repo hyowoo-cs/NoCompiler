@@ -1,20 +1,8 @@
-import NoCompiler.Core.Equiv
+import NoCompiler.Core.Refine
 
 namespace NoCompiler.Core.Run
 variable {S : Type} {step edge : S → S → Prop} {whole part : S → Prop}
-    {s t : S} {n : Nat}
-
-/-- Splitting at the first exit never lengthens the continuation. -/
-theorem N.splitAtExit (run : N step whole n s t) (sub : ∀ x, part x → whole x) :
-    ∃ m k, k ≤ n ∧ Run step part s m ∧ N step whole k m t := by
-  classical
-  induction run with
-  | done out => exact ⟨_,0,Nat.le_refl _,.done fun h => out (sub _ h),.done out⟩
-  | @step n a b z inside next tail ih =>
-    by_cases h : part a
-    · obtain ⟨m,k,le,body,rest⟩ := ih
-      exact ⟨m,k,Nat.le_succ_of_le le,.step h next body,rest⟩
-    · exact ⟨a,n+1,Nat.le_refl _,.done h,.step inside next tail⟩
+    {s t : S}
 
 /-- Compress each instruction and its selected subrun into one edge.
 The subdomain can depend on both sides of the instruction (e.g. BLX).
@@ -34,7 +22,7 @@ theorem blocks {I : S → Prop} {domain : S → Prop}
     cases steps with
     | done out => exact ⟨.done (fun h => out ((boundary _ init).mp h)),init⟩
     | @step j a b z inside first tail =>
-      obtain ⟨m,k,le,part,rest⟩ := tail.splitAtExit (sub s b)
+      obtain ⟨m,k,part,rest,le,_⟩ := tail.split (sub s b)
       obtain ⟨e,im⟩ := advance _ _ _ init inside first part (ofN rest)
       obtain ⟨next,last⟩ := ih k (Nat.lt_succ_of_le le) im rest
       exact ⟨.step ((boundary _ init).mpr inside) e next,last⟩

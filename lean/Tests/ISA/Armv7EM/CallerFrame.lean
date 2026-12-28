@@ -1,6 +1,13 @@
-import NoCompiler.ISA.Armv7EM.Model.StackFrame
+import NoCompiler
 
 open NoCompiler.ISA.Armv7EM
+
+-- The public entry point must expose the block decomposition lemmas.
+example {step : State → State → Prop} {whole part : State → Prop} {s t : State}
+    (run : NoCompiler.Core.Run step whole s t) (inside : whole s)
+    (sub : ∀ x, part x → whole x) :
+    ∃ u v, step s u ∧ NoCompiler.Core.Run step part u v ∧ NoCompiler.Core.Run step whole v t :=
+  run.call inside sub
 
 -- Adjacent stack and output regions, and read-only aliasing.
 example : separatesWords ⟨[⟨100,4⟩],[⟨44,56⟩,⟨104,8⟩]⟩ [100] = true := by decide
@@ -12,9 +19,14 @@ example : separatesWords ⟨[],[⟨0xffffffff,2⟩]⟩ [0] = false := by decide
 example : separatesWords ⟨[],[⟨0xffffffff,0⟩]⟩ [0xfffffffd] = true := by decide
 
 -- Adjacent regions may jointly cover a single access, even across zero.
-example : coversBytes [⟨0xfffffffe,2⟩,⟨0,2⟩] 0xfffffffe 4 = true := by decide
-example : coversBytes [⟨0xfffffffe,2⟩,⟨1,2⟩] 0xfffffffe 4 = false := by decide
-example : coversBytes [] 123 0 = true := by decide
+example : coversBytes [⟨0xfffffffe,2⟩,⟨0,2⟩] 0xfffffffe#32 4 = true := by decide
+example : coversBytes [⟨0xfffffffe,2⟩,⟨1,2⟩] 0xfffffffe#32 4 = false := by decide
+example : coversBytes [] 123#32 0 = true := by decide
+
+-- The shared predicates also handle smaller address spaces and wider accesses.
+example : coversBytes [⟨254,2⟩,⟨0,6⟩] 254#8 8 = true := by decide
+example : NoCompiler.Machine.separatesBytes [⟨5,1⟩] [254#8] 8 = false := by decide
+example : NoCompiler.Machine.separatesBytes [⟨6,1⟩] [254#8] 8 = true := by decide
 
 -- A caller can allow arbitrary writes while a local proof rules them all out.
 example {prof : Profile} {c : Code} {P : Perm32} {inside : State → Prop} {s t : State}
@@ -42,11 +54,16 @@ example {s : State} {m : Addr32 → Byte}
     (h : Frame (bufferFrame 0xfffffffc 4) (storeRegs s.mem 0xfffffffc s [4,14]) m) :
     read32 m 0 = s.reg 14 := h.savedReg 1 (by decide) (by decide) (by decide)
 
-example {c : Code} {s t : State} {P : Perm32}
-    (step : Step .base c P s t) (ins : c.instr s.pc = some (.blx 3))
+example {prof : Profile} {c : Code} {s t : State} {P : Perm32}
+    (step : Step prof c P s t) (ins : c.instr s.pc = some (.blx 3))
     (clear : s.itState = 0) (nullTarget : s.reg 3 = 0) : False := by
   have odd := (step.blx ins clear).1
   simp [nullTarget] at odd
 
 example {m : Addr32 → Byte} (h : Filled m 0xfffffffe 4 0) :
     read32 m 0xfffffffe = 0 := h.word_zero (by decide)
+
+example {prof : Profile} {c : Code} {s t : State} {P : Perm32}
+    (step : Step prof c P s t) (ins : c.instr s.pc = some (.bx 14))
+    (clear : s.itState = 0) : t.pc = returnPc (s.reg 14) :=
+  (step.bx_lr ins clear).1

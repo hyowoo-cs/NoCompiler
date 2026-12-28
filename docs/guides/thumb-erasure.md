@@ -1,6 +1,6 @@
 # Proving erasure at a Thumb handoff
 
-Use [Erasure](../../lean/NoCompiler/ISA/Armv7EM/Rel/Erasure.lean) when a
+Use [Erasure](../../lean/NoCompiler/ISA/Thumb/Rel/Erasure.lean) when a
 routine transfers control to another component. Choose the first instruction
 outside the routine as the observation point. An old stack frame can contain
 sensitive bytes even after SP changes, so describe the observed addresses
@@ -31,7 +31,7 @@ that carry public arguments, prove that the final values are functions of
 the agreed inputs.
 
 To connect an earlier control-flow graph to the proof, use
-[Instr.direct and Step.direct](../../lean/NoCompiler/ISA/Armv7EM/Model/Successors.lean).
+[Instr.direct and Step.direct](../../lean/NoCompiler/ISA/Thumb/Model/Successors.lean).
 Given a successful step, the decoded instruction, its computed successor
 list and the branch IT condition, `Step.direct` proves membership of the
 actual next PC. Indirect targets and returns require separate evidence.

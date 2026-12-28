@@ -33,7 +33,7 @@ as `nocompiler equiv prove` level 2 writes it): `NAME.parsed : NoCompiler.Deploy
 NAME.image` and `NAME.binding : NoCompiler.Deployment.Binding.rvBind NAME.image ADDR NAME.code = true` (no mixed-width
 image: `img`, `get`, `fetch_eq` are RV64 only).
 
-ARMv7E-M / Thumb-2 (`e_machine` 40), ELF32 little-endian: `code` is an `NoCompiler.ISA.Armv7EM.Code` of
+ARMv7E-M / Thumb-2 (`e_machine` 40), ELF32 little-endian: `code` is an `NoCompiler.ISA.Thumb.Code` of
 halfwords (the range a positive multiple of 2 bytes; a symbol's Thumb bit is dropped), `entry`
 and `dom` are 32-bit, and the binding is the deployment one, as on AArch64: `NAME.parsed` and
 `NAME.binding : NoCompiler.Deployment.Binding.thumbBind NAME.image ADDR NAME.code = true` (`NoCompiler.Deployment.Binding.thumbBind_loaded` turns
@@ -200,9 +200,9 @@ noncomputable def elfBytes : ByteArray := treeBytes {d} elfSize elfTree
 def elfSha256 : String := {repr sha}
 
 /-- The function's {if thumb then "halfwords" else "words"} at {hexN lo} (untrusted until `binding`). -/
-" ++ (if thumb then s!"def code : NoCompiler.ISA.Armv7EM.Code := ⟨{hexN lo}#32, #[{ws}]⟩
-def entry : NoCompiler.ISA.Armv7EM.Addr32 := {hexN lo}#32
-def dom : NoCompiler.ISA.Armv7EM.Dom32 := [({hexN lo}#32, {len})]
+" ++ (if thumb then s!"def code : NoCompiler.ISA.Thumb.Code := ⟨{hexN lo}#32, #[{ws}]⟩
+def entry : NoCompiler.ISA.Thumb.Addr32 := {hexN lo}#32
+def dom : NoCompiler.ISA.Thumb.Dom32 := [({hexN lo}#32, {len})]
 " else s!"def code : Code := ⟨{hexN lo}#64, #[{ws}]⟩
 def entry : Word := {hexN lo}#64
 def dom : Dom := [({hexN lo}#64, {len})]

@@ -4,7 +4,7 @@ import NoCompiler.Deployment.Link.ThumbData
 
 namespace NoCompiler.Deployment.Binding.ThumbData
 open NoCompiler.Deployment.ELF.Image (le)
-open NoCompiler.ISA.Armv7EM
+open NoCompiler.ISA.Thumb
 open NoCompiler.Machine (Byte)
 open NoCompiler.Deployment.Link.Relocatable (patchWord)
 
@@ -60,7 +60,7 @@ def dataDomain (base : Addr32) (count : Nat) : Dom32 :=
   [(base, count * 2), (dataAddress base count, 1), (dataAddress base count + 4, 1)]
 
 def dataImage (base : Addr32) (ws : Array Halfword) (dest : BitVec 4) (target : Addr32) :
-    NoCompiler.ISA.Armv7EM.Code := ⟨base, ws ++ halfwords dest target⟩
+    NoCompiler.ISA.Thumb.Code := ⟨base, ws ++ halfwords dest target⟩
 
 private theorem indexedFetch {base : Addr32} {ws : Array Halfword} {dest : BitVec 4} {target : Addr32}
     {n : Nat} (fit : ws.size * 2 + n * 2 < 2^32) (even : base.getLsbD 0 = false) :
@@ -78,7 +78,7 @@ private theorem indexedFetch {base : Addr32} {ws : Array Halfword} {dest : BitVe
     have h := mul (ws.size + n)
     bv_decide
   rw [addr]
-  unfold NoCompiler.ISA.Armv7EM.Code.fetch16 dataImage
+  unfold NoCompiler.ISA.Thumb.Code.fetch16 dataImage
   dsimp only
   have rem : (ws.size * 2 + n * 2) % 2 = 0 := by omega
   have idx : (ws.size * 2 + n * 2) / 2 = ws.size + n := by omega
@@ -125,9 +125,9 @@ private theorem fetchPair {base : Addr32} {ws : Array Halfword} {dest : BitVec 4
     rw [BitVec.add_assoc]
     exact indexedFetch (n := 3) (by omega) even
   constructor
-  · simp only [NoCompiler.ISA.Armv7EM.Code.instr, NoCompiler.ISA.Armv7EM.Code.fetchRaw, f0, f1,
+  · simp only [NoCompiler.ISA.Thumb.Code.instr, NoCompiler.ISA.Thumb.Code.fetchRaw, f0, f1,
       Link.ThumbData.wideLow, ite_true, Option.bind_some, decodeRaw, Link.ThumbData.decodeLow _ _ sp pc]
-  · simp only [NoCompiler.ISA.Armv7EM.Code.instr, NoCompiler.ISA.Armv7EM.Code.fetchRaw, f2, f3,
+  · simp only [NoCompiler.ISA.Thumb.Code.instr, NoCompiler.ISA.Thumb.Code.fetchRaw, f2, f3,
       Link.ThumbData.wideHigh, ite_true, Option.bind_some, decodeRaw, Link.ThumbData.decodeHigh _ _ sp pc]
 
 theorem placedTerminal {prof : Profile} {base target : Addr32} {dest : BitVec 4}

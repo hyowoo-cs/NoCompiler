@@ -12,7 +12,7 @@
 //! - `equivalence`: the Stage 1 / Stage 2 pipeline and its Lean export;
 //! - `composition`: replay bundles and derivation segments;
 //! - `deployment`: ELF reading, image binding, scans, replacement theorem generators;
-//! - `isa`: per-ISA pipelines (`aarch64`, `armv7em`) and RV64-only pieces (`rv64`);
+//! - `isa`: per-ISA pipelines (`aarch64`, `thumb`) and RV64-only pieces (`rv64`);
 //! - `smt`, `linalg`: the SMT back end and ℤ/2^64 linear algebra.
 
 pub mod api;

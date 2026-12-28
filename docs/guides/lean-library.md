@@ -1,6 +1,8 @@
 # Using NoCompiler as a Lean library
 
-NoCompiler is a Lean 4 library for verifying machine code; the `nocompiler` command line is one front end to it. Everything the command line proves can be proved directly in Lean: the command line defines no mathematics of its own, untrusted search (the Rust checkers, solvers, AI) only produces certificates, and the library's checkers, proved sound, decide those certificates inside Lean. The examples use RV64; AArch64 and ARMv7E-M expose the same shape under `NoCompiler.ISA.AArch64` and `NoCompiler.ISA.Armv7EM`.
+NoCompiler is a Lean 4 library for verifying machine code; the `nocompiler` command line is one front end to it. Everything the command line proves can be proved directly in Lean: the command line defines no mathematics of its own, untrusted search (the Rust checkers, solvers, AI) only produces certificates, and the library's checkers, proved sound, decide those certificates inside Lean. The examples use RV64; AArch64 and ARMv7E-M expose the same shape under `NoCompiler.ISA.AArch64` and `NoCompiler.ISA.Thumb`.
+
+When migrating from the former `Armv7EM` namespace, replace that component with `Thumb` in imports and qualified names, including `NoCompiler.ISA.Thumb`, `NoCompiler.Tactic.Thumb` and `NoCompiler.Deployment.BareMetal.Thumb`. Regenerate exported Lean proofs with the matching CLI. The CLI target remains `thumb`.
 
 ## 1. The workflow
 

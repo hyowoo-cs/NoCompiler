@@ -125,7 +125,7 @@ Part of base Armv8.0 AdvSIMD; no extra assembler flag.
 
 ### 3.1 The model
 
-The CLI name `thumb` corresponds to the Lean namespace `NoCompiler.ISA.Armv7EM`.
+The CLI name `thumb` corresponds to the Lean namespace `NoCompiler.ISA.Thumb`.
 Its `Step prof c P` relation fetches a 16- or 32-bit instruction from the code image,
 decodes it, checks permissions and executes it. `prof` is `Profile.base` (ARMv7-M) or
 `Profile.withDsp` (ARMv7E-M).

@@ -39,9 +39,9 @@ roots = ["NoCompiler.ISA.RV64.Isa", "NoCompiler.ISA.RV64.Machine"]
 precompileModules = true
 
 [[lean_lib]]
-name = "Armv7emModel"
-srcDir = "isa/armv7em"
-roots = ["NoCompiler.ISA.Armv7EM.Isa"]
+name = "ThumbModel"
+srcDir = "isa/thumb"
+roots = ["NoCompiler.ISA.Thumb.Isa"]
 precompileModules = true
 
 [[lean_lib]]

@@ -6,7 +6,7 @@ import NoCompiler.Rel.Checker.SigHyps
 /-! ISA-independent pieces of certificate inference (untrusted: they only propose, the checker
 decides): loop-cut choices, symbolic samples, affine solving modulo 2^64, refutation tables
 (shrinking, subsumption, ordering by use, proving an entry), and printing terms as Lean. Used by
-the RV64, AArch64 and Armv7EM inference. -/
+the RV64, AArch64 and Thumb inference. -/
 
 namespace NoCompiler.Rel
 

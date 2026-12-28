@@ -88,9 +88,9 @@ theorem armLoaded {L lb : Nat} {c : Code} {m : Arm64.Memory}
     (⟨BitVec.ofNat 64 (lb+L), c.words⟩ : Code).LoadedA m :=
   a64Bytes_loaded (L := L) (lb := lb) h exec al rfl
 
-open NoCompiler.ISA.Armv7EM (Addr32)
-theorem thumbLoaded {L lb : Nat} {c : ISA.Armv7EM.Code} {m : Addr32 → Byte}
+open NoCompiler.ISA.Thumb (Addr32)
+theorem thumbLoaded {L lb : Nat} {c : ISA.Thumb.Code} {m : Addr32 → Byte}
     (h : InMem (thumbBytes L c) lb m) :
-    (⟨BitVec.ofNat 32 (lb+L), c.halfwords⟩ : ISA.Armv7EM.Code).Loaded m :=
+    (⟨BitVec.ofNat 32 (lb+L), c.halfwords⟩ : ISA.Thumb.Code).Loaded m :=
   thumbBytes_loaded (L := L) (lb := lb) h rfl
 end NoCompiler.Deployment.Binding.CodeSource

@@ -1,6 +1,6 @@
-import NoCompiler.ISA.Armv7EM.Typed.Checker
+import NoCompiler.ISA.Thumb.Typed.Checker
 
-open NoCompiler NoCompiler.Logic NoCompiler.ISA.Armv7EM NoCompiler.ISA.Armv7EM.Typed
+open NoCompiler NoCompiler.Logic NoCompiler.ISA.Thumb NoCompiler.ISA.Thumb.Typed
 
 private def f : Fn :=
   { sig := {params := [1], inRegs := []}, entry := 0, offsets := [0, 4],

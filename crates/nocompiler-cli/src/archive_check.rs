@@ -141,7 +141,7 @@ fn emit_binding(
     ))?;
     write(writeln!(
         output,
-        "open NoCompiler.Deployment.Binding NoCompiler.ISA.Armv7EM"
+        "open NoCompiler.Deployment.Binding NoCompiler.ISA.Thumb"
     ))?;
     write(writeln!(
         output,

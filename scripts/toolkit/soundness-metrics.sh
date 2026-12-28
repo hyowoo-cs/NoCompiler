@@ -7,11 +7,11 @@ cd "$(dirname "$0")/../../lean"
 
 groups=(
   "rv64-typed:NoCompiler/ISA/RV64/Typed/Checker/Soundness"
-  "a64-typed:NoCompiler/ISA/AArch64/Typed/Checker/Soundness NoCompiler/ISA/AArch64/Adequacy.lean"
-  "armv7em-typed:NoCompiler/ISA/Armv7EM/Typed/Checker/Soundness NoCompiler/ISA/Armv7EM/Adequacy.lean"
+  "a64-typed:NoCompiler/ISA/AArch64/Typed/Checker/Soundness NoCompiler/ISA/AArch64/Model/Adequacy.lean"
+  "thumb-typed:NoCompiler/ISA/Thumb/Typed/Checker/Soundness NoCompiler/ISA/Thumb/Model/Adequacy.lean"
   "rv64-rel:NoCompiler/Rel NoCompiler/ISA/RV64/Rel"
   "a64-rel:NoCompiler/ISA/AArch64/Rel"
-  "armv7em-rel:NoCompiler/ISA/Armv7EM/Rel"
+  "thumb-rel:NoCompiler/ISA/Thumb/Rel"
   "shared:NoCompiler/Core isa/shared NoCompiler/Machine NoCompiler/Typed/Point NoCompiler/Rel/Checker/Gen"
 )
 
@@ -31,12 +31,12 @@ for g in "${groups[@]}"; do
 done
 
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
-for isa in rv64 a64 armv7em; do
+for isa in rv64 a64 thumb; do
   fs=""
   for g in "${groups[@]}"; do
     case ${g%%:*} in "$isa"-*) fs="$fs $(files "${g#*:}" | grep -v '/Gen/' || true)";; esac
   done
   thms $fs > "$tmp/$isa"
 done
-dup=$(sort "$tmp"/rv64 "$tmp"/a64 "$tmp"/armv7em | uniq -d | wc -l)
+dup=$(sort "$tmp"/rv64 "$tmp"/a64 "$tmp"/thumb | uniq -d | wc -l)
 echo "theorem names in the proofs of 2+ ISAs: $dup"

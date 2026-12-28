@@ -1,9 +1,9 @@
 import NoCompiler.Deployment.Binding.ThumbCanonical
-import NoCompiler.ISA.Armv7EM.Rel.Frame
-import NoCompiler.ISA.Armv7EM.Typed.Checker.Soundness
+import NoCompiler.ISA.Thumb.Rel.Frame
+import NoCompiler.ISA.Thumb.Typed.Checker.Soundness
 
 namespace NoCompiler.Deployment.Binding.ThumbCanonical
-open NoCompiler.ISA.Armv7EM NoCompiler.ISA.Armv7EM.Rel
+open NoCompiler.ISA.Thumb NoCompiler.ISA.Thumb.Rel
 
 private theorem saveShift (d : Addr32) (s : State) (rs : List Reg4)
     (ok : Reg4.pc ∉ rs) (m : Addr32 → Machine.Byte) (p : Addr32) :
@@ -99,17 +99,17 @@ private theorem moveOk {P : Perm32} (prof : Profile) (d : Addr32) (s : State) {i
 
 def checkedMovable (hs : Array Halfword) : Bool :=
   (instructionStarts hs).all fun p =>
-    ((⟨0, hs⟩ : ISA.Armv7EM.Code).instr p).any fun i => (movable i).isSome
+    ((⟨0, hs⟩ : ISA.Thumb.Code).instr p).any fun i => (movable i).isSome
 
 /-- A framed trace following decoded boundaries until its first taken POP return.
     This does not assert that every execution has this control flow. -/
-def callStep (prof : Profile) (F : Nat) (c : ISA.Armv7EM.Code) (link : Addr32) (s t : State) : Prop :=
+def callStep (prof : Profile) (F : Nat) (c : ISA.Thumb.Code) (link : Addr32) (s t : State) : Prop :=
   StepF prof F c s t ∧ s.pc - c.base ∈ instructionStarts c.halfwords ∧
     ∀ i, c.instr s.pc = some i →
       if returns s i then t.pc = link else InD (dom c.base c.halfwords) t
 
 private theorem moveFrame {base d : Addr32} {hs : Array Halfword} (s : State)
-    (even : d.getLsbD 0 = false) {i : Instr} (di : (⟨base,hs⟩ : ISA.Armv7EM.Code).instr s.pc = some i)
+    (even : d.getLsbD 0 = false) {i : Instr} (di : (⟨base,hs⟩ : ISA.Thumb.Code).instr s.pc = some i)
     (ok : Movable i) :
     frameWr ⟨base+d, hs⟩ (shiftPc d s) = frameWr ⟨base, hs⟩ s := by
   unfold frameWr
@@ -184,7 +184,7 @@ theorem placedCalls {prof : Profile} {F : Nat} {l r : Addr32} {wl wr : Array Hal
   exact pair (s.setPc l) a b ⟨rfl,src,hp⟩ ll rr
 
 
-open NoCompiler.ISA.Armv7EM.Typed
+open NoCompiler.ISA.Thumb.Typed
 
 private theorem loadTarget (s : State) (m : Addr32 → Machine.Byte) (p : Addr32)
     (rs : List Reg4) :
@@ -196,7 +196,7 @@ private theorem loadTarget (s : State) (m : Addr32 → Machine.Byte) (p : Addr32
     · simp [loadRegs,h]
     · simp [loadRegs,h,Ne.symm h,ih]
 
-private theorem returnFlag {c : ISA.Armv7EM.Code} {i : Instr} {s : State}
+private theorem returnFlag {c : ISA.Thumb.Code} {i : Instr} {s : State}
     (di : c.instr s.pc = some i) (valid : Movable i) : exitsAt c s = returns s i := by
   unfold exitsAt
   rw [di]
@@ -211,7 +211,7 @@ private theorem returnFlag {c : ISA.Armv7EM.Code} {i : Instr} {s : State}
 
 /-- Check exactly the points of the typed CFG. This permits unreachable padding
     without treating a reachable trap as a successful execution. -/
-def movablePoints (f : Fn) (c : ISA.Armv7EM.Code) : Bool :=
+def movablePoints (f : Fn) (c : ISA.Thumb.Code) : Bool :=
   (List.range f.size).all fun k =>
     (f.tyAt k).isNone || (c.instr (f.pcOf k)).any fun i => (movable i).isSome
 
@@ -224,7 +224,7 @@ theorem moveTypedRun {prof : Profile} {f : Fn} {hs : Array Halfword} {d : Addr32
     {T : TokEnv32} {a : NoCompiler.Logic.Val × TokFp32} {s t : State}
     (entry : Entry [(f.entry,f.byteSize)] f.entry s)
     (pre : (Sig32.spec f.sig T).pre a s)
-    (prot : NoCompiler.ISA.Armv7EM.Protected ⟨f.entry,hs⟩ ((Sig32.spec f.sig T).perm a s))
+    (prot : NoCompiler.ISA.Thumb.Protected ⟨f.entry,hs⟩ ((Sig32.spec f.sig T).perm a s))
     (out : ¬ (dom (f.entry+d) hs).mem (returnPc (s.reg Reg4.lr)))
     (trace : Core.Run (Step prof ⟨f.entry,hs⟩ ((Sig32.spec f.sig T).perm a s))
       (InD [(f.entry,f.byteSize)]) s t) :
@@ -234,7 +234,7 @@ theorem moveTypedRun {prof : Profile} {f : Fn} {hs : Array Halfword} {d : Addr32
   unfold Fn.check at facts
   simp only [Bool.and_eq_true, List.all_eq_true, List.mem_range] at facts
   have sf := structOk_spec facts.1.1
-  let c : ISA.Armv7EM.Code := ⟨f.entry,hs⟩
+  let c : ISA.Thumb.Code := ⟨f.entry,hs⟩
   let D : Dom32 := [(f.entry,f.byteSize)]
   have domEq : D = dom f.entry hs := by simp [D,dom,size]
   have inside : InD D s := by

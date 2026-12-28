@@ -173,8 +173,8 @@ pub fn thumb_refinement(
     let tmp = tempfile::tempdir().map_err(io)?;
     let (module_sha256, _) = stage_import(proof, trusted_sha256, tmp.path())?;
     let mut module = String::from(
-        "import Stage2\nimport NoCompiler.ISA.Armv7EM.Rel.Memory\nimport NoCompiler.Deployment.Binding.ThumbFramed\nimport NoCompiler.Deployment.Binding.ThumbObject\nimport NoCompiler.Deployment.ELF.FilePath\n\
-        open NoCompiler NoCompiler.Deployment.Binding NoCompiler.Deployment.Binding.ThumbCanonical NoCompiler.ISA.Armv7EM RelCheck\n\
+        "import Stage2\nimport NoCompiler.ISA.Thumb.Rel.Memory\nimport NoCompiler.Deployment.Binding.ThumbFramed\nimport NoCompiler.Deployment.Binding.ThumbObject\nimport NoCompiler.Deployment.ELF.FilePath\n\
+        open NoCompiler NoCompiler.Deployment.Binding NoCompiler.Deployment.Binding.ThumbCanonical NoCompiler.ISA.Thumb RelCheck\n\
         set_option maxRecDepth 200000\nset_option maxHeartbeats 0\n",
     );
     let mut bind = |side: &str, link: Link<'_>| -> Result<BoundImage, String> {
@@ -208,12 +208,12 @@ def matches{side} : Prop :=
 theorem bound{side} : matches{side} := by unfold matches{side}; native_decide
 theorem loaded{side} (p : Nat) (m : Addr32 → Machine.Byte)
     (placed : ThumbObject.Holds sec{side} p m)
-    : (⟨BitVec.ofNat 32 (p + {off}), code{side}.halfwords⟩ : ISA.Armv7EM.Code).Loaded m :=
+    : (⟨BitVec.ofNat 32 (p + {off}), code{side}.halfwords⟩ : ISA.Thumb.Code).Loaded m :=
   ThumbObject.loaded bound{side}.1 bound{side}.2.1 placed rfl
 
 def addr{side} : Nat := {entry}
 def base{side} (lb : Nat) := BitVec.ofNat 32 (lb + addr{side})
-def linked{side} (lb : Nat) : ISA.Armv7EM.Code :=
+def linked{side} (lb : Nat) : ISA.Thumb.Code :=
   ⟨e{side} + base{side} lb, code{side}.halfwords⟩
 def image{side} := Deployment.ELF.Image.parse (elf_file {elf:?})
 theorem link{side} :
@@ -244,13 +244,13 @@ theorem executable{side} (lb : Nat) (even : (base{side} lb).getLsbD 0 = false)
     let left = bind("L", left)?;
     let right = bind("R", right)?;
     module.push_str(r#"
-open ISA.Armv7EM.Rel ISA.Armv7EM.Typed
+open ISA.Thumb.Rel ISA.Thumb.Typed
 theorem archive_at_link :
     matchesL ∧ matchesR ∧
     (∀ p m, ThumbObject.Holds secL p m →
-      (⟨BitVec.ofNat 32 (p + offsetL), codeL.halfwords⟩ : ISA.Armv7EM.Code).Loaded m) ∧
+      (⟨BitVec.ofNat 32 (p + offsetL), codeL.halfwords⟩ : ISA.Thumb.Code).Loaded m) ∧
     (∀ p m, ThumbObject.Holds secR p m →
-      (⟨BitVec.ofNat 32 (p + offsetR), codeR.halfwords⟩ : ISA.Armv7EM.Code).Loaded m) ∧
+      (⟨BitVec.ofNat 32 (p + offsetR), codeR.halfwords⟩ : ISA.Thumb.Code).Loaded m) ∧
     (imageL.any fun img => thumbBind img addrL (linkedL 0)) = true ∧
     (imageR.any fun img => thumbBind img addrR (linkedR 0)) = true ∧
     ∀ imgL imgR (lbL lbR : Nat) (T : TokEnv32) (a : Logic.Val × TokFp32)
@@ -349,8 +349,8 @@ pub fn bind_with_output(
         ),
         Isa::Thumb => (
             "thumb",
-            "open NoCompiler.ISA.Armv7EM NoCompiler.ISA.Armv7EM.Typed NoCompiler.ISA.Armv7EM.Rel",
-            include_str!("../isa/armv7em/placement.lean.in"),
+            "open NoCompiler.ISA.Thumb NoCompiler.ISA.Thumb.Typed NoCompiler.ISA.Thumb.Rel",
+            include_str!("../isa/thumb/placement.lean.in"),
             "T a s left right hp hl hr x y hx hy _protectL _protectR ol oright",
         ),
     };
@@ -383,7 +383,7 @@ pub fn bind_with_output(
             ),
             Isa::Thumb => (
                 "thumbBytes",
-                "ISA.Armv7EM.Code",
+                "ISA.Thumb.Code",
                 "Addr32 → Machine.Byte",
                 "m",
                 String::new(),

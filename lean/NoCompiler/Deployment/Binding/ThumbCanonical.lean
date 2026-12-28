@@ -1,11 +1,11 @@
 import NoCompiler.Deployment.Binding.ThumbObject
-import NoCompiler.ISA.Armv7EM.Rel.Spec
+import NoCompiler.ISA.Thumb.Rel.Spec
 
 /-! PC transport for Thumb instructions whose addresses and operands do not
     expose the code placement. -/
 namespace NoCompiler.Deployment.Binding.ThumbCanonical
 
-open NoCompiler.ISA.Armv7EM
+open NoCompiler.ISA.Thumb
 
 def shiftPc (d : Addr32) (s : State) : State := s.setPc (s.pc + d)
 
@@ -218,7 +218,7 @@ theorem execShift (prof : Profile) (d : Addr32) (s : State) {i : Instr}
       simp only [it, taken, odd, ite_eq_left, ite_eq_right, Option.map_some,
         Option.map_none, Bool.false_eq_true, if_false, shiftPc, State.setPc]
 
-open NoCompiler.ISA.Armv7EM.Rel
+open NoCompiler.ISA.Thumb.Rel
 
 def dom (base : Addr32) (hs : Array Halfword) : Dom32 := [(base, hs.size * 2)]
 

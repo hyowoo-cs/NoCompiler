@@ -12,7 +12,7 @@ pub enum DspEffect {
     StickyQ,
 }
 
-/// ARMv7E-M condition codes (matching `ISA.Armv7EM.Cond`, 4-bit encoding).
+/// ARMv7E-M condition codes (matching `ISA.Thumb.Cond`, 4-bit encoding).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cond {
     Eq = 0,

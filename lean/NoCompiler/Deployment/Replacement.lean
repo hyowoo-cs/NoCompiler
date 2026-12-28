@@ -1,4 +1,4 @@
-import NoCompiler.Deployment.BareMetal.Armv7EM.Replacement
+import NoCompiler.Deployment.BareMetal.Thumb.Replacement
 import NoCompiler.Deployment.Link.Basic
 import NoCompiler.Deployment.Link.ImageStep
 import NoCompiler.Deployment.Link.Branch
@@ -50,7 +50,7 @@ import NoCompiler.Deployment.Replacement.InPlace.RV64.Safe
 import NoCompiler.Deployment.Analysis.Scan
 import NoCompiler.Deployment.Analysis.ControlFlow.RV64.Sites
 import NoCompiler.Deployment.Linux.RV64.Sys
-import NoCompiler.ISA.Armv7EM.Rel.Replacement.MultiRegion
+import NoCompiler.ISA.Thumb.Rel.Replacement.MultiRegion
 import NoCompiler.Deployment.Replacement.InPlace.RV64.Linux
 import NoCompiler.ISA.RV64.Rel.Replacement.Untyped
 import NoCompiler.ISA.RV64.Rel.Replacement.Spec

@@ -1,5 +1,5 @@
 import NoCompiler.Core.RunBlocks
-import NoCompiler.ISA.Armv7EM.Rel.Erasure
+import NoCompiler.ISA.Thumb.Rel.Erasure
 
 /-! A six-byte Thumb handoff. The secret word is in r0 and the four bytes
 at r1. Only those bytes are writable. BX uses the Thumb bit in r2.
@@ -7,7 +7,7 @@ The single-run postcondition fixes the destination and erased values.
 The two-run theorem observes the PC, every register and all memory.
 The stronger state equality below comes from this particular program. -/
 namespace LeanExamples.ThumbErasure
-open NoCompiler NoCompiler.ISA.Armv7EM
+open NoCompiler NoCompiler.ISA.Thumb
 
 def code : Code := ⟨0x1000, #[0x2000, 0x6008, 0x4710]⟩
 def slot : Addr32 := 0x20000000

@@ -802,7 +802,7 @@ pub fn check_file(args: CheckArgs) -> ExitCode {
     }
 }
 
-/// Thin Lean-checker driver for Thumb-2 (`ISA.Armv7EM.Typed.Fn.check` / `Fn.check_sound`).
+/// Thin Lean-checker driver for Thumb-2 (`ISA.Thumb.Typed.Fn.check` / `Fn.check_sound`).
 ///
 /// Runs the Lean checker on hand-supplied or assembly-generated `Fn` records,
 /// optionally bound to an ELF32 `EM_ARM` image.
@@ -862,8 +862,8 @@ pub(crate) fn check_thumb_lean(
                 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
                 && (ty == "Fn"
                     || ty.starts_with("Fn ")
-                    || ty.starts_with("ISA.Armv7EM.Typed.Fn")
-                    || ty.starts_with("NoCompiler.ISA.Armv7EM.Typed.Fn"))
+                    || ty.starts_with("ISA.Thumb.Typed.Fn")
+                    || ty.starts_with("NoCompiler.ISA.Thumb.Typed.Fn"))
             {
                 let name = id.strip_prefix("fn_").unwrap_or(id).to_string();
                 fn_defs.push((name, id.to_string()));
@@ -894,7 +894,7 @@ pub(crate) fn check_thumb_lean(
         .chars()
         .map(|c| if c.is_alphanumeric() { c } else { '_' })
         .collect();
-    let module = format!("NoCompiler.ISA.Armv7EM.Export.{module_id}");
+    let module = format!("NoCompiler.ISA.Thumb.Export.{module_id}");
     let body: String = src
         .lines()
         .filter(|l| !l.trim_start().starts_with("import "))
@@ -904,7 +904,7 @@ pub(crate) fn check_thumb_lean(
     let mut base_module = String::new();
     let _ = writeln!(
         base_module,
-        "import NoCompiler.ISA.Armv7EM.Typed.Checker.Soundness"
+        "import NoCompiler.ISA.Thumb.Typed.Checker.Soundness"
     );
     // the proofs use the library tactics `nocompiler_check` / `nocompiler_decide` (one guarded
     // `native_decide`; one kernel check per point under kernel-only)
@@ -917,7 +917,7 @@ pub(crate) fn check_thumb_lean(
     let _ = writeln!(base_module, "namespace {module}");
     let _ = writeln!(
         base_module,
-        "open NoCompiler NoCompiler.ISA.Armv7EM NoCompiler.ISA.Armv7EM.Typed\n"
+        "open NoCompiler NoCompiler.ISA.Thumb NoCompiler.ISA.Thumb.Typed\n"
     );
     if let Some((base, hws)) = &text
         && !has_code
@@ -1011,7 +1011,7 @@ pub(crate) fn check_thumb_lean(
     if !program_ok {
         crate::cli::checker_output!(
             json_stdout,
-            "{file}: REJECTED [lean] ISA.Armv7EM.Typed.Prog.check returned false"
+            "{file}: REJECTED [lean] ISA.Thumb.Typed.Prog.check returned false"
         );
     }
     for (name, _) in &fn_defs {
@@ -1029,7 +1029,7 @@ pub(crate) fn check_thumb_lean(
             all_accepted = false;
             crate::cli::checker_output!(
                 json_stdout,
-                "{name}: REJECTED {file}: [lean] ISA.Armv7EM.Typed.Fn.check returned false"
+                "{name}: REJECTED {file}: [lean] ISA.Thumb.Typed.Fn.check returned false"
             );
         }
     }
@@ -1204,7 +1204,7 @@ pub(crate) fn check_thumb_lean(
                     "assumed_callee_contracts": assuming.get(name),
                     "evidence": proved.get(name),
                     "error": if ok { serde_json::Value::Null } else {
-                        serde_json::json!({"rule": "lean", "line": 0, "msg": "ISA.Armv7EM.Typed.Fn.check returned false"})
+                        serde_json::json!({"rule": "lean", "line": 0, "msg": "ISA.Thumb.Typed.Fn.check returned false"})
                     },
                 })
             })

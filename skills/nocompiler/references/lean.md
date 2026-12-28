@@ -29,7 +29,7 @@ tries `goal_unfold; bv_omega`, and leaves only what that does not close.
 
 - Goal: `NoCompiler.ISA.RV64.Rel.PartialEquiv …` (`lean/NoCompiler/Tactic/Equiv.lean`), the AArch64
   form `NoCompiler.ISA.AArch64.Rel.PartialEquiv` (`Tactic/AArch64.lean`), or the Thumb-2 form
-  `NoCompiler.ISA.Armv7EM.Rel.PartialEquiv` (`Tactic/Armv7EM.lean`).
+  `NoCompiler.ISA.Thumb.Rel.PartialEquiv` (`Tactic/Thumb.lean`).
 - Get `X` and the goal literals from `equiv prove … --keep DIR` (`DIR/cert.lean`, `goals.lem`).
 - Close a residual with `goal_unfold` followed by `bv_decide`, `bv_omega`, `omega` or a lemma.
 - Model: `examples/lean/LeanExamples/Relational.lean`. The same goal from the command line:

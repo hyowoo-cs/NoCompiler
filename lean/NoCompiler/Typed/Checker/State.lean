@@ -10,7 +10,7 @@ open NoCompiler.Typed
 
 /-! The ISA-independent part of the type checker: state types (`STy`, `HCap`), lemmas, entailment
 (`STy.ent`), instantiation and subtyping (`STy.sub`), loops and frames. The ISA checkers
-(`ISA.RV64.Typed`, `ISA.AArch64.Typed`, `ISA.Armv7EM.Typed`) build their rules on it. -/
+(`ISA.RV64.Typed`, `ISA.AArch64.Typed`, `ISA.Thumb.Typed`) build their rules on it. -/
 
 namespace NoCompiler.Typed
 

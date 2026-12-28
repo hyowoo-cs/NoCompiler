@@ -1,5 +1,5 @@
 import NoCompiler.Deployment.Binding.AArch64
-import NoCompiler.Deployment.Binding.Armv7EM
+import NoCompiler.Deployment.Binding.Thumb
 import NoCompiler.Deployment.Binding.RV64C
 import NoCompiler.Deployment.Linux.AArch64.Basic
 open NoCompiler.Deployment.ELF

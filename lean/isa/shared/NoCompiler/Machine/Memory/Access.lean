@@ -9,7 +9,7 @@ An access of `n` bytes at `A` that the checkers accept lies, as integers, inside
 the machine's: the region `Region.ofInt base len` covers the access, so each byte is in it, and
 a permission holding the region allows the access. They are the arithmetic shared by every
 ISA's access rule (RV64 `Typed/Sound/Addr.lean`, AArch64 `A64/Sound/Step.lean`,
-ARMv7E-M `Armv7em/Sound/Core.lean`).
+ARMv7E-M `Thumb/Sound/Core.lean`).
 -/
 namespace NoCompiler.Machine
 variable {w : Nat}

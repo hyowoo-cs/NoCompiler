@@ -3,7 +3,7 @@ import NoCompiler.Tactic.Safe
 import NoCompiler.Tactic.Equiv
 import NoCompiler.Tactic.Symbolic
 import NoCompiler.Tactic.AArch64
-import NoCompiler.Tactic.Armv7EM
+import NoCompiler.Tactic.Thumb
 import NoCompiler.Tactic.SegmentVC
 
 /-!
@@ -15,8 +15,8 @@ import NoCompiler.Tactic.SegmentVC
 * `nocompiler_equiv X [assuming hs]`: `Rel.PartialEquiv` from a relational certificate `X`
   (`Tactic/Equiv.lean`).
 * residual goals are named `residual_0`, `residual_1`, … (`Tactic/Symbolic.lean`).
-* the same on AArch64 and ARMv7E-M (`Tactic/AArch64.lean`, `Tactic/Armv7EM.lean`): the goal's
-  head (`NoCompiler.ISA.AArch64.Typed.Meets`, `NoCompiler.ISA.Armv7EM.Typed.Meets`, `NoCompiler.ISA.AArch64.Rel.PartialEquiv`, …) picks the ISA.
+* the same on AArch64 and ARMv7E-M (`Tactic/AArch64.lean`, `Tactic/Thumb.lean`): the goal's
+  head (`NoCompiler.ISA.AArch64.Typed.Meets`, `NoCompiler.ISA.Thumb.Typed.Meets`, `NoCompiler.ISA.AArch64.Rel.PartialEquiv`, …) picks the ISA.
 * `nocompiler_safe f assuming qs using h`: the residual proof `h` given beforehand.
 * `set_option nocompiler.native true`: each part by `native_decide` instead of the kernel.
 -/

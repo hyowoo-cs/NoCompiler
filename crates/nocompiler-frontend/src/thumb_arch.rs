@@ -1,7 +1,7 @@
 //! Thumb-2 (ARMv7E-M) assembly analysis and annotation candidate emission.
 //!
 //! All emitted annotations are untrusted hints validated by `nocompiler safe check --target thumb`
-//! (and with `--prove`, by the Lean `Armv7em` kernel checker).
+//! (and with `--prove`, by the Lean `Thumb` kernel checker).
 use crate::{
     abi::{Arg, Layout},
     contract_ir::{Access, Expr, Input, Summary},
@@ -598,7 +598,7 @@ impl ThumbState {
 }
 
 fn mem_access(instr: &Instr) -> Option<(&AddrMode, i128, i128, bool)> {
-    // Lean's Armv7EM lowering (`Lowering.Memory`) checks natural alignment (`size.bytes`) on
+    // Lean's Thumb lowering (`Lowering.Memory`) checks natural alignment (`size.bytes`) on
     // single loads/stores and 4-byte alignment on `ldrd`/`strd`.
     match instr {
         Instr::Load {

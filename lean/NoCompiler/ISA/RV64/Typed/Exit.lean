@@ -8,7 +8,7 @@ open NoCompiler.ISA.RV64
 `Ends pol`: returned (`Returned`), or `pol` allows exiting and the process exited (`Exited`).
 The policy algebra is ISA-independent (`NoCompiler/Typed/Semantics/Ends.lean`); this file gives
 RV64's `Returned`, `Exited` and its meaning as a function of the end condition (`meaningTotal`,
-`meaningPartial`), and the same names as `ISA.AArch64.Typed` and `ISA.Armv7EM.Typed`.
+`meaningPartial`), and the same names as `ISA.AArch64.Typed` and `ISA.Thumb.Typed`.
 `Sig.spec` (`onExit := σ.exits.Allows`) is `Ends σ.exits`: `MeetsTotal.returnsOrExits`;
 every signature gives `Ends .mayExit` (`MeetsTotal.ends`), one without `exits` also `.returns`.
 -/

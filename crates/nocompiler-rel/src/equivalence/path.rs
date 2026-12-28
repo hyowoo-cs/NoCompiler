@@ -39,7 +39,7 @@ impl Path<'_> {
         let (isa, profile) = match target {
             Target::Riscv64 => ("RV64", String::new()),
             Target::Aarch64 => ("AArch64", String::new()),
-            Target::Thumb => ("Armv7EM", format!("{profile} ")),
+            Target::Thumb => ("Thumb", format!("{profile} ")),
         };
         let ns = format!("NoCompiler.ISA.{isa}.Rel");
         let (check, arg, ok) = if *hand {

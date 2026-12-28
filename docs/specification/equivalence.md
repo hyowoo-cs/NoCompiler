@@ -71,4 +71,4 @@ For bounded loops that the checker cannot cut, `A64.Rel.exec_of_loop` lets a han
 
 ## 5. ARMv7E-M / Thumb-2 (experimental)
 
-Equivalence goes through the same generic relational checker (`Armv7em.Rel.check`, `check_sound`), loops included, with 32-bit wraparound. It is ABI-level function equivalence: APSR (N, Z, C, V, Q) and the memory access trace are not observed. Floating-point and system instructions are refused; DSP instructions need the DSP profile. The ISA model is described in [isa.md](../implementation/isa.md).
+Equivalence goes through the same generic relational checker (`Thumb.Rel.check`, `check_sound`), loops included, with 32-bit wraparound. It is ABI-level function equivalence: APSR (N, Z, C, V, Q) and the memory access trace are not observed. Floating-point and system instructions are refused; DSP instructions need the DSP profile. The ISA model is described in [isa.md](../implementation/isa.md).

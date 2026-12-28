@@ -1,12 +1,12 @@
 import NoCompiler.Tactic.AArch64
-import NoCompiler.Tactic.Armv7EM
+import NoCompiler.Tactic.Thumb
 import Tests.Rel.A64Basic
-import Tests.Rel.Armv7emWrap.Common
+import Tests.Rel.ThumbWrap.Common
 
 /-!
-`nocompiler_equiv` on AArch64 and ARMv7E-M (`Tactic/AArch64.lean`, `Tactic/Armv7EM.lean`): the
+`nocompiler_equiv` on AArch64 and ARMv7E-M (`Tactic/AArch64.lean`, `Tactic/Thumb.lean`): the
 goal's head picks the ISA's soundness theorem (`NoCompiler.ISA.AArch64.Rel.checkV_sound`,
-`NoCompiler.ISA.Armv7EM.Rel.checkV_sound`, or `checkVH_sound` with `assuming`).
+`NoCompiler.ISA.Thumb.Rel.checkV_sound`, or `checkVH_sound` with `assuming`).
 -/
 namespace Tests.Rel.TacticISA
 open NoCompiler
@@ -24,13 +24,13 @@ theorem a64_sum_equiv' :
   nocompiler_equiv A64Basic.X assuming []
 
 /-- `cmp r0, r1; ite lt; movlt r0, #1; movge r0, #0; bx lr`: signed `r0 < r1`. -/
-def sltL : List NoCompiler.ISA.Armv7EM.Halfword := [0x4288#16, 0xbfb4#16, 0x2001#16, 0x2000#16, 0x4770#16]
+def sltL : List NoCompiler.ISA.Thumb.Halfword := [0x4288#16, 0xbfb4#16, 0x2001#16, 0x2000#16, 0x4770#16]
 /-- `cmp r1, r0; ite gt; movgt r0, #1; movle r0, #0; bx lr`: signed `r1 > r0`. -/
-def sgtR : List NoCompiler.ISA.Armv7EM.Halfword := [0x4281#16, 0xbfcc#16, 0x2001#16, 0x2000#16, 0x4770#16]
+def sgtR : List NoCompiler.ISA.Thumb.Halfword := [0x4281#16, 0xbfcc#16, 0x2001#16, 0x2000#16, 0x4770#16]
 
-/-- ARMv7E-M: signed `r0 < r1` vs `r1 > r0` (as `Tests.Rel.Armv7emWrap.slt_sgt`). -/
-theorem thumb_slt_sgt : Armv7emWrap.Equiv sltL sgtR := by
-  nocompiler_equiv Armv7emWrap.cert
+/-- ARMv7E-M: signed `r0 < r1` vs `r1 > r0` (as `Tests.Rel.ThumbWrap.slt_sgt`). -/
+theorem thumb_slt_sgt : ThumbWrap.Equiv sltL sgtR := by
+  nocompiler_equiv ThumbWrap.cert
 
 #print axioms a64_sum_equiv
 #print axioms thumb_slt_sgt

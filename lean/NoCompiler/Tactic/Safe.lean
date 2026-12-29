@@ -1,4 +1,6 @@
-import Lean
+import Lean.Meta.Reduce
+import Lean.Elab.Tactic.Basic
+import Lean.Meta.Tactic.AuxLemma
 import NoCompiler.Tactic.NativeGuard
 import NoCompiler.ISA.RV64.Typed.Checker.Assuming
 import NoCompiler.ISA.RV64.Typed.Guarantees

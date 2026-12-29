@@ -1,4 +1,6 @@
-import Lean
+import Lean.Elab.Command
+import Lean.Compiler.ExternAttr
+import Lean.Compiler.ImplementedByAttr
 
 /-!
 # Guard for native evaluation

@@ -1,4 +1,6 @@
-import Lean
+import Lean.Meta.Eval
+import Lean.Elab.Deriving.ToExpr
+import Lean.Elab.Tactic.Basic
 import NoCompiler.ISA.RV64.Rel.Composition.Segment.VC
 import NoCompiler.Rel.Symbolic.HandGoal
 

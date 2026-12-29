@@ -28,7 +28,7 @@ Every `prove` command runs the checker's final evaluation with `native_decide` /
 
 ## 3. Inputs
 
-- `safe check` and `safe prove` read typed assembly ([syntax](syntax.md)); for Thumb-2 also Lean `Armv7em.Fn` modules (`.lean`). The target comes from `--target riscv64|aarch64|thumb` (aliases `thumbv7em`, `armv7em`, `armv7m`, `cortex-m`), else from the ELF header of `--image`, else from the source; RV64 is the fallback.
+- `safe check` and `safe prove` read typed assembly ([syntax](syntax.md)); for Thumb-2 also Lean `NoCompiler.ISA.Thumb.Typed.Fn` modules (`.lean`). The target comes from `--target riscv64|aarch64|thumb` (aliases `thumbv7em`, `armv7em`, `armv7m`, `cortex-m`), else from the ELF header of `--image`, else from the source; RV64 is the fallback.
 - Several files are checked as one group: each file is parsed separately (local labels keep their scope), repeated declarations must agree, each safe declaration needs a definition in the group, and duplicate definitions and cycles through safe functions are rejected.
 - Against a linked executable: `--image LINKED.elf --export-lean OUT.lean` (all ISAs). `--certs` also checks recorded per-point certificates and writes `OUT.lean.certs.lean`. Without `--image`, `safe prove FILE.s[:F1,F2]` proves each RV64 function on its own.
 - `equiv check` / `equiv prove` take two `FILE.s[:FUNCTION]` or linked `FILE.elf:FUNCTION` / `FILE.elf:START:END` inputs (ELF64 RV64/AArch64, ELF32 Thumb-2; the Thumb bit of a function symbol is dropped). `--target` resolves ambiguous assembly. `equiv cert infer --left FILE:ENTRY:SIZE --right …` proposes a certificate for two linked RV64 ranges (decimal or `0x` numbers).

@@ -68,11 +68,11 @@ example : rvBind pieImg 0x1258 ⟨0x1258, (pieCode 0).words.set! 9 0xd503201f⟩
 
 /-! ## Thumb-2 ELF32: ldrd (32-bit, two halfwords), adds (16), bx lr (16) -/
 
-def thumbCode : NoCompiler.ISA.Armv7EM.Code := ⟨0x8000000, #[0xe9d0, 0x2300, 0x18d0, 0x4770]⟩
+def thumbCode : NoCompiler.ISA.Thumb.Code := ⟨0x8000000, #[0xe9d0, 0x2300, 0x18d0, 0x4770]⟩
 
 theorem thumb_ok : thumbBind thumbImg 0x8000000 thumbCode = true := by decide +kernel
 
-example {m : NoCompiler.ISA.Armv7EM.Addr32 → Machine.Byte} (h : Holds thumbImg 0 m) : thumbCode.Loaded m :=
+example {m : NoCompiler.ISA.Thumb.Addr32 → Machine.Byte} (h : Holds thumbImg 0 m) : thumbCode.Loaded m :=
   (thumbBind_loaded thumb_ok h rfl).1
 
 -- The ELF entry's Thumb bit is not an address bit: an odd base is rejected.

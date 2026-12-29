@@ -56,12 +56,12 @@ Rules the layout keeps:
 | Directory | Contents |
 | --- | --- |
 | `ELF/` (`ELF/RV64/`) | ELF parsing, images and segments; file paths read at elaboration (`ELF/FilePath`) |
-| `Binding/` | binding code images to a target (`Basic`, `Target`, `Check`; per ISA `RV64`, `RV64C`, `RV64Mixed`, `RV64Pages`, `AArch64`, `AArch64Ready`, `Armv7EM`) |
+| `Binding/` | binding code images to a target (`Basic`, `Target`, `Check`; per ISA `RV64`, `RV64C`, `RV64Mixed`, `RV64Pages`, `AArch64`, `AArch64Ready`, `Thumb`) |
 | `Link/` | linking: branches, data, regions and slices, RV64 objects |
 | `Analysis/{Address,ControlFlow,Liveness}/RV64`, `Analysis/Scan/AArch64` | placement-independent scans of a binary and their soundness (dead registers and stack, control flow, addresses) |
 | `Replacement/{InPlace,OutOfPlace,HotPatch}/` | replacing a function in a binary: in place, out of place (zones), hot patch with a dead region |
 | `Linux/{Common,RV64,AArch64}/` | the Linux process model: start-up, system calls, coupled runs, process-level replacement |
-| `BareMetal/Armv7EM/` | reset, boot prefix, flash and start-up of ARMv7E-M images |
+| `BareMetal/Thumb/` | reset, boot prefix, flash and start-up of ARMv7E-M images |
 
 ### 2.1 Target design and current state
 
@@ -73,7 +73,7 @@ the theorems. What holds today:
   ISA.
 - **Relational checker: holds.** The checker is `NoCompiler.Rel.Gen.checkWith` (RV64 with the zone
   checks, `Gen.checkWithZoneChecks`), proved once in `Rel/Checker/Gen/Sound`; the per-ISA
-  `check_sound` in `ISA/{RV64/Rel/Checker/Soundness, AArch64/Rel/Main, Armv7EM/Rel/Main}` instantiate it
+  `check_sound` in `ISA/{RV64/Rel/Checker/Soundness, AArch64/Rel/Main, Thumb/Rel/Main}` instantiate it
   with the lowered ISA. Per-ISA relational code beyond the instance: RV64's signature lift
   (`ISA/RV64/Rel/Checker/SigPre`) and composition (`ISA/RV64/Rel/Composition`: replay, segments, write
   footprints, region pairs); AArch64's shared-graph checker (`ISA/AArch64/Rel/Dag*`) and signature lift
@@ -87,7 +87,7 @@ the theorems. What holds today:
     byte tracking, arithmetic, ranks);
   - AArch64: `ISA/AArch64/Typed/Checker/Soundness/*` (25 modules: steps, loads and stores, pairs, SIMD,
     calls);
-  - ARMv7E-M: `ISA/Armv7EM/Typed/Checker/Soundness/*` (4 modules; its step proof goes through the shared
+  - ARMv7E-M: `ISA/Thumb/Typed/Checker/Soundness/*` (4 modules; its step proof goes through the shared
     transfer, `Soundness/Transfer`).
 
 `lean/` holds only the library and its tests: `NoCompiler/`, `isa/`, `Tests/`, `lakefile.toml`, `lean-toolchain`.
@@ -214,7 +214,7 @@ The Rust checkers produce what the Lean checkers re-check; neither trusts the ot
 | reorder explorer, loop summaries | `nocompiler_rel::reorder`, `reorder::summary::{sum, map}` (inside `reorder`: it shares the explorer's state) | `NoCompiler.Rel.Reorder`, `NoCompiler.Rel.Summary` (namespace `Rel.Reorder`) |
 | equivalence pipeline (Stage 1 / Stage 2, Lean export) | `nocompiler_rel::equivalence` | `NoCompiler.Rel.Spec`, `NoCompiler.ISA.<ISA>.Rel` |
 | replay bundles, derivation segments | `nocompiler_rel::composition::{replay, segment}` | `NoCompiler.ISA.RV64.Rel.Composition` |
-| per-ISA relational pipelines | `nocompiler_rel::isa::{aarch64, armv7em, rv64}` | `NoCompiler.ISA.<ISA>.Rel` |
+| per-ISA relational pipelines | `nocompiler_rel::isa::{aarch64, thumb, rv64}` | `NoCompiler.ISA.<ISA>.Rel` |
 | ELF, binding of code images, placement-independent scans | `nocompiler_rel::deployment::{elf, image, analysis}` | `NoCompiler.Deployment.{ELF, Binding, Link, Analysis}` |
 | replacement theorem generators | `nocompiler_rel::deployment::replacement::{generate, multi, context}` | `NoCompiler.Rel.Replacement`, `NoCompiler.Deployment.Replacement.{InPlace, OutOfPlace, HotPatch}` |
 | running Lean, axiom policy, artifact audit, chunked replay | `nocompiler-proof` (`replay`: `nocompiler proof replay`) | `#print axioms`, `NativeGuard` |

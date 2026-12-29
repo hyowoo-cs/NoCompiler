@@ -5,7 +5,7 @@ import NoCompiler.Deployment.Link.ThumbCall
 namespace NoCompiler.Deployment.Binding.ThumbCall
 
 open NoCompiler.Deployment.ELF.Image (le)
-open NoCompiler.ISA.Armv7EM
+open NoCompiler.ISA.Thumb
 open NoCompiler.Machine (Byte)
 open NoCompiler.Deployment.Link.Relocatable (patchWord thumbBranchAddend)
 
@@ -84,7 +84,7 @@ def callAddress (base : Addr32) (count : Nat) : Addr32 := base + BitVec.ofNat 32
 
 def callDomain (base : Addr32) (count : Nat) : Dom32 := [(base, count * 2), (callAddress base count, 1)]
 
-def callImage (base : Addr32) (ws : Array Halfword) (delta : BitVec 25) : NoCompiler.ISA.Armv7EM.Code :=
+def callImage (base : Addr32) (ws : Array Halfword) (delta : BitVec 25) : NoCompiler.ISA.Thumb.Code :=
   ⟨base, ws ++ callHalfwords delta⟩
 
 theorem offsetOf (base : Addr32) (n : Nat) (fit : n < 2^32) :
@@ -110,7 +110,7 @@ private theorem callDomainIn (base : Addr32) (ws : Array Halfword) (st : State) 
 
 private theorem fetch16_append {base pc : Addr32} {ws : Array Halfword} {suffix : Array Halfword}
     (inside : (pc - base).toNat < ws.size * 2) :
-    (⟨base, ws⟩ : NoCompiler.ISA.Armv7EM.Code).fetch16 pc = (⟨base, ws ++ suffix⟩ : NoCompiler.ISA.Armv7EM.Code).fetch16 pc := by
+    (⟨base, ws⟩ : NoCompiler.ISA.Thumb.Code).fetch16 pc = (⟨base, ws ++ suffix⟩ : NoCompiler.ISA.Thumb.Code).fetch16 pc := by
   unfold Code.fetch16
   dsimp only
   split
@@ -122,13 +122,13 @@ private theorem fetch16_append {base pc : Addr32} {ws : Array Halfword} {suffix 
 theorem sameInstrAppend {base pc : Addr32} {ws : Array Halfword} {suffix : Array Halfword}
     (fit : ws.size * 2 + 2 < 2^32) (tail : checkedTail ws = true)
     (inside : (ThumbCanonical.dom base ws).mem pc) :
-    (⟨base, ws⟩ : NoCompiler.ISA.Armv7EM.Code).instr pc = (⟨base, ws ++ suffix⟩ : NoCompiler.ISA.Armv7EM.Code).instr pc := by
+    (⟨base, ws⟩ : NoCompiler.ISA.Thumb.Code).instr pc = (⟨base, ws ++ suffix⟩ : NoCompiler.ISA.Thumb.Code).instr pc := by
   have valid : (pc - base).toNat < ws.size * 2 := by
     simpa only [ThumbCanonical.dom, Machine.Dom.mem, List.any_cons, List.any_nil,
       Bool.or_false, decide_eq_true_eq] using inside
-  unfold NoCompiler.ISA.Armv7EM.Code.instr Code.fetchRaw
+  unfold NoCompiler.ISA.Thumb.Code.instr Code.fetchRaw
   rw [← fetch16_append (suffix := suffix) valid]
-  cases heard : (⟨base, ws⟩ : NoCompiler.ISA.Armv7EM.Code).fetch16 pc with
+  cases heard : (⟨base, ws⟩ : NoCompiler.ISA.Thumb.Code).fetch16 pc with
   | none => rfl
   | some hw =>
     by_cases wide : isWidePrefix hw = true
@@ -189,7 +189,7 @@ private theorem terminalInstr {base : Addr32} {ws : Array Halfword} {delta : Bit
     have idx : ws.size + 1 - ws.size = 1 := by omega
     rw [idx]
     rfl
-  simp only [NoCompiler.ISA.Armv7EM.Code.instr, Code.fetchRaw, first, Link.ThumbCall.wide, ite_true, second,
+  simp only [NoCompiler.ISA.Thumb.Code.instr, Code.fetchRaw, first, Link.ThumbCall.wide, ite_true, second,
     Option.bind_some, decodeRaw, Link.ThumbCall.decode delta align]
 
 theorem placedTerminal {prof : Profile} {base target : Addr32}

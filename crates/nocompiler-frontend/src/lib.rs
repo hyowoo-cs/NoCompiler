@@ -2360,10 +2360,10 @@ mod tests {
         assert!(rewritten.contains("theorem meets_thumb_ops_write_first (T : TokEnv32)"));
         assert!(rewritten.contains("#print axioms meets_thumb_ops_write_first"));
 
-        let line = "prove: NoCompiler.ISA.Armv7EM.Export.annotated.meets__RNvCs53jZNGLlFHK_9thumb_ops11write_first (axioms: propext)";
+        let line = "prove: NoCompiler.ISA.Thumb.Export.annotated.meets__RNvCs53jZNGLlFHK_9thumb_ops11write_first (axioms: propext)";
         assert_eq!(
             replace_lean_idents(line, &renames),
-            "prove: NoCompiler.ISA.Armv7EM.Export.annotated.meets_thumb_ops_write_first (axioms: propext)"
+            "prove: NoCompiler.ISA.Thumb.Export.annotated.meets_thumb_ops_write_first (axioms: propext)"
         );
     }
 }

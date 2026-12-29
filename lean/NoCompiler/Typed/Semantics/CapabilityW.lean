@@ -12,7 +12,7 @@ and a word of `k` bytes.
 The signature language (`Typed.Cap`, `Typed.Sig`) does not depend on the machine; its meaning
 does, only through the width of addresses (`Region w`, `BitVec w → Byte`) and the size of a
 field word. RV64 and AArch64 read it at `w = 64`, `k = 8` (`Typed/Sem`), ARMv7E-M at `w = 32`,
-`k = 4` (`Armv7em/Sem`); the definitions and the lemmas that do not look at an instruction are
+`k = 4` (`Thumb/Sem`); the definitions and the lemmas that do not look at an instruction are
 here once.
 -/
 

@@ -6,8 +6,8 @@ import Std.Tactic.BVDecide
    instantiates the imported checker theorem. No instruction is simulated here. -/
 namespace DotWitness
 
-open NoCompiler.ISA.Armv7EM NoCompiler.ISA.Armv7EM.Typed
-open NoCompiler.ISA.Armv7EM.Rel NoCompiler.Logic NoCompiler.Deployment.Binding
+open NoCompiler.ISA.Thumb NoCompiler.ISA.Thumb.Typed
+open NoCompiler.ISA.Thumb.Rel NoCompiler.Logic NoCompiler.Deployment.Binding
 open NoCompiler.Deployment.Binding.ThumbCanonical
 
 set_option maxRecDepth 200000
@@ -102,15 +102,15 @@ theorem originalPre : leftSpec.pre args initial := by
   change Sig32.Pre RelCheck.fnL.sig tok values footprints initial
   constructor
   · intro p hp
-    simp [RelCheck.fnL, NoCompiler.ISA.Armv7EM.Export.left_annotations_L.fn_arm_dot_prod_q15,
-      NoCompiler.ISA.Armv7EM.Export.left_annotations_L.sig_arm_dot_prod_q15] at hp
+    simp [RelCheck.fnL, NoCompiler.ISA.Thumb.Export.left_annotations_L.fn_arm_dot_prod_q15,
+      NoCompiler.ISA.Thumb.Export.left_annotations_L.sig_arm_dot_prod_q15] at hp
     rcases hp with rfl | rfl | rfl | rfl <;> rfl
   · constructor
     · rfl
     · constructor
       · intro c hc
-        simp [RelCheck.fnL, NoCompiler.ISA.Armv7EM.Export.left_annotations_L.fn_arm_dot_prod_q15,
-          NoCompiler.ISA.Armv7EM.Export.left_annotations_L.sig_arm_dot_prod_q15,
+        simp [RelCheck.fnL, NoCompiler.ISA.Thumb.Export.left_annotations_L.fn_arm_dot_prod_q15,
+          NoCompiler.ISA.Thumb.Export.left_annotations_L.sig_arm_dot_prod_q15,
           NoCompiler.Typed.Sig.entryCaps] at hc
         rcases hc with rfl | rfl | rfl <;>
           simp [capValid32, Constr.holds, Constr.eval, values, IExpr.eval]
@@ -124,8 +124,8 @@ theorem originalPre : leftSpec.pre args initial := by
           rcases hoi with rfl | rfl | rfl <;> rcases hoj with rfl | rfl | rfl <;>
             try contradiction
           all_goals
-            simp [RelCheck.fnL, NoCompiler.ISA.Armv7EM.Export.left_annotations_L.fn_arm_dot_prod_q15,
-              NoCompiler.ISA.Armv7EM.Export.left_annotations_L.sig_arm_dot_prod_q15,
+            simp [RelCheck.fnL, NoCompiler.ISA.Thumb.Export.left_annotations_L.fn_arm_dot_prod_q15,
+              NoCompiler.ISA.Thumb.Export.left_annotations_L.sig_arm_dot_prod_q15,
               NoCompiler.Typed.Sig.entryCaps, NoCompiler.Typed.CapW.fp, NoCompiler.Typed.CapW.regions,
               NoCompiler.Typed.CapW.bytesRegion, NoCompiler.Typed.Cap.exclusive,
               Constr.eval, IExpr.eval, values] at hex hx ⊢
@@ -137,8 +137,8 @@ theorem originalPre : leftSpec.pre args initial := by
           · have stackPos : Spec.stackRegion initial RelCheck.fnL.sig.stack = ⟨0x3fff0, 16⟩ := rfl
             rw [stackPos]
             intro c hc x hx
-            simp [RelCheck.fnL, NoCompiler.ISA.Armv7EM.Export.left_annotations_L.fn_arm_dot_prod_q15,
-              NoCompiler.ISA.Armv7EM.Export.left_annotations_L.sig_arm_dot_prod_q15,
+            simp [RelCheck.fnL, NoCompiler.ISA.Thumb.Export.left_annotations_L.fn_arm_dot_prod_q15,
+              NoCompiler.ISA.Thumb.Export.left_annotations_L.sig_arm_dot_prod_q15,
               NoCompiler.Typed.Sig.entryCaps] at hc
             rcases hc with rfl | rfl | rfl <;>
               simp [NoCompiler.Typed.CapW.fp, NoCompiler.Typed.CapW.regions,

@@ -50,6 +50,7 @@ The intended workflow, for people and AI agents alike: a Rust checker or inferen
 | [guides/compile.md](guides/compile.md) | `nocompiler compile` for C, C++ and Rust |
 | [guides/lean-library.md](guides/lean-library.md) | using NoCompiler as a Lean library |
 | [guides/handwritten-proofs.md](guides/handwritten-proofs.md) | proving more by hand |
+| [guides/thumb-erasure.md](guides/thumb-erasure.md) | proving RAM zeroization and register non-interference at a Thumb handoff |
 | [reference/syntax.md](reference/syntax.md) | the annotation language |
 | [reference/cli.md](reference/cli.md) | commands, exit codes, reports |
 | [reference/support-matrix.md](reference/support-matrix.md) | ISA × feature |

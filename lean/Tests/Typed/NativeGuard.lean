@@ -15,8 +15,8 @@ open NoCompiler.Tactic
 -- AArch64 typed
 #nocompiler_native_guard NoCompiler.ISA.AArch64.Typed.Fn.check NoCompiler.ISA.AArch64.Typed.Fn.instr NoCompiler.ISA.AArch64.Typed.Prog.check
 -- ARMv7E-M (Thumb-2) typed
-#nocompiler_native_guard NoCompiler.ISA.Armv7EM.Typed.Fn.check NoCompiler.ISA.Armv7EM.Typed.Fn.instrOk
-  NoCompiler.ISA.Armv7EM.Typed.Prog.check
+#nocompiler_native_guard NoCompiler.ISA.Thumb.Typed.Fn.check NoCompiler.ISA.Thumb.Typed.Fn.instrOk
+  NoCompiler.ISA.Thumb.Typed.Prog.check
 -- RV64 relational: path checkers with refutation tables, the split checker, the DAG checkers
 #nocompiler_native_guard NoCompiler.ISA.RV64.Rel.check NoCompiler.ISA.RV64.Rel.checkV NoCompiler.ISA.RV64.Rel.checkVH
   NoCompiler.ISA.RV64.Rel.checkH NoCompiler.Rel.refCheck NoCompiler.Rel.Gen.checkWithZoneChecks
@@ -25,8 +25,8 @@ open NoCompiler.Tactic
 -- AArch64 / ARMv7E-M relational
 #nocompiler_native_guard NoCompiler.ISA.AArch64.Rel.check NoCompiler.ISA.AArch64.Rel.checkV
   NoCompiler.ISA.AArch64.Rel.checkVH NoCompiler.ISA.AArch64.Rel.Dag.dagCheckA
-#nocompiler_native_guard NoCompiler.ISA.Armv7EM.Rel.check NoCompiler.ISA.Armv7EM.Rel.checkV
-  NoCompiler.ISA.Armv7EM.Rel.checkVH
+#nocompiler_native_guard NoCompiler.ISA.Thumb.Rel.check NoCompiler.ISA.Thumb.Rel.checkV
+  NoCompiler.ISA.Thumb.Rel.checkVH
 -- deployment: the ELF parse and binding checks of `equiv prove --scope deployment`
 #nocompiler_native_guard NoCompiler.Deployment.ELF.Image.parse NoCompiler.Deployment.Binding.rvBind
   NoCompiler.Deployment.Binding.thumbBind NoCompiler.Deployment.ELF.parseElfWith

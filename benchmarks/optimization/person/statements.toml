@@ -17,7 +17,7 @@ checker_internal_heads = [
   "NoCompiler.Core.PartialEquiv",
   "NoCompiler.ISA.RV64.Rel.PartialEquiv",
   "NoCompiler.ISA.AArch64.Rel.PartialEquiv",
-  "NoCompiler.ISA.Armv7EM.Rel.PartialEquiv",
+  "NoCompiler.ISA.Thumb.Rel.PartialEquiv",
 ]
 
 [[theorem]]

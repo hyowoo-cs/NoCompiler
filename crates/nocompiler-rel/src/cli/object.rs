@@ -761,7 +761,7 @@ impl ObjectProof {
                     "the object proof requires at least one proved goal in --lemmas".into(),
                 );
             }
-            module.insert_str(0, "import NoCompiler.ISA.Armv7EM.Rel.Hand\n");
+            module.insert_str(0, "import NoCompiler.ISA.Thumb.Rel.Hand\n");
             module.push_str("\nopen NoCompiler.Rel\n");
             module = goals_head(&module, &goals)?;
             hand_workspace = Some(tmp);

@@ -1,11 +1,11 @@
-import NoCompiler.Deployment.Binding.Armv7EM
+import NoCompiler.Deployment.Binding.Thumb
 import NoCompiler.Deployment.Binding.Relocatable
 import Std.Tactic.BVDecide
 
 /-! Relocation-independent byte bindings for executable sections in ARM ELF32 objects. -/
 namespace NoCompiler.Deployment.Binding.ThumbObject
 
-open NoCompiler.ISA.Armv7EM
+open NoCompiler.ISA.Thumb
 
 abbrev Section := Relocatable.Section
 abbrev Holds (sec : Section) (address : Nat) (mem : Addr32 → Byte) :=
@@ -29,7 +29,7 @@ end NoCompiler.Deployment.Binding.ThumbObject
 
 namespace NoCompiler.Deployment.Binding.ThumbObject
 
-open NoCompiler.ISA.Armv7EM
+open NoCompiler.ISA.Thumb
 
 private theorem addEven (a b : Addr32) (ha : a.getLsbD 0 = false)
     (hb : b.getLsbD 0 = false) : (a + b).getLsbD 0 = false := by

@@ -582,7 +582,7 @@ fn missing_symbol_is_bad_input() {
 /// Thumb-2 ranges of the committed Cortex-M4/M7 ELFs (`tests/fixtures/armv7em`): mixed 16/32-bit
 /// instructions split as the Lean fetch splits them, and refused ranges.
 #[test]
-fn image_proof_exports_armv7em_thumb_ranges() {
+fn image_proof_exports_thumb_ranges() {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/armv7em");
     for cpu in ["cortex-m4", "cortex-m7"] {
         let elf = dir.join(format!("kernels-{cpu}.elf"));

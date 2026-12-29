@@ -1,11 +1,11 @@
 import NoCompiler.Deployment.Link.Relocatable
-import NoCompiler.ISA.Armv7EM.Rel.Spec
+import NoCompiler.ISA.Thumb.Rel.Spec
 import Std.Tactic.BVDecide
 
 /-! Execution of a linked Thumb-2 BL to a Thumb callee. -/
 namespace NoCompiler.Deployment.Link.ThumbCall
 
-open NoCompiler.ISA.Armv7EM
+open NoCompiler.ISA.Thumb
 open NoCompiler.Deployment.Link.Relocatable (patchWord)
 
 def word (delta : BitVec 25) : BitVec 32 :=
@@ -99,7 +99,7 @@ private theorem callResultEquiv {o : Rel.Obs} {initial l r : State} {target : Ad
         show Reg4.lr ≠ Reg4.pc by decide] using regs reg observed
 
 /-- Extract the prefix execution and, when reached, the final BL transfer. -/
-theorem splitCallRun {prof : Profile} {body image : NoCompiler.ISA.Armv7EM.Code} {bodyDom imageDom : Dom32}
+theorem splitCallRun {prof : Profile} {body image : NoCompiler.ISA.Thumb.Code} {bodyDom imageDom : Dom32}
     {site target : Addr32} {delta : BitVec 25} {s result : State}
     (domain : ∀ st, InD imageDom st ↔ InD bodyDom st ∨ (st.pc = site ∧ st.halted = false))
     (outsideBody : ¬ bodyDom.mem site) (outsideTarget : ¬ imageDom.mem target)
@@ -147,7 +147,7 @@ theorem splitCallRun {prof : Profile} {body image : NoCompiler.ISA.Armv7EM.Code}
       exact ⟨a, bodyEnd, by rw [ite_eq_left call]; exact final.symm.trans result⟩
 
 /-- Compose a checked prefix and the terminal BL for any encodable Thumb target. -/
-theorem equivThroughCall {prof : Profile} {leftBody rightBody leftImage rightImage : NoCompiler.ISA.Armv7EM.Code}
+theorem equivThroughCall {prof : Profile} {leftBody rightBody leftImage rightImage : NoCompiler.ISA.Thumb.Code}
     {bodyDom imageDom : Dom32} {site target : Addr32} {delta : BitVec 25}
     {o : Rel.Obs} {s l r : State}
     (domain : ∀ st, InD imageDom st ↔ InD bodyDom st ∨ (st.pc = site ∧ st.halted = false))

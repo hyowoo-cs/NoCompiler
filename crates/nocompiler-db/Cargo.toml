@@ -22,3 +22,4 @@ serde_json = { workspace = true }
 [dev-dependencies]
 nocompiler-format = { workspace = true }
 nocompiler-analysis = { workspace = true }
+tempfile = "3"

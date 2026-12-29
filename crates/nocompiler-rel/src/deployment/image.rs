@@ -670,7 +670,7 @@ fn section(
     let (mem, view, loaded) = if a64 {
         ("Arm64.Memory", "(ISA.AArch64.Rel.view m{x})", "LoadedA")
     } else if thumb {
-        ("ISA.Armv7EM.Addr32 → Machine.Byte", "m{x}", "Loaded")
+        ("ISA.Thumb.Addr32 → Machine.Byte", "m{x}", "Loaded")
     } else {
         ("Word → Machine.Byte", "m{x}", "Loaded")
     };
@@ -839,7 +839,7 @@ fn insert(module: &str, section: &str, thumb: bool) -> Option<String> {
     let at = module.rfind("end RelCheck")?;
     let head = &module[..at];
     let imports = if thumb {
-        "import NoCompiler.Deployment.Replacement.InPlace.L2\nimport NoCompiler.Deployment.Binding.Armv7EM\n"
+        "import NoCompiler.Deployment.Replacement.InPlace.L2\nimport NoCompiler.Deployment.Binding.Thumb\n"
     } else {
         "import NoCompiler.Deployment.Replacement.InPlace.L2\n"
     };
@@ -976,7 +976,7 @@ pub(crate) fn verify_thumb_l4(
             module,
             &[
                 "NoCompiler.Deployment.Replacement.InPlace.L2",
-                "NoCompiler.Deployment.BareMetal.Armv7EM.Replacement",
+                "NoCompiler.Deployment.BareMetal.Thumb.Replacement",
             ],
         )
     {

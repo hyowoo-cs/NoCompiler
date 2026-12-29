@@ -159,7 +159,7 @@ const AARCH64_CERT_IMPORTS: &str = "import NoCompiler.Deployment.Binding.AArch64
                                     import NoCompiler.ISA.AArch64.Rel.Main\n";
 
 const THUMB_CERT_IMPORTS: &str = "import NoCompiler.Deployment.Binding.ThumbCanonical\n\
-                                 import NoCompiler.ISA.Armv7EM.Rel.Main\n";
+                                 import NoCompiler.ISA.Thumb.Rel.Main\n";
 
 fn canonical_certificate_proof(
     isa: Isa,
@@ -192,8 +192,8 @@ fn canonical_certificate_proof(
         ),
         Isa::Thumb => (
             Target::Thumb,
-            "Armv7EM",
-            "NoCompiler.ISA.Armv7EM.State",
+            "Thumb",
+            "NoCompiler.ISA.Thumb.State",
             "shiftPc",
             "(Pre .withDsp certificate)",
             "(obsOf certificate)",
@@ -214,7 +214,7 @@ fn canonical_certificate_proof(
     ) = if isa == Isa::Thumb {
         (
             "ThumbCanonical",
-            "NoCompiler.ISA.Armv7EM.Code",
+            "NoCompiler.ISA.Thumb.Code",
             "Dom32",
             "Addr32",
             32,
@@ -271,7 +271,7 @@ fn canonical_certificate_proof(
         ),
         Isa::Thumb => (
             &[0x70, 0x47][..],
-            "returnPc (s.reg NoCompiler.ISA.Armv7EM.Reg4.lr)",
+            "returnPc (s.reg NoCompiler.ISA.Thumb.Reg4.lr)",
             "placedReturns .withDsp (placeBase p) align (placeBase q) alignR wordsL wordsR (by native_decide) (by native_decide) canonical",
         ),
     };
@@ -472,7 +472,7 @@ fn terminal_call_proof(
         Isa::Thumb => (
             "ThumbCall",
             25,
-            "NoCompiler.ISA.Armv7EM.State",
+            "NoCompiler.ISA.Thumb.State",
             "Pre .withDsp certificate",
             "(obsOf certificate)",
             "shiftPc",
@@ -578,7 +578,7 @@ theorem deployed_equiv (p : Nat) (mL mR : Addr32 → NoCompiler.Machine.Byte)
     (align : (-(placeBase p)).getLsbD 0 = false) :
     FileMatches ∧ InMem bytesL p mL ∧ InMem bytesR p mR ∧
     InMem (dataBytes symbols) p mL ∧ InMem (dataBytes symbols) p mR ∧
-    (∀ (s l r : NoCompiler.ISA.Armv7EM.State), s.pc = placeBase p →
+    (∀ (s l r : NoCompiler.ISA.Thumb.State), s.pc = placeBase p →
       RelEntry domainL domainR (obsOf certificate).zone (shiftPc (-(placeBase p)) s) →
       Pre .withDsp certificate (shiftPc (-(placeBase p)) s) →
       Run .withDsp (ThumbData.dataImage (placeBase p) canonicalL.halfwords dataL.dest (dataL.target symbols))
@@ -773,12 +773,12 @@ fn unchanged_proof(isa: Isa, code: &[u8]) -> String {
     let (image, left_check, holds_type, running) = match isa {
         Isa::Thumb => (
             format!(
-                "def at (p : Nat) : NoCompiler.ISA.Armv7EM.Code := ⟨BitVec.ofNat 32 (p + sectionOffset), #[{}]⟩",
+                "def at (p : Nat) : NoCompiler.ISA.Thumb.Code := ⟨BitVec.ofNat 32 (p + sectionOffset), #[{}]⟩",
                 words(code, 2)
             ),
             "thumbBytes sectionOffset (at 0)",
             "BitVec 32 → Byte",
-            "NoCompiler.Core.Run (NoCompiler.ISA.Armv7EM.Step .withDsp (at p) .top) (NoCompiler.ISA.Armv7EM.InD [( (at p).base, WINDOW_SIZE)]) s t",
+            "NoCompiler.Core.Run (NoCompiler.ISA.Thumb.Step .withDsp (at p) .top) (NoCompiler.ISA.Thumb.InD [( (at p).base, WINDOW_SIZE)]) s t",
         ),
         Isa::AArch64 => (
             format!(

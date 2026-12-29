@@ -643,7 +643,7 @@ lean = "Tests.Rel.CtxScale.SmallNeg"
 id = "lean-replace-ctx-thumb"
 label = "semantic-negative"
 plan = "§4 composition: the shared context checker on a real ISA (Thumb-2)"
-what = "Rel/ReplaceCtx over ISA.Armv7EM.Lowering.isa rejects a covered pc where the programs differ, an entry table that does not make the read register agree, and an exit claim the shared code does not establish"
+what = "Rel/ReplaceCtx over ISA.Thumb.Lowering.isa rejects a covered pc where the programs differ, an entry table that does not make the read register agree, and an exit claim the shared code does not establish"
 lean = "Tests.Rel.ReplaceCtxThumb"
 
 [[case]]

@@ -111,7 +111,7 @@ pub fn prove(o: &Opts) -> Result<(Map<String, Value>, u8), String> {
             None,
         )
     };
-    let thumb = crate::isa::armv7em::is_thumb(&l);
+    let thumb = crate::isa::thumb::is_thumb(&l);
     let (mut report, mut code) = prove_sides(&checked, tmp.clone(), l, r)?;
     if tmp.join("hand/NcCheck/Proof.olean").is_file() {
         report.insert(
@@ -179,7 +179,7 @@ fn prove_sides(
     r: Side,
 ) -> Result<(Map<String, Value>, u8), String> {
     let a64 = crate::isa::aarch64::is_a64(&l) || crate::isa::aarch64::is_a64(&r);
-    let thumb = crate::isa::armv7em::is_thumb(&l) || crate::isa::armv7em::is_thumb(&r);
+    let thumb = crate::isa::thumb::is_thumb(&l) || crate::isa::thumb::is_thumb(&r);
     match o.target.as_deref() {
         Some("aarch64") if !a64 => {
             return Err(format!(
@@ -331,10 +331,10 @@ fn prove_sides(
         if o.entry_zone != 0 {
             return Err("--entry-zone: RISC-V only".into());
         }
-        if !(crate::isa::armv7em::is_thumb(&l) && crate::isa::armv7em::is_thumb(&r)) {
+        if !(crate::isa::thumb::is_thumb(&l) && crate::isa::thumb::is_thumb(&r)) {
             return Err("the two sides are for different targets (one is Thumb)".into());
         }
-        let outs_v = crate::isa::armv7em::outs(o)?;
+        let outs_v = crate::isa::thumb::outs(o)?;
         let zone = zone_of(o, &l, &r);
         let mut res = Map::new();
         res.insert("left".into(), json!(format!("{}:{}", l.src, l.func)));
@@ -348,7 +348,7 @@ fn prove_sides(
             );
             return Ok((res, 3));
         }
-        let code = crate::isa::armv7em::general(o, &l, &r, &outs_v, zone, &tmp, &mut res)?;
+        let code = crate::isa::thumb::general(o, &l, &r, &outs_v, zone, &tmp, &mut res)?;
         return Ok((res, code));
     }
     let typed = l.export.is_some() && r.export.is_some();

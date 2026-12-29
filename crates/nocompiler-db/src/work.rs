@@ -428,15 +428,13 @@ pub fn beside(project: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn store() -> Store {
-        let unique = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        Store::new(
-            std::env::temp_dir().join(format!("nocompiler-work-{}-{unique}", std::process::id())),
-        )
+
+    fn store() -> (tempfile::TempDir, Store) {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().join("work"));
+        (dir, store)
     }
+
     fn draft(title: &str) -> Draft {
         Draft {
             title: title.into(),
@@ -445,7 +443,7 @@ mod tests {
     }
     #[test]
     fn stale_handoffs_cannot_overwrite_and_history_survives() {
-        let s = store();
+        let (_dir, s) = store();
         let t = s.create(draft("Trace input"), "human").unwrap();
         let mut d = t.content.clone();
         d.state = State::Active;
@@ -461,11 +459,10 @@ mod tests {
         let loaded = s.list().unwrap();
         assert_eq!(loaded[0].history[0].author, "human");
         assert_eq!(loaded[0].content.owner, "agent");
-        fs::remove_dir_all(&s.root).unwrap();
     }
     #[test]
     fn readiness_cycles_and_reopening_are_enforced() {
-        let s = store();
+        let (_dir, s) = store();
         let a = s.create(draft("Find parser"), "human").unwrap();
         let mut d = draft("Trace parser");
         d.depends_on.push(a.id.clone());
@@ -494,11 +491,10 @@ mod tests {
         s.update(&a.id, 1, done, "human").unwrap();
         s.update(&b.id, 1, d, "agent").unwrap();
         assert!(s.update(&a.id, 2, a.content, "human").is_err());
-        fs::remove_dir_all(&s.root).unwrap();
     }
     #[test]
     fn simultaneous_claims_have_only_one_winner() {
-        let s = store();
+        let (_dir, s) = store();
         let task = s.create(draft("Claim parser analysis"), "human").unwrap();
         let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
         let handles: Vec<_> = ["agent-a", "agent-b"]
@@ -525,16 +521,14 @@ mod tests {
             loaded[0].content.owner.as_str(),
             "agent-a" | "agent-b"
         ));
-        fs::remove_dir_all(&s.root).unwrap();
     }
     #[test]
     fn invalid_or_corrupt_work_is_visible() {
-        let s = store();
+        let (_dir, s) = store();
         let mut d = draft("Review parser");
         d.state = State::Blocked;
         assert!(s.create(d, "agent").is_err());
         fs::write(s.root.join("T-0001.json"), "broken").unwrap();
         assert!(s.board().is_err());
-        fs::remove_dir_all(&s.root).unwrap();
     }
 }

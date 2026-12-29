@@ -21,6 +21,15 @@ def MemoryFrameOn {Addr : Type} (writes : Addr → Prop)
     (before after : Addr → Machine.Byte) : Prop :=
   ∀ x, ¬ writes x → after x = before x
 
+theorem MemoryFrameOn.trans {Addr : Type} {writes : Addr → Prop} {s t u : Addr → Machine.Byte}
+    (first : MemoryFrameOn writes s t) (second : MemoryFrameOn writes t u) :
+    MemoryFrameOn writes s u :=
+  fun x hx => (second x hx).trans (first x hx)
+
+theorem MemoryFrameOn.weaken {Addr : Type} {a b : Addr → Prop} {s t : Addr → Machine.Byte}
+    (frame : MemoryFrameOn a s t) (cover : ∀ x, a x → b x) : MemoryFrameOn b s t :=
+  fun x outside => frame x (fun hit => outside (cover x hit))
+
 /-- A memory predicate determined by its read support. -/
 def ReadsOnlyOn {Addr : Type} (reads : Addr → Prop)
     (P : (Addr → Machine.Byte) → Prop) : Prop :=
@@ -54,7 +63,7 @@ theorem MemoryFrame.transport {reads writes : Footprint} {before after : BitVec 
 
 theorem MemoryFrame.weaken {a b : Footprint} {s t : BitVec 64 → Machine.Byte}
     (frame : MemoryFrame a s t) (cover : Footprint.Sub a b) : MemoryFrame b s t :=
-  fun x outside => frame x (fun member => outside (cover x member))
+  MemoryFrameOn.weaken frame cover
 
 theorem MemoryFrame.append {a b : Footprint} {s t u : BitVec 64 → Machine.Byte}
     (first : MemoryFrame a s t) (second : MemoryFrame b t u) : MemoryFrame (b ++ a) s u := by

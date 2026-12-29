@@ -178,7 +178,7 @@ fn rel(src: &str) -> String {
 /// The library tactic that proves `fn_<f>.check code = true`: `nocompiler_check`
 /// (`NoCompiler.Tactic`: one kernel check for the structure and one per point, joined by
 /// `Fn.check_of_parts_n`; the goal's head, `ISA.RV64.Typed.Fn.check`, `ISA.AArch64.Typed.Fn.check` or
-/// `ISA.Armv7EM.Typed.Fn.check`, picks the ISA).
+/// `ISA.Thumb.Typed.Fn.check`, picks the ISA).
 const CHECK_TACTIC: &str = "nocompiler_check";
 
 /// The record's text with `import NoCompiler.Tactic` after its first import line.
@@ -288,7 +288,7 @@ fn module(src: &str, tmp: &Path) -> Result<(String, Vec<String>, String), String
 /// export path picks it (`Profile.withDsp` when the record names it, else `Profile.base`).
 fn thumb_module(body: &str, ns: &str) -> (String, Vec<String>, String) {
     let head = format!(
-        "{body}\n\nopen {ns}\nopen NoCompiler NoCompiler.ISA.Armv7EM NoCompiler.ISA.Armv7EM.Typed\n\n"
+        "{body}\n\nopen {ns}\nopen NoCompiler NoCompiler.ISA.Thumb NoCompiler.ISA.Thumb.Typed\n\n"
     );
     let names = body
         .lines()
@@ -706,18 +706,18 @@ mod memory_tests {
 
     #[test]
     fn the_thumb_record_names_its_functions_and_profile() {
-        let body = "import NoCompiler.ISA.Armv7EM.Typed.Checker.Soundness\nimport NoCompiler.Tactic\n\n\
-                    namespace NoCompiler.ISA.Armv7EM.Export.dc\n\
+        let body = "import NoCompiler.ISA.Thumb.Typed.Checker.Soundness\nimport NoCompiler.Tactic\n\n\
+                    namespace NoCompiler.ISA.Thumb.Export.dc\n\
                     def code : Code := ⟨0x200b4#32, #[0x4770#16]⟩\n\
                     def sig_inc : NoCompiler.Typed.Sig := {}\n\
                     def fn_inc : Fn where\n  sig := sig_inc\n\
                     def fn_call_inc : Fn where\n  sig := sig_inc\n\
-                    end NoCompiler.ISA.Armv7EM.Export.dc\n";
-        let (head, names, args) = super::thumb_module(body, "NoCompiler.ISA.Armv7EM.Export.dc");
+                    end NoCompiler.ISA.Thumb.Export.dc\n";
+        let (head, names, args) = super::thumb_module(body, "NoCompiler.ISA.Thumb.Export.dc");
         assert_eq!(names, ["inc", "call_inc"]);
         assert_eq!(args, "Profile.base code");
         assert!(head.ends_with(
-            "open NoCompiler.ISA.Armv7EM.Export.dc\nopen NoCompiler NoCompiler.ISA.Armv7EM NoCompiler.ISA.Armv7EM.Typed\n\n"
+            "open NoCompiler.ISA.Thumb.Export.dc\nopen NoCompiler NoCompiler.ISA.Thumb NoCompiler.ISA.Thumb.Typed\n\n"
         ));
         let dsp = format!("{body}-- Profile.withDsp\n");
         assert_eq!(super::thumb_module(&dsp, "N").2, "Profile.withDsp code");

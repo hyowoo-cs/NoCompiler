@@ -89,7 +89,7 @@ Each ISA has the same theorems over its own step relation.
 | `NoCompiler.Typed.Language`, `NoCompiler.Typed.Semantics` | The type language (`Cap`, `Borrow`, `Sig`, …) and its meaning (`CapW`, `SigW`, ⟦σ⟧) |
 | `NoCompiler.Typed.Interface` | The pre- and post-condition of a signature, once for all ISAs |
 | `NoCompiler.Typed.Point.*`, `NoCompiler.Typed.Point.Facts` | Point types, the generic transfer and its soundness, point facts (`PointFacts.Sound`) for the relational checker |
-| `NoCompiler.ISA.{RV64,AArch64,Armv7EM}.Typed` | Per ISA: the checker (`Fn`, `Prog`, `Fn.check`), its `Meets` and the soundness theorems |
+| `NoCompiler.ISA.{RV64,AArch64,Thumb}.Typed` | Per ISA: the checker (`Fn`, `Prog`, `Fn.check`), its `Meets` and the soundness theorems |
 
 - `Logic`, `Machine` and `Typed` import no ISA.
 - An ISA's checker implements `Typed.Interface` and `PointFacts`.

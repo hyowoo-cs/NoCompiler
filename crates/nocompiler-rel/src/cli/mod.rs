@@ -683,7 +683,7 @@ pub(crate) fn validate_prove_inputs(o: &equivalence::Opts, target: Target) -> Re
         if let Some((_, flag)) = unsupported.into_iter().find(|(specified, _)| *specified) {
             return Err(format!("{flag} is unavailable for Thumb"));
         }
-        crate::isa::armv7em::outs(o)?;
+        crate::isa::thumb::outs(o)?;
     } else {
         for (flag, regs) in [("--outs", o.outs_rv64()), ("--sext", o.sext.as_str())] {
             if !regs.is_empty() {

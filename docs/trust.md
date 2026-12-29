@@ -78,7 +78,7 @@ whoever controls the pin and the build environment.
 | Lean compiler (native mode) | ✓ | ✓ | ✓ | — |
 | Instruction decoding | own decoder | vendored DeepMind Arm model, unmodified | own decoder | RV64: `decode_encode` proved, compared with llvm-mc over a word sweep. AArch64: upstream's proofs and differential tests (LLVM, Unicorn, Sail). Thumb-2: compared with llvm-mc and an independent audit ([audit](audit/thumb2-isa.md)) |
 | Instruction semantics | own model (RV64IM + Zba + Zbb, compressed) | vendored model; local extensions for dot product, integer multiply by element and binary32/binary64 SIMD conversion | own model | tested, not proved: random programs against QEMU and the Sail emulator (RV64), QEMU and LLVM (AArch64 extension, Thumb-2) |
-| The machine step | fetch, decode, execute or system call | `HwStepUp` = upstream's `Arm64.Step` without hooks (proved equal against a pinned upstream) | `ISA.Armv7EM.Step` | by reading |
+| The machine step | fetch, decode, execute or system call | `HwStepUp` = upstream's `Arm64.Step` without hooks (proved equal against a pinned upstream) | `ISA.Thumb.Step` | by reading |
 | System-call model | Linux `read`/`write`/`exit` with a trace | `SysContract`, Linux an instance | none | by reading ([memory-safety.md](specification/memory-safety.md)) |
 | Result definitions | `Reach`, `Exec`, `Spec`, `VerifiedImg`, ⟦σ⟧ (`Meets`), `PartialEquiv`, `TotalRefine` | same shape | same shape | by reading ([specification/](specification/memory-safety.md)) |
 | Shared memory and capability meaning | bytes little-endian, wrapping; regions and permissions byte by byte; one capability meaning parameterised by address width | same | same | by reading |
@@ -94,16 +94,16 @@ definitions named here are trusted; the lemmas in the same files are checked by 
 | `lean/isa/shared/NoCompiler/Machine/Memory/Basic.lean`, `Machine/Memory/Access.lean` | bytes, little-endian `readLE`/`writeLE`, `Region`/`Perm`/`Dom` for an address width |
 | `lean/isa/shared/NoCompiler/Machine/Word64.lean` | 64-bit `Word`/`Byte`/`Reg`, the operation vocabulary and its meaning (`evalR` … `loadVal`; also the vocabulary of the relational checker's terms), 64-bit `Region`/`Perm`/`Dom`/`Code`, `fetchMem` |
 | `lean/isa/rv64/NoCompiler/ISA/RV64/{Isa,Machine}.lean` | RV64 instructions, decoder, state and `exec` |
-| `lean/isa/armv7em/NoCompiler/ISA/Armv7EM/Isa.lean` | Thumb-2 instructions and decoder |
+| `lean/isa/thumb/NoCompiler/ISA/Thumb/Isa.lean` | Thumb-2 instructions and decoder |
 | `lean/isa/aarch64/Arm64/Trusted/ISA/*` | vendored Arm model (unmodified, pinned commit) |
 | `lean/isa/aarch64/NoCompiler/ISA/AArch64/Ext/{Dot,Instr}.lean` | the AArch64 extension layer |
 | `lean/NoCompiler/ISA/RV64/{Step,Env}.lean` | `Code.instr`, `Step`, `Final`, `Exec`; the system calls (`Sys`) |
 | `lean/NoCompiler/ISA/AArch64/Model/{Machine,Adequacy,Env}.lean` | `Step`, `Exec`, `HwStep`, `SysContract`, and the lane and FPSR semantics of `simdFpCvt64` |
-| `lean/NoCompiler/ISA/Armv7EM/Model/Machine.lean` | `Step`, `Exec` |
+| `lean/NoCompiler/ISA/Thumb/Model/Machine.lean` | `Step`, `Exec` |
 | `lean/NoCompiler/Core/{Reach,Equiv,Refine}.lean` | `Reach`, `Exec`, `Run`, `PartialEquiv`, `TotalRefine` for any step relation |
 | `lean/NoCompiler/ISA/<ISA>/Spec.lean` | `Spec`, `VerifiedImg` |
 | `lean/NoCompiler/ISA/<ISA>/Typed/Sem.lean`, `lean/NoCompiler/Typed/Semantics/CapabilityW.lean` | `Meets` (⟦σ⟧), the meaning of capabilities, `TokDef` |
-| `lean/NoCompiler/ISA/RV64/Rel/Equiv.lean`, `ISA/{AArch64,Armv7EM}/Rel/Spec.lean` | RV64 `Run`, `Obs.Eq`, `PartialEquiv`; the AArch64 and Thumb-2 forms |
+| `lean/NoCompiler/ISA/RV64/Rel/Equiv.lean`, `ISA/{AArch64,Thumb}/Rel/Spec.lean` | RV64 `Run`, `Obs.Eq`, `PartialEquiv`; the AArch64 and Thumb-2 forms |
 | `lean/NoCompiler/Deployment/Linux/RV64/Process.lean` (+ `Linux/Common/Effects.lean`) | the Linux process step, for deployment theorems only |
 
 Not in the list, so not trusted: `Rel/` (checkers, symbolic execution, certificates, reordering, summaries), `Typed/` checkers,

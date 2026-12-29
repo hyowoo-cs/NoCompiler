@@ -22,7 +22,7 @@ def closure(roots):
         if m in seen or m not in imp: continue
         seen.add(m); st.extend(imp[m])
     return seen
-layers = ['Core', 'Logic', 'Machine', 'Typed', 'Rel', 'ISA.RV64', 'ISA.AArch64', 'ISA.Armv7EM', 'Deployment', 'Tactic', 'Crc']
+layers = ['Core', 'Logic', 'Machine', 'Typed', 'Rel', 'ISA.RV64', 'ISA.AArch64', 'ISA.Thumb', 'Deployment', 'Tactic', 'Crc']
 skip = lambda m: '.Internal.' in m
 bad = 0
 for L in layers:

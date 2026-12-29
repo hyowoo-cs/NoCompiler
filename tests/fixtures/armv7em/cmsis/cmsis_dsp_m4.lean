@@ -1,6 +1,6 @@
--- Typed ARMv7E-M (NoCompiler.ISA.Armv7EM.Profile.withDsp) memory-safety specs for CMSIS-DSP scalar intrinsics
+-- Typed ARMv7E-M (NoCompiler.ISA.Thumb.Profile.withDsp) memory-safety specs for CMSIS-DSP scalar intrinsics
 -- compiled in `cmsis-cortex-m4-O2.elf` (`tests/fixtures/armv7em/cmsis/build.sh`).
--- NoCompiler.ISA.Armv7EM.Profile.withDsp
+-- NoCompiler.ISA.Thumb.Profile.withDsp
 open NoCompiler.Typed (Sig IExpr Constr)
 
 def regVar : List (Reg4 × Typed.Var) :=

@@ -76,14 +76,14 @@ pub(crate) fn annotated(
     std::fs::write(&snapshot, &source).map_err(|e| e.to_string())?;
     let mut s = crate::equivalence::side(&format!("{}:{name}", snapshot.display()), tag, tmp)?;
 
-    if crate::isa::armv7em::is_thumb(&s) {
-        crate::isa::armv7em::export(&mut s, tag, tmp)?;
+    if crate::isa::thumb::is_thumb(&s) {
+        crate::isa::thumb::export(&mut s, tag, tmp)?;
     }
     if s.export.is_none() {
         return Err(format!("{selector}: missing typed export for {}", s.src));
     }
     let expected = bytes(&s)?;
-    let machine = if crate::isa::armv7em::is_thumb(&s) {
+    let machine = if crate::isa::thumb::is_thumb(&s) {
         Isa::Thumb
     } else if crate::isa::aarch64::is_a64(&s) {
         Isa::AArch64
@@ -212,7 +212,7 @@ pub(crate) fn artifact(
         )
     } else {
         let selected = image::elf_side(selector).ok_or("expected a named ELF function")??;
-        let thumb = crate::isa::armv7em::is_thumb(&selected);
+        let thumb = crate::isa::thumb::is_thumb(&selected);
         if !thumb {
             let found = image::enclosing_function(&selected)?;
             if selected.entry != found.entry

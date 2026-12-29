@@ -1,5 +1,5 @@
 import NoCompiler.ISA.AArch64.Rel.Infer
-import NoCompiler.ISA.Armv7EM.Rel.Infer
+import NoCompiler.ISA.Thumb.Rel.Infer
 import NoCompiler.ISA.RV64.Rel.Certificate.Infer
 
 namespace Tests.Rel.SharedInference
@@ -9,10 +9,10 @@ open NoCompiler NoCompiler.Rel
 def regs : List Tm := [0, 2, 3, 12, 13, 29, 30, 31].map Tm.var
 #guard ISA.RV64.Rel.entryVars regs == [3, 12, 13, 29, 30, 31].map Tm.var
 #guard ISA.AArch64.Rel.entryVars regs == [0, 2, 3, 12, 13, 29].map Tm.var
-#guard ISA.Armv7EM.Rel.entryVars regs == [0, 2, 3, 12].map Tm.var
+#guard ISA.Thumb.Rel.entryVars regs == [0, 2, 3, 12].map Tm.var
 #guard (ISA.RV64.Rel.candFacts [32] [] []).length == 1
 #guard (ISA.AArch64.Rel.candFacts [32] [] []).length == 2
-#guard (ISA.Armv7EM.Rel.candFacts [32] [] []).length == 2
+#guard (ISA.Thumb.Rel.candFacts [32] [] []).length == 2
 
 def base : Cert := { outs := [0], zone := 0, pre := [.blit true] }
 def seed : Cert := { base with cuts := [

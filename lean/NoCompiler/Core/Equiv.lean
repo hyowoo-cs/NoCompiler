@@ -146,6 +146,25 @@ theorem Exec.run_exists (mono : ∀ s s', step' s s' → step s s') {s : σ}
     obtain ⟨s', hr, hq⟩ := ih s₁ h₁
     exact ⟨s', .step hd (mono _ _ h₁) hr, hq⟩
 
+/-- Partial correctness suffices to obtain the postcondition of any finished run.
+The step relation used in the proof can impose additional checks. -/
+theorem ExecP.run_all (restrict : ∀ s s₁ s', step' s s₁ → step s s' → step' s s') {s : σ}
+    (h : ExecP step' inD Q s) : ∀ t, Run step inD s t → Q t := by
+  intro t run
+  induction run with
+  | done outside =>
+    cases h 1 with
+    | done post => exact post.2
+    | step inside _ _ => exact False.elim (outside inside)
+  | step inside st _ ih =>
+    apply ih
+    intro n
+    cases h (n + 1) with
+    | done post => exact False.elim (post.1 inside)
+    | step _ next cont =>
+      obtain ⟨_, enabled⟩ := next
+      exact cont _ (restrict _ _ _ enabled st)
+
 /-- Every finished run of the larger relation ends where `Exec` promises, when a state that can
     take a smaller step takes only smaller steps (`restrict`; e.g. a deterministic machine whose
     smaller relation only adds a check on the state). -/

@@ -761,7 +761,7 @@ pub(crate) fn typed_placement<'a>(
         ),
         Isa::Thumb => (
             "ThumbFramed",
-            include_str!("../isa/armv7em/placement.lean.in"),
+            include_str!("../isa/thumb/placement.lean.in"),
         ),
     };
     thms.push_str(&opts.artifact_checks);

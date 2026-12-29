@@ -1,9 +1,9 @@
 import NoCompiler.Deployment.Link.Relocatable
-import NoCompiler.ISA.Armv7EM.Rel.Spec
+import NoCompiler.ISA.Thumb.Rel.Spec
 import Std.Tactic.BVDecide
 
 namespace NoCompiler.Deployment.Link.ThumbData
-open NoCompiler.ISA.Armv7EM
+open NoCompiler.ISA.Thumb
 
 open NoCompiler.Deployment.Link.Relocatable (patchWord)
 
@@ -115,7 +115,7 @@ theorem materialize (prof : Profile) (s : State) (rd : Reg4) (target : Word32)
     by_cases h : r = rd <;> simp [h]
 
 /-- Extract the certified prefix and the final two MOV instructions when reached. -/
-theorem splitRun {prof : Profile} {body image : NoCompiler.ISA.Armv7EM.Code} {bodyDom imageDom : Dom32}
+theorem splitRun {prof : Profile} {body image : NoCompiler.ISA.Thumb.Code} {bodyDom imageDom : Dom32}
     {site : Addr32} {dest : Reg4} {target : Word32} {s out : State}
     (noSp : dest ≠ Reg4.sp) (noPc : dest ≠ Reg4.pc)
     (domain : ∀ t, InD imageDom t ↔ InD bodyDom t ∨
@@ -199,7 +199,7 @@ private theorem resultEquiv {o : Rel.Obs} {initial l r : State} {dest : Reg4} {t
       · simpa [result, State.reg, State.setReg, State.setPc, noPc, atPC, written] using regs reg observed
   · simpa [result, State.setReg, State.setPc, noPc] using mem
 
-theorem equivThroughData {prof : Profile} {leftBody rightBody leftImage rightImage : NoCompiler.ISA.Armv7EM.Code}
+theorem equivThroughData {prof : Profile} {leftBody rightBody leftImage rightImage : NoCompiler.ISA.Thumb.Code}
     {bodyDom imageDom : Dom32} {site : Addr32} {dest : Reg4} {target : Word32}
     {o : Rel.Obs} {s l r : State} (noSp : dest ≠ Reg4.sp) (noPc : dest ≠ Reg4.pc)
     (domain : ∀ t, InD imageDom t ↔ InD bodyDom t ∨

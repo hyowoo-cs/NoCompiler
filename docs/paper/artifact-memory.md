@@ -91,9 +91,9 @@ nocompiler safe prove --image LINKED.elf --export-lean OUT.lean --certs
 | AArch64 meaning (total, partial, external callee) | `NoCompiler.ISA.AArch64.Typed.Meets`, `MeetsFP`, `MeetsFA` |
 | AArch64 soundness | `NoCompiler.ISA.AArch64.Typed.Fn.check_sound`, `Prog.check_sound` |
 | AArch64 hardware transfer | `NoCompiler.ISA.AArch64.Adequacy.VerifiedImg.hw` |
-| Armv7E-M meaning | `NoCompiler.ISA.Armv7EM.Typed.Meets`, `MeetsFP`, `MeetsFA` |
-| Armv7E-M soundness | `NoCompiler.ISA.Armv7EM.Typed.Fn.check_sound`, `Prog.check_sound` |
-| Armv7E-M hardware transfer | `NoCompiler.ISA.Armv7EM.VerifiedImg.hw` (ISA/Armv7EM/Model/Adequacy.lean) |
+| Armv7E-M meaning | `NoCompiler.ISA.Thumb.Typed.Meets`, `MeetsFP`, `MeetsFA` |
+| Armv7E-M soundness | `NoCompiler.ISA.Thumb.Typed.Fn.check_sound`, `Prog.check_sound` |
+| Armv7E-M hardware transfer | `NoCompiler.ISA.Thumb.VerifiedImg.hw` (ISA/Thumb/Model/Adequacy.lean) |
 
 ## Trusted definitions
 

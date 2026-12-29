@@ -5,7 +5,7 @@ open NoCompiler.ISA.RV64
 # What a typed RV64 function guarantees: public names
 
 Uniform names for the meaning of a signature, the same in `ISA.RV64.Typed`, `ISA.AArch64.Typed`
-and `ISA.Armv7EM.Typed`. They are abbreviations of, or consequences of, the definitions the
+and `ISA.Thumb.Typed`. They are abbreviations of, or consequences of, the definitions the
 checkers prove (`ISA.RV64.Typed.Meets`, `ISA.RV64.Typed.MeetsP`); nothing here is new semantics.
 
 * `MeetsTotal`: every run from a valid entry is memory safe, terminates, and returns with the

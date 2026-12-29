@@ -18,7 +18,7 @@ checker_internal_heads = [
   "NoCompiler.Core.PartialEquiv",
   "NoCompiler.ISA.RV64.Rel.PartialEquiv",
   "NoCompiler.ISA.AArch64.Rel.PartialEquiv",
-  "NoCompiler.ISA.Armv7EM.Rel.PartialEquiv",
+  "NoCompiler.ISA.Thumb.Rel.PartialEquiv",
 ]
 
 # ---------------------------------------------------------------------------------------------
@@ -467,7 +467,7 @@ type = "(Tests.Rel.ReplaceMain.Left.fn_main.sig.spec T).pre a (NoCompiler.Deploy
 # `nocompiler-audit statements --file benchmarks/optimization/person/statements.toml`).
 
 [[theorem]]
-name = "NoCompiler.Deployment.BareMetal.Armv7EM.BootPrefix.Fixture.replacement_observations"
+name = "NoCompiler.Deployment.BareMetal.Thumb.BootPrefix.Fixture.replacement_observations"
 module = "Tests.Rel.ThumbBootPrefix"
 about = "Cold-reset firmware replacement: linked ELF32 images with the same Flash/SRAM board profile and seed observe the same return PC, r0 and initialized data"
 
@@ -475,25 +475,25 @@ about = "Cold-reset firmware replacement: linked ELF32 images with the same Flas
 name = "runL"
 category = "input-contract"
 source = "the original hardware execution from the modeled reset state; its existence is proved by complete_hardware"
-type = "NoCompiler.ISA.Armv7EM.HwRun NoCompiler.ISA.Armv7EM.Profile.base NoCompiler.Deployment.BareMetal.Armv7EM.BootPrefix.Fixture.completeBody (NoCompiler.Deployment.BareMetal.Armv7EM.BootPrefix.Fixture.completeBoot Bool.false) left"
+type = "NoCompiler.ISA.Thumb.HwRun NoCompiler.ISA.Thumb.Profile.base NoCompiler.Deployment.BareMetal.Thumb.BootPrefix.Fixture.completeBody (NoCompiler.Deployment.BareMetal.Thumb.BootPrefix.Fixture.completeBoot Bool.false) left"
 
 [[theorem.hypothesis]]
 name = "runR"
 category = "input-contract"
 source = "the candidate hardware execution from the modeled reset state; its existence is proved by complete_hardware"
-type = "NoCompiler.ISA.Armv7EM.HwRun NoCompiler.ISA.Armv7EM.Profile.base NoCompiler.Deployment.BareMetal.Armv7EM.BootPrefix.Fixture.completeBody (NoCompiler.Deployment.BareMetal.Armv7EM.BootPrefix.Fixture.completeBoot Bool.true) right"
+type = "NoCompiler.ISA.Thumb.HwRun NoCompiler.ISA.Thumb.Profile.base NoCompiler.Deployment.BareMetal.Thumb.BootPrefix.Fixture.completeBody (NoCompiler.Deployment.BareMetal.Thumb.BootPrefix.Fixture.completeBoot Bool.true) right"
 
 [[theorem.hypothesis]]
 name = "exitL"
 category = "input-contract"
 source = "the original outcome is outside the checked domain"
-type = "¬NoCompiler.ISA.Armv7EM.InD NoCompiler.Deployment.BareMetal.Armv7EM.BootPrefix.Fixture.completeBody left"
+type = "¬NoCompiler.ISA.Thumb.InD NoCompiler.Deployment.BareMetal.Thumb.BootPrefix.Fixture.completeBody left"
 
 [[theorem.hypothesis]]
 name = "exitR"
 category = "input-contract"
 source = "the candidate outcome is outside the checked domain"
-type = "¬NoCompiler.ISA.Armv7EM.InD NoCompiler.Deployment.BareMetal.Armv7EM.BootPrefix.Fixture.completeBody right"
+type = "¬NoCompiler.ISA.Thumb.InD NoCompiler.Deployment.BareMetal.Thumb.BootPrefix.Fixture.completeBody right"
 
 [[theorem]]
 name = "Tests.Rel.ThumbTypedReplacement.typed_l4"

@@ -1,7 +1,7 @@
 //! The trusted audit of a built proof artifact (`audit.lean.in`).
 //!
-//! A proof is accepted only when a fresh Lean process that imports nothing but `Lean` loads the
-//! artifact's modules as a value and reports, exactly once:
+//! A proof is accepted only when a fresh Lean process imports only Lean library modules,
+//! loads the artifact's modules as a value and reports, exactly once:
 //! - the expected theorem, a theorem, in the expected module;
 //! - its transitive axioms, which the [`AxiomPolicy`] accepts (no `sorryAx`, no user axiom, and
 //!   in kernel mode no native axiom);

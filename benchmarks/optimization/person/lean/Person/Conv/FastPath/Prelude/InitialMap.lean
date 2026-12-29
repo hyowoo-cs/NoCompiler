@@ -56,7 +56,7 @@ theorem mapCheckedA : Ja.check II packDecA RRepackStep.code Drc = true := by
 theorem inv_cases {w0 : Nat → Word} {ρb : Env} {j : Word} {u : State}
     (h : J.Inv IM II w0 ρb j u) : Jb.Inv IM II w0 ρb j u ∨ Ja.Inv IM II w0 ρb j u := by
   obtain ⟨ρ, cut, rest⟩ := h
-  have facts := cut.2.2.2.2.2.2.2.2.2.2
+  have facts := cut.2.2.2.2.2.2.2.2.2.2.1
   have prior : ∀ f ∈ J0.C.facts.take 3, f.B ρ = true := fun f hf => facts f (List.mem_append_left _ hf)
   have filter := facts Person.Conv.FastPath.Prelude.InitialMapRows.factFilter (by simp)
   have noWrap := facts Person.Conv.FastPath.Prelude.InitialMapRows.factNoWrap (by simp)
@@ -66,7 +66,8 @@ theorem inv_cases {w0 : Nat → Word} {ρb : Env} {j : Word} {u : State}
       CutHolds (M := IM) II.ra C' ρ (ρ.w II.ra) u u := by
     subst same
     refine ⟨cut.1, cut.2.1, cut.2.2.1, cut.2.2.2.1, cut.2.2.2.2.1, cut.2.2.2.2.2.1,
-      cut.2.2.2.2.2.2.1, cut.2.2.2.2.2.2.2.1, cut.2.2.2.2.2.2.2.2.1, cut.2.2.2.2.2.2.2.2.2.1, ?_⟩
+      cut.2.2.2.2.2.2.1, cut.2.2.2.2.2.2.2.1, cut.2.2.2.2.2.2.2.2.1, cut.2.2.2.2.2.2.2.2.2.1, ?_,
+      cut.2.2.2.2.2.2.2.2.2.2.2⟩
     intro e he
     rcases List.mem_append.mp he with he | he
     · exact prior e he
@@ -148,7 +149,7 @@ theorem wholePack (ρ : Env) {t : State} (ready : MapEntry ρ t) :
   obtain ⟨u, m, lt, tail, took, hex, _⟩ :=
     pack_run ready.uf (fun _ _ => rfl) ready.positive ready.inv run
   obtain ⟨r, head, _, _, _, _, pins', headPacked⟩ := ready.inv
-  obtain ⟨_, _, _, _, _, _, headRegs, _, headMem, _, headFacts⟩ := head
+  obtain ⟨_, _, _, _, _, _, headRegs, _, headMem, _, headFacts, _⟩ := head
   obtain ⟨e, ended, _, _, _, fixed, packed⟩ := hex
   obtain ⟨_, endPC, live, _, _, _, endRegs, _, _, _, _⟩ := ended
   have spH : t.reg 2 = r.w 33 := headRegs (2, .var 33) (by decide)

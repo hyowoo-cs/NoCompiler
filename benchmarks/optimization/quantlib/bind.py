@@ -180,6 +180,7 @@ def main() -> None:
                            "Complete placed `PT_LOAD` executable segment"))
 
     out_path = Path(__file__).resolve().parent / "lean" / "QuantLib" / "Code.lean"
+    code_blocks = "\n\n".join(blocks)
     lean_src = f'''import NoCompiler.ISA.AArch64.Model.Machine
 
 /-!
@@ -205,7 +206,7 @@ def origElfSize : Nat := {len(orig_bytes)}
 def patchedElfSize : Nat := {len(patched_bytes)}
 def origDiffBytes : Nat := {len(diffs)}
 
-{"\n\n".join(blocks)}
+{code_blocks}
 
 /-- Every instruction in the placed `PT_LOAD` segment ({len(placed_words)} words) decodes cleanly. -/
 theorem placedSegment_decode_ok :

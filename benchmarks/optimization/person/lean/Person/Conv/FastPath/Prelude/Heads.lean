@@ -15,7 +15,8 @@ open Person.Conv.FastPath.Prelude.EntryReplay Person.Conv.FastPath.Prelude.Repla
 open NoCompiler NoCompiler.Machine NoCompiler.Rel NoCompiler.Rel.Gen NoCompiler.ISA.RV64.Rel.Gen NoCompiler.Logic
 open Person.Conv.FinalImage (cLc cRcF)
 open Person.Program.Replacement.Hot (Drc)
-open PersonFullUse PersonEndpointUse NoCompiler.Rel.Reorder
+open Person.Conv.FastPath.Prelude.ReplayUse.PersonFullUse
+open Person.Conv.FastPath.Prelude.ReplayEndpoints.PersonEndpointUse NoCompiler.Rel.Reorder
 
 def leftOutputs :=
   (play LPrelude.code Drc LPrelude.cuts LPrelude.fuel LPrelude.entry [] LPrelude.tree).getD []
@@ -380,7 +381,8 @@ theorem map_entry_at_pack_head {t : State}
       simpa using noWrap
   have cut : CutHolds (M := Person.Conv.FastPath.Prelude.InitialMap.IM) Person.Conv.FastPath.Prelude.InitialMap.II.ra
       Person.Conv.FastPath.Prelude.InitialMap.J.C ρ (ρ.w Person.Conv.FastPath.Prelude.InitialMap.II.ra) t t :=
-    ⟨pc, pc, live, live, trivial, trivial, regs, regs, rfl, rfl, facts⟩
+    ⟨pc, pc, live, live, trivial, trivial, regs, regs, rfl, rfl, facts,
+      (by intro _ h; cases h), (by intro _ h; cases h)⟩
   have inv : Person.Conv.FastPath.Prelude.InitialMap.J.Inv Person.Conv.FastPath.Prelude.InitialMap.IM Person.Conv.FastPath.Prelude.InitialMap.II ρ.w ρ 0 t :=
     ⟨ρ, cut, ret, rfl, (fun _ _ => rfl), rfl, (fun _ _ => rfl),
       (fun _ _ => rfl), (fun _ h => (BitVec.not_lt_zero h).elim)⟩

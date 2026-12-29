@@ -112,8 +112,8 @@ per child. With no coloured child it returns `0xffffff` directly.
 - hypotheses: only the loader's (`l2-relocation`: each file's executable bytes are in memory, executable,
   at their link-time addresses);
 - the checker decides every condition but one, the division identity on the fast path. That goal is
-  proved by hand in [lean/ColorDiv.lean](lean/ColorDiv.lean) (`colour_div`: the guard gives c in 1..8;
-  each case is closed by `bv_decide`) and given to the checker with `--lemmas` [lean/colour_v5.lem](lean/colour_v5.lem);
+  proved by hand in [lean/ColorDivNormalized.lean](lean/ColorDivNormalized.lean) (`colour_div`: the guard gives c in 1..8;
+  each case is closed by `bv_decide`) and given to the checker with `--lemmas` [lean/colour_v5_normalized.lem](lean/colour_v5_normalized.lem);
 - axioms: `propext`, `Classical.choice`, `Quot.sound`, and the `native_decide`/`bv_decide` auxiliaries.
 
 Command:
@@ -121,20 +121,20 @@ Command:
 ```
 nocompiler equiv prove build/liboctomap.so.2.0.1:_ZNK7octomap15ColorOcTreeNode20getAverageChildColorEv \
   inplace-color/liboctomap.so.2.0.1:_ZNK7octomap15ColorOcTreeNode20getAverageChildColorEv \
-  --in-place --infer rust --cert certs/getAverageChildColor_v5.so.cert --lemmas lean/colour_v5.lem --strategy path
+  --in-place --infer rust --cert certs/getAverageChildColor_v5.so.cert --lemmas lean/colour_v5_normalized.lem --strategy path
 ```
 
 (`certs/getAverageChildColor_v5.so.cert` is the cut certificate of `certs/getAverageChildColor_v5.cert` at
 the library's addresses.) The tool also writes the patched library itself: `equiv prove
 build/liboctomap.so.2.0.1:_ZNK7octomap15ColorOcTreeNode20getAverageChildColorEv
 candidates/getAverageChildColor_v5.s:getAverageChildColor --patched OUT.so --infer rust --cert
-certs/getAverageChildColor_v5.placed.cert --lemmas lean/colour_v5.lem --strategy path` places v5 in place
+certs/getAverageChildColor_v5.placed.cert --lemmas lean/colour_v5_normalized.lem --strategy path` places v5 in place
 (`placement.kind` `in-place`, zone `[0x6b310, 0x6b570)`), writes a file byte-identical to the one above
 (sha256 0580e46c…), and proves `RelCheck.deployed_equiv` and `RelCheck.outside_zone` in about 90 s
 (`certs/getAverageChildColor_v5.placed.cert`: library addresses on the left, the candidate's labels on
 the right). The same proof on the assembly files: `equiv prove orig/getAverageChildColor.s
 candidates/getAverageChildColor_v5.s --target aarch64 --infer rust --cert certs/getAverageChildColor_v5.cert
---lemmas lean/colour_v5.lem`.
+--lemmas lean/colour_v5_normalized.lem`.
 
 Earlier versions:
 

@@ -59,7 +59,7 @@ def HeadF (w0 : Nat → Word) : Prop :=
 
 theorem headF_of_inv : ∀ w0 N u, Person.Conv.FastPath.Block.BCI.R.left.Inv (M := NoCompiler.ISA.RV64.Rel.Lowered.mach) NoCompiler.ISA.RV64.Rel.Lowered.isa w0 N 0 u → HeadF w0 := by
   rintro w0 N u ⟨ρ, hch, -, -, hw, -⟩ f hf hp
-  have h := hch.2.2.2.2.2.2.2.2.2.2 f hf
+  have h := hch.2.2.2.2.2.2.2.2.2.2.1 f hf
   unfold Tm.B at h ⊢
   rw [pure_eval (ρ := env0 w0) (ρ' := ρ) (fun i hi => (hw i hi).symm) f hp]; exact h
 

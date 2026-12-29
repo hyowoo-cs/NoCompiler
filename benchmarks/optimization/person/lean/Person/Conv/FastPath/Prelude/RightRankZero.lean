@@ -69,7 +69,7 @@ theorem inv_of_first_cut {w : Nat → Word} {ρ : Env} {v : State}
     have h := cut.2.2.2.2.2.2.1 (20, .rop .sub (.var 41) (.var 40)) (by decide +kernel)
     change v.reg 20 = ρ.w 41 - ρ.w 40 at h
     simpa [firstPixel] using h
-  have facts := cut.2.2.2.2.2.2.2.2.2.2
+  have facts := cut.2.2.2.2.2.2.2.2.2.2.1
   obtain ⟨N, positive, rankZero, nEq⟩ := first_rank firstPair count pixels channels channelsMax
     savedChannels
     (facts (.br .beq (.rop .and (.var 30) (.lit 1)) (.lit 0)) (by decide +kernel))
@@ -103,7 +103,7 @@ private theorem filter_frame {p : Env} {t v : State}
     v.mem (p.w 34 + i) = t.mem (p.w 34 + i) ∧
       v.mem (p.w 34 + p.w 35 + i) = t.mem (p.w 34 + p.w 35 + i) := by
   obtain ⟨r, head, _, _, _, _, pin, _⟩ := entry.inv
-  have facts := head.2.2.2.2.2.2.2.2.2.2
+  have facts := head.2.2.2.2.2.2.2.2.2.2.1
   have sp := head.2.2.2.2.2.2.1 (2, .var 33) (by decide +kernel)
   change t.reg 2 = r.w 33 at sp
   rw [pin 33 (by decide +kernel)] at sp
@@ -264,7 +264,8 @@ theorem inv_of_first_map_cell_with_facts {fs : List Tm} {w : Nat → Word} {p r 
   have memory := cutMem_of_reads mem slots
   have cut : CutHolds (M := mach) NoCompiler.ISA.RV64.Rel.Lowered.isa.ra (withFacts fs).C r (r.w NoCompiler.ISA.RV64.Rel.Lowered.isa.ra) v v := by
     exact ⟨rank.pc, rank.pc, rank.live, rank.live, trivial, trivial, regs, regs,
-      memory.symm, memory.symm, facts⟩
+      memory.symm, memory.symm, facts,
+      (by intro _ h; cases h), (by intro _ h; cases h)⟩
   have saved := (slots (.rop .add (.var 2) (.lit 128), 8, .var 30) (by decide +kernel)).2
   change loadVal .ld v.mem (r.w 2 + 128) = r.w 30 at saved
   rw [sp, ← rank.sp] at saved

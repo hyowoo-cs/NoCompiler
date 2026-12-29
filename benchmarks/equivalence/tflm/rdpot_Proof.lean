@@ -1,4 +1,4 @@
-import NoCompiler.ISA.RV64.Rel.Checker.Soundness
+import NoCompiler.ISA.RV64.Rel.BvEquiv
 import Std.Tactic.BVDecide
 open NoCompiler.ISA.RV64
 open NoCompiler.ISA.RV64.Rel
@@ -26,22 +26,16 @@ def rotate : Code := ⟨entry, #[
 
 def dom (code : Code) : Dom := [(entry, 4 * code.words.size)]
 
-private def cfg (code : Code) : Cfg where
-  c := code
-  D := dom code
-  cuts := []
-  dec := Path.lookup
+private def explored (code : Code) :=
+  Bv.exploreOut code (dom code) entry code.words.size [Reg.a0]
 
-private def explored (code : Code) : Option (List (Side × Path)) :=
-  explore (cfg code) code.words.size [] (entrySide entry) []
-
-private def output (code : Code) : Side :=
-  (((explored code).getD []).headD (entrySide entry, [])).1
+private def output (code : Code) : Tm :=
+  (((explored code).getD []).headD ([], [])).1.headD (.lit 0)
 
 private def baselineValue (x e : Word) : Word :=
-  let top := evalR .sll (-1) e
-  let threshold := evalShW .srliw x 31 + evalShW .sraiw ((-1) ^^^ top) 1
-  let remainder := evalRW .addw (evalR .andn x top) 0
+  let power := evalR .sll 1 e
+  let threshold := evalShW .srliw x 31 + evalShW .sraiw (power + (-1)) 1
+  let remainder := evalRW .addw (evalR .andn x ((-1) * power)) 0
   evalRW .addw (evalRW .sraw x e + bool64 (threshold.slt remainder)) 0
 
 private def widenedValue (x e : Word) : Word :=
@@ -52,13 +46,13 @@ private def rotateValue (x e : Word) : Word :=
   evalR .sra y e + evalSh .srli (evalR .ror y e) 63
 
 private theorem baselineResult (ρ : Env) :
-    ((output baseline).get 10).W ρ = baselineValue (ρ.w 10) (ρ.w 11) := rfl
+    (output baseline).W ρ = baselineValue (ρ.w 10) (ρ.w 11) := rfl
 
 private theorem widenedResult (ρ : Env) :
-    ((output widened).get 10).W ρ = widenedValue (ρ.w 10) (ρ.w 11) := rfl
+    (output widened).W ρ = widenedValue (ρ.w 10) (ρ.w 11) := rfl
 
 private theorem rotateResult (ρ : Env) :
-    ((output rotate).get 10).W ρ = rotateValue (ρ.w 10) (ρ.w 11) := rfl
+    (output rotate).W ρ = rotateValue (ρ.w 10) (ρ.w 11) := rfl
 
 private theorem valuesEqual (x e : Word) (hx : x = sext32 x) (he : e.toNat < 32) :
     baselineValue x e = widenedValue x e ∧ baselineValue x e = rotateValue x e := by
@@ -82,79 +76,32 @@ private theorem valuesEqual (x e : Word) (hx : x = sext32 x) (he : e.toNat < 32)
   clear he he32 he64 nextNat next64 back
   constructor <;> bv_decide
 
-/-- The symbolic explorer's single returned state represents the end of any finished run. -/
-private theorem representedReturn (code : Code)
-    (hExplore : explored code = some [(output code, [])])
-    (hReturn : (output code).pc = none)
-    {s final : State} (hPc : s.pc = entry) (hLive : s.exit = none)
-    (hAligned : aligned (s.reg Reg.ra) 4) (hOutside : ¬ (dom code).mem (s.reg Reg.ra))
-    (hRun : Run code (dom code) s final) :
-    (output code).Rep (entryEnv s) s.trace final := by
-  obtain ⟨n, hn⟩ := hRun.toN
-  have hLoad : LdSound (cfg code).ldf := by
-    intro ρ _ op m a _
-    exact nf_eval ρ (.ld op m a)
-  have reached := explore_sound (cfg code) lookup_sound hLoad
-    (show aligned ((entryEnv s).w 1) 4 from hAligned)
-    _ _ _ _ _ hExplore s n (entrySide_rep s entry hPc hLive) (by simp [Path.Holds])
-    rfl hn
-  obtain ⟨o, ho, _, state, _, hRep, hRest, _, _⟩ := reached
-  have hEnd : o = (output code, []) := List.mem_singleton.mp ho
-  subst o
-  have hPc' : state.pc = s.reg Reg.ra := by
-    have hp := hRep.1
-    rw [hReturn] at hp
-    exact hp
-  have hFinal : Final (dom code) state := .inl (hPc' ▸ hOutside)
-  rw [hRest.final hFinal]
-  exact hRep
-
 /-- The RV64 representation of the source contract. -/
 def pre (s : State) : Prop :=
   s.reg Reg.a0 = sext32 (s.reg Reg.a0) ∧ (s.reg Reg.a1).toNat < 32
 
 private theorem equivalent (right : Code)
-    (hExplore : explored right = some [(output right, [])])
-    (hReturn : (output right).pc = none)
-    (hMemory : (output right).mem = .mvar 0)
-    (hResult : ∀ s, pre s → ((output baseline).get Reg.a0).W (entryEnv s) =
-                             ((output right).get Reg.a0).W (entryEnv s)) :
+    (hExplore : explored right = some [([output right], [])])
+    (hResult : ∀ s, pre s → (output baseline).W (entryEnv s) =
+                             (output right).W (entryEnv s)) :
     PartialEquiv baseline (dom baseline) entry right (dom right) entry pre ⟨[Reg.a0], 0⟩ := by
-  intro s sL sR hPc hEntry hPre hRunL hRunR
-  have left := representedReturn baseline rfl rfl hPc hEntry.live hEntry.retAligned hEntry.retL hRunL
-  have right' := representedReturn right hExplore hReturn (s := s.setPc entry)
-    rfl hEntry.live hEntry.retAligned hEntry.retR hRunR
-  change (output right).Rep (entryEnv s) s.trace sR at right'
-  have pcL : sL.pc = s.reg Reg.ra := left.1
-  have pcR : sR.pc = s.reg Reg.ra := by
-    have hp := right'.1
-    rw [hReturn] at hp
-    exact hp
-  have memL : sL.mem = s.mem := left.2.2.2.2
-  have memR : sR.mem = s.mem := by
-    have hm := right'.2.2.2.2
-    rw [hMemory] at hm
-    exact hm
-  refine ⟨pcL.trans pcR.symm, left.2.1.trans right'.2.1.symm,
-    left.2.2.1.trans right'.2.2.1.symm, ?_, ?_⟩
-  · intro r hr
-    have : r = Reg.a0 := List.mem_singleton.mp hr
-    subst r
-    rw [← left.get Reg.a0, ← right'.get Reg.a0]
-    exact hResult s hPre
-  · intro address _
-    rw [memL, memR]
+  have hBaseline : explored baseline = some [([output baseline], [])] := rfl
+  apply Bv.bv_equiv hBaseline hExplore
+  intro s h left hl right' hr _ _
+  obtain rfl := List.mem_singleton.mp hl
+  obtain rfl := List.mem_singleton.mp hr
+  exact congrArg (fun v => [v]) (hResult s h)
 
 theorem widened_equiv :
     PartialEquiv baseline (dom baseline) entry widened (dom widened) entry pre ⟨[Reg.a0], 0⟩ := by
-  apply equivalent widened rfl rfl rfl
+  apply equivalent widened rfl
   intro s h
   rw [baselineResult, widenedResult]
   exact (valuesEqual _ _ h.1 h.2).1
 
 theorem rotate_equiv :
     PartialEquiv baseline (dom baseline) entry rotate (dom rotate) entry pre ⟨[Reg.a0], 0⟩ := by
-  apply equivalent rotate rfl rfl rfl
+  apply equivalent rotate rfl
   intro s h
   rw [baselineResult, rotateResult]
   exact (valuesEqual _ _ h.1 h.2).2

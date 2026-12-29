@@ -3,7 +3,7 @@
 
 Usage: python3 -I stepper.py DECODED.txt OUT.lean
 DECODED.txt: lines `k: some (<repr of the instruction>)` for codeL, a line `----`, then codeR
-(the output of `#eval` over `A64.instrAt`, as in the README). Each lemma is proved from the
+(the output of `#eval` over `NoCompiler.ISA.AArch64.instrAt`, as in the README). Each lemma is proved from the
 instruction (`Unzip.Fetch`) and its step lemma (`Unzip.Steps`).
 """
 import re
@@ -138,7 +138,7 @@ def main():
              "set_option hygiene false in",
              "/-- `stepF` at a known pc: the instruction `i`, its step lemma `e`, the instruction `ins`. -/",
              "macro \"stepper\" i:term:max e:term:max ins:term:max : tactic => `(tactic| (",
-             "  have hacc : accessNone (A64.access $ins s) = false := rfl",
+             "  have hacc : accessNone (NoCompiler.ISA.AArch64.access $ins s) = false := rfl",
              "  unfold stepF",
              "  rw [hpc, $i:term]",
              "  simp only [reduceCtorEq, ite_false, hacc, hs, true_and]",

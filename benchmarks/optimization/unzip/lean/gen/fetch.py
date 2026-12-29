@@ -31,7 +31,7 @@ def main():
     for side, rng in RANGES.items():
         for k in rng:
             pc = BASE + 4 * k
-            lines.append(f"theorem i{side}{k} : A64.instrAt code{side} {pc:#x}#64 = some ({D[side][k]}) := by rfl")
+            lines.append(f"theorem i{side}{k} : NoCompiler.ISA.AArch64.instrAt code{side} {pc:#x}#64 = some ({D[side][k]}) := by rfl")
         lines.append("")
     lines.append("end NoCompiler.Unzip.Code")
     open(out, "w").write("\n".join(lines) + "\n")

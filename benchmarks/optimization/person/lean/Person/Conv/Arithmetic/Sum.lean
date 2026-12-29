@@ -49,6 +49,7 @@ theorem orig_term (a b : BitVec 8) :
     (((((128#64).setWidth 32 + (a.signExtend 64).setWidth 32).signExtend 64).setWidth 32 *
         (b.signExtend 64).setWidth 32).signExtend 64).setWidth 32 =
       b.signExtend 32 * (a.signExtend 32 + 128) := by
+  rw [BitVec.mul_comm (b.signExtend 32), BitVec.add_comm (a.signExtend 32)]
   bv_decide
 
 theorem lb_eq (M : Word → Byte) (a : Word) : loadVal .lb M a = (M a).signExtend 64 := by

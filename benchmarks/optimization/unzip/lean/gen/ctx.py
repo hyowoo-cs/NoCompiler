@@ -548,8 +548,8 @@ for c in range(0, nseg, CHUNK):
     for k in range(c, min(c + CHUNK, nseg)):
         _, base, n, rows, ws, vs = segs[k]
         wr = f"wordsL{k}" if ws == vs else f"wordsR{k}"
-        body += (f"theorem bw{k} : Image.rvBind Orig.image (0x{base:x}#64 : BitVec 64).toNat ⟨0x{base:x}#64, wordsL{k}⟩ = true ∧\n"
-                 f"    Image.rvBind Patched.image (0x{base:x}#64 : BitVec 64).toNat ⟨0x{base:x}#64, {wr}⟩ = true :=\n"
+        body += (f"theorem bw{k} : NoCompiler.Deployment.Binding.rvBind Orig.image (0x{base:x}#64 : BitVec 64).toNat ⟨0x{base:x}#64, wordsL{k}⟩ = true ∧\n"
+                 f"    NoCompiler.Deployment.Binding.rvBind Patched.image (0x{base:x}#64 : BitVec 64).toNat ⟨0x{base:x}#64, {wr}⟩ = true :=\n"
                  f"  ⟨bindL _ _ (by decide +kernel) (wordsOk_of_win (by decide +kernel) (by decide +kernel)),\n"
                  f"   bindR _ _ (by decide +kernel) (wordsOk_of_win (by decide +kernel) (by decide +kernel))⟩\n\n")
     name = f"Bind{c // CHUNK}"

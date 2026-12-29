@@ -2,7 +2,7 @@
 # H-bind (the words of `.text` are the files'), checked by tools instead of the kernel (a few
 # seconds; the kernel check is the opt-in Lake target `UnzipBind`, ~30 min):
 #  1. the two ELF files and the generated word files have the pinned sha256 (gen/pins.sha256);
-#  2. regenerating with gen/ctx.py gives the same files as in Unzip/Prog and UnzipBind;
+#  2. regenerating the crc32 code and context gives the same Lean files;
 #  3. every word is what llvm-objdump (an independent extractor) shows in .text.
 # Run after elf.sh; `--pin` rewrites the pins (after a deliberate change of the files).
 set -euo pipefail
@@ -16,11 +16,13 @@ fi
 sha256sum --quiet -c "$pins"
 echo "1. sha256: ELF files and $(grep -c 'W[0-9]*.lean' "$pins") word files as pinned"
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+python3 -I ../lean_code.py elf/unzip.orig elf/unzip.patched "$tmp/Code.lean"
+cmp "$tmp/Code.lean" Unzip/Code.lean
 mkdir -p "$tmp/Unzip/Prog"
 python3 gen/ctx.py elf/unzip.orig elf/unzip.patched "$tmp/Unzip/Prog" 2>/dev/null
 for f in "$tmp"/Unzip/Prog/*.lean "$tmp"/UnzipBind/*.lean; do
   rel=${f#"$tmp"/}
   cmp -s "$f" "$rel" || { echo "differs from a fresh generation: $rel"; exit 1; }
 done
-echo "2. regeneration: $(ls "$tmp"/Unzip/Prog/*.lean "$tmp"/UnzipBind/*.lean | wc -l) files identical"
+echo "2. regeneration: Unzip/Code.lean and $(ls "$tmp"/Unzip/Prog/*.lean "$tmp"/UnzipBind/*.lean | wc -l) files identical"
 python3 gen/check_words.py elf/unzip.orig elf/unzip.patched Unzip/Prog | sed 's/^/3. /'

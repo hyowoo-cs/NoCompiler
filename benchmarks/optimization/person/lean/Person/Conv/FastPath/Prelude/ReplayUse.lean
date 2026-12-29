@@ -25,7 +25,7 @@ theorem sound {full slice : Code}
     Sym (mach full) (isa slice) := by
   let original := NoCompiler.ISA.RV64.Rel.Lowered.symU Person.Requant.ContractCandidate.u
   refine ⟨original.ra_lt, original.sp_lt, original.inDom_iff, original.cutOk_sound,
-    ?_, original.calls_ok⟩
+    ?_, original.calls_ok, original.xget_sound, original.memFacts_sound, original.atCut_sound⟩
   intro _ ld ρ σ s u pc loads rep atPC ra uf step
   change Covers (mach full) NoCompiler.ISA.RV64.Rel.Lowered.isa.ra ρ u
     (if (slice.fetch pc).isSome then NoCompiler.ISA.RV64.Rel.Lowered.isa.sym slice ld pc σ else .stuck)

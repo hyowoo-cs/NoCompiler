@@ -40,13 +40,13 @@ set -e
 rq=MultiplyByQuantizedMultiplier
 for file in requant_sched.s requant_branchless.s requant_branchless_x60.s; do
   nocompiler equiv prove "requant_O3.s:$rq" "$file:$rq" \
-    --bv --prove --outs a0 --sext a0,a1,a2 --range a2:-31:31
+    --strategy bv --outs a0 --sext a0,a1,a2 --range a2:-31:31
 done
 
 rd=rounding_divide_by_pot
 for file in rdpot_widened.s rdpot_rotate.s; do
   nocompiler equiv prove "rdpot_O3.s:$rd" "$file:$rd" \
-    --bv --prove --outs a0 --sext a0,a1 --range a1:0:31
+    --strategy bv --outs a0 --sext a0,a1 --range a1:0:31
 done
 ```
 
@@ -78,11 +78,12 @@ nonnegative and odd. After the add, `andi` and `srai 63` are independent,
 and `andn` combines them, so the critical path drops from seven to four.
 The [contract](rhs.contract.md) gives the source domain and ABI details.
 
-From this directory:
+Use a recent Clang for the ISA attributes in `rhs_O3.s` (tested with Clang 23.1.6).
+Set `CLANG` to its executable if the default `clang` is older. From this directory:
 
 ```bash
 rhs=RoundingHalfSum
-nocompiler equiv prove "rhs_O3.s:$rhs" "rhs_ai.s:$rhs" --bv --prove --outs a0 --sext a0,a1
+nocompiler equiv prove "rhs_O3.s:$rhs" "rhs_ai.s:$rhs" --strategy bv --outs a0 --sext a0,a1
 ```
 
 The checker accepts the rewrite. [`rhs_bad.s`](rhs_bad.s) drops the `andn`, so

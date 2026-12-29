@@ -60,9 +60,9 @@ for variant in Left Right; do
 
     cat > "$tmp/${variant}Call.lean" <<LEAN
 import $variant
-import NoCompiler.Rel.Composition
+import NoCompiler.Deployment.Link.Basic
 
-open NoCompiler
+open NoCompiler NoCompiler.ISA.RV64
 
 namespace ${variant}Call
 
@@ -94,7 +94,7 @@ theorem callerCopy (P : Perm) (s : State) (pc : s.pc = $base#64) (live : s.exit 
       ⟨rfl,read,write,alignRead,alignWrite,by change aligned ($base#64+$ret_offset) 4; decide⟩
       (by decide +kernel) (by decide +kernel) (by decide +kernel)
       (by change ¬ callee.mem ($base#64+$ret_offset); decide +kernel)
-  refine ⟨entry,rfl,rfl,rfl,rfl,rfl, Rel.reach_of_call (returned := Rel.Runtime.Memcpy.WordPost entry) fromCaller contains (Perm.le_refl P) ?_ ?_⟩
+  refine ⟨entry,rfl,rfl,rfl,rfl,rfl, Deployment.Link.reach_of_call (returned := Rel.Runtime.Memcpy.WordPost entry) fromCaller contains (Machine.Perm.le_refl P) ?_ ?_⟩
   · intro u ueq; subst u; exact body
   · intro _ _ post; exact .done post
 

@@ -11,5 +11,6 @@
 #: fn hello []
 #:   frame  16 slots 8
 #:   stack  16
+#:   exits
 [at .LBB0_1]
 #: inv [m] a1: int(b + n − m), a2: int(m) where 0 ≤ m ≤ n decreases m

@@ -45,7 +45,8 @@ theorem pdot_split (M : Word → Byte) (x f0 f1 : Word) :
 theorem trunc_step (C : BitVec 64) (D : BitVec 32) (a b : BitVec 8) (h : C.setWidth 32 = D) :
     (C + (a.signExtend 64 + 128) * b.signExtend 64).setWidth 32 =
       D + b.signExtend 32 * (a.signExtend 32 + 128) := by
-  subst h; bv_decide
+  rw [BitVec.setWidth_add _ _ (by decide), h, BitVec.setWidth_mul _ _ (by decide), BitVec.mul_comm]
+  congr 2 <;> bv_decide
 
 /-- The 32-bit truncation of a channel's 64-bit dot product is the original's. -/
 theorem cdot_trunc (M : Word → Byte) (x f : Word) :

@@ -145,7 +145,7 @@ theorem fast_same (T : Typed.TokEnv) (heads : Heads T) :
   have head : Person.Conv.FastPath.Kept.HeadF w0 := by
     obtain ⟨ρ, cut, _, _, regs, _⟩ := invL
     intro f hf pure
-    have h := cut.2.2.2.2.2.2.2.2.2.2 f hf
+    have h := cut.2.2.2.2.2.2.2.2.2.2.1 f hf
     unfold Tm.B at h ⊢
     rw [pure_eval (ρ := env0 w0) (ρ' := ρ) (fun i hi => (regs i hi).symm) f pure]
     exact h

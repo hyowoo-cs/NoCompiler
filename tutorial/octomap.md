@@ -115,7 +115,7 @@ nocompiler-cloud equiv prove \
   --goal-secs 60 --goal-rounds 1 --keep octomap-cloud-proof
 ```
 
-For the Cloud run, look for the generated goal under `octomap-cloud-proof`. Use that directory in the step 5 prompt. Run step 6 locally so the checker can read both the `.lem` and the referenced `.lean` file.
+On the production Cloud service, this command left one open goal and returned `status=checker-accepted` with exit code `1`. Equivalence still requires a proof. The `/tmp/...` paths in the report belong to the server. Open `octomap-cloud-proof/goals.lem` and the proof template `octomap-cloud-proof/goals.slots.lean` locally. In the step 5 prompt, replace `octomap-open-proof` with `octomap-cloud-proof`. Run step 6 locally.
 
 `--goal-secs` sets how long the checker tries to decide a condition before reporting it for a handwritten proof. `--goal-rounds` allows checking to continue under a provisional assumption of such a condition, and `--keep` saves the generated artifacts. In the recorded benchmark, one condition remained undecided. Read `goals_file` and `lemma_slots` from the JSON report. Complete only the open slots, check them with `diagnostic.lean.check` and register the theorems before using `diagnostic.rerun`. See the [worked parity example](../docs/guides/handwritten-proofs.md#resume-an-equivalence-proof). Depending on the NoCompiler version and proof search, the automatic checker may resolve more conditions.
 

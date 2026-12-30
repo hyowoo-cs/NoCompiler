@@ -172,6 +172,8 @@ nocompiler-cloud equiv prove \
   --keep chroma-proof.zip
 ```
 
+The production Cloud run exited with code `0`. Look for `status=proved`, `proof=partial` and `theorem=RelCheck.partial_equiv` in `report.json` inside `chroma-proof.zip`.
+
 The first two paths identify the original and optimized assembly files. `--target aarch64` selects the instruction set, `--strategy path` selects the checker used for loops, and `--cert` supplies the prepared certificate. NoCompiler checks the entry paths, corresponding loop iterations and exit paths, and generates a Lean proof. Look for the report status `proved` and exit code 0. You can check the exit code immediately after the command by running `echo $?`. A result of `unknown` or another failure status means the proof has not been established. The resulting theorem is partial equivalence under the reported observation contract: the two terminating runs agree on the observed results and memory. Read the theorem and hypotheses in the report for the precise guarantee. If the agent’s proof fails, give it the checker output and ask it to revise the candidate or certificate and rerun the proof.
 
 ## 5. Evaluate the optimization

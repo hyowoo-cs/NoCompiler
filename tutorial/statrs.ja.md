@@ -117,6 +117,8 @@ nocompiler-cloud equiv prove \
   "${bounds[@]}" --fp-in d0:0.125 --fp-out d0 --keep statrs-proof.zip
 ```
 
+本番の Cloud 版では、17 個の入力範囲をすべて指定して `status=proved`、`proof=approx-partial`、終了コード `0` となりました。`statrs-proof.zip` の `report.json` に記録された `bound` は約 `5.449567485e-7` で、許容値 `5.45e-7` を下回ります。
+
 どちらの方法でも、以下のオプションで検証条件を指定します。
 
 | オプション | 意味 |

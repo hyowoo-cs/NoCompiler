@@ -119,6 +119,8 @@ nocompiler-cloud equiv prove \
   "${bounds[@]}" --fp-in d0:0.125 --fp-out d0 --keep statrs-proof.zip
 ```
 
+With all 17 input bounds, the production Cloud run returned `status=proved`, `proof=approx-partial` and exit code `0`. In `statrs-proof.zip`, the `bound` in `report.json` was about `5.449567485e-7`, below the requested `5.45e-7`.
+
 Both commands use the following proof options.
 
 | Option | Meaning |

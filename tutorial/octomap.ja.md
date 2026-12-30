@@ -109,7 +109,7 @@ nocompiler-cloud equiv prove \
   --goal-secs 60 --goal-rounds 1 --keep octomap-cloud-proof
 ```
 
-Cloud 版では `octomap-cloud-proof` 内で未解決のゴールを探し、手順 5 の指示文でもこのディレクトリ名を使います。手順 6 は `.lem` と参照先の `.lean` の両方を読み込めるローカル版で実行してください。
+本番の Cloud 版では、未解決の条件が 1 件残り、`status` は `checker-accepted`、終了コードは `1` でした。この段階では等価性の証明は未完成です。レポートの `/tmp/...` はサーバー上のパスです。手元では `octomap-cloud-proof/goals.lem` に条件が、`octomap-cloud-proof/goals.slots.lean` に証明のひな形が保存されます。手順 5 の指示文では `octomap-open-proof` を `octomap-cloud-proof` に置き換えてください。手順 6 はローカル版で実行します。
 
 `--goal-secs` は条件を手書き証明の課題として出力するまで自動検査で解決を試みる時間を指定ており、`--goal-rounds` はその条件を仮に成立するとして他の検査を続ける回数、`--keep` は生成されたファイルの保存先です。ベンチマークの記録では、一つの条件が未解決になりました。生成された `goals.lem` を探してみましょう（`find octomap-open-proof -name goals.lem` で検索できます）。NoCompiler のバージョンや証明探索によっては、さらに自動で解決できる場合もあります。
 

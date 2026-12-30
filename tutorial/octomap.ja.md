@@ -6,13 +6,19 @@
 
 ## 1. ツールとサンプルの用意
 
-チュートリアル 1 を実施済みなら、同じ NoCompiler とリポジトリを利用できます。まだの場合は、公式インストーラーを使ってインストールしてください。
+**Cloud 版**は [セットアップ](README.md#cloud-ja)後にリポジトリの取得へ進んでください。Cloud CLI 0.2.5 以降なら手順 6 の手書き証明まで実行できます。
+
+### ローカル版のインストール
+
+チュートリアル 1 でローカル版を導入済みなら、同じ NoCompiler とリポジトリを利用できます。まだの場合は、公式インストーラーを使ってインストールしてください。
 
 ```sh
 curl -fsSL https://nocompiler.dev/install.sh | sh
 ```
 
-インストーラーから PATH の設定が案内された場合は、その指示に従ってください。Git、AArch64 アセンブリに対応した Clang、`ld.lld`、コマンド実行ができる AI コーディングエージェントも必要です。
+インストーラーから PATH の設定が案内された場合は、その指示に従ってください。Git、AArch64 アセンブリに対応した Clang、`ld.lld`、コマンド実行ができる AI コーディングエージェントも必要です。 設定後に `nocompiler --version` で動作を確認できます。
+
+### ベンチマークの取得
 
 リポジトリを取得します。すでに取得済みの場合はそのディレクトリに移動してください。
 
@@ -25,13 +31,14 @@ cd NoCompiler
 
 ```sh
 export OCTO_BENCH="$PWD/benchmarks/optimization/octomap"
-nocompiler --version
 ls "$OCTO_BENCH/orig/getAverageChildColor.s"
 ```
 
 この `.s` ファイルには、コンパイラが生成した関数のアセンブリが入っています。この演習では OctoMap 自体をビルドしなくても進められます。
 
 ## 2. AI に平均色計算の最適化を依頼する
+
+Cloud 版では手順 2 と 5 の指示文に「検証には `nocompiler-cloud equiv prove` を使い、`.lem` が参照する各 Lean ファイルを `--lean-file` で明示してください」と付け加えます。
 
 色は赤・緑・青（RGB）の三つの成分で表され、それぞれ 0 から 255 の値を持ちます。OctoMap では色が設定された子ノードについて、成分ごとに合計し、その子ノードの個数 `c` で割ります。例えば `(10, 20, 30)`、`(20, 30, 40)`、`(30, 40, 50)` の平均色は `(20, 30, 40)` です。
 
@@ -80,6 +87,8 @@ NoCompiler の relational certificate は、二つの関数の実行途中の対
 
 まず、この certificate を使い、Lean の補題を追加せずに証明を実行してみましょう。
 
+**ローカル版**
+
 ```sh
 nocompiler equiv prove \
   "$OCTO_BENCH/orig/getAverageChildColor.s" \
@@ -88,6 +97,19 @@ nocompiler equiv prove \
   --cert "$OCTO_BENCH/certs/getAverageChildColor_v5.cert" \
   --goal-secs 60 --goal-rounds 1 --keep octomap-open-proof
 ```
+
+**Cloud 版**
+
+```sh
+nocompiler-cloud equiv prove \
+  "$OCTO_BENCH/orig/getAverageChildColor.s" \
+  "$OCTO_BENCH/candidates/getAverageChildColor_v5.s" \
+  --target aarch64 --strategy path --infer rust \
+  --cert "$OCTO_BENCH/certs/getAverageChildColor_v5.cert" \
+  --goal-secs 60 --goal-rounds 1 --keep octomap-cloud-proof
+```
+
+本番の Cloud 版では、未解決の条件が 1 件残り、`status` は `checker-accepted`、終了コードは `1` でした。この段階では等価性の証明は未完成です。レポートの `/tmp/...` はサーバー上のパスです。手元では `octomap-cloud-proof/goals.lem` に条件が、`octomap-cloud-proof/goals.slots.lean` に証明のひな形が保存されます。手順 5 の指示文では `octomap-open-proof` を `octomap-cloud-proof` に置き換えてください。
 
 `--goal-secs` は条件を手書き証明の課題として出力するまで自動検査で解決を試みる時間を指定ており、`--goal-rounds` はその条件を仮に成立するとして他の検査を続ける回数、`--keep` は生成されたファイルの保存先です。ベンチマークの記録では、一つの条件が未解決になりました。生成された `goals.lem` を探してみましょう（`find octomap-open-proof -name goals.lem` で検索できます）。NoCompiler のバージョンや証明探索によっては、さらに自動で解決できる場合もあります。
 
@@ -117,6 +139,8 @@ Lean 4 は数学的な証明を記述・検証するための言語とシステ�
 
 ベンチマークの準備済み certificate と Lean の補題を使い、次のコマンドで証明を再現できます。
 
+**ローカル版**
+
 ```sh
 nocompiler equiv prove \
   "$OCTO_BENCH/orig/getAverageChildColor.s" \
@@ -126,6 +150,21 @@ nocompiler equiv prove \
   --lemmas "$OCTO_BENCH/lean/colour_v5_normalized.lem" \
   --keep octomap-complete-proof
 ```
+
+**Cloud 版**では `.lem` の中にファイル名だけを書き、対応するファイルのパスを `--lean-file` で指定します。複数ある場合はファイル名が重複しないようにし、ファイルごとにこのオプションを指定してください。
+
+```sh
+nocompiler-cloud equiv prove \
+  "$OCTO_BENCH/orig/getAverageChildColor.s" \
+  "$OCTO_BENCH/candidates/getAverageChildColor_v5.s" \
+  --target aarch64 --strategy path --infer rust \
+  --cert "$OCTO_BENCH/certs/getAverageChildColor_v5.cert" \
+  --lemmas "$OCTO_BENCH/lean/colour_v5_normalized.lem" \
+  --lean-file "$OCTO_BENCH/lean/ColorDivNormalized.lean" \
+  --keep octomap-complete.zip
+```
+
+本番の Cloud 版では初回の検証に約 280 秒かかりました。`octomap-complete.zip` 内の `report.json` で、`status` が `proved`、`theorem` が `RelCheck.partial_equiv`、`lemma_proofs.goal_2` が `named Lean proof` であることを確認できます。待機中に通信が切れた場合は、表示されたジョブ ID を使って `nocompiler-cloud status JOB_ID` で進捗を確認し、完了後に `nocompiler-cloud download JOB_ID octomap-complete.zip` で取得できます。
 
 証明に成功した場合はレポートのステータスが `proved` になり、直後の `echo $?` が `0` を出力すれば成功です。
 

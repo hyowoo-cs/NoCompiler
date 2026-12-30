@@ -8,7 +8,7 @@ You can follow the exercise without knowing Lean or assembly beforehand. We will
 
 ## 1. Prepare the tools and example
 
-**Cloud.** Follow the [Cloud setup](README.md#nocompiler-cloud) to try the automatic check in step 4. For the full exercise, install the local CLI too. The lemma in step 6 references a separate Lean file that Cloud does not upload automatically.
+**Cloud.** Follow the [Cloud setup](README.md#nocompiler-cloud) and skip to the repository commands. Cloud CLI 0.2.5 or later supports the full exercise, including the handwritten proof in step 6.
 
 ### Local installation
 
@@ -40,7 +40,7 @@ The `.s` file contains the compiler-generated assembly for the function. Buildin
 
 ## 2. Ask the AI to optimize average color calculation
 
-If you only have the Cloud CLI, skip to step 3 and use the supplied candidate for the check in step 4.
+For Cloud, add this to the prompts in steps 2 and 5. “Use `nocompiler-cloud equiv prove` and pass each Lean file referenced by the lemma explicitly with `--lean-file`.”
 
 Each color has three components (red, green and blue), each between 0 and 255. OctoMap adds these components across the children whose colors are set, then divides each sum by the number of such children, `c`. For example, averaging `(10, 20, 30)`, `(20, 30, 40)` and `(30, 40, 50)` gives `(20, 30, 40)`.
 
@@ -115,7 +115,7 @@ nocompiler-cloud equiv prove \
   --goal-secs 60 --goal-rounds 1 --keep octomap-cloud-proof
 ```
 
-On the production Cloud service, this command left one open goal and returned `status=checker-accepted` with exit code `1`. Equivalence still requires a proof. The `/tmp/...` paths in the report belong to the server. Open `octomap-cloud-proof/goals.lem` and the proof template `octomap-cloud-proof/goals.slots.lean` locally. In the step 5 prompt, replace `octomap-open-proof` with `octomap-cloud-proof`. Run step 6 locally.
+On the production Cloud service, this command left one open goal and returned `status=checker-accepted` with exit code `1`. Equivalence still requires a proof. The `/tmp/...` paths in the report belong to the server. Open `octomap-cloud-proof/goals.lem` and the proof template `octomap-cloud-proof/goals.slots.lean` locally. In the step 5 prompt, replace `octomap-open-proof` with `octomap-cloud-proof`.
 
 `--goal-secs` sets how long the checker tries to decide a condition before reporting it for a handwritten proof. `--goal-rounds` allows checking to continue under a provisional assumption of such a condition, and `--keep` saves the generated artifacts. In the recorded benchmark, one condition remained undecided. Read `goals_file` and `lemma_slots` from the JSON report. Complete only the open slots, check them with `diagnostic.lean.check` and register the theorems before using `diagnostic.rerun`. See the [worked parity example](../docs/guides/handwritten-proofs.md#resume-an-equivalence-proof). Depending on the NoCompiler version and proof search, the automatic checker may resolve more conditions.
 
@@ -147,6 +147,8 @@ The `.rel`/`.cert` certificate describes the correspondence between executions. 
 
 You can reproduce the benchmark proof using the prepared certificate and Lean lemma:
 
+**Local CLI**
+
 ```sh
 nocompiler equiv prove \
   "$OCTO_BENCH/orig/getAverageChildColor.s" \
@@ -156,6 +158,21 @@ nocompiler equiv prove \
   --lemmas "$OCTO_BENCH/lean/colour_v5_normalized.lem" \
   --keep octomap-complete-proof
 ```
+
+**NoCompiler Cloud**. Use only the basename inside the `.lem` file. Pass the corresponding path with `--lean-file`. Repeat the flag for additional files and give each file a unique basename.
+
+```sh
+nocompiler-cloud equiv prove \
+  "$OCTO_BENCH/orig/getAverageChildColor.s" \
+  "$OCTO_BENCH/candidates/getAverageChildColor_v5.s" \
+  --target aarch64 --strategy path --infer rust \
+  --cert "$OCTO_BENCH/certs/getAverageChildColor_v5.cert" \
+  --lemmas "$OCTO_BENCH/lean/colour_v5_normalized.lem" \
+  --lean-file "$OCTO_BENCH/lean/ColorDivNormalized.lean" \
+  --keep octomap-complete.zip
+```
+
+The first successful production Cloud run took about 280 seconds of verification time. In `report.json` inside `octomap-complete.zip`, look for `status=proved`, `theorem=RelCheck.partial_equiv` and `lemma_proofs.goal_2` set to `named Lean proof`. If the connection drops while waiting, use the printed job ID with `nocompiler-cloud status JOB_ID`. Once complete, run `nocompiler-cloud download JOB_ID octomap-complete.zip`.
 
 A successful run reports `proved`, and `echo $?` immediately after the command prints `0`. This assembly proof was reproduced using NoCompiler 0.1.6 with the normalized goal above, in about 17 seconds. The older benchmark lemma uses an equivalent expression with additional bit masks. If a newer checker emits a different symbolic form, ask the agent to adapt the theorem statement to the generated goal and try the original proof script first. The function-level equivalence theorem compares the observed results and memory of terminating runs without extra input preconditions. The default native proof mode includes the reported `native_decide` and `bv_decide` auxiliary axioms; see the [trust model](../docs/trust.md) to understand these.
 

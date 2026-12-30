@@ -10,7 +10,7 @@
 
 [日本語のセットアップ手順](#cloud-ja)
 
-You can run the GStreamer proof and the first OctoMap check on NoCompiler Cloud without installing Lean locally. To complete OctoMap or run statrs, follow the local installation steps in those tutorials.
+You can run the GStreamer proof and the first OctoMap check on NoCompiler Cloud without installing Lean locally. To complete OctoMap, install the local CLI too. [statrs](statrs.md) requires support for 17 input bounds.
 
 [Request a beta invitation](https://github.com/nocompiler-dev/NoCompiler-Cloud#nocompiler-cloud). With Python 3.10 or newer, run the following in Bash and enter your invitation token at the prompt. Keep the token out of agent prompts and version control.
 
@@ -26,7 +26,7 @@ Return to [GStreamer](gstreamer.md) or [OctoMap](octomap.md) in the same shell. 
 
 ## NoCompiler Cloud のセットアップ
 
-GStreamer の証明と OctoMap の最初の自動検査は、手元に Lean をインストールせずに実行できます。OctoMap の最後の証明と statrs の演習には、各チュートリアルの手順でローカル版も用意してください。
+GStreamer の証明と OctoMap の最初の自動検査は、手元に Lean をインストールせずに実行できます。OctoMap の最後の証明にはローカル版も必要です。[statrs](statrs.ja.md) には入力範囲を 17 個指定できる環境が必要です。
 
 [ベータ版の招待を申し込み](https://github.com/nocompiler-dev/NoCompiler-Cloud/blob/main/README.ja.md)、Python 3.10 以上の環境で以下を Bash から実行します。入力を求められたら招待トークンを貼り付けてください。トークンは AI への指示文や Git に含めないでください。
 

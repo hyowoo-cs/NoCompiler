@@ -26,12 +26,12 @@ All inputs must be finite numbers, and the coefficient array must be readable in
 
 ## 2. Install NoCompiler and build the original library
 
-Use the local CLI for this proof. The helper passes 17 `--fp-in` values (16 coefficients and `x`), exceeding the [Cloud limit](https://github.com/nocompiler-dev/NoCompiler-Cloud/blob/main/docs/api.md#limits-and-trust) of 16 per field. Keep all 17 bounds to preserve the contract.
+Cloud verification requires both the client (0.2.4 or later) and service to accept 17 `--fp-in` values (16 coefficients and `x`). After [Cloud setup](README.md#nocompiler-cloud), skip the local installer and `export NOCOMPILER=...` below. Build and patch the library locally. If either side still limits you to 16 values, use the local CLI.
 
 If you installed the local CLI in an earlier tutorial, use the same NoCompiler installation and repository. Otherwise:
 
 ```sh
-curl -fsSL https://nocompiler.dev/install.sh | sh
+curl -fsSL https://nocompiler.dev/install.sh | sh  # Local CLI only
 git clone https://github.com/nocompiler-dev/NoCompiler.git
 cd NoCompiler
 ```
@@ -100,13 +100,26 @@ python3 "$FP_BENCH/patch.py" \
   "poly16=$FP_BENCH/statrs/poly16.S"
 ```
 
-Run the proof using the benchmark's helper:
+**Local CLI**
 
 ```sh
 EPS=5.45e-7 bash "$FP_BENCH/prove.sh" statrs optimized poly16
 ```
 
-The helper passes the original and candidate ELF files and the following key options to `nocompiler equiv prove`:
+**NoCompiler Cloud**. Run this in Bash to upload both shared libraries and save the proof artifacts to a new ZIP file.
+
+```bash
+bounds=()
+for ((i=0; i<16; i++)); do
+  bounds+=(--fp-in "[x0+$((8*i))]:1")
+done
+nocompiler-cloud equiv prove \
+  "$WORK/statrs/original.so:poly16" "$WORK/statrs/optimized.so:poly16" \
+  --target aarch64 --outs '' --approx 5.45e-7 --approx-bound \
+  "${bounds[@]}" --fp-in d0:0.125 --fp-out d0 --keep statrs-proof.zip
+```
+
+Both commands use the following proof options.
 
 | Option | Meaning |
 | --- | --- |

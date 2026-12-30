@@ -14,13 +14,19 @@ AI に任せる作業は、最適化したアセンブリを作ること、NoCom
 
 ## 1. NoCompiler のダウンロード
 
+**Cloud 版**を使う場合は[Cloud 版のセットアップ](README.md#cloud-ja)を済ませ、ローカル版のインストールを飛ばしてリポジトリの取得に進みます。AI への指示文では、検証コマンドを `nocompiler-cloud equiv prove` に変更してください。
+
+### ローカル版のインストール
+
 公式インストーラーを使って NoCompiler をインストールすると、CLI と Lean 4 プロジェクトがセットアップされます。また、AArch64 アセンブリに対応した Clang と `ld.lld` が PATH に必要です。
 
 ```sh
 curl -fsSL https://nocompiler.dev/install.sh | sh
 ```
 
-インストーラーから PATH の設定が案内された場合は、その指示に従ってください。他のインストール方法は [README のインストール手順](../README.md#1-install)を参照してください。
+インストーラーから PATH の設定が案内された場合は、その指示に従ってください。他のインストール方法は [README のインストール手順](../README.md#1-install)を参照してください。 設定後に `nocompiler --version` で動作を確認できます。
+
+### ベンチマークの取得
 
 ベンチマークは NoCompiler のリポジトリに含まれています。以下のコマンドでリポジトリを取得し、そのディレクトリに移動します。
 
@@ -28,7 +34,6 @@ curl -fsSL https://nocompiler.dev/install.sh | sh
 git clone https://github.com/nocompiler-dev/NoCompiler.git
 cd NoCompiler
 export GST_BENCH="$PWD/benchmarks/optimization/gstreamer"
-nocompiler --version
 ```
 
 ベンチマークには元のアセンブリ、最適化後のアセンブリ、証明用の certificate が収録されており、GStreamer 自体をビルドせずに演習を始められます。すでにリポジトリがある場合は、そのルートに移動して `GST_BENCH` を設定してください。以降のコマンドもこのターミナルで実行します。
@@ -140,12 +145,25 @@ cut L video_chroma_up_h2_u8+0x1c R video_chroma_up_h2_u8+0x1c
 
 AI に、生成した候補と certificate を使って証明を実行してもらいましょう。AI の結果と比較したい場合は、最初のターミナルで以下のコマンドを実行し、ベンチマークに収録されている候補と certificate で証明を再現できます。
 
+**ローカル版**
+
 ```sh
 nocompiler equiv prove \
   "$GST_BENCH/orig/video_chroma_up_h2_u8.s" \
   "$GST_BENCH/candidates/video_chroma_up_h2_u8_share.s" \
   --target aarch64 --strategy path --infer rust \
   --cert "$GST_BENCH/certs/chroma_up_h2_u8.rel"
+```
+
+**Cloud 版**
+
+```sh
+nocompiler-cloud equiv prove \
+  "$GST_BENCH/orig/video_chroma_up_h2_u8.s" \
+  "$GST_BENCH/candidates/video_chroma_up_h2_u8_share.s" \
+  --target aarch64 --strategy path --infer rust \
+  --cert "$GST_BENCH/certs/chroma_up_h2_u8.rel" \
+  --keep chroma-proof.zip
 ```
 
 最初の二つのパスは元のアセンブリと最適化後のアセンブリを指定します。`--target aarch64` は命令セット、`--strategy path` はループに対応する checker を指定し、`--cert` は準備された certificate を渡します。NoCompiler はループへの進入経路、対応する反復、終了経路を検査し、Lean の証明を生成します。レポートのステータスが `proved` であることと、終了コードが 0 であることを確認してください。終了コードは直後に `echo $?` を実行すると確認できます。`unknown` などの失敗ステータスの場合、証明はまだ成立していません。得られる定理は、報告された観測条件の下での部分等価性です。両者の実行が終了するとき、観測対象となる結果とメモリが一致することを示します。証明の正確な保証範囲は、レポートの定理と仮定から確認できます。証明に失敗した場合は、checker の出力を AI に渡して、候補や certificate を修正し、再度証明するよう依頼してみましょう。

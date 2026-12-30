@@ -26,7 +26,9 @@ All inputs must be finite numbers, and the coefficient array must be readable in
 
 ## 2. Install NoCompiler and build the original library
 
-If you already completed the earlier tutorials, use the same NoCompiler installation and repository. Otherwise:
+Use the local CLI for this proof. The helper passes 17 `--fp-in` values (16 coefficients and `x`), exceeding the [Cloud limit](https://github.com/nocompiler-dev/NoCompiler-Cloud/blob/main/docs/api.md#limits-and-trust) of 16 per field. Keep all 17 bounds to preserve the contract.
+
+If you installed the local CLI in an earlier tutorial, use the same NoCompiler installation and repository. Otherwise:
 
 ```sh
 curl -fsSL https://nocompiler.dev/install.sh | sh

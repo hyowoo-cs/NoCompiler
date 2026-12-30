@@ -8,13 +8,19 @@ You can follow the exercise without knowing Lean or assembly beforehand. We will
 
 ## 1. Prepare the tools and example
 
-If you have already completed Tutorial 1, you can use the same NoCompiler installation and repository. Otherwise, install it using the official installer:
+**Cloud.** Follow the [Cloud setup](README.md#nocompiler-cloud) to try the automatic check in step 4. For the full exercise, install the local CLI too. The lemma in step 6 references a separate Lean file that Cloud does not upload automatically.
+
+### Local installation
+
+If you installed the local CLI in Tutorial 1, you can use the same NoCompiler installation and repository. Otherwise, install it using the official installer:
 
 ```sh
 curl -fsSL https://nocompiler.dev/install.sh | sh
 ```
 
-Follow any PATH instructions from the installer. You also need Git, Clang with AArch64 assembly support, `ld.lld`, and an AI coding agent that can run terminal commands.
+Follow any PATH instructions from the installer. You also need Git, Clang with AArch64 assembly support, `ld.lld`, and an AI coding agent that can run terminal commands. Run `nocompiler --version` to check the installation.
+
+### Get the benchmark files
 
 Clone the repository (if you already have it, enter that directory instead):
 
@@ -27,13 +33,14 @@ Run the following commands from the repository root:
 
 ```sh
 export OCTO_BENCH="$PWD/benchmarks/optimization/octomap"
-nocompiler --version
 ls "$OCTO_BENCH/orig/getAverageChildColor.s"
 ```
 
 The `.s` file contains the compiler-generated assembly for the function. Building OctoMap is optional for this exercise.
 
 ## 2. Ask the AI to optimize average color calculation
+
+If you only have the Cloud CLI, skip to step 3 and use the supplied candidate for the check in step 4.
 
 Each color has three components (red, green and blue), each between 0 and 255. OctoMap adds these components across the children whose colors are set, then divides each sum by the number of such children, `c`. For example, averaging `(10, 20, 30)`, `(20, 30, 40)` and `(30, 40, 50)` gives `(20, 30, 40)`.
 
@@ -86,6 +93,8 @@ NoCompiler uses a relational certificate to describe which values should agree a
 
 Try proving the optimized candidate with that certificate and without supplying a Lean lemma yet:
 
+**Local CLI**
+
 ```sh
 nocompiler equiv prove \
   "$OCTO_BENCH/orig/getAverageChildColor.s" \
@@ -94,6 +103,19 @@ nocompiler equiv prove \
   --cert "$OCTO_BENCH/certs/getAverageChildColor_v5.cert" \
   --goal-secs 60 --goal-rounds 1 --keep octomap-open-proof
 ```
+
+**NoCompiler Cloud**
+
+```sh
+nocompiler-cloud equiv prove \
+  "$OCTO_BENCH/orig/getAverageChildColor.s" \
+  "$OCTO_BENCH/candidates/getAverageChildColor_v5.s" \
+  --target aarch64 --strategy path --infer rust \
+  --cert "$OCTO_BENCH/certs/getAverageChildColor_v5.cert" \
+  --goal-secs 60 --goal-rounds 1 --keep octomap-cloud-proof
+```
+
+For the Cloud run, look for the generated goal under `octomap-cloud-proof`. Use that directory in the step 5 prompt. Run step 6 locally so the checker can read both the `.lem` and the referenced `.lean` file.
 
 `--goal-secs` sets how long the checker tries to decide a condition before reporting it for a handwritten proof. `--goal-rounds` allows checking to continue under a provisional assumption of such a condition, and `--keep` saves the generated artifacts. In the recorded benchmark, one condition remained undecided. Read `goals_file` and `lemma_slots` from the JSON report. Complete only the open slots, check them with `diagnostic.lean.check` and register the theorems before using `diagnostic.rerun`. See the [worked parity example](../docs/guides/handwritten-proofs.md#resume-an-equivalence-proof). Depending on the NoCompiler version and proof search, the automatic checker may resolve more conditions.
 

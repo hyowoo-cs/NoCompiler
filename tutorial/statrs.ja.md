@@ -26,7 +26,9 @@ P(x) = a0 + a1*x + a2*x^2 + ... + a15*x^15
 
 ## 2. セットアップ
 
-前のチュートリアルを実施済みの場合は、同じ NoCompiler とリポジトリを利用できます。まだの場合は、以下を実行します。
+この証明にはローカル版を使います。検証スクリプトは係数 16 個と `x` の計 17 個の範囲を `--fp-in` で指定するため、[Cloud 版の上限](https://github.com/nocompiler-dev/NoCompiler-Cloud/blob/main/docs/api.md#limits-and-trust)（同じオプションにつき 16 個）を超えます。証明の前提を保つため、範囲の指定はすべて残してください。
+
+前のチュートリアルでローカル版を導入済みの場合は、同じ NoCompiler とリポジトリを利用できます。まだの場合は、以下を実行します。
 
 ```sh
 curl -fsSL https://nocompiler.dev/install.sh | sh

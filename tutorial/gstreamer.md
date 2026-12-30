@@ -18,13 +18,19 @@ You will need a terminal, Git, and an AI coding agent that can read local files 
 
 ## 1. Set up NoCompiler
 
+**Cloud.** Follow the [Cloud setup](README.md#nocompiler-cloud), then skip the local installer and continue with the repository commands below. In the agent prompt, use `nocompiler-cloud equiv prove` for verification.
+
+### Local installation
+
 Install NoCompiler using the official installer. It installs the CLI and sets up the Lean 4 project. You also need Clang with AArch64 assembly support and `ld.lld` on your PATH.
 
 ```sh
 curl -fsSL https://nocompiler.dev/install.sh | sh
 ```
 
-Follow any PATH setup instructions printed by the installer. For alternative installation methods, see the [installation instructions](../README.md#1-install).
+Follow any PATH setup instructions printed by the installer. For alternative installation methods, see the [installation instructions](../README.md#1-install). Run `nocompiler --version` to check the installation.
+
+### Get the benchmark files
 
 The benchmark files are included in the NoCompiler repository. Download them by cloning the repository and entering its directory:
 
@@ -32,7 +38,6 @@ The benchmark files are included in the NoCompiler repository. Download them by 
 git clone https://github.com/nocompiler-dev/NoCompiler.git
 cd NoCompiler
 export GST_BENCH="$PWD/benchmarks/optimization/gstreamer"
-nocompiler --version
 ```
 
 The benchmark includes the original assembly, optimized assembly, and proof certificate. You can start with these files without building GStreamer. If you already have a checkout, enter it and set `GST_BENCH` there. Keep this terminal open for the remaining commands.
@@ -146,12 +151,25 @@ cut L video_chroma_up_h2_u8+0x1c R video_chroma_up_h2_u8+0x1c
 
 Ask the agent to run the proof against its own candidate and certificate. To follow along independently or compare with the agent’s result, run this command in your original terminal using the benchmark’s prepared candidate and certificate:
 
+**Local CLI**
+
 ```sh
 nocompiler equiv prove \
   "$GST_BENCH/orig/video_chroma_up_h2_u8.s" \
   "$GST_BENCH/candidates/video_chroma_up_h2_u8_share.s" \
   --target aarch64 --strategy path --infer rust \
   --cert "$GST_BENCH/certs/chroma_up_h2_u8.rel"
+```
+
+**NoCompiler Cloud**
+
+```sh
+nocompiler-cloud equiv prove \
+  "$GST_BENCH/orig/video_chroma_up_h2_u8.s" \
+  "$GST_BENCH/candidates/video_chroma_up_h2_u8_share.s" \
+  --target aarch64 --strategy path --infer rust \
+  --cert "$GST_BENCH/certs/chroma_up_h2_u8.rel" \
+  --keep chroma-proof.zip
 ```
 
 The first two paths identify the original and optimized assembly files. `--target aarch64` selects the instruction set, `--strategy path` selects the checker used for loops, and `--cert` supplies the prepared certificate. NoCompiler checks the entry paths, corresponding loop iterations and exit paths, and generates a Lean proof. Look for the report status `proved` and exit code 0. You can check the exit code immediately after the command by running `echo $?`. A result of `unknown` or another failure status means the proof has not been established. The resulting theorem is partial equivalence under the reported observation contract: the two terminating runs agree on the observed results and memory. Read the theorem and hypotheses in the report for the precise guarantee. If the agent’s proof fails, give it the checker output and ask it to revise the candidate or certificate and rerun the proof.

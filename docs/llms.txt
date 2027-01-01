@@ -16,10 +16,10 @@
 
 ## [Case studies](https://nocompiler.dev/blog/)
 
-- [Optimizing Robot Navigation with NoCompiler and Lean 4](https://nocompiler.dev/blog/physical-ai/)
-- [Accelerating Robot Vision with ARM NEON and Formal Verification](https://nocompiler.dev/blog/apriltag/)
-- [Optimizing ROS 2 Message Serialization for Physical AI with NoCompiler](https://nocompiler.dev/blog/ros2-fastcdr/)
-- [Accelerating QuantLib with AI and Lean 4 — A 1.89× Speedup](https://nocompiler.dev/blog/quantlib/) — AArch64 measurements and proof scope.
+- [Accelerating Nav2 Costmap Updates with AI Binary Optimization](https://nocompiler.dev/blog/physical-ai/)
+- [Optimizing AprilTag’s Pixel Min/Max Loop with Arm NEON and Lean 4](https://nocompiler.dev/blog/apriltag/)
+- [Optimizing ROS 2 Array Serialization in Fast-CDR with NoCompiler](https://nocompiler.dev/blog/ros2-fastcdr/)
+- [Accelerating QuantLib’s Heston Express Benchmark with AI and Lean 4](https://nocompiler.dev/blog/quantlib/) — AArch64 measurements and proof scope.
 
 ## Resources
 

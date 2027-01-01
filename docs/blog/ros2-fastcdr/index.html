@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Optimizing ROS 2 Message Serialization for Physical AI with NoCompiler</title>
+  <title>Optimizing ROS 2 Array Serialization in Fast-CDR with NoCompiler</title>
   <meta name="description" content="Fast-CDR serialized 1,024 big-endian int32 values 3.76× faster on AArch64. See why the little-endian control stayed flat and what Lean 4 checked.">
   <link rel="canonical" href="https://nocompiler.dev/blog/ros2-fastcdr/">
   <link rel="icon" type="image/svg+xml" href="/brand/nocompiler-mark.svg">
@@ -11,7 +11,7 @@
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="NoCompiler">
   <meta property="og:url" content="https://nocompiler.dev/blog/ros2-fastcdr/">
-  <meta property="og:title" content="Optimizing ROS 2 Message Serialization for Physical AI with NoCompiler">
+  <meta property="og:title" content="Optimizing ROS 2 Array Serialization in Fast-CDR with NoCompiler">
   <meta property="og:description" content="Fast-CDR serialized 1,024 big-endian int32 values 3.76× faster on AArch64. See why the little-endian control stayed flat and what Lean 4 checked.">
   <meta property="og:image" content="https://nocompiler.dev/og.png">
   <meta property="og:image:alt" content="NoCompiler — AI Binary Optimization Beyond the Compiler">
@@ -56,11 +56,10 @@
 </div>
 
   <main id="content" tabindex="-1">
-    <h1>Optimizing ROS 2 Message Serialization for Physical AI with NoCompiler</h1>
+    <h1>Optimizing ROS 2 Array Serialization in Fast-CDR with NoCompiler</h1>
     <p>Imagine a robot sending 1,024 sensor readings to another computer. Before it can send them, it needs to turn the numbers into a sequence of bytes the receiver understands. That step is called <em>serialization</em>.</p>
     <p>We looked at <code>Cdr::serialize_array</code> in Fast-CDR, a library used for message encoding in ROS 2. The function writes the array into a buffer and remembers where the next field should go. Updating that position took more work than we expected.</p>
-    <p>We used NoCompiler and Lean 4 to check an optimization an AI agent can make directly in the Arm binary. It saves the output position once per integer instead of once per byte. For 1,024 signed 32-bit integers, the write ran <strong>3.76× faster</strong> in big-endian order. In little-endian order, the speedup was <strong>1.00×</strong>.</p>
-
+    <p>We investigated a change an AI agent can make directly in the compiled Arm library. Can the loop save that position once per integer instead of once per byte? To verify the change in Lean 4, we first need to know where the library stores that position.</p>
     <h2>How byte order changes the work</h2>
     <p>Take one example reading, <code>0x12345678</code>. Each pair of hexadecimal digits represents a byte. Our little-endian Arm processor stores the least significant byte, 78, first. A big-endian message puts 12 first.</p>
     <figure class="walkthrough">
@@ -126,6 +125,9 @@ ldrb w1, [x20, #3]    // Read byte 0x12
 strb w1, [x0]         // Write it at 100</code></pre>
     <p>To write 0x34, the processor reloads the 101 it just saved. The same dependency repeats for 0x56 and 0x78. Even if each reload is fast, the next destination depends on the previous cursor update.</p>
 
+    <h2>Why would a compiler keep reloading the cursor?</h2>
+    <p>Suppose the cursor field itself occupied positions 100–107. Writing the first output byte at position 100 could overwrite part of the pointer just saved there. The original loop would reload the altered pointer. A loop that reused the old address would write the next byte at 101 regardless.</p>
+    <p>This overlap is called <em>aliasing</em>. A compiler needs evidence that the intervening writes cannot affect the cursor before it can safely remove those reloads. The Jazzy binary still contains them. An AI agent can propose a narrower contract, then use NoCompiler to check the rewrite under that contract.</p>
     <h2>One base address for all four bytes</h2>
     <p>The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/fastcdr/candidates/serialize_i32_cursor_once.s">replacement</a> keeps 100 in <code>x0</code>. It writes to offsets 0, 1, 2 and 3 from that address. All four destinations are known as soon as the first load finishes.</p>
     <pre><code>ldrb w1, [x20, #3]
@@ -141,6 +143,21 @@ strb w1, [x0, #3]     // 103
 add  x0, x0, #3</code></pre>
     <p>That removes three cursor loads and three cursor stores per integer, or 6,144 memory instructions for our example array. The last <code>add</code> serves a different purpose. It restores <code>x0</code> to 103, the value left by the original loop, while the saved cursor remains 104.</p>
 
+    <h2>What Lean 4 verifies in one iteration</h2>
+    <p><strong>The 32-bit writer proof covers one pass through the loop.</strong> Its <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/fastcdr/certs/serialize_i32_cursor_once.rel">certificate</a> requires the eight-byte cursor field, four-byte input and four-byte output to be pairwise disjoint. This rules out the overlap at position 100 and prevents a cursor update from corrupting a source byte.</p>
+    <p>NoCompiler’s path checker follows the original and patched instructions to either the next iteration or the loop exit. Lean 4 checks that memory and the specified registers agree, including the saved cursor at 104 and register <code>x0</code> at 103 in our example. Proving the entire loop would also require showing that the assumptions hold again on every pass.</p>
+    <p>Three of the four patches use this single-step approach, covering the 16-bit writer and both 32-bit operations. The 16-bit reader also has a <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/fastcdr/certs/deserialize_i16_cursor_disjoint.rel">loop invariant</a> that tracks the required bounds and separation as it advances.</p>
+    <details>
+      <summary>Proof boundaries in the measured binary</summary>
+      <p>The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/native/arrays.sh">runner</a> patches 84 bytes at <code>0x10a00</code> and adjusts the certificate to the Jazzy package addresses. The first two lines below identify the next iteration and the loop exit. The three <code>sep</code> lines specify which memory ranges must stay separate.</p>
+      <pre><code>exit 0x109fc
+exit 0x10a54
+outs x0 x1 x2 x19 x20
+sep x19 + 152, 8, x0, 4
+sep x19 + 152, 8, x20, 4
+sep x0, 4, x20, 4</code></pre>
+      <p>The combined check reported <code>region-proved</code> for four patched regions and checked the rest of the image in place. The command supplies certificates without separate handwritten Lean lemmas.</p>
+    </details>
     <h2>What changed in the benchmark?</h2>
     <p>We measured both writing an array and reading it back with the original and patched Fast-CDR 2.2.9 libraries. A ratio above 1 means the patched call finished sooner.</p>
     <table>
@@ -152,33 +169,21 @@ add  x0, x0, #3</code></pre>
         <tr><th scope="row">1,024 little-endian</th><td>1.000×</td><td>0.984×</td></tr>
       </tbody>
     </table>
-    <p>The last row explains why byte order matters. Little-endian calls bypass the modified instructions on this processor. If your messages use that path, the big-endian results won’t predict your application’s performance.</p>
+    <p>Writing 1,024 big-endian integers ran <strong>3.76× faster</strong>. The little-endian control bypasses the modified instructions and showed no gain. Before applying the patch to a robot, check which byte order its messages actually use.</p>
     <details>
       <summary>Measurement setup and correctness checks</summary>
       <p>On a Qualcomm Arm CPU under WSL2, each call constructed the stream over reused storage, processed the array, checked its length and destroyed the objects. We took the median of five process medians, each based on 20 alternating pairs. Before timing, we compared encoded bytes, decoded values, lengths and guard bytes for lengths 0 through 999 and the timed sizes in both byte orders.</p>
     </details>
 
-    <h2>Why Lean 4 needs to know where the cursor lives</h2>
-    <p>Imagine the cursor itself occupied bytes 100–107. Writing 0x12 at position 100 could change the address the original loop reloads. The replacement would still write the second byte at 101. To rule this out, the proof requires the cursor field, input element and output element to occupy three separate memory ranges.</p>
-    <p>NoCompiler’s path checker uses a <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/fastcdr/certs/serialize_i32_cursor_once.rel">certificate</a> to compare both paths through one iteration. Lean 4 checks that the memory and specified registers agree whether the loop continues or exits. This includes both numbers in our example, 103 in the register and 104 in the cursor. The command supplies no handwritten Lean lemmas for this helper.</p>
-    <details>
-      <summary>Proof boundaries in the measured binary</summary>
-      <p>The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/native/arrays.sh">runner</a> patches 84 bytes at <code>0x10a00</code> and adjusts the certificate to the Jazzy package addresses. The first two lines below identify the next iteration and the loop exit. The three <code>sep</code> lines specify which memory ranges must stay separate.</p>
-      <pre><code>exit 0x109fc
-exit 0x10a54
-outs x0 x1 x2 x19 x20
-sep x19 + 152, 8, x0, 4
-sep x19 + 152, 8, x20, 4
-sep x0, 4, x20, 4</code></pre>
-      <p>The combined check reported <code>region-proved</code> for four patched regions and checked the rest of the image in place. The 32-bit writer proof covers one step. Proving the full loop would also require showing that each iteration reestablishes the entry conditions.</p>
-    </details>
+    <h2>Could one store replace all four?</h2>
+    <p>The tested patch keeps the original byte access order. A further candidate would load a 32-bit word, reverse its bytes with <code>rev</code>, then write the whole word with one <code>str</code>. That changes the width and order of memory accesses. It needs its own proof covering the permitted addresses and alignment, plus a benchmark against the cursor-only patch. The results above do not test this variant.</p>
     <p><strong>Future work.</strong> Measure the time from publication to receipt on two ROS 2 nodes using the robot’s actual message sizes and byte order. Our library timings exclude transport and subscriber callbacks.</p>
     <p><a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/native/arrays.md#fast-cdr">Reproduce the measurements and proof checks →</a></p>
     <nav aria-label="More case studies">
       <strong>More case studies</strong>
-      <a href="/blog/physical-ai/">Optimizing Robot Navigation with NoCompiler and Lean 4 &rarr;</a>
-      <a href="/blog/apriltag/">Accelerating Robot Vision with ARM NEON and Formal Verification &rarr;</a>
-      <a href="/blog/quantlib/">Accelerating QuantLib with AI and Lean 4 — A 1.89× Speedup &rarr;</a>
+      <a href="/blog/physical-ai/">Accelerating Nav2 Costmap Updates with AI Binary Optimization &rarr;</a>
+      <a href="/blog/apriltag/">Optimizing AprilTag’s Pixel Min/Max Loop with Arm NEON and Lean 4 &rarr;</a>
+      <a href="/blog/quantlib/">Accelerating QuantLib’s Heston Express Benchmark with AI and Lean 4 &rarr;</a>
     </nav>
   </main>
 </body>

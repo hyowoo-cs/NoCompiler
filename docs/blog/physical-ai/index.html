@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Optimizing Robot Navigation with NoCompiler and Lean 4</title>
+  <title>Accelerating Nav2 Costmap Updates with AI Binary Optimization | NoCompiler</title>
   <meta name="description" content="An AI agent rewrote 100 bytes of Nav2’s Arm binary to speed up obstacle map updates. See how we verified the change with NoCompiler and Lean 4.">
   <link rel="canonical" href="https://nocompiler.dev/blog/physical-ai/">
   <link rel="icon" type="image/svg+xml" href="/brand/nocompiler-mark.svg">
@@ -11,7 +11,7 @@
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="NoCompiler">
   <meta property="og:url" content="https://nocompiler.dev/blog/physical-ai/">
-  <meta property="og:title" content="Optimizing Robot Navigation with NoCompiler and Lean 4">
+  <meta property="og:title" content="Accelerating Nav2 Costmap Updates with AI Binary Optimization">
   <meta property="og:description" content="An AI agent rewrote 100 bytes of Nav2’s Arm binary to speed up obstacle map updates. See how we verified the change with NoCompiler and Lean 4.">
   <meta property="og:image" content="https://nocompiler.dev/og.png">
   <meta property="og:image:alt" content="NoCompiler — AI Binary Optimization Beyond the Compiler">
@@ -68,7 +68,7 @@
 </div>
 
   <main id="content" tabindex="-1">
-    <h1>Optimizing Robot Navigation with NoCompiler and Lean 4</h1>
+    <h1>Accelerating Nav2 Costmap Updates with AI Binary Optimization</h1>
     <p>Imagine a warehouse robot approaching an aisle. The robot’s preloaded floor plan shows a clear path, but its sensors have just spotted a forklift. How should the robot update its map?</p>
     <p>Nav2, the navigation software for ROS 2, combines the floor plan with sensor readings. Follow the center square in this example.</p>
     <figure class="map-merge" role="img" aria-label="The warehouse floor plan shows an open aisle between shelves. The sensor detects a forklift in the middle of the aisle but has no reading for the shelves. Nav2 keeps the shelves and marks the forklift’s square as blocked.">
@@ -136,8 +136,7 @@
     <p>Nav2 calls each input grid a <em>layer</em> and each square a <em>cell</em>. It combines the layers one at a time into the map the planner uses, called the <em>master grid</em>.</p>
     <p>While the example above has just 35 cells, our benchmark grid has 163,840. For every cell it updates, Nav2’s <code>CostmapLayer::updateWithMax</code> decides which value to keep.</p>
     <p>We asked an AI agent to optimize this function directly in the compiled Arm binary. It rewrote a 100-byte loop. We used NoCompiler and Lean 4 to verify that the new loop produces the same grid as the original under the memory assumptions described below.</p>
-    <p>The map merge ran <strong>7.97× faster</strong> on randomly mixed inputs, while speedups on three Nav2 example maps ranged from <strong>0.97× to 1.40×</strong>. The rewrite helped most when the CPU struggled to predict which cells the original loop would update.</p>
-    <p>We tested that explanation by grouping the same random inputs by the decision the loop would make. With the branches easier to predict, the speedup fell to <strong>1.10×</strong>.</p>
+
     <h2>The Cost Model in Nav2</h2>
     <p>Each cell holds a number called a <em>cost</em>. The planner prefers lower costs. Zero means free space, 254 marks an obstacle, and 255 means “unknown.”</p>
     <figure class="cost-example">
@@ -214,25 +213,15 @@ cmp  w10, #255
 csel w11, w7, w11, eq
 strb w11, [x19, w1, uxtw]</code></pre>
     <p>The two <code>csel</code> instructions choose a value without branching. The first picks the larger byte, accepting the sensor reading if the map is unknown. The second handles the shelf case. When the sensor reports 255, it restores the old map value of 254 before the store.</p>
-    <p>The agent also moved the load of the sensor array’s address outside the loop. Every cell now reuses the address in <code>x6</code>.</p>
-    <h2>When does the extra write pay off?</h2>
-    <p>The processor tries to predict which shortcut the original loop will take. A wrong guess forces it to discard work. To isolate that cost, we grouped the same input pairs by branch outcome on a 512 × 320 grid.</p>
-    <p>Grouping cut the original loop’s branch misses from <strong>593 to fewer than 3 per thousand cells</strong>. The rewrite stayed near two in both runs. Once the original branches became predictable, most of the speedup disappeared.</p>
-    <table>
-      <thead><tr><th scope="col">Layer and master grid</th><th scope="col">Speedup</th></tr></thead>
-      <tbody>
-        <tr><th scope="row">Random mixed costs</th><td>7.970×</td></tr>
-        <tr><th scope="row">Same pairs grouped</th><td>1.100×</td></tr>
-        <tr><th scope="row">Depot map, initially free</th><td>1.386×</td></tr>
-        <tr><th scope="row">Depot map, initially unknown</th><td>0.974×</td></tr>
-      </tbody>
-    </table>
-    <p>On the depot map, starting with unknown cells even caused a small slowdown. The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/native/README.md#nav2-package-check">benchmark</a> measures the merge function with synthetic master grids. Across three ROS 2 Jazzy example maps, speedups ranged from 0.97× to 1.40×.</p>
+    <p>The original binary also reloads the sensor array’s address for every cell. The agent moved that load outside the loop so each pass reuses the address in <code>x6</code>.</p>
+    <p>Why keep the reload at all? Two pointers can refer to overlapping memory, a situation called <em>aliasing</em>. If a map write could change the field holding the sensor array’s address, the next pass would need to reload it. A compiler needs a reason to rule out that overlap. NoCompiler lets us state the separation requirement explicitly and check the candidate under it.</p>
     <h2>How we checked the agent’s work in Lean 4</h2>
     <p>The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/native/nav2.sh">verification script</a> checks the original library’s hash and patches 100 bytes at <code>0xedb10</code>. NoCompiler’s path checker compares both versions at the start of each row and cell, using a <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/nav2/certs/updateWithMax_csel.rel">certificate</a> that specifies where their indices and memory must agree.</p>
     <h3>Can the loop reuse the layer address?</h3>
     <p>Reusing the address in <code>x6</code> works only if writes to the grid cannot overwrite the field holding that address. The certificate requires the eight-byte field at offset 272 to lie outside the range reachable by a 32-bit grid index.</p>
     <pre><code>sep x20 + 272, 8, x19, 0x100000000</code></pre>
+    <h3>Is it safe to write to every cell?</h3>
+    <p>The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/nav2/README.md#L138">branchless version assumes a writable master grid</a>. At the shelf, the original loop skips the cell entirely. The replacement reads and writes it. Even storing the same byte could fault on a read-only page. The address separation above does not grant write permission.</p>
     <h3>Does the replacement always write the right byte?</h3>
     <p>We supplied <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/nav2/lean/UpdateWithMaxCsel.lean">four handwritten Lean lemmas</a>. Two show that masking a byte to eight bits leaves it unchanged. The other two, <code>skip</code> and <code>store</code>, rule out disagreements between the original branches and the new selections. Whenever the original skips a write, the replacement writes back exactly the old byte.</p>
     <details>
@@ -245,14 +234,30 @@ theorem store : HandGoal (flags false true) :=
     </details>
     <p>NoCompiler reported <code>region-proved</code> for the loop and checked that the rest of the image was unchanged. To replay the proof with the CLI and Lean project built, run this from the repository root.</p>
     <pre><code>benchmarks/optimization/native/nav2.sh --prove</code></pre>
+    <h2>When does the extra write pay off?</h2>
+    <p>While a comparison is still running, the CPU predicts whether the original loop will skip the store. A wrong guess forces it to discard work. The agent’s two conditional selects avoid those guesses, at the cost of always writing the cell.</p>
+    <p>To test that tradeoff, we kept every sensor value paired with its original map value on a 512 × 320 grid. We first mixed the pairs randomly, then grouped them by which branch the original loop would take.</p>
+    <p>Grouping cut the original function’s branch misses from 593 to fewer than 3 per thousand cells. The rewrite stayed near two in both runs. As the original decisions became predictable, the speedup fell from <strong>7.97× to 1.10×</strong>.</p>
+    <p>The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/native/README.md#nav2-package-check">benchmark</a> times only the costmap merge with synthetic master grids. The example maps come from ROS 2 Jazzy. No live sensor data, obstacle inflation or route planning entered the timings.</p>
+    <table>
+      <thead><tr><th scope="col">Layer and master grid</th><th scope="col">Speedup</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Random mixed costs</th><td>7.970×</td></tr>
+        <tr><th scope="row">Same pairs grouped</th><td>1.100×</td></tr>
+        <tr><th scope="row">Depot map, initially free</th><td>1.386×</td></tr>
+        <tr><th scope="row">Depot map, initially unknown</th><td>0.974×</td></tr>
+      </tbody>
+    </table>
+    <p>Across the three example maps, speedups ranged from 0.97× to 1.40×. On the depot map with an initially unknown grid, the patched function was slightly slower.</p>
+
     <h2>Would the warehouse robot benefit?</h2>
     <p>On the ROS 2 Jazzy warehouse map, the merge ran 1.40× faster with an initially free grid and 1.10× faster with an initially unknown grid. These measurements cover only the map merge.</p>
     <p><strong>Future work.</strong> The next step is to measure how long a physical robot takes to plan a new route after its sensors detect the forklift. Comparing that time before and after the patch would show whether the faster merge helps the robot replan sooner.</p>
     <nav aria-label="More case studies">
       <strong>More case studies</strong>
-      <a href="/blog/apriltag/">Accelerating Robot Vision with ARM NEON and Formal Verification &rarr;</a>
-      <a href="/blog/ros2-fastcdr/">Optimizing ROS 2 Message Serialization for Physical AI with NoCompiler &rarr;</a>
-      <a href="/blog/quantlib/">Accelerating QuantLib with AI and Lean 4 — A 1.89× Speedup &rarr;</a>
+      <a href="/blog/apriltag/">Optimizing AprilTag’s Pixel Min/Max Loop with Arm NEON and Lean 4 &rarr;</a>
+      <a href="/blog/ros2-fastcdr/">Optimizing ROS 2 Array Serialization in Fast-CDR with NoCompiler &rarr;</a>
+      <a href="/blog/quantlib/">Accelerating QuantLib’s Heston Express Benchmark with AI and Lean 4 &rarr;</a>
     </nav>
   </main>
 </body>

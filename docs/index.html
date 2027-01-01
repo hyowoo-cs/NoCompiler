@@ -255,23 +255,42 @@ body > section { position: relative; padding: 72px var(--gut); border-bottom: 1p
 .eye-svg.write .eye-tag { opacity: 1; transition: opacity .3s .3s; fill: var(--ink); }
 .stage.paused .eye-ticks { animation-play-state: paused; }
 
-/* ── Formal verification: question on the left, visual proof obligation on the right ── */
-#verification .vf-rows { margin-top: 31px; border-block: 1px solid var(--line2); }
-#verification .vf-row {
-  display: grid; grid-template-columns: minmax(0,.80fr) minmax(0,1.4fr);
-  align-items: center; gap: clamp(24px,5vw,72px); min-height: 150px;
-  padding: 24px 0;
+/* ── Optimization workflow and verification ── */
+#verification .section-title { max-width: none; text-wrap: balance; }
+#verification .vf-steps {
+  display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 22px;
+  list-style: none; margin-top: 34px;
 }
-#verification .vf-row + .vf-row { border-top: 1px solid var(--line2); }
-#verification .vf-question h3 {
-  color: var(--text); font: 500 clamp(17px,1.5vw,22px)/1.3 var(--disp); letter-spacing: -.02em;
-  max-width: 32ch;
+.vf-steps li { display: grid; grid-template-rows: auto 1fr auto; gap: 10px; }
+.vf-steps h3 { font: 600 21px/1.3 var(--disp); color: var(--ink); }
+.vf-steps h3 span { font: 400 12px var(--mono); color: var(--spot); margin-right: 10px; }
+.vf-steps p { font-size: 15px; line-height: 1.55; color: var(--dim); }
+.vf-screen {
+  margin-top: 8px; background: var(--panel); border: 1px solid var(--line2);
+  font: 400 13px/1.6 var(--mono); overflow-wrap: anywhere;
 }
-#verification .vf-proof {
-  color: var(--dim); margin-top: 11px; font: 400 12px/1.5 var(--mono);
+.vf-screen figcaption {
+  background: var(--panel2); border-bottom: 1px solid var(--line2);
+  color: var(--dim); font-size: 12px; padding: 6px 14px;
 }
-#verification .vf-proof strong { color: var(--green); font-weight: 500; }
-#verification .vf-figure { min-width: 0; }
+.vf-screen figcaption::before { content: '● ● ●'; font-size: 9px; margin-right: 14px; color: var(--faint); }
+.vf-screen div { padding: 16px; min-height: 10em; }
+.vf-screen b { color: var(--spot); }
+.vf-screen samp { display: block; margin-top: 10px; font: inherit; color: var(--green); }
+#verification .vf-rows { margin-top: 12px; border-block: 1px solid var(--line2); }
+.vf-row + .vf-row { border-top: 1px solid var(--line2); }
+.vf-question {
+  display: grid; grid-template-columns: minmax(0,1fr) auto auto; align-items: center;
+  gap: 16px; padding: 16px 0; cursor: pointer; list-style: none;
+  font: 500 17px/1.4 var(--disp);
+}
+.vf-question::-webkit-details-marker { display: none; }
+.vf-question::after { content: '+'; color: var(--spot); font: 22px var(--mono); }
+.vf-row[open] .vf-question::after { content: '−'; }
+.vf-question:hover, .vf-row[open] .vf-question { color: var(--ink); }
+.vf-proof { font: 400 12px/1.5 var(--mono); color: var(--dim); }
+.vf-proof strong { color: var(--green); font-weight: 500; }
+.vf-figure { max-width: 720px; margin: 8px auto 28px; }
 #verification .vf-node {
   color: var(--text); text-align: center; background: var(--panel);
   border: 1px solid var(--line2); padding: 10px 7px; min-width: 0;
@@ -346,14 +365,13 @@ body > section { position: relative; padding: 72px var(--gut); border-bottom: 1p
 }
 #verification .vf-note { margin-top: 15px; color: var(--faint); font: 400 12px/1.6 var(--mono); }
 @media (max-width: 900px) {
-  #verification .vf-row { gap: 24px; grid-template-columns: minmax(0,.9fr) minmax(0,1.35fr); }
+  #verification .vf-steps { grid-template-columns: 1fr; gap: 28px; }
+  .vf-screen div { min-height: 0; }
   #verification .vf-exact { grid-template-columns: minmax(0,1fr) 22px minmax(0,1.5fr) 22px minmax(0,1fr); }
 }
 @media (max-width: 700px) {
-  #verification .vf-rows { margin-top: 24px; }
-  #verification .vf-row { grid-template-columns: minmax(0,1fr); padding: 22px 0; gap: 17px; }
-  #verification .vf-question h3 { max-width: 100%; font-size: 19px; }
-  #verification .vf-proof { margin-top: 7px; }
+  .vf-question { grid-template-columns: 1fr auto; gap: 6px 12px; }
+  .vf-question::after { grid-column: 2; grid-row: 1 / 3; }
   #verification .vf-exact { grid-template-columns: minmax(0,1fr) 18px minmax(0,1.5fr) 18px minmax(0,1fr); }
   #verification .vf-binaries { gap: 10px; }
   #verification .vf-node { padding: 9px 4px; }
@@ -518,7 +536,7 @@ body > footer { padding: 22px var(--gut); }
     <div class="hero-lead">
       <div class="hero-badge">Not only Compiler</div>
       <h1 class="hero-title">Let <em>AI</em> Directly Edit and<br>Optimize <em>Binaries.</em></h1>
-      <p class="hero-sub">NoCompiler enables AI agents to directly edit and optimize binaries, with formal verification of their correctness in Lean&nbsp;4.</p>
+      <p class="hero-sub">NoCompiler makes your software blazingly fast by letting AI agents optimize your binaries directly. You can formally verify the changes in Lean&nbsp;4.</p>
     </div>
     <div class="hero-side">
       <div class="hero-install">
@@ -641,14 +659,47 @@ body > footer { padding: 22px var(--gut); }
 </section>
 
 <section id="verification">
-  <h2 class="section-title">Formal Verification in Lean&nbsp;4</h2>
-  <p class="section-sub">How do we know an AI optimization is correct? NoCompiler answers these questions with mathematical proofs.</p>
+  <h2 class="section-title">Three Steps to Make Your Software <em>Blazingly Fast</em></h2>
+  <ol class="vf-steps" role="list">
+    <li>
+      <h3><span>STEP 01</span>Compile as usual</h3>
+      <p>Write your source code and compile it to a binary with your usual toolchain.</p>
+      <figure class="vf-screen">
+        <figcaption>Terminal · RISC-V</figcaption>
+        <div><b>$</b> clang --target=riscv64 -march=rv64i -O2 -c sum.c<br>
+          <b>$</b> ls sum.*
+          <samp>sum.c &nbsp; sum.o</samp>
+        </div>
+      </figure>
+    </li>
+    <li>
+      <h3><span>STEP 02</span>Ask an AI agent</h3>
+      <p>Tell the agent which function to speed up and ask it to edit the binary directly.</p>
+      <figure class="vf-screen">
+        <figcaption>Terminal · AI agent</figcaption>
+        <div><b>›</b> Optimize sum in sum.o without changing the source.
+          <samp>↳ Saved the edited binary as sum.fast.o</samp>
+        </div>
+      </figure>
+    </li>
+    <li>
+      <h3><span>STEP 03</span>Verify with NoCompiler</h3>
+      <p>Use the NoCompiler CLI to prove in Lean&nbsp;4 that both versions of the function agree.</p>
+      <figure class="vf-screen">
+        <figcaption>Terminal · NoCompiler</figcaption>
+        <div><b>$</b> nocompiler equiv prove sum.o:sum sum.fast.o:sum
+          <samp>function-proved · proved · relocatable-function · ObjectProof.deployed_equiv</samp>
+        </div>
+      </figure>
+    </li>
+  </ol>
+  <p class="section-sub">NoCompiler helps you formally verify the following properties of AI-optimized binaries.</p>
   <div class="vf-rows">
-    <article class="vf-row">
-      <div class="vf-question">
-        <h3>Does the optimized binary preserve the original behavior?</h3>
-        <p class="vf-proof"><strong>Functional equivalence</strong></p>
-      </div>
+    <details class="vf-row">
+      <summary class="vf-question">
+        <span>Does the optimized binary preserve the original behavior?</span>
+        <span class="vf-proof"><strong>Functional equivalence</strong></span>
+      </summary>
       <figure class="vf-figure vf-exact" aria-label="For any valid input, the original and optimized binary have the same observable behavior.">
         <span class="vf-endpoint">Any valid<br>input</span>
         <span class="vf-branch" aria-hidden="true"></span>
@@ -659,12 +710,12 @@ body > footer { padding: 22px var(--gut); }
         <span class="vf-branch vf-join" aria-hidden="true"></span>
         <figcaption class="vf-endpoint vf-same">Same<br>behavior</figcaption>
       </figure>
-    </article>
-    <article class="vf-row">
-      <div class="vf-question">
-        <h3>If approximation is allowed, is the error within the specified bound?</h3>
-        <p class="vf-proof"><strong>Approximate equivalence</strong> · optional</p>
-      </div>
+    </details>
+    <details class="vf-row">
+      <summary class="vf-question">
+        <span>If approximation is allowed, is the error within the specified bound?</span>
+        <span class="vf-proof"><strong>Approximate equivalence</strong> · optional</span>
+      </summary>
       <figure class="vf-figure vf-approx" aria-label="For a valid input, the optimized numerical result lies within plus or minus epsilon of the original result.">
         <div class="vf-scale" aria-hidden="true">
           <span class="vf-limit"></span>
@@ -680,12 +731,12 @@ body > footer { padding: 22px var(--gut); }
           <span class="vf-dot-label"><span class="vf-dot vf-dot-red"></span> Optimized result</span>
         </figcaption>
       </figure>
-    </article>
-    <article class="vf-row">
-      <div class="vf-question">
-        <h3>Is the optimized binary memory safe?</h3>
-        <p class="vf-proof"><strong>Memory safety</strong></p>
-      </div>
+    </details>
+    <details class="vf-row">
+      <summary class="vf-question">
+        <span>Is the optimized binary memory safe?</span>
+        <span class="vf-proof"><strong>Memory safety</strong> · optional</span>
+      </summary>
       <figure class="vf-figure vf-memory" aria-label="All reads and writes by the optimized binary are confined to permitted memory.">
         <span class="vf-node vf-optimized">Optimized binary</span>
         <div class="vf-access" aria-hidden="true"><span>Reads / writes</span></div>
@@ -695,7 +746,7 @@ body > footer { padding: 22px var(--gut); }
           <span class="vf-outside">Not allowed</span>
         </div>
       </figure>
-    </article>
+    </details>
   </div>
   <p class="vf-note">Guarantees hold under the stated specifications and assumptions.</p>
 </section>

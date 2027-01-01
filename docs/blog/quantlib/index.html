@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Optimizing QuantLib on AArch64 — A 1.89× Heston Express Speedup | NoCompiler</title>
+  <meta name="description" content="Seven binary rewrites cut QuantLib Heston Express time from 107.14 to 56.73 ms per call in batches of 50. Explore the AArch64 code, measurements and Lean 4 proofs.">
+  <link rel="canonical" href="https://nocompiler.dev/blog/quantlib/">
+  <link rel="icon" type="image/svg+xml" href="/brand/nocompiler-mark.svg">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="NoCompiler">
+  <meta property="og:url" content="https://nocompiler.dev/blog/quantlib/">
+  <meta property="og:title" content="Optimizing QuantLib on AArch64 — A 1.89× Heston Express Speedup">
+  <meta property="og:description" content="Inside the seven binary rewrites, the benchmark that slowed down and the scope of the Lean 4 proofs.">
+  <meta property="og:image" content="https://nocompiler.dev/og.png">
+  <meta property="og:image:alt" content="NoCompiler — AI Binary Optimization Beyond the Compiler">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image:alt" content="NoCompiler — AI Binary Optimization Beyond the Compiler">
+  <style>
+    body { background: #070707; color: #ccc8c0; font: 18px/1.65 system-ui,sans-serif; margin: auto; max-width: 42rem; padding: 2rem 5vw 5rem; }
+    a, header { color: #ff746b; text-underline-offset: .2em; }
+    header { border-bottom: 1px solid #393936; padding-bottom: 1rem; font: 16px monospace; }
+    header a { font-weight: bold; color: #f3eee6; text-decoration: none; }
+    h1, h2, strong { color: #f3eee6; line-height: 1.15; }
+    h1 { font-size: clamp(2.1rem, 6vw, 3.5rem); letter-spacing: -.04em; }
+    h2 { margin-top: 2em; }
+    pre { border-left: 3px solid #ff6258; background: #161616; padding: 1rem; font-size: 15px; overflow: auto; }
+  </style>
+</head>
+<body>
+  <header><a href="/">NoCompiler</a> / Benchmarks</header>
+  <main>
+    <h1>Optimizing QuantLib on AArch64</h1>
+    <p>How much can you speed up a pricing calculation without changing its C++ source? We ran the same Boost.Test executable against two builds of the QuantLib 1.45-dev shared library. One was the original binary. For the other, we <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/quantlib/patch.py">patched six compiled functions</a> with seven machine-code rewrites.</p>
+    <p>On a Qualcomm Oryon CPU, Heston Express took <strong>107.14 ms per call</strong> with the original library and <strong>56.73 ms</strong> with the patched one when we ran 50 calls per process. That’s a <strong>1.89× speedup</strong>.</p>
+
+    <h2>Where did the time go?</h2>
+    <p>We removed one rewrite at a time and ran Heston Express once per process. Removing either the direct or indirect Thomas solver optimization increased the median paired time ratio to about 1.25 relative to the fully patched library. Those were the two largest effects in the <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/quantlib/ablation.csv">individual measurements</a>. The effects can interact, so adding them together would be misleading.</p>
+    <p>The solver interleaves four scalar floating-point divisions. The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/quantlib/kernels.s#L411">direct path</a> starts by checking the problem size in register <code>x24</code>.</p>
+    <pre><code>cmp  x24, #8
+b.lo .Ldir_fb
+tst  x24, #3
+b.ne .Ldir_fb</code></pre>
+    <p>The first branch sends sizes below eight to the original scalar loop. The second does the same if either of the two lowest bits is set, which means the size isn’t divisible by four. Further checks guard against non-finite values and overlapping buffers before entering the fast path.</p>
+
+    <h2>Why the batch size matters</h2>
+    <p>Each timing includes process startup. A batch of 50 spreads that cost over 50 calls. With just one call per process, Heston Express went from 133.20 to 78.91 ms, a 1.59× speedup across 12 pairs. The 95% bootstrap interval was 1.50–1.82×, compared with 1.81–1.99× for the six pairs of 50-call batches.</p>
+    <p>Single-run QMC engines actually took longer, rising from 38.25 to 40.91 ms. The paired speedup was 0.87×, with a 95% interval of 0.79–1.16×. That interval includes 1, so the direction of the effect remains uncertain.</p>
+    <p>We alternated execution order on CPU 0 of one WSL2 host while Lean jobs were running. Times are medians per call. We calculated speedups from the median of the <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/quantlib/raw_runs.csv">paired ratios</a>, which can differ from the ratio of the two medians.</p>
+
+    <h2>What the Lean 4 proofs cover</h2>
+    <p>For a covered original run satisfying the memory and safety conditions, the patched function returns with matching observable results. The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/quantlib/VERIFICATION.md">proofs</a> compare floating-point results bit for bit and exclude the floating-point status register (FPSR). Arbitrary inputs, C++ unwinding and dynamic loading fall outside their scope.</p>
+    <p>Both libraries also passed all 51 selected Boost.Test cases. To check the proofs locally, run this from the repository root with the pinned Lean toolchain.</p>
+    <pre><code>(cd lean &amp;&amp; lake build QuantLib.BoundRegions)</code></pre>
+    <p><a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/quantlib/REPRODUCING.md">Reproduce the build, tests and measurements →</a></p>
+  </main>
+</body>
+</html>

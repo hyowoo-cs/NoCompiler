@@ -1,0 +1,22 @@
+# NoCompiler
+
+> NoCompiler is an open-source toolkit for AI agents to analyze and optimize compiled binaries and verify machine-code changes in Lean 4.
+
+## Getting started
+
+- [CLI](https://nocompiler.dev/#start) — Install with `curl -fsSL https://nocompiler.dev/install.sh | sh`.
+- [Agent skill](https://github.com/nocompiler-dev/NoCompiler/blob/main/skills/nocompiler/SKILL.md) — Run `npx skills add nocompiler-dev/NoCompiler`.
+- [Cloud tutorials](https://github.com/nocompiler-dev/NoCompiler/tree/main/tutorial) — Set up the Cloud CLI with an invitation token and run a proof remotely. Only upload authorized inputs. Keep tokens out of prompts.
+- [Cloud API](https://github.com/nocompiler-dev/NoCompiler-Cloud/blob/main/docs/api.md) — Job management and limits.
+
+## Verification
+
+- [Support matrix](https://github.com/nocompiler-dev/NoCompiler/blob/main/docs/reference/support-matrix.md) — RV64, AArch64 and Thumb-2 (Armv7E-M). Thumb-2 equivalence covers finished runs.
+- [Trust model](https://github.com/nocompiler-dev/NoCompiler/blob/main/docs/trust.md) — Check each theorem’s preconditions, memory assumptions and observables. Memory safety and functional equivalence are separate claims. Neither establishes a speedup.
+- [QuantLib benchmark](https://nocompiler.dev/blog/quantlib/) — AArch64 measurements and proof scope.
+
+## Resources
+
+- [GitHub](https://github.com/nocompiler-dev/NoCompiler)
+- [Technical documentation](https://github.com/nocompiler-dev/NoCompiler/blob/main/docs/README.md)
+- [NoCompiler Hub](https://hub.nocompiler.dev/)

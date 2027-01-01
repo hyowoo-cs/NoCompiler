@@ -107,19 +107,6 @@ body > section { position: relative; padding: 72px var(--gut); border-bottom: 1p
 .section-sub a { color: var(--spot); }
 .section-sub strong { color: var(--ink); font-weight: 700; }
 
-/* Keep the text dotted even before the canvas script and web font arrive. */
-@media screen and (forced-colors: none) {
-  :is(.hero-title, .section-title):not(.dotted) {
-    -webkit-mask: radial-gradient(circle, #000 48%, transparent 70%) 0 0 / 3px 3px;
-    mask: radial-gradient(circle, #000 48%, transparent 70%) 0 0 / 3px 3px;
-  }
-}
-.hero-title, .section-title { position: relative; }
-.dotted, .dotted em { -webkit-text-fill-color: transparent; }
-:is(.hero-title, .section-title) canvas { position: absolute; pointer-events: none; }
-@media print { .dotted, .dotted em { -webkit-text-fill-color: currentColor; } .dotted canvas { display: none; } }
-@media (forced-colors: active) { .dotted, .dotted em { -webkit-text-fill-color: currentColor; } .dotted canvas { display: none; } }
-
 /* ── Buttons ── */
 .btn {
   display: inline-flex; align-items: center; gap: .5rem; padding: 12px 18px; border: 1px solid var(--line2);
@@ -136,11 +123,6 @@ body > section { position: relative; padding: 72px var(--gut); border-bottom: 1p
 .hero-install { display: flex; align-items: stretch; max-width: 100%; border: 1px solid var(--line2); background: var(--panel); }
 .hero-install code { flex: 1; min-width: 0; padding: 14px 19px; font-size: 12.5px; color: var(--text); overflow-x: auto; white-space: nowrap; scrollbar-width: none; }
 .hero-install code .p { color: var(--spot); user-select: none; }
-.copy-btn {
-  padding: 14px 16px; border: 0; border-left: 1px solid var(--line2); background: none; cursor: pointer; color: var(--faint);
-  font-family: var(--mono); font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase;
-}
-.copy-btn:hover { color: var(--ink); }
 
 /* ── Hero ── */
 #hero { padding: 60px var(--gut) 52px; overflow: hidden; }
@@ -291,6 +273,12 @@ body > section { position: relative; padding: 72px var(--gut); border-bottom: 1p
 .eye-svg.write .eye-tag { opacity: 1; transition: opacity .3s .3s; fill: var(--ink); }
 .stage.paused .eye-ticks { animation-play-state: paused; }
 
+.copy-btn {
+  padding: 14px 16px; border: 0; border-left: 1px solid var(--line2); background: none; cursor: pointer; color: var(--faint);
+  font-family: var(--mono); font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase;
+}
+.copy-btn:hover { color: var(--ink); }
+
 /* ── Optimization workflow and verification ── */
 #verification .section-title { max-width: none; text-wrap: balance; }
 #verification .vf-steps {
@@ -313,115 +301,11 @@ body > section { position: relative; padding: 72px var(--gut); border-bottom: 1p
 .vf-screen div { padding: 16px; min-height: 10em; }
 .vf-screen b { color: var(--spot); }
 .vf-screen samp { display: block; margin-top: 10px; font: inherit; color: var(--green); }
-#verification .vf-rows { margin-top: 12px; border-block: 1px solid var(--line2); }
-.vf-row + .vf-row { border-top: 1px solid var(--line2); }
-.vf-question {
-  display: grid; grid-template-columns: minmax(0,1fr) auto auto; align-items: center;
-  gap: 16px; padding: 16px 0; cursor: pointer; list-style: none;
-  font: 500 17px/1.4 var(--disp);
-}
-.vf-question::-webkit-details-marker { display: none; }
-.vf-question::after { content: '+'; color: var(--spot); font: 22px var(--mono); }
-.vf-row[open] .vf-question::after { content: '−'; }
-.vf-question:hover, .vf-row[open] .vf-question { color: var(--ink); }
-.vf-proof { font: 400 12px/1.5 var(--mono); color: var(--dim); }
-.vf-proof strong { color: var(--green); font-weight: 500; }
-.vf-figure { max-width: 720px; margin: 8px auto 28px; }
-#verification .vf-node {
-  color: var(--text); text-align: center; background: var(--panel);
-  border: 1px solid var(--line2); padding: 10px 7px; min-width: 0;
-  font: 500 clamp(11px,1.05vw,14px)/1.35 var(--mono);
-}
-#verification .vf-optimized { color: var(--spot); background: #150f0e; border-color: #70443b; }
-#verification .vf-exact {
-  display: grid; grid-template-columns: minmax(0,1fr) 34px minmax(0,1.6fr) 34px minmax(0,1fr);
-  align-items: center; min-height: 100px;
-}
-#verification .vf-endpoint {
-  min-width: 0; text-align: center; font: 500 clamp(11px,1.15vw,15px)/1.35 var(--mono);
-  padding: 8px 0; color: var(--dim);
-}
-#verification .vf-endpoint.vf-same { color: var(--green); }
-#verification .vf-binaries { display: grid; gap: 10px; }
-#verification .vf-branch { height: 90px; position: relative; }
-#verification .vf-branch::before {
-  content: ''; position: absolute; left: 0; top: 50%; width: 50%; border-top: 1px solid var(--faint);
-}
-#verification .vf-branch::after {
-  content: ''; position: absolute; right: 0; left: 50%; top: 20%; bottom: 20%;
-  border: 1px solid var(--faint); border-right: 0;
-}
-#verification .vf-join { transform: scaleX(-1); }
-#verification .vf-join::before, #verification .vf-join::after { border-color: var(--green); opacity: .7; }
-#verification .vf-approx { padding: 18px 7px 6px; }
-#verification .vf-scale {
-  width: 100%; height: 68px; position: relative; padding: 0;
-}
-#verification .vf-scale::before {
-  content: ''; position: absolute; top: 32px; left: 0; width: 100%; height: 1px; background: var(--faint);
-}
-#verification .vf-limit {
-  position: absolute; top: 17px; bottom: 19px; left: 20%; right: 20%;
-  border-inline: 1px solid var(--green); background: #12251a;
-}
-#verification .vf-limit::before {
-  content: 'Permitted error'; position: absolute; left: 0; right: 0; bottom: calc(100% + 5px);
-  color: var(--green); font: 400 11px/1.2 var(--mono); text-align: center;
-}
-#verification .vf-point { position: absolute; top: 27px; left: var(--pos); width: 11px; height: 11px; transform: translateX(-50%); background: var(--ink); border: 2px solid var(--bg); border-radius: 50%; z-index: 1; }
-#verification .vf-point.vf-candidate { background: var(--spot); }
-#verification .vf-tick { position: absolute; top: 22px; bottom: 19px; left: var(--pos); border-left: 1px dashed var(--dim); }
-#verification .vf-label {
-  position: absolute; top: 55px; left: var(--pos); transform: translateX(-50%);
-  white-space: nowrap; font: 400 11px/1.3 var(--mono); color: var(--dim);
-}
-#verification .vf-bound { color: var(--green); }
-#verification .vf-dots { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px 24px; margin-top: 15px; }
-#verification .vf-dot-label { display: flex; align-items: center; gap: 8px; font: 400 11px/1.4 var(--mono); color: var(--dim); }
-#verification .vf-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ink); }
-#verification .vf-dot-red { background: var(--spot); }
-#verification .vf-memory { display: grid; justify-items: center; }
-#verification .vf-memory .vf-node { min-width: 42%; }
-#verification .vf-access { width: 100%; height: 30px; position: relative; }
-#verification .vf-access::before { content: ''; position: absolute; top: 0; bottom: 0; left: 50%; border-left: 1px solid var(--green); }
-#verification .vf-access::after {
-  content: ''; position: absolute; bottom: 3px; left: calc(50% - 3px); width: 7px; height: 7px;
-  border: solid var(--green); border-width: 0 1px 1px 0; transform: rotate(45deg);
-}
-#verification .vf-access span { position: absolute; top: 6px; left: calc(50% + 12px); font: 400 11px/1.5 var(--mono); color: var(--green); white-space: nowrap; }
-#verification .vf-map { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,2fr) minmax(0,1fr); width: 100%; min-height: 43px; }
-#verification .vf-outside {
-  border: 1px solid var(--line2); display: grid; place-items: center;
-  color: #9a6c66; background: repeating-linear-gradient(135deg,#100d0c 0 5px,#1a1413 5px 6px);
-  font: 400 clamp(9px,1vw,12px)/1.3 var(--mono); text-align: center; padding: 5px 2px;
-}
-#verification .vf-range {
-  display: grid; place-items: center; text-align: center; padding: 6px; border: 1px solid #48745a;
-  color: var(--green); background: #122018; font: 500 clamp(10px,1.1vw,14px)/1.3 var(--mono);
-}
-#verification .vf-note { margin-top: 15px; color: var(--faint); font: 400 12px/1.6 var(--mono); }
 @media (max-width: 900px) {
   #verification .vf-steps { grid-template-columns: 1fr; gap: 28px; }
   .vf-screen div { min-height: 0; }
-  #verification .vf-exact { grid-template-columns: minmax(0,1fr) 22px minmax(0,1.5fr) 22px minmax(0,1fr); }
-}
-@media (max-width: 700px) {
-  .vf-question { grid-template-columns: 1fr auto; gap: 6px 12px; }
-  .vf-question::after { grid-column: 2; grid-row: 1 / 3; }
-  #verification .vf-exact { grid-template-columns: minmax(0,1fr) 18px minmax(0,1.5fr) 18px minmax(0,1fr); }
-  #verification .vf-binaries { gap: 10px; }
-  #verification .vf-node { padding: 9px 4px; }
-  #verification .vf-branch { height: 92px; }
-  #verification .vf-approx { padding-inline: 4px; }
-  #verification .vf-memory { padding-top: 2px; }
 }
 
-/* ── Close ── */
-.cta-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 48px; margin-top: 26px; }
-.cta-path { min-width: 0; padding: 16px 0; }
-.cta-path + .cta-path { border-top: 1px solid var(--line2); }
-.cta-path h3 { font-family: var(--disp); font-size: 20px; font-weight: 600; color: var(--ink); }
-.cta-path .hero-install { margin-top: 12px; }
 /* ── Papers ── */
 .papers-list { display: grid; gap: 12px; margin-top: 24px; }
 .paper {
@@ -437,6 +321,12 @@ body > section { position: relative; padding: 72px var(--gut); border-bottom: 1p
 .paper-citation pre { padding: 12px 14px; color: var(--text); font: 400 13px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .paper-citation .copy-btn { display: block; margin-left: auto; padding: 7px 12px; border-bottom: 1px solid var(--line2); }
 
+/* ── Close ── */
+.cta-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 48px; margin-top: 26px; }
+.cta-path { min-width: 0; padding: 16px 0; }
+.cta-path + .cta-path { border-top: 1px solid var(--line2); }
+.cta-path h3 { font-family: var(--disp); font-size: 20px; font-weight: 600; color: var(--ink); }
+.cta-path .hero-install { margin-top: 12px; }
 .support-table { width: 100%; margin-top: 12px; border-collapse: collapse; background: var(--panel); font-size: 13px; line-height: 1.4; }
 .support-table th, .support-table td { padding: 9px 8px; border: 1px solid var(--line2); text-align: center; }
 .support-table th { color: var(--ink); font-weight: 600; }
@@ -486,7 +376,14 @@ body > section { position: relative; padding: 72px var(--gut); border-bottom: 1p
 .film-btn:hover { border-color: var(--spot); color: var(--spot); }
 .film-expand { font-size: 13px; }
 .film-screen { position: relative; aspect-ratio: 16 / 9; background: #060608; }
-.film-screen iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; }
+.film-screen iframe, .film-preview img { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; }
+.film-preview { position: absolute; inset: 0; display: grid; place-items: center; }
+.film-preview::after {
+  content: '▶'; position: relative; display: grid; place-items: center;
+  width: 68px; height: 46px; border-radius: 12px; background: #070707df; color: white; font-size: 22px;
+}
+.film-preview:hover::after, .film-preview:focus-visible::after { background: var(--spot-solid); }
+.film-preview:focus-visible { outline: 3px solid var(--spot); outline-offset: -3px; }
 /* ── Footer ── */
 body > footer { padding: 22px var(--gut); }
 .footer-inner { display: flex; align-items: center; flex-wrap: wrap; gap: 22px; font-family: var(--mono); font-size: 11.5px; color: var(--faint); }
@@ -548,20 +445,20 @@ body > footer { padding: 22px var(--gut); }
     <span class="word">NoCompiler</span>
   </a>
   <ul class="nav-links">
-    <li><a href="#optimization">Optimization</a></li>
-    <li><a href="#verification">Verification</a></li>
-    <li><a href="/blog/">Case Studies</a></li>
+    <li><a href="#three-steps">Three Steps</a></li>
     <li><a href="#start">Get Started</a></li>
+    <li><a href="/verification/">Verification</a></li>
+    <li><a href="/blog/">Case Studies</a></li>
     <li><a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/docs/README.md">Docs</a></li>
     <li><a href="https://github.com/nocompiler-dev/NoCompiler" class="nav-cta">GitHub &#8599;</a></li>
   </ul>
   <button class="nav-menu" type="button" aria-expanded="false" aria-controls="nav-sheet" aria-label="Menu"><span></span><span></span><span></span></button>
 </nav>
 <div class="nav-sheet" id="nav-sheet">
-  <a href="#optimization">Optimization</a>
-  <a href="#verification">Verification</a>
-  <a href="/blog/">Case Studies</a>
+  <a href="#three-steps">Three Steps</a>
   <a href="#start">Get Started</a>
+  <a href="/verification/">Verification</a>
+  <a href="/blog/">Case Studies</a>
   <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/docs/README.md">Docs</a>
   <a href="https://github.com/nocompiler-dev/NoCompiler">GitHub &#8599;</a>
 </div>
@@ -571,7 +468,7 @@ body > footer { padding: 22px var(--gut); }
   <div class="hero-top">
     <div class="hero-lead">
       <div class="hero-badge">Not only Compiler</div>
-      <h1 class="hero-title">Let <em>AI</em> Directly Edit and<br>Optimize <em>Binaries.</em></h1>
+      <h1 class="hero-title" data-dots>Let <em>AI</em> Directly Edit and<br>Optimize <em>Binaries.</em></h1>
       <p class="hero-sub">NoCompiler makes your software blazingly fast by letting AI agents optimize your binaries directly. You can formally verify the changes in Lean&nbsp;4.</p>
     </div>
     <div class="hero-side">
@@ -626,7 +523,7 @@ body > footer { padding: 22px var(--gut); }
 </section>
 
 <section id="optimization">
-  <h2 class="section-title">Beyond Compilers</h2>
+  <h2 class="section-title" data-dots>Beyond Compilers</h2>
   <p class="section-sub">AI agents don’t have to rely solely on compilers.<br>
     AI agents achieved <strong>up to a 2.6× speedup</strong> in our benchmarks by editing a binary directly.</p>
   <div class="optimization-grid">
@@ -679,7 +576,7 @@ body > footer { padding: 22px var(--gut); }
         <a class="more" href="https://hub.nocompiler.dev/">Browse the optimized libraries on NoCompiler Hub &rarr;</a>
       </div>
     </div>
-    <!-- The demo film uses YouTube's own thumbnail and player. -->
+    <!-- Keep the player inert until the visitor presses play. -->
     <figure class="vision-film browser-win">
       <div class="win-bar"><span class="win-tab"><i class="fav"></i>NoCompiler &#183; demo film</span><span class="win-plus">+</span><span class="win-ctl"><i></i><i></i><i></i></span></div>
       <div class="bw-url">
@@ -688,14 +585,19 @@ body > footer { padding: 22px var(--gut); }
         <a class="film-btn film-expand" href="https://youtu.be/BwwTElRJCsI" target="_blank" rel="noopener" aria-label="Open the demo film on YouTube" title="Open on YouTube">&#10530;</a>
       </div>
       <div class="film-screen">
-        <iframe src="https://www.youtube-nocookie.com/embed/BwwTElRJCsI?rel=0&amp;playsinline=1&amp;enablejsapi=1" title="NoCompiler demo film" loading="lazy" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
+        <a class="film-preview" href="https://youtu.be/BwwTElRJCsI" aria-label="Play the NoCompiler demo film">
+          <img src="/demo/preview.webp" alt="" width="960" height="540" loading="lazy" decoding="async" fetchpriority="low">
+        </a>
+        <template>
+          <iframe src="https://www.youtube-nocookie.com/embed/BwwTElRJCsI?autoplay=1&amp;rel=0&amp;playsinline=1&amp;enablejsapi=1" title="NoCompiler demo film" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
+        </template>
       </div>
     </figure>
   </div>
 </section>
 
 <section id="verification">
-  <h2 class="section-title">Three Steps to Make Your Software <em>Blazingly Fast</em></h2>
+  <h2 id="three-steps" class="section-title" data-dots>Three Steps to Make Your Software <em>Blazingly Fast</em></h2>
   <ol class="vf-steps" role="list">
     <li>
       <h3><span>STEP 01</span>Compile as usual</h3>
@@ -729,70 +631,15 @@ body > footer { padding: 22px var(--gut); }
       </figure>
     </li>
   </ol>
-  <p class="section-sub">NoCompiler helps you formally verify the following properties of AI-optimized binaries.</p>
-  <div class="vf-rows">
-    <details class="vf-row">
-      <summary class="vf-question">
-        <span>Does the optimized binary preserve the original behavior?</span>
-        <span class="vf-proof"><strong>Functional equivalence</strong></span>
-      </summary>
-      <figure class="vf-figure vf-exact" aria-label="For any valid input, the original and optimized binary have the same observable behavior.">
-        <span class="vf-endpoint">Any valid<br>input</span>
-        <span class="vf-branch" aria-hidden="true"></span>
-        <div class="vf-binaries">
-          <span class="vf-node">Original binary</span>
-          <span class="vf-node vf-optimized">Optimized binary</span>
-        </div>
-        <span class="vf-branch vf-join" aria-hidden="true"></span>
-        <figcaption class="vf-endpoint vf-same">Same<br>behavior</figcaption>
-      </figure>
-    </details>
-    <details class="vf-row">
-      <summary class="vf-question">
-        <span>If approximation is allowed, is the error within the specified bound?</span>
-        <span class="vf-proof"><strong>Approximate equivalence</strong> · optional</span>
-      </summary>
-      <figure class="vf-figure vf-approx" aria-label="For a valid input, the optimized numerical result lies within plus or minus epsilon of the original result.">
-        <div class="vf-scale" aria-hidden="true">
-          <span class="vf-limit"></span>
-          <span class="vf-tick" style="--pos:50%"></span>
-          <span class="vf-point" style="--pos:50%"></span>
-          <span class="vf-point vf-candidate" style="--pos:69%"></span>
-          <span class="vf-label vf-bound" style="--pos:20%">&minus;&epsilon;</span>
-          <span class="vf-label" style="--pos:50%">0</span>
-          <span class="vf-label vf-bound" style="--pos:80%">+&epsilon;</span>
-        </div>
-        <figcaption class="vf-dots">
-          <span class="vf-dot-label"><span class="vf-dot"></span> Original result</span>
-          <span class="vf-dot-label"><span class="vf-dot vf-dot-red"></span> Optimized result</span>
-        </figcaption>
-      </figure>
-    </details>
-    <details class="vf-row">
-      <summary class="vf-question">
-        <span>Is the optimized binary memory safe?</span>
-        <span class="vf-proof"><strong>Memory safety</strong> · optional</span>
-      </summary>
-      <figure class="vf-figure vf-memory" aria-label="All reads and writes by the optimized binary are confined to permitted memory.">
-        <span class="vf-node vf-optimized">Optimized binary</span>
-        <div class="vf-access" aria-hidden="true"><span>Reads / writes</span></div>
-        <div class="vf-map">
-          <span class="vf-outside">Not allowed</span>
-          <span class="vf-range">Permitted memory</span>
-          <span class="vf-outside">Not allowed</span>
-        </div>
-      </figure>
-    </details>
-  </div>
-  <p class="vf-note">Guarantees hold under the stated specifications and assumptions.</p>
+  <p class="section-sub"><a href="/verification/">Explore what NoCompiler can verify →</a></p>
 </section>
 
 <section id="papers">
-  <h2 class="section-title">Papers</h2>
+  <h2 class="section-title" data-dots>Papers</h2>
   <div class="papers-list">
     <article class="paper">
       <h3>Not Only Compilers: Typed Assembly with Memory Safety Proved in Lean&nbsp;4</h3>
-      <a class="paper-pdf" href="paper/nocompiler-memory-paper.pdf" aria-label="Open Not Only Compilers: Typed Assembly with Memory Safety Proved in Lean&nbsp;4 as a PDF">PDF &#8599;</a>
+      <a class="paper-pdf" href="/paper/nocompiler-memory-paper.pdf" aria-label="Open Not Only Compilers: Typed Assembly with Memory Safety Proved in Lean&nbsp;4 as a PDF">PDF &#8599;</a>
       <details class="paper-bib" name="paper-citations">
         <summary>BibTeX</summary>
         <div class="paper-citation">
@@ -809,7 +656,7 @@ body > footer { padding: 22px var(--gut); }
     </article>
     <article class="paper">
       <h3>Not Only Compilers, But Also LLMs: Optimizing Machine Code Beyond -O3, with Equivalence Proved in Lean&nbsp;4</h3>
-      <a class="paper-pdf" href="paper/nocompiler-equivalence-paper.pdf" aria-label="Open Not Only Compilers, But Also LLMs: Optimizing Machine Code Beyond -O3, with Equivalence Proved in Lean&nbsp;4 as a PDF">PDF &#8599;</a>
+      <a class="paper-pdf" href="/paper/nocompiler-equivalence-paper.pdf" aria-label="Open Not Only Compilers, But Also LLMs: Optimizing Machine Code Beyond -O3, with Equivalence Proved in Lean&nbsp;4 as a PDF">PDF &#8599;</a>
       <details class="paper-bib" name="paper-citations">
         <summary>BibTeX</summary>
         <div class="paper-citation">
@@ -828,7 +675,7 @@ body > footer { padding: 22px var(--gut); }
 </section>
 
 <section id="start">
-  <h2 class="section-title">Get Started</h2>
+  <h2 class="section-title" data-dots>Get Started</h2>
   <div class="cta-grid">
     <div class="cta-paths">
       <div class="cta-path">
@@ -1274,67 +1121,36 @@ body > footer { padding: 22px var(--gut); }
   if (reduce) { pauseBtn.hidden = true; replayBtn.hidden = true; }
 })();
 document.querySelectorAll('.vision-film').forEach(function (fig) {
-  var frame = fig.querySelector('.film-screen iframe'), toggle = fig.querySelector('.film-toggle'), playing = false;
+  var preview = fig.querySelector('.film-preview'), toggle = fig.querySelector('.film-toggle');
+  var frame, playing = false;
   var YT = 'https://www.youtube-nocookie.com';
   // YouTube's iframe API reports state and takes commands by postMessage when enablejsapi=1
   function show(on) { playing = on; toggle.innerHTML = on ? '&#10074;&#10074;' : '&#9654;'; toggle.setAttribute('aria-label', on ? 'Pause the demo film' : 'Play the demo film'); }
-  frame.addEventListener('load', function () { frame.contentWindow.postMessage(JSON.stringify({ event: 'listening' }), YT); });
+  function start() {
+    frame = fig.querySelector('template').content.querySelector('iframe');
+    frame.addEventListener('load', function () {
+      frame.contentWindow.postMessage(JSON.stringify({ event: 'listening' }), YT);
+    });
+    preview.replaceWith(frame);
+  }
+  preview.addEventListener('click', function (e) {
+    if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    start();
+    frame.focus({ preventScroll: true });
+  });
   window.addEventListener('message', function (e) {
-    if (e.origin !== YT || e.source !== frame.contentWindow) return;
+    if (!frame || e.origin !== YT || e.source !== frame.contentWindow) return;
     try { var d = JSON.parse(e.data); } catch (_) { return; }
     var st = d.info && d.info.playerState;
     if (typeof st === 'number') show(st === 1 || st === 3);
   });
   toggle.addEventListener('click', function () {
+    if (!frame) return start();
     frame.contentWindow.postMessage(JSON.stringify({ event: 'command', func: playing ? 'pauseVideo' : 'playVideo', args: [] }), YT);
     show(!playing);
   });
 });
-</script>
-<script>
-/* Dot-matrix headings: the real text stays in the DOM (transparent) and a canvas
- * redraws each glyph, at its laid-out position, as a grid of round dots. */
-(function () {
-  var PITCH = .026, MIN = 2, PAD = 6;
-  var heads = [].slice.call(document.querySelectorAll('.hero-title, .section-title'));
-  function draw(h) {
-    var cv = h._cv || (h._cv = h.appendChild(document.createElement('canvas')));
-    cv.setAttribute('aria-hidden', 'true');
-    var cs = getComputedStyle(h), px = parseFloat(cs.fontSize), cell = Math.max(MIN, Math.round(px * PITCH));
-    var dpr = Math.min(window.devicePixelRatio || 1, 3), box = h.getBoundingClientRect();
-    var cols = Math.ceil((box.width + 2 * PAD) / cell), rows = Math.ceil((box.height + 2 * PAD + px * .2) / cell);
-    cv.width = cols * cell * dpr; cv.height = rows * cell * dpr;
-    cv.style.cssText = 'left:' + -PAD + 'px;top:' + -PAD + 'px;width:' + cols * cell + 'px;height:' + rows * cell + 'px';
-    var tiny = document.createElement('canvas'); tiny.width = cols; tiny.height = rows;
-    var t = tiny.getContext('2d', { willReadFrequently: true });
-    t.scale(1 / cell, 1 / cell);
-    t.font = cs.fontWeight + ' ' + px + 'px ' + cs.fontFamily;
-    var asc = t.measureText('H').fontBoundingBoxAscent, walk = document.createTreeWalker(h, NodeFilter.SHOW_TEXT), n, r = document.createRange();
-    while ((n = walk.nextNode())) {
-      t.fillStyle = getComputedStyle(n.parentNode).color;
-      for (var i = 0; i < n.length; i++) {
-        if (!n.data[i].trim()) continue;
-        r.setStart(n, i); r.setEnd(n, i + 1);
-        var b = r.getBoundingClientRect();
-        t.fillText(n.data[i], b.left - box.left + PAD, b.top - box.top + PAD + asc);
-      }
-    }
-    var d = t.getImageData(0, 0, cols, rows).data, c = cv.getContext('2d');
-    c.scale(dpr, dpr);
-    for (var y = 0; y < rows; y++) for (var x = 0; x < cols; x++) {
-      var k = (y * cols + x) * 4;
-      if (d[k + 3] < 128) continue;
-      c.fillStyle = 'rgb(' + d[k] + ',' + d[k + 1] + ',' + d[k + 2] + ')';
-      c.beginPath(); c.arc((x + .5) * cell, (y + .5) * cell, cell * .45, 0, 6.2832); c.fill();
-    }
-    h.classList.add('dotted');
-  }
-  function all() { heads.forEach(draw); }
-  all();
-  if (!document.fonts.check('700 64px "Space Grotesk"')) document.fonts.ready.then(all);
-  var w = innerWidth;
-  addEventListener('resize', function () { if (innerWidth !== w) { w = innerWidth; all(); } });
-})();
 </script>
 </body>
 </html>

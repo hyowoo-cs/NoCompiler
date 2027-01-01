@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Formal Verification of AI-Optimized Binaries | NoCompiler</title>
+  <meta name="description" content="See how NoCompiler uses Lean 4 to verify functional equivalence, bounded numerical error and memory safety for AI-optimized binaries.">
+  <link rel="canonical" href="https://nocompiler.dev/verification/">
+  <link rel="icon" type="image/svg+xml" href="/brand/nocompiler-mark.svg">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="NoCompiler">
+  <meta property="og:url" content="https://nocompiler.dev/verification/">
+  <meta property="og:title" content="Formal Verification of AI-Optimized Binaries">
+  <meta property="og:description" content="See how NoCompiler uses Lean 4 to verify functional equivalence, bounded numerical error and memory safety for AI-optimized binaries.">
+  <meta property="og:image" content="https://nocompiler.dev/og.png">
+  <meta property="og:image:alt" content="NoCompiler — AI Binary Optimization Beyond the Compiler">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image:alt" content="NoCompiler — AI Binary Optimization Beyond the Compiler">
+  <link rel="preload" href="/fonts/space-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/site.css">
+  <script defer src="/site.js"></script>
+  <link rel="stylesheet" href="/blog/article.css">
+  <style>
+/* Fontsource 6.0.2, Latin subsets. Licenses in /fonts/. */
+@font-face {
+  font-family: 'Space Grotesk';
+  src: url('/fonts/space-grotesk-latin-wght-normal.woff2') format('woff2');
+  font-weight: 300 700;
+  font-display: optional;
+}
+@font-face {
+  font-family: 'Space Mono';
+  src: url('/fonts/space-mono-latin-400-normal.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Space Mono';
+  src: url('/fonts/space-mono-latin-700-normal.woff2') format('woff2');
+  font-weight: 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  src: url('/fonts/ibm-plex-mono-latin-400-normal.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  src: url('/fonts/ibm-plex-mono-latin-600-normal.woff2') format('woff2');
+  font-weight: 600;
+  font-display: swap;
+}
+
+
+main { max-width: 58rem; }
+.section-sub { margin: 20px 0 28px; color: var(--dim); }
+.example {
+  display: grid; grid-template-columns: 1fr 16% 1fr; align-items: center;
+  margin: 32px 0 44px; font: 400 14px/1.55 var(--mono);
+}
+.binary, .proof code { border: 1px solid #383734; border-radius: 6px; background: var(--panel); }
+.binary header {
+  display: flex; justify-content: space-between; align-items: baseline; gap: 4px;
+  padding: 12px 16px; border-bottom: 1px solid #383734; font: 600 17px/1.4 var(--disp); color: var(--ink);
+}
+.binary small { font: 400 12px/1.4 var(--mono); color: var(--dim); }
+.binary code { display: grid; grid-template-columns: auto 1fr auto; column-gap: 1ch; padding: 14px 16px; }
+.binary b, .binary.optimized small, .proof b { color: var(--spot); font-weight: 400; }
+.binary samp { font: inherit; color: var(--dim); }
+.agent { display: grid; justify-items: center; gap: 8px; font: 600 16px/1.35 var(--disp); }
+.agent svg { width: 54px; }
+.agent::after { content: ''; width: 72%; height: 13px; background: var(--spot);
+  clip-path: polygon(0 45%,92% 45%,86% 0,89% 0,100% 50%,89% 100%,86% 100%,92% 55%,0 55%); }
+.proof {
+  grid-column: 1 / -1; position: relative; justify-self: center; text-align: center;
+  margin-top: 32px; font-size: 13px;
+}
+.proof::before {
+  content: ''; position: absolute; bottom: 100%; height: 32px; left: 12%; right: 12%;
+  border-inline: 1px solid var(--spot);
+}
+.proof code {
+  display: block; padding: 12px 24px;
+  white-space: pre-wrap; text-align: left; line-height: 1.65;
+}
+.proof strong {
+  position: absolute; left: calc(100% + 24px); top: 50%; transform: translateY(-50%);
+  text-align: left; width: 16ch;
+  color: var(--green); font: 600 17px/1.5 var(--disp);
+}
+.example figcaption {
+  grid-column: 1 / -1; margin-top: 24px; color: var(--dim); font: 400 18px/1.65 var(--sans);
+}
+@media (max-width: 870px) {
+  .example { grid-template-columns: minmax(0, 1fr); margin: 24px auto 32px; font-size: clamp(11px, 3.4vw, 14px); }
+  .binary, .proof { width: 100%; max-width: 440px; justify-self: center; }
+  .binary header, .binary code { padding: 10px 12px; }
+  .binary header { font-size: 15px; }
+  .binary small { font-size: 11px; }
+  .agent { display: flex; justify-content: center; padding: 12px 0; }
+  .agent svg { width: 36px; }
+  .agent::after { width: 28px; transform: rotate(90deg); }
+  .proof { margin-top: 20px; width: 100%; font-size: clamp(11px, 3.2vw, 13px); }
+  .proof code { padding: 12px 8px; }
+  .proof strong { display: block; position: static; transform: none; width: auto; text-align: center; margin-top: 10px; }
+
+  .proof::before { left: 50%; border-right: 0; height: 20px; }
+}
+.vf-rows { border-block: 1px solid var(--line2); }
+.vf-row + .vf-row { border-top: 1px solid var(--line2); }
+.vf-question {
+  display: grid; grid-template-columns: 1fr auto; align-items: center; margin: 0;
+  gap: 16px; padding: 24px 0 16px; font: 500 18px/1.4 var(--disp);
+}
+.vf-proof { font: 400 12px/1.5 var(--mono); color: var(--dim); }
+.vf-proof strong { color: var(--green); font-weight: 500; }
+.vf-figure { max-width: 720px; margin: 8px auto 20px; }
+.vf-row p { margin-bottom: 26px; font-size: 16px; color: var(--dim); }
+#verification .vf-node {
+  color: var(--text); text-align: center; background: var(--panel);
+  border: 1px solid var(--line2); padding: 10px 7px; min-width: 0;
+  font: 500 clamp(11px,1.05vw,14px)/1.35 var(--mono);
+}
+#verification .vf-optimized { color: var(--spot); background: #150f0e; border-color: #70443b; }
+#verification .vf-exact {
+  display: grid; grid-template-columns: minmax(0,1fr) 34px minmax(0,1.6fr) 34px minmax(0,1fr);
+  align-items: center; min-height: 100px;
+}
+#verification .vf-endpoint {
+  min-width: 0; text-align: center; font: 500 clamp(11px,1.15vw,15px)/1.35 var(--mono);
+  padding: 8px 0; color: var(--dim);
+}
+#verification .vf-endpoint.vf-same { color: var(--green); }
+#verification .vf-binaries { display: grid; gap: 10px; }
+#verification .vf-branch { height: 90px; position: relative; }
+#verification .vf-branch::before {
+  content: ''; position: absolute; left: 0; top: 50%; width: 50%; border-top: 1px solid var(--faint);
+}
+#verification .vf-branch::after {
+  content: ''; position: absolute; right: 0; left: 50%; top: 20%; bottom: 20%;
+  border: 1px solid var(--faint); border-right: 0;
+}
+#verification .vf-join { transform: scaleX(-1); }
+#verification .vf-join::before, #verification .vf-join::after { border-color: var(--green); opacity: .7; }
+#verification .vf-approx { padding: 18px 7px 6px; }
+#verification .vf-scale {
+  width: 100%; height: 68px; position: relative; padding: 0;
+}
+#verification .vf-scale::before {
+  content: ''; position: absolute; top: 32px; left: 0; width: 100%; height: 1px; background: var(--faint);
+}
+#verification .vf-limit {
+  position: absolute; top: 17px; bottom: 19px; left: 20%; right: 20%;
+  border-inline: 1px solid var(--green); background: #12251a;
+}
+#verification .vf-limit::before {
+  content: 'Permitted error'; position: absolute; left: 0; right: 0; bottom: calc(100% + 5px);
+  color: var(--green); font: 400 11px/1.2 var(--mono); text-align: center;
+}
+#verification .vf-point { position: absolute; top: 27px; left: var(--pos); width: 11px; height: 11px; transform: translateX(-50%); background: var(--ink); border: 2px solid var(--bg); border-radius: 50%; z-index: 1; }
+#verification .vf-point.vf-candidate { background: var(--spot); }
+#verification .vf-tick { position: absolute; top: 22px; bottom: 19px; left: var(--pos); border-left: 1px dashed var(--dim); }
+#verification .vf-label {
+  position: absolute; top: 55px; left: var(--pos); transform: translateX(-50%);
+  white-space: nowrap; font: 400 11px/1.3 var(--mono); color: var(--dim);
+}
+#verification .vf-bound { color: var(--green); }
+#verification .vf-dots { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px 24px; margin-top: 15px; }
+#verification .vf-dot-label { display: flex; align-items: center; gap: 8px; font: 400 11px/1.4 var(--mono); color: var(--dim); }
+#verification .vf-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ink); }
+#verification .vf-dot-red { background: var(--spot); }
+#verification .vf-memory { display: grid; justify-items: center; }
+#verification .vf-memory .vf-node { min-width: 42%; }
+#verification .vf-access { width: 100%; height: 30px; position: relative; }
+#verification .vf-access::before { content: ''; position: absolute; top: 0; bottom: 0; left: 50%; border-left: 1px solid var(--green); }
+#verification .vf-access::after {
+  content: ''; position: absolute; bottom: 3px; left: calc(50% - 3px); width: 7px; height: 7px;
+  border: solid var(--green); border-width: 0 1px 1px 0; transform: rotate(45deg);
+}
+#verification .vf-access span { position: absolute; top: 6px; left: calc(50% + 12px); font: 400 11px/1.5 var(--mono); color: var(--green); white-space: nowrap; }
+#verification .vf-map { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,2fr) minmax(0,1fr); width: 100%; min-height: 43px; }
+#verification .vf-outside {
+  border: 1px solid var(--line2); display: grid; place-items: center;
+  color: #9a6c66; background: repeating-linear-gradient(135deg,#100d0c 0 5px,#1a1413 5px 6px);
+  font: 400 clamp(9px,1vw,12px)/1.3 var(--mono); text-align: center; padding: 5px 2px;
+}
+#verification .vf-range {
+  display: grid; place-items: center; text-align: center; padding: 6px; border: 1px solid #48745a;
+  color: var(--green); background: #122018; font: 500 clamp(10px,1.1vw,14px)/1.3 var(--mono);
+}
+#verification .vf-note { margin-top: 15px; color: var(--faint); font: 400 12px/1.6 var(--mono); }
+@media (max-width: 900px) {
+  #verification .vf-exact { grid-template-columns: minmax(0,1fr) 22px minmax(0,1.5fr) 22px minmax(0,1fr); }
+}
+@media (max-width: 700px) {
+  .vf-question { grid-template-columns: 1fr; gap: 6px; }
+  #verification .vf-exact { grid-template-columns: minmax(0,1fr) 18px minmax(0,1.5fr) 18px minmax(0,1fr); }
+  #verification .vf-binaries { gap: 10px; }
+  #verification .vf-node { padding: 9px 4px; }
+  #verification .vf-branch { height: 92px; }
+  #verification .vf-approx { padding-inline: 4px; }
+  #verification .vf-memory { padding-top: 2px; }
+}
+  </style>
+</head>
+<body>
+<div class="disasm-bg" id="disasm-bg" aria-hidden="true"></div>
+
+<a class="skip-link" href="#content">Skip to content</a>
+<div class="scroll-progress" id="scroll-progress"></div>
+
+<!-- ── Nav ──────────────────────────────────────────────────── -->
+<nav>
+  <a class="nav-logo" href="/" aria-label="NoCompiler home">
+    <span class="mark" aria-hidden="true">#:</span>
+    <span class="word">NoCompiler</span>
+  </a>
+  <ul class="nav-links">
+    <li><a href="/#three-steps">Three Steps</a></li>
+    <li><a href="/#start">Get Started</a></li>
+    <li><a href="/verification/" aria-current="page">Verification</a></li>
+    <li><a href="/blog/">Case Studies</a></li>
+    <li><a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/docs/README.md">Docs</a></li>
+    <li><a href="https://github.com/nocompiler-dev/NoCompiler" class="nav-cta">GitHub &#8599;</a></li>
+  </ul>
+  <button class="nav-menu" type="button" aria-expanded="false" aria-controls="nav-sheet" aria-label="Menu"><span></span><span></span><span></span></button>
+</nav>
+<div class="nav-sheet" id="nav-sheet">
+  <a href="/#three-steps">Three Steps</a>
+  <a href="/#start">Get Started</a>
+  <a href="/verification/" aria-current="page">Verification</a>
+  <a href="/blog/">Case Studies</a>
+  <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/docs/README.md">Docs</a>
+  <a href="https://github.com/nocompiler-dev/NoCompiler">GitHub &#8599;</a>
+</div>
+
+  <main id="content" tabindex="-1">
+<section id="verification">
+  <h1 data-dots>Verification</h1>
+  <p class="section-sub">AI agents can edit and optimize binaries directly without relying solely on the compiler.</p>
+  <figure class="example" aria-label="RISC-V functional equivalence example">
+    <div class="binary">
+      <header>Original binary <small>35 instructions</small></header>
+      <code>
+        <b>max</b> <span>a3, a2, zero</span> <samp>b3 66 06 0a</samp>
+        <b>sllw</b> <span>a0, a0, a3</span> <samp>3b 15 d5 00</samp>
+        <b>lui</b> <span>a3, 524288</span> <samp>b7 06 00 80</samp>
+        <b>xor</b> <span>a4, a0, a3</span> <samp>33 47 d5 00</samp>
+        <span>…</span>
+      </code>
+    </div>
+    <div class="agent">
+      <svg aria-hidden='true' viewBox="900 288 90 76">
+        <path d="M945 300V312" fill="none" stroke="#a5a198" stroke-width="2" stroke-linecap="round"/>
+        <circle cx="945" cy="296" r="4" fill="#ff6258"/>
+        <rect x="910" y="312" width="70" height="49" rx="10" fill="#070707" stroke="#ff6258" stroke-width="2"/>
+        <circle cx="933" cy="335" r="4" fill="#ff6258"/>
+        <circle cx="957" cy="335" r="4" fill="#ff6258"/>
+        <path d="M936 346H954 M903 328V345 M987 328V345" fill="none" stroke="#a5a198" stroke-width="3" stroke-linecap="round"/>
+      </svg>
+      AI agent
+    </div>
+    <div class="binary optimized">
+      <header>Optimized binary <small>19 instructions</small></header>
+      <code>
+        <b>max</b> <span>a3, a2, zero</span> <samp>b3 66 06 0a</samp>
+        <b>lui</b> <span>a7, 524288</span> <samp>b7 08 00 80</samp>
+        <b>sllw</b> <span>a0, a0, a3</span> <samp>3b 15 d5 00</samp>
+        <b>min</b> <span>a2, zero, a2</span> <samp>33 46 c0 0a</samp>
+        <span>…</span>
+      </code>
+    </div>
+    <div class="proof">
+      <code><b>theorem</b> optimized_equiv :
+  Equivalent original optimized := <b>by</b>
+  …</code>
+      <strong>Functional equivalence proved</strong>
+    </div>
+    <figcaption>NoCompiler uses Lean&nbsp;4 to check that an AI-optimized binary preserves the behavior you specify.</figcaption>
+  </figure>
+  <div class="vf-rows">
+    <section class="vf-row">
+      <h2 class="vf-question">
+        <span>Does the optimized binary preserve the original behavior?</span>
+        <span class="vf-proof"><strong>Functional equivalence</strong></span>
+      </h2>
+      <figure class="vf-figure vf-exact" aria-label="For any valid input, the original and optimized binary have the same observable behavior.">
+        <span class="vf-endpoint">Any valid<br>input</span>
+        <span class="vf-branch" aria-hidden="true"></span>
+        <div class="vf-binaries">
+          <span class="vf-node">Original binary</span>
+          <span class="vf-node vf-optimized">Optimized binary</span>
+        </div>
+        <span class="vf-branch vf-join" aria-hidden="true"></span>
+        <figcaption class="vf-endpoint vf-same">Same<br>behavior</figcaption>
+      </figure>
+      <p>Use exact equivalence when every bit of the result matters. For example, a faster serializer must produce the same bytes in the same order for every valid input.</p>
+    </section>
+    <section class="vf-row">
+      <h2 class="vf-question">
+        <span>If approximation is allowed, is the error within the specified bound?</span>
+        <span class="vf-proof"><strong>Approximate equivalence</strong> · optional</span>
+      </h2>
+      <figure class="vf-figure vf-approx" aria-label="For a valid input, the optimized numerical result lies within plus or minus epsilon of the original result.">
+        <div class="vf-scale" aria-hidden="true">
+          <span class="vf-limit"></span>
+          <span class="vf-tick" style="--pos:50%"></span>
+          <span class="vf-point" style="--pos:50%"></span>
+          <span class="vf-point vf-candidate" style="--pos:69%"></span>
+          <span class="vf-label vf-bound" style="--pos:20%">&minus;&epsilon;</span>
+          <span class="vf-label" style="--pos:50%">0</span>
+          <span class="vf-label vf-bound" style="--pos:80%">+&epsilon;</span>
+        </div>
+        <figcaption class="vf-dots">
+          <span class="vf-dot-label"><span class="vf-dot"></span> Original result</span>
+          <span class="vf-dot-label"><span class="vf-dot vf-dot-red"></span> Optimized result</span>
+        </figcaption>
+      </figure>
+      <p>Reordering floating-point additions can change how the sum rounds. If your application tolerates a small difference, specify a limit such as ε = 0.001. The proof shows that each selected output differs from the original by at most ε for every input in the specified range.</p>
+    </section>
+    <section class="vf-row">
+      <h2 class="vf-question">
+        <span>Is the optimized binary memory safe?</span>
+        <span class="vf-proof"><strong>Memory safety</strong> · optional</span>
+      </h2>
+      <figure class="vf-figure vf-memory" aria-label="All reads and writes by the optimized binary are confined to permitted memory.">
+        <span class="vf-node vf-optimized">Optimized binary</span>
+        <div class="vf-access" aria-hidden="true"><span>Reads / writes</span></div>
+        <div class="vf-map">
+          <span class="vf-outside">Not allowed</span>
+          <span class="vf-range">Permitted memory</span>
+          <span class="vf-outside">Not allowed</span>
+        </div>
+      </figure>
+      <p>An optimized loop could read past the end of a buffer, discard the extra bytes, and still return the correct result. Comparing final outputs alone would miss this memory safety violation. Add a memory safety proof to check that every read and write stays within the regions your specification allows.</p>
+    </section>
+  </div>
+  <p class="vf-note">Guarantees hold under the stated specifications and assumptions.</p>
+</section>
+  </main>
+</body>
+</html>

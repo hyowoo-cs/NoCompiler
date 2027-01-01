@@ -69,3 +69,71 @@
     a.addEventListener('click', function () { sheet.classList.remove('open'); menu.setAttribute('aria-expanded', 'false'); });
   });
 })();
+
+/* Dot-matrix headings: the real text stays in the DOM (transparent) and a canvas
+ * redraws each glyph, at its laid-out position, as a grid of round dots. */
+(function () {
+  var PITCH = .026, MIN = 2, PAD = 6;
+  var heads = document.querySelectorAll('[data-dots]');
+  if (!heads.length) return;
+  function draw(h) {
+    var cv = h._cv || (h._cv = h.appendChild(document.createElement('canvas')));
+    cv.setAttribute('aria-hidden', 'true');
+    var cs = getComputedStyle(h), px = parseFloat(cs.fontSize), cell = Math.max(MIN, Math.round(px * PITCH));
+    var dpr = Math.min(window.devicePixelRatio || 1, 3), box = h.getBoundingClientRect();
+    var cols = Math.ceil((box.width + 2 * PAD) / cell), rows = Math.ceil((box.height + 2 * PAD + px * .2) / cell);
+    cv.width = cols * cell * dpr; cv.height = rows * cell * dpr;
+    cv.style.cssText = 'left:' + -PAD + 'px;top:' + -PAD + 'px;width:' + cols * cell + 'px;height:' + rows * cell + 'px';
+    var tiny = document.createElement('canvas'); tiny.width = cols; tiny.height = rows;
+    var t = tiny.getContext('2d', { willReadFrequently: true });
+    t.scale(1 / cell, 1 / cell);
+    t.font = cs.fontWeight + ' ' + px + 'px ' + cs.fontFamily;
+    var asc = t.measureText('H').fontBoundingBoxAscent, walk = document.createTreeWalker(h, NodeFilter.SHOW_TEXT), n, r = document.createRange();
+    while ((n = walk.nextNode())) {
+      t.fillStyle = getComputedStyle(n.parentNode).color;
+      for (var i = 0; i < n.length; i++) {
+        if (!n.data[i].trim()) continue;
+        r.setStart(n, i); r.setEnd(n, i + 1);
+        var b = r.getBoundingClientRect();
+        t.fillText(n.data[i], b.left - box.left + PAD, b.top - box.top + PAD + asc);
+      }
+    }
+    var d = t.getImageData(0, 0, cols, rows).data, c = cv.getContext('2d');
+    c.scale(dpr, dpr);
+    for (var y = 0; y < rows; y++) for (var x = 0; x < cols; x++) {
+      var k = (y * cols + x) * 4;
+      if (d[k + 3] < 128) continue;
+      c.fillStyle = 'rgb(' + d[k] + ',' + d[k + 1] + ',' + d[k + 2] + ')';
+      c.beginPath(); c.arc((x + .5) * cell, (y + .5) * cell, cell * .45, 0, 6.2832); c.fill();
+    }
+    h.classList.add('dotted');
+  }
+  // Draw each section once as it approaches the viewport.
+  var observer = window.IntersectionObserver && new IntersectionObserver(function (entries) {
+    entries.forEach(function (entry) {
+      if (!entry.isIntersecting) return;
+      draw(entry.target);
+      observer.unobserve(entry.target);
+    });
+  }, { rootMargin: '200px 0px' });
+
+  function refresh() {
+    heads.forEach(function (h) {
+      if (!observer || h.matches('h1')) {
+        draw(h);
+        return;
+      }
+      // Use the CSS dots until the canvas matches the new text layout.
+      if (h._cv) {
+        h._cv.remove();
+        h._cv = null;
+        h.classList.remove('dotted');
+      }
+      observer.observe(h);
+    });
+  }
+  refresh();
+  if (!document.fonts.check('700 64px "Space Grotesk"')) document.fonts.ready.then(refresh);
+  var w = innerWidth;
+  addEventListener('resize', function () { if (innerWidth !== w) { w = innerWidth; refresh(); } });
+})();

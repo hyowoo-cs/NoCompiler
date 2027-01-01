@@ -77,10 +77,16 @@ body > section { position: relative; padding: 72px var(--gut); border-bottom: 1p
 .section-sub a { color: var(--spot); }
 .section-sub strong { color: var(--ink); font-weight: 700; }
 
-/* ── Dot-matrix headings (drawn by the script at the end of the page) ── */
-.dotted { position: relative; }
+/* Keep the text dotted even before the canvas script and web font arrive. */
+@media screen and (forced-colors: none) {
+  :is(.hero-title, .section-title):not(.dotted) {
+    -webkit-mask: radial-gradient(circle, #000 48%, transparent 70%) 0 0 / 3px 3px;
+    mask: radial-gradient(circle, #000 48%, transparent 70%) 0 0 / 3px 3px;
+  }
+}
+.hero-title, .section-title { position: relative; }
 .dotted, .dotted em { -webkit-text-fill-color: transparent; }
-.dotted canvas { position: absolute; pointer-events: none; }
+:is(.hero-title, .section-title) canvas { position: absolute; pointer-events: none; }
 @media print { .dotted, .dotted em { -webkit-text-fill-color: currentColor; } .dotted canvas { display: none; } }
 @media (forced-colors: active) { .dotted, .dotted em { -webkit-text-fill-color: currentColor; } .dotted canvas { display: none; } }
 
@@ -1294,7 +1300,8 @@ document.querySelectorAll('.vision-film').forEach(function (fig) {
     h.classList.add('dotted');
   }
   function all() { heads.forEach(draw); }
-  document.fonts.load('700 64px "Space Grotesk"').then(all, all);
+  all();
+  if (!document.fonts.check('700 64px "Space Grotesk"')) document.fonts.ready.then(all);
   var w = innerWidth;
   addEventListener('resize', function () { if (innerWidth !== w) { w = innerWidth; all(); } });
 })();

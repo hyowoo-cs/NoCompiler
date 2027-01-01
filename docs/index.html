@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="preload" href="/fonts/space-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <title>NoCompiler — AI Binary Optimization with Formal Verification</title>
   <meta name="description" content="NoCompiler is an open-source tool for AI-powered binary optimization. Speed up compiled software without source changes and verify equivalence in Lean 4.">
   <meta name="author" content="nocompiler-dev">
@@ -60,12 +61,41 @@
   }
   </script>
 
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Space+Grotesk:wght@400..700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/site.css">
   <script defer src="/site.js"></script>
   <style>
+/* Fontsource 6.0.2, Latin subsets. Licenses in /fonts/. */
+@font-face {
+  font-family: 'Space Grotesk';
+  src: url('/fonts/space-grotesk-latin-wght-normal.woff2') format('woff2');
+  font-weight: 300 700;
+  font-display: optional;
+}
+@font-face {
+  font-family: 'Space Mono';
+  src: url('/fonts/space-mono-latin-400-normal.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Space Mono';
+  src: url('/fonts/space-mono-latin-700-normal.woff2') format('woff2');
+  font-weight: 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  src: url('/fonts/ibm-plex-mono-latin-400-normal.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  src: url('/fonts/ibm-plex-mono-latin-600-normal.woff2') format('woff2');
+  font-weight: 600;
+  font-display: swap;
+}
+
 /* ── Bands ── */
 body > section { position: relative; padding: 72px var(--gut); border-bottom: 1px solid var(--line2); }
 .section-title {
@@ -77,10 +107,16 @@ body > section { position: relative; padding: 72px var(--gut); border-bottom: 1p
 .section-sub a { color: var(--spot); }
 .section-sub strong { color: var(--ink); font-weight: 700; }
 
-/* ── Dot-matrix headings (drawn by the script at the end of the page) ── */
-.dotted { position: relative; }
+/* Keep the text dotted even before the canvas script and web font arrive. */
+@media screen and (forced-colors: none) {
+  :is(.hero-title, .section-title):not(.dotted) {
+    -webkit-mask: radial-gradient(circle, #000 48%, transparent 70%) 0 0 / 3px 3px;
+    mask: radial-gradient(circle, #000 48%, transparent 70%) 0 0 / 3px 3px;
+  }
+}
+.hero-title, .section-title { position: relative; }
 .dotted, .dotted em { -webkit-text-fill-color: transparent; }
-.dotted canvas { position: absolute; pointer-events: none; }
+:is(.hero-title, .section-title) canvas { position: absolute; pointer-events: none; }
 @media print { .dotted, .dotted em { -webkit-text-fill-color: currentColor; } .dotted canvas { display: none; } }
 @media (forced-colors: active) { .dotted, .dotted em { -webkit-text-fill-color: currentColor; } .dotted canvas { display: none; } }
 
@@ -1294,7 +1330,8 @@ document.querySelectorAll('.vision-film').forEach(function (fig) {
     h.classList.add('dotted');
   }
   function all() { heads.forEach(draw); }
-  document.fonts.load('700 64px "Space Grotesk"').then(all, all);
+  all();
+  if (!document.fonts.check('700 64px "Space Grotesk"')) document.fonts.ready.then(all);
   var w = innerWidth;
   addEventListener('resize', function () { if (innerWidth !== w) { w = innerWidth; all(); } });
 })();

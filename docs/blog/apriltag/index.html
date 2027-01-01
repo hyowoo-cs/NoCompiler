@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Optimizing AprilTag’s Pixel Min/Max Loop with Arm NEON and Lean 4 | NoCompiler</title>
+  <meta name="description" content="A NEON rewrite sped up AprilTag tile min/max by 3.82× on AArch64. See how the reduction tree works and what Lean 4 verifies.">
+  <link rel="canonical" href="https://nocompiler.dev/blog/apriltag/">
+  <link rel="icon" type="image/svg+xml" href="/brand/nocompiler-mark.svg">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="NoCompiler">
+  <meta property="og:url" content="https://nocompiler.dev/blog/apriltag/">
+  <meta property="og:title" content="Optimizing AprilTag’s Pixel Min/Max Loop with Arm NEON and Lean 4">
+  <meta property="og:description" content="A NEON rewrite sped up AprilTag tile min/max by 3.82× on AArch64. See how the reduction tree works and what Lean 4 verifies.">
+  <meta property="og:image" content="https://nocompiler.dev/og.png">
+  <meta property="og:image:alt" content="NoCompiler — AI Binary Optimization Beyond the Compiler">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image:alt" content="NoCompiler — AI Binary Optimization Beyond the Compiler">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Space+Grotesk:wght@400..700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/site.css">
+  <script defer src="/site.js"></script>
+  <link rel="stylesheet" href="/blog/article.css">
+</head>
+<body>
+<div class="disasm-bg" id="disasm-bg" aria-hidden="true"></div>
+
+<a class="skip-link" href="/#content">Skip to content</a>
+<div class="scroll-progress" id="scroll-progress"></div>
+
+<!-- ── Nav ──────────────────────────────────────────────────── -->
+<nav>
+  <a class="nav-logo" href="/" aria-label="NoCompiler home">
+    <span class="mark" aria-hidden="true">#:</span>
+    <span class="word">NoCompiler</span>
+  </a>
+  <ul class="nav-links">
+    <li><a href="/#optimization">Optimization</a></li>
+    <li><a href="/#verification">Verification</a></li>
+    <li><a href="/blog/">Case Studies</a></li>
+    <li><a href="/#start">Get Started</a></li>
+    <li><a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/docs/README.md">Docs</a></li>
+    <li><a href="https://github.com/nocompiler-dev/NoCompiler" class="nav-cta">GitHub &#8599;</a></li>
+  </ul>
+  <button class="nav-menu" type="button" aria-expanded="false" aria-controls="nav-sheet" aria-label="Menu"><span></span><span></span><span></span></button>
+</nav>
+<div class="nav-sheet" id="nav-sheet">
+  <a href="/#optimization">Optimization</a>
+  <a href="/#verification">Verification</a>
+  <a href="/blog/">Case Studies</a>
+  <a href="/#start">Get Started</a>
+  <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/docs/README.md">Docs</a>
+  <a href="https://github.com/nocompiler-dev/NoCompiler">GitHub &#8599;</a>
+</div>
+
+  <main id="content" tabindex="-1">
+    <h1>Optimizing AprilTag’s Pixel Min/Max Loop with Arm NEON and Lean 4</h1>
+    <p>Imagine a warehouse robot looking for a black-and-white marker on a loading dock. Half the marker is in sunlight and half in shadow. How can the robot tell a dark marking from a patch of shade?</p>
+    <p>AprilTag, a library for detecting visual markers, uses the contrast between nearby pixels. It divides the image into small squares called tiles. Each pixel has a brightness from 0 (black) to 255 (white). Here’s a 4 × 4 tile that crosses an edge.</p>
+    <figure class="walkthrough">
+      <svg viewBox="0 0 336 162" role="img" aria-label="The 16 pixels in this example give AprilTag two values to keep, 12 and 230.">
+        <rect x="6" y="6" width="34" height="34" fill="rgb(18,18,18)" stroke="#454541" stroke-width="1"/>
+        <text x="23" y="28" fill="#fff" font-size="13">18</text>
+        <rect x="44" y="6" width="34" height="34" fill="rgb(21,21,21)" stroke="#454541" stroke-width="1"/>
+        <text x="61" y="28" fill="#fff" font-size="13">21</text>
+        <rect x="82" y="6" width="34" height="34" fill="rgb(22,22,22)" stroke="#454541" stroke-width="1"/>
+        <text x="99" y="28" fill="#fff" font-size="13">22</text>
+        <rect x="120" y="6" width="34" height="34" fill="rgb(20,20,20)" stroke="#454541" stroke-width="1"/>
+        <text x="137" y="28" fill="#fff" font-size="13">20</text>
+        <rect x="6" y="44" width="34" height="34" fill="rgb(12,12,12)" stroke="#62c98c" stroke-width="3"/>
+        <text x="23" y="66" fill="#fff" font-size="13">12</text>
+        <rect x="44" y="44" width="34" height="34" fill="rgb(24,24,24)" stroke="#454541" stroke-width="1"/>
+        <text x="61" y="66" fill="#fff" font-size="13">24</text>
+        <rect x="82" y="44" width="34" height="34" fill="rgb(19,19,19)" stroke="#454541" stroke-width="1"/>
+        <text x="99" y="66" fill="#fff" font-size="13">19</text>
+        <rect x="120" y="44" width="34" height="34" fill="rgb(23,23,23)" stroke="#454541" stroke-width="1"/>
+        <text x="137" y="66" fill="#fff" font-size="13">23</text>
+        <rect x="6" y="82" width="34" height="34" fill="rgb(210,210,210)" stroke="#454541" stroke-width="1"/>
+        <text x="23" y="104" fill="#111" font-size="13">210</text>
+        <rect x="44" y="82" width="34" height="34" fill="rgb(225,225,225)" stroke="#454541" stroke-width="1"/>
+        <text x="61" y="104" fill="#111" font-size="13">225</text>
+        <rect x="82" y="82" width="34" height="34" fill="rgb(230,230,230)" stroke="#ff7066" stroke-width="3"/>
+        <text x="99" y="104" fill="#111" font-size="13">230</text>
+        <rect x="120" y="82" width="34" height="34" fill="rgb(219,219,219)" stroke="#454541" stroke-width="1"/>
+        <text x="137" y="104" fill="#111" font-size="13">219</text>
+        <rect x="6" y="120" width="34" height="34" fill="rgb(212,212,212)" stroke="#454541" stroke-width="1"/>
+        <text x="23" y="142" fill="#111" font-size="13">212</text>
+        <rect x="44" y="120" width="34" height="34" fill="rgb(220,220,220)" stroke="#454541" stroke-width="1"/>
+        <text x="61" y="142" fill="#111" font-size="13">220</text>
+        <rect x="82" y="120" width="34" height="34" fill="rgb(218,218,218)" stroke="#454541" stroke-width="1"/>
+        <text x="99" y="142" fill="#111" font-size="13">218</text>
+        <rect x="120" y="120" width="34" height="34" fill="rgb(215,215,215)" stroke="#454541" stroke-width="1"/>
+        <text x="137" y="142" fill="#111" font-size="13">215</text>
+        <text x="249" y="31" fill="#f1ede4" font-size="13">Darkest pixel</text>
+        <rect x="208" y="40" width="82" height="28" rx="4" fill="#133428" stroke="#62c98c"/>
+        <text x="249" y="59" fill="#92efb5" font-size="14">12</text>
+        <text x="249" y="101" fill="#f1ede4" font-size="13">Brightest pixel</text>
+        <rect x="208" y="110" width="82" height="28" rx="4" fill="#381916" stroke="#ff7066"/>
+        <text x="249" y="129" fill="#ffa59d" font-size="14">230</text>
+      </svg>
+      <figcaption>The 16 pixels in this example give AprilTag two values to keep, 12 and 230.</figcaption>
+    </figure>
+    <p>A fixed brightness cutoff of 128 would classify both 40 and 100 as dark. Yet in a shadowed patch where the darkest pixels are near 40 and the brightest near 100, those values could represent opposite sides of the marker’s edge.</p>
+    <p>That’s why <code>do_minmax_task</code> saves a minimum and maximum for each tile. Later stages combine the ranges of neighboring tiles to set a local threshold. The detector can then distinguish light from dark even when the whole neighborhood is dim.</p>
+    <h2>How the original loop finds the brightest pixel</h2>
+    <p>Start with the top row of the example. The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/native/tag.s#L33">original Arm instructions</a> load four bytes from the image. Each register below is a small storage location inside the processor.</p>
+    <pre><code>ldrb w18, [x17]       // 18
+ldrb w1,  [x17, #1]   // 21
+ldrb w2,  [x17, #2]   // 22
+ldrb w17, [x17, #3]   // 20
+cmp  w1, w18
+csel w3,  w1, w18, lo
+csel w18, w1, w18, hi</code></pre>
+    <p><code>cmp</code> compares 21 with 18. The two conditional selects (<code>csel</code>) keep the lower value in <code>w3</code> and the higher value in <code>w18</code>. The next comparison raises the maximum to 22. The fourth pixel, 20, leaves it unchanged.</p>
+    <p>Clang’s <code>-O3</code> build leaves a chain of comparisons. Each new maximum depends on the previous one, as does each minimum. Across sixteen pixels, each chain has fifteen dependent comparisons.</p>
+
+    <h2>Shorter chains and wider instructions</h2>
+    <p>The order matters for speed, but an unsigned minimum is the same whichever pair we compare first. That gives an AI agent room to try a different order in the compiled loop. For a four-pixel example, compare the first pair and the second pair independently. Then compare their winners. The number of comparisons stays at three, but only two rounds depend on each other.</p>
+    <figure class="walkthrough">
+      <svg viewBox="0 0 336 217" role="img" aria-label="Finding the minimum of 18, 210, 12 and 212 needs three dependent steps in a chain and two rounds in a tree.">
+        <defs>
+          <g id="pixels">
+            <rect x="-17" y="-13" width="34" height="26" rx="4" fill="#181818" stroke="#686862"/>
+          </g>
+          <g id="minimum">
+            <rect x="-17" y="-13" width="34" height="26" rx="4" fill="#133428" stroke="#62c98c"/>
+            <text y="5" fill="#92efb5">12</text>
+          </g>
+          <g id="inputs">
+            <use href="#pixels" x="19"/><use href="#pixels" x="59"/>
+            <use href="#pixels" x="99"/><use href="#pixels" x="139"/>
+            <text x="19" y="5">18</text><text x="59" y="5">210</text>
+            <text x="99" y="5">12</text><text x="139" y="5">212</text>
+          </g>
+        </defs>
+        <g fill="#f1ede4" font-size="13">
+          <text x="79" y="16">Sequential</text><text x="257" y="16">Tree</text>
+          <g stroke="#a5a198" fill="none" stroke-width="1.4">
+            <path d="M19 56V67H59V56 M39 67V76 M39 102V113H99V56 M69 113V122 M69 148V159H139V56 M104 159V168"/>
+            <path d="M197 56V67H237V56 M217 67V76 M277 56V67H317V56 M297 67V76 M217 102V113H297V102 M257 113V122"/>
+          </g>
+          <use href="#inputs" y="43"/><use href="#inputs" x="178" y="43"/>
+          <use href="#pixels" x="39" y="89"/><text x="39" y="94">18</text>
+          <use href="#minimum" x="69" y="135"/><use href="#minimum" x="104" y="181"/>
+          <use href="#pixels" x="217" y="89"/><text x="217" y="94">18</text>
+          <use href="#minimum" x="297" y="89"/><use href="#minimum" x="257" y="135"/>
+          <text x="79" y="213">3 rounds</text><text x="257" y="213">2 rounds</text>
+        </g>
+      </svg>
+      <figcaption>Each junction keeps the smaller value. Both versions return 12, but the tree can start two comparisons at once.</figcaption>
+    </figure>
+    <p>For a whole tile, the tree cuts the dependency depth from <strong>15 rounds to 4</strong>. The first round reduces sixteen values to eight, then four, two and finally one.</p>
+    <p>Arm NEON adds a second benefit. A single instruction can compare eight pairs of bytes at once. The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/apriltag/candidates/do_minmax_task_tree.s#L30">new loop</a> packs the top two rows into one register and the bottom two into another. Each byte position is called a lane.</p>
+    <pre><code>umin v4.8b, v0.8b, v2.8b
+umax v5.8b, v0.8b, v2.8b
+ext  v6.8b, v4.8b, v4.8b, #4
+ext  v7.8b, v5.8b, v5.8b, #4
+umin v4.8b, v4.8b, v6.8b
+umax v5.8b, v5.8b, v7.8b</code></pre>
+    <p>The first two instructions pick the smaller and larger byte in each pair. The two <code>ext</code> instructions rotate those results by four positions, lining up 18 with 12 for the next <code>umin</code>. Rotations by two and then one finish the tile. After four comparison rounds, lane zero holds 12 in one register and 230 in the other.</p>
+    <p>Together, four row loads and the NEON comparisons cut the loop from <strong>92 to 32 instructions per tile</strong>. A single incorrect rotation could silently leave a pixel out. Testing one photograph might miss the error if that pixel never happened to be the darkest or brightest.</p>
+
+    <h2>How Lean 4 checks a different comparison order</h2>
+    <p>The two loops hold intermediate results in different registers at different times. We gave NoCompiler’s path checker a <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/apriltag/certs/do_minmax_task_mid.rel">certificate</a> pairing three points in the code. Lean’s <code>bv_decide</code> tactic checked six claims about the pixel values. The command needed no separate handwritten Lean lemmas.</p>
+    <p>At the middle checkpoint, the original loop has processed eight pixels while the NEON loop is preparing its first load. The certificate describes the original’s running minimum and maximum in terms of those eight bytes. Before the stores, both loops must match the same calculation over all sixteen input bytes, for any values they could hold.</p>
+    <details>
+      <summary>Checkpoints and proof command</summary>
+      <p>Offsets are relative to the start of <code>do_minmax_task</code>. The final checkpoint pairs the maximum in <code>x16</code> with the one in <code>x17</code>.</p>
+      <table>
+      <thead><tr><th scope="col">Checkpoint</th><th scope="col">Original</th><th scope="col">NEON</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Tile loop head</th><td>+0x58</td><td>+0x58</td></tr>
+        <tr><th scope="row">Scalar half complete</th><td>+0x104</td><td>+0x60</td></tr>
+        <tr><th scope="row">Before output stores</th><td>+0x1b0</td><td>+0xc0</td></tr>
+      </tbody>
+    </table>
+      <pre><code>nocompiler equiv prove ORIG.so PATCHED.so \
+  --function do_minmax_task --in-place \
+  --target aarch64 --strategy path --mem 8G \
+  --cert certs/do_minmax_task_mid.rel</code></pre>
+    </details>
+    <p>The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/apriltag/README.md#the-proof-bound-to-the-library">published proof</a> covers a specific pair of AprilTag 3.4.5 binaries. Given matching entry states and the code-loading assumptions, terminating runs agree on memory and the registers the function must preserve.</p>
+    <h2>Benchmarking the tile min/max loop</h2>
+    <p>On a 1,280 × 128 grayscale buffer, median time per 4 × 4 tile fell from 6.073 ns to 1.712 ns. The isolated loop achieved a <strong>3.82× median paired speedup</strong>.</p>
+    <details>
+      <summary>Measurement setup</summary>
+      <p>The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/native/run.sh">AArch64 benchmark</a> ran five sets of 24 pairs, alternating which version ran first. We calculated speedups from paired timings before aggregating them, so the result differs from the ratio of the two time medians.</p>
+    </details>
+    <p><strong>Future work.</strong> Replay the proof on the exact camera build and time a sequence of frames with changing shadows, backgrounds and marker counts.</p>
+    <nav aria-label="More case studies">
+      <strong>More case studies</strong>
+      <a href="/blog/physical-ai/">Accelerating Nav2 Costmap Updates with AI Binary Optimization &rarr;</a>
+      <a href="/blog/ros2-fastcdr/">Optimizing ROS 2 Array Serialization in Fast-CDR with NoCompiler &rarr;</a>
+      <a href="/blog/quantlib/">Accelerating QuantLib’s Heston Express Benchmark with AI and Lean 4 &rarr;</a>
+    </nav>
+  </main>
+</body>
+</html>

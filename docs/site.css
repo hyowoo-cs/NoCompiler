@@ -1,0 +1,154 @@
+/* NoCompiler — the h5i chassis.
+ *
+ * Near-black ground, a warm greyscale ramp that does the structural work, red
+ * as the lone accent. Space Grotesk for prose, Space Mono for every label. One
+ * 1440px sheet on a gridded ground, ruled by hairlines; no shadows, no radii.
+ */
+:root {
+  --red:        #e0241b;
+  --red-bright: #ff3b30;
+  --spot:       #ff6258;   /* accent as text/rule */
+  --spot-solid: #e0241b;   /* accent as a filled ground */
+
+  --bg:     #070707;
+  --panel:  #0e0e0d;
+  --panel2: #151513;
+  --mass:   #1d1d1b;
+  --ink:    #f1ede4;
+  --text:   #d3cfc6;
+  --dim:    #a5a198;
+  --faint:  #807c74;
+
+  --line:   #1a1a18;
+  --line2:  #2a2a27;
+  --grid:   #0e0e0d;
+
+  --green:  #62c98c;
+  --yellow: #d6a94e;
+
+  --mono: 'Space Mono', 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --sans: 'Space Grotesk', -apple-system, system-ui, sans-serif;
+  --disp: 'Space Grotesk', -apple-system, system-ui, sans-serif;
+
+  --gut:   34px;
+  --sheet: 1440px;
+  --ease:  cubic-bezier(.2, .7, .2, 1);
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+html {
+  scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
+  background-color: var(--bg);
+  background-image:
+    linear-gradient(var(--grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 72px 72px;
+}
+body {
+  max-width: var(--sheet); margin: 0 auto; background: var(--bg);
+  border-left: 1px solid var(--line2); border-right: 1px solid var(--line2); border-bottom: 1px solid var(--line2);
+  font-family: var(--sans); color: var(--text); font-size: 16px; line-height: 1.7;
+  font-feature-settings: "ss01"; overflow-x: clip;
+  -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
+}
+a { color: inherit; text-decoration: none; }
+/* Disassembly texture: a faint objdump listing fixed behind the sheet.
+ * body is its own stacking context so the layer sits above body's ground
+ * and below every section. Filled by script; aria-hidden. */
+body { position: relative; isolation: isolate; }
+.disasm-bg {
+  position: fixed; top: 0; bottom: 0; left: 50%; width: min(100%, var(--sheet)); transform: translateX(-50%);
+  z-index: -1; pointer-events: none; user-select: none;
+  overflow: hidden; display: flex; gap: 0 4ch; padding: 10px 14px;
+  font-family: var(--mono); font-size: 11px; line-height: 1.55; white-space: pre;
+  color: #121211;
+  /* Strongest in the side margins, nearly gone under the reading column. */
+  -webkit-mask-image:
+    linear-gradient(90deg, #000 0, rgba(0,0,0,.18) 22%, rgba(0,0,0,.18) 78%, #000 100%),
+    linear-gradient(180deg, transparent 0, #000 18%, #000 82%, transparent 100%);
+  -webkit-mask-composite: source-in;
+          mask-image:
+    linear-gradient(90deg, #000 0, rgba(0,0,0,.18) 22%, rgba(0,0,0,.18) 78%, #000 100%),
+    linear-gradient(180deg, transparent 0, #000 18%, #000 82%, transparent 100%);
+          mask-composite: intersect;
+}
+.disasm-bg .a { color: #0f0f0e; }
+.disasm-bg .l { color: #1c1110; }
+@media print { .disasm-bg { display: none; } }
+::selection { background: var(--spot-solid); color: #fff; }
+code { font-family: var(--mono); }
+
+/* ── Nav ── */
+body > nav {
+  position: sticky; top: 0; z-index: 100;
+  display: flex; align-items: center; gap: 24px;
+  height: 60px; padding: 0 var(--gut);
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  backdrop-filter: blur(14px) saturate(140%); -webkit-backdrop-filter: blur(14px) saturate(140%);
+  border-bottom: 1px solid var(--line2);
+}
+.nav-logo { display: flex; align-items: center; gap: 10px; margin-right: auto; }
+/* the mark: a register cell, the word set beside it */
+.nav-logo .mark, .footer-brand .mark {
+  display: grid; place-items: center; width: 24px; height: 24px; border: 1px solid var(--line2);
+  font-family: 'IBM Plex Mono', var(--mono); font-size: 10px; font-weight: 600; color: var(--spot); letter-spacing: -.04em;
+}
+.nav-logo span.word {
+  font-family: var(--disp); font-weight: 700; font-size: 19px; letter-spacing: -0.03em; color: var(--ink);
+}
+.nav-logo span.word::after {
+  content: ''; display: inline-block; width: 5px; height: 5px; margin-left: 5px;
+  background: var(--spot-solid); vertical-align: middle;
+}
+.nav-links { display: flex; align-items: center; gap: 22px; list-style: none; }
+.nav-links a {
+  font-family: var(--mono); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase;
+  color: var(--dim); transition: color 0.15s, background-size 0.25s var(--ease);
+  background: linear-gradient(currentColor, currentColor) 0 100% / 0 1px no-repeat; padding-bottom: 3px;
+}
+.nav-links a:hover { color: var(--ink); background-size: 100% 1px; }
+.nav-links a.nav-cta { background-image: none; padding-bottom: 7px; }
+.nav-cta { border: 1px solid var(--line2); padding: 7px 15px; color: var(--ink) !important; transition: background .15s, border-color .15s; }
+.nav-cta:hover { background: var(--spot-solid); border-color: var(--spot-solid); color: #fff !important; }
+.nav-menu {
+  display: none; align-items: center; justify-content: center; flex-direction: column; gap: 4px;
+  width: 30px; height: 30px; padding: 0; border: 1px solid var(--line2); background: none; color: var(--dim); cursor: pointer;
+}
+.nav-menu span { display: block; width: 13px; height: 1px; background: currentColor; }
+.nav-menu[aria-expanded="true"] { color: var(--spot); border-color: var(--spot); }
+.nav-sheet { display: none; position: sticky; top: 60px; z-index: 99; background: var(--bg); border-bottom: 1px solid var(--line2); }
+.nav-sheet.open { display: block; }
+.nav-sheet a {
+  display: block; padding: 15px var(--gut); border-bottom: 1px solid var(--line);
+  font-family: var(--mono); font-size: 12px; letter-spacing: 0.07em; text-transform: uppercase; color: var(--ink);
+}
+.nav-sheet a:last-child { border-bottom: 0; }
+
+/* ── Chrome ── */
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: var(--bg); }
+::-webkit-scrollbar-thumb { background: var(--line2); }
+::-webkit-scrollbar-thumb:hover { background: var(--spot-solid); }
+.scroll-progress { position: fixed; top: 0; left: 0; height: 2px; width: 0; z-index: 200; pointer-events: none; background: var(--spot-solid); transition: width .08s linear; }
+a:focus-visible, button:focus-visible { outline: 2px solid var(--spot); outline-offset: 3px; }
+.skip-link { position: fixed; top: -60px; left: 1rem; z-index: 300; background: var(--ink); color: var(--bg); padding: .6rem 1rem; font-weight: 700; font-size: .9rem; transition: top .15s; }
+.skip-link:focus { top: 0; }
+:target { scroll-margin-top: 84px; }
+
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+
+@media (max-width: 980px) {
+  .nav-links { display: none; }
+  .nav-menu { display: inline-flex; }
+}
+@media (max-width: 900px) {
+  :root { --gut: 20px; }
+  html { background-size: 40px 40px; }
+  body { font-size: 15.5px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Accelerating Nav2 Costmap Updates with AI Binary Optimization | NoCompiler</title>
+  <meta name="description" content="An AI agent rewrote 100 bytes of Nav2’s Arm binary to speed up obstacle map updates. See how we verified the change with NoCompiler and Lean 4.">
+  <link rel="canonical" href="https://nocompiler.dev/blog/physical-ai/">
+  <link rel="icon" type="image/svg+xml" href="/brand/nocompiler-mark.svg">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="NoCompiler">
+  <meta property="og:url" content="https://nocompiler.dev/blog/physical-ai/">
+  <meta property="og:title" content="Accelerating Nav2 Costmap Updates with AI Binary Optimization">
+  <meta property="og:description" content="An AI agent rewrote 100 bytes of Nav2’s Arm binary to speed up obstacle map updates. See how we verified the change with NoCompiler and Lean 4.">
+  <meta property="og:image" content="https://nocompiler.dev/og.png">
+  <meta property="og:image:alt" content="NoCompiler — AI Binary Optimization Beyond the Compiler">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image:alt" content="NoCompiler — AI Binary Optimization Beyond the Compiler">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Space+Grotesk:wght@400..700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/site.css">
+  <script defer src="/site.js"></script>
+  <link rel="stylesheet" href="/blog/article.css">
+  <style>
+    .cost-example svg { display: block; width: min(100%, 480px); margin: auto; }
+    .map-merge, .cost-example { margin-block: 2rem; padding-block: 1.5rem; border-block: 1px solid var(--line2); }
+    .map-panels { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr; align-items: center; gap: 12px; text-align: center; color: var(--ink); font-size: 16px; font-weight: 600; }
+    .map-panels svg { display: block; width: 100%; margin-block: 8px; }
+    .map-panels b { color: var(--spot); font: 24px var(--mono); }
+    .map-panels span, figure figcaption { font-size: 15px; color: var(--dim); font-weight: 400; }
+    figure figcaption { margin-top: 1rem; line-height: 1.5; }
+    @media (max-width: 600px) {
+      .map-panels { grid-template-columns: minmax(0, 240px); justify-content: center; gap: 6px; }
+    }
+  </style>
+</head>
+<body>
+<div class="disasm-bg" id="disasm-bg" aria-hidden="true"></div>
+
+<a class="skip-link" href="/#content">Skip to content</a>
+<div class="scroll-progress" id="scroll-progress"></div>
+
+<!-- ── Nav ──────────────────────────────────────────────────── -->
+<nav>
+  <a class="nav-logo" href="/" aria-label="NoCompiler home">
+    <span class="mark" aria-hidden="true">#:</span>
+    <span class="word">NoCompiler</span>
+  </a>
+  <ul class="nav-links">
+    <li><a href="/#optimization">Optimization</a></li>
+    <li><a href="/#verification">Verification</a></li>
+    <li><a href="/blog/">Case Studies</a></li>
+    <li><a href="/#start">Get Started</a></li>
+    <li><a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/docs/README.md">Docs</a></li>
+    <li><a href="https://github.com/nocompiler-dev/NoCompiler" class="nav-cta">GitHub &#8599;</a></li>
+  </ul>
+  <button class="nav-menu" type="button" aria-expanded="false" aria-controls="nav-sheet" aria-label="Menu"><span></span><span></span><span></span></button>
+</nav>
+<div class="nav-sheet" id="nav-sheet">
+  <a href="/#optimization">Optimization</a>
+  <a href="/#verification">Verification</a>
+  <a href="/blog/">Case Studies</a>
+  <a href="/#start">Get Started</a>
+  <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/docs/README.md">Docs</a>
+  <a href="https://github.com/nocompiler-dev/NoCompiler">GitHub &#8599;</a>
+</div>
+
+  <main id="content" tabindex="-1">
+    <h1>Accelerating Nav2 Costmap Updates with AI Binary Optimization</h1>
+    <p>Imagine a warehouse robot approaching an aisle. The robot’s preloaded floor plan shows a clear path, but its sensors have just spotted a forklift. How should the robot update its map?</p>
+    <p>Nav2, the navigation software for ROS 2, combines the floor plan with sensor readings. Follow the center square in this example.</p>
+    <figure class="map-merge" role="img" aria-label="The warehouse floor plan shows an open aisle between shelves. The sensor detects a forklift in the middle of the aisle but has no reading for the shelves. Nav2 keeps the shelves and marks the forklift’s square as blocked.">
+      <div class="map-panels" aria-hidden="true">
+        <div>
+          Floor plan
+          <svg viewBox="0 0 196 140">
+            <defs>
+              <pattern id="cells" width="28" height="28" patternUnits="userSpaceOnUse">
+                <rect width="28" height="28" fill="#171918" stroke="#464743"/>
+              </pattern>
+              <pattern id="unknown" width="7" height="7" patternUnits="userSpaceOnUse">
+                <path d="M0 7 7 0" stroke="#575853"/>
+              </pattern>
+              <g id="floor">
+                <rect width="196" height="140" fill="url(#cells)"/>
+                <rect x=".5" y=".5" width="195" height="139" fill="none" stroke="#464743"/>
+              </g>
+              <g id="shelf" fill="#85847d" stroke="#171918" stroke-width="2">
+                <rect width="56" height="56" rx="3"/>
+                <path d="M28 1v54M1 28h54M6 6h16M34 6h16M6 34h16M34 34h16"/>
+              </g>
+              <g id="shelves">
+                <use href="#shelf"/><use href="#shelf" x="140"/>
+                <use href="#shelf" y="84"/><use href="#shelf" x="140" y="84"/>
+              </g>
+              <g id="forklift" transform="translate(84 56)">
+                <rect x="1" y="1" width="26" height="26" rx="3" fill="#ff7066"/>
+                <path d="M4 18v-6h5V6h6l3 7v5H4" fill="#171918"/>
+                <path d="M11 8h3l2 5h-5" fill="#ff7066"/>
+                <path d="M20 5v14h5" stroke="#171918" stroke-width="2" fill="none"/>
+                <circle cx="7" cy="20" r="2.3"/><circle cx="16" cy="20" r="2.3"/>
+              </g>
+            </defs>
+            <use href="#floor"/>
+            <use href="#shelves"/>
+            <rect x="85" y="57" width="26" height="26" rx="3" fill="#173629" stroke="#62c98c" stroke-width="2"/>
+            <path d="m91 70 5 5 9-10" fill="none" stroke="#87dfaa" stroke-width="2.5"/>
+          </svg>
+          <span>Open aisle</span>
+        </div>
+        <b>+</b>
+        <div>
+          Sensor reading
+          <svg viewBox="0 0 196 140">
+            <use href="#floor"/>
+            <path fill="url(#unknown)" d="M0 0h56v56H0z M140 0h56v56h-56z M0 84h56v56H0z M140 84h56v56h-56z"/>
+            <use href="#forklift"/>
+          </svg>
+          <span>Forklift detected</span>
+        </div>
+        <b>=</b>
+        <div>
+          Nav2 map
+          <svg viewBox="0 0 196 140">
+            <use href="#floor"/>
+            <use href="#shelves"/>
+            <use href="#forklift"/>
+          </svg>
+          <span>Aisle blocked</span>
+        </div>
+      </div>
+      <figcaption>The forklift blocks the center square. The sensor has no reading for the striped areas, so the shelves shown in gray stay on the map.</figcaption>
+    </figure>
+    <p>Nav2 calls each input grid a <em>layer</em> and each square a <em>cell</em>. It combines the layers one at a time into the map the planner uses, called the <em>master grid</em>.</p>
+    <p>While the example above has just 35 cells, our benchmark grid has 163,840. For every cell it updates, Nav2’s <code>CostmapLayer::updateWithMax</code> decides which value to keep.</p>
+    <p>We asked an AI agent to optimize this function directly in the compiled Arm binary. It rewrote a 100-byte loop. We used NoCompiler and Lean 4 to verify that the new loop produces the same grid as the original under the memory assumptions described below.</p>
+
+    <h2>The Cost Model in Nav2</h2>
+    <p>Each cell holds a number called a <em>cost</em>. The planner prefers lower costs. Zero means free space, 254 marks an obstacle, and 255 means “unknown.”</p>
+    <figure class="cost-example">
+      <svg viewBox="0 0 320 204" role="img" aria-labelledby="cost-title cost-desc">
+        <title id="cost-title">How Nav2 combines the costs of two warehouse cells</title>
+        <desc id="cost-desc">At the forklift, free space (0) becomes blocked (254). At the shelf, the sensor has no information (255), so the map keeps the known obstacle (254).</desc>
+        <defs>
+          <g id="cost-blocked">
+            <rect width="66" height="42" rx="4" fill="#361a18" stroke="#ff7066"/>
+            <text x="33" y="28" fill="#ff9188">254</text>
+          </g>
+        </defs>
+        <g text-anchor="middle" fill="var(--ink)" font-size="13" font-weight="600">
+          <text x="48" y="16">Floor plan</text>
+          <text x="160" y="16">Sensor</text>
+          <text x="272" y="16">Nav2 map</text>
+          <g transform="translate(0 26)">
+            <use href="#forklift" transform="translate(68 -34) scale(.6)"/>
+            <text x="171" y="13">Forklift</text>
+          </g>
+          <path d="M0 111H320" stroke="var(--line2)"/>
+          <g transform="translate(0 121)">
+            <use href="#shelf" transform="translate(132 0) scale(.3)"/>
+            <text x="171" y="13">Shelf</text>
+          </g>
+          <g font-family="var(--mono)" font-size="20" fill="var(--dim)">
+            <rect x="15" y="52" width="66" height="42" rx="4" fill="#173629" stroke="#62c98c"/>
+            <text x="48" y="80" fill="#87dfaa">0</text>
+            <use href="#cost-blocked" x="127" y="52"/>
+            <text x="216" y="80">→</text>
+            <use href="#cost-blocked" x="239" y="52"/>
+            <use href="#cost-blocked" x="15" y="147"/>
+            <rect x="127" y="147" width="66" height="42" rx="4" fill="url(#unknown)" stroke="var(--dim)"/>
+            <text x="160" y="175" fill="var(--ink)" stroke="var(--bg)" stroke-width="3" paint-order="stroke">255</text>
+            <text x="216" y="175">→</text>
+            <use href="#cost-blocked" x="239" y="147"/>
+          </g>
+        </g>
+      </svg>
+      <figcaption>Green means free space (0). Red marks an obstacle (254). Stripes mean the sensor has no information (255).</figcaption>
+    </figure>
+    <p>For the forklift, taking the larger of 0 and 254 works. For the shelf, taking 255 over 254 would erase a known obstacle. So Nav2 keeps the higher <em>known</em> cost. A cell stays unknown only if both inputs are unknown.</p>
+    <h2>How does the forklift get onto the map?</h2>
+    <p>Let’s follow the square under the forklift through the <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/nav2/orig/updateWithMax.s">original Arm instructions</a>. The map currently says free (0). The sensor layer says blocked (254).</p>
+    <pre><code>ldrb w7, [x19, x8]      // Read 0 from the map
+cmp  w7, #255           // Is the map value unknown?
+ccmp w6, w7, #2, ne     // If known, compare 254 with 0
+b.ls next_cell          // Skip if 254 is lower or equal
+strb w6, [x19, x8]      // Write 254 to the map</code></pre>
+    <p>The center square is cell 17, counting from zero across two full rows and three more squares (<code>2 × 7 + 3</code>). Each cell takes one byte. In <code>[x19, x8]</code>, the processor adds the map’s starting address in register <code>x19</code> to the offset 17 in <code>x8</code>.</p>
+    <p>The first instruction, <code>ldrb</code>, reads the map’s 0 into <code>w7</code>. The sensor’s 254 is already in <code>w6</code>. Since 254 is greater than 0, the processor reaches <code>strb</code> and writes 254 to the same address.</p>
+    <p>Reverse the readings and <code>b.ls</code> skips the write because 0 is lower than 254. At the shelf, an earlier branch skips even the map read when the sensor reports 255. Here are both shortcuts in pseudocode.</p>
+    <pre><code>for cell in update_area:
+    incoming = layer[cell]
+    if incoming == UNKNOWN:
+        continue
+
+    current = grid[cell]
+    if current == UNKNOWN or incoming &gt; current:
+        grid[cell] = incoming</code></pre>
+    <details>
+      <summary>How does the code handle an unknown map value?</summary>
+      <p>If the map holds 255, <code>ccmp</code> uses the flags encoded by <code>#2</code> instead of comparing costs. That prevents <code>b.ls</code> from skipping the store, so even a sensor reading of 0 replaces the unknown value.</p>
+    </details>
+
+    <h2>What the agent changed</h2>
+    <p>The original loop asks “Should I write to the map?” The agent’s <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/nav2/candidates/updateWithMax_csel.s">replacement</a> asks “Which byte should I write?” It always reads both maps and always writes one byte. When the old value should stay, it writes that same value back.</p>
+    <pre><code>ldrb w10, [x6, w1, uxtw]
+ldrb w7,  [x19, w1, uxtw]
+cmp  w7, #255
+ccmp w10, w7, #2, ne
+csel w11, w10, w7, hi
+cmp  w10, #255
+csel w11, w7, w11, eq
+strb w11, [x19, w1, uxtw]</code></pre>
+    <p>The two <code>csel</code> instructions choose a value without branching. The first picks the larger byte, accepting the sensor reading if the map is unknown. The second handles the shelf case. When the sensor reports 255, it restores the old map value of 254 before the store.</p>
+    <p>The original binary also reloads the sensor array’s address for every cell. The agent moved that load outside the loop so each pass reuses the address in <code>x6</code>.</p>
+    <p>Why keep the reload at all? Two pointers can refer to overlapping memory, a situation called <em>aliasing</em>. If a map write could change the field holding the sensor array’s address, the next pass would need to reload it. A compiler needs a reason to rule out that overlap. NoCompiler lets us state the separation requirement explicitly and check the candidate under it.</p>
+    <h2>How we checked the agent’s work in Lean 4</h2>
+    <p>The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/native/nav2.sh">verification script</a> checks the original library’s hash and patches 100 bytes at <code>0xedb10</code>. NoCompiler’s path checker compares both versions at the start of each row and cell, using a <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/nav2/certs/updateWithMax_csel.rel">certificate</a> that specifies where their indices and memory must agree.</p>
+    <h3>Can the loop reuse the layer address?</h3>
+    <p>Reusing the address in <code>x6</code> works only if writes to the grid cannot overwrite the field holding that address. The certificate requires the eight-byte field at offset 272 to lie outside the range reachable by a 32-bit grid index.</p>
+    <pre><code>sep x20 + 272, 8, x19, 0x100000000</code></pre>
+    <h3>Is it safe to write to every cell?</h3>
+    <p>The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/nav2/README.md#L138">branchless version assumes a writable master grid</a>. At the shelf, the original loop skips the cell entirely. The replacement reads and writes it. Even storing the same byte could fault on a read-only page. The address separation above does not grant write permission.</p>
+    <h3>Does the replacement always write the right byte?</h3>
+    <p>We supplied <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/nav2/lean/UpdateWithMaxCsel.lean">four handwritten Lean lemmas</a>. Two show that masking a byte to eight bits leaves it unchanged. The other two, <code>skip</code> and <code>store</code>, rule out disagreements between the original branches and the new selections. Whenever the original skips a write, the replacement writes back exactly the old byte.</p>
+    <details>
+      <summary>See the two branch proofs</summary>
+      <p>The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/nav2/lean/updateWithMax_csel.lem">lemma mapping</a> connects each possible disagreement to the shared <code>cell</code> proof. The final <code>by decide</code> only establishes that the two Boolean constants differ.</p>
+      <pre><code>theorem skip : HandGoal (flags true false) :=
+  cell (.mvar 2) dst src true false (by decide)
+theorem store : HandGoal (flags false true) :=
+  cell (.mvar 2) dst src false true (by decide)</code></pre>
+    </details>
+    <p>NoCompiler reported <code>region-proved</code> for the loop and checked that the rest of the image was unchanged. To replay the proof with the CLI and Lean project built, run this from the repository root.</p>
+    <pre><code>benchmarks/optimization/native/nav2.sh --prove</code></pre>
+    <h2>When does the extra write pay off?</h2>
+    <p>While a comparison is still running, the CPU predicts whether the original loop will skip the store. A wrong guess forces it to discard work. The agent’s two conditional selects avoid those guesses, at the cost of always writing the cell.</p>
+    <p>To test that tradeoff, we kept every sensor value paired with its original map value on a 512 × 320 grid. We first mixed the pairs randomly, then grouped them by which branch the original loop would take.</p>
+    <p>Grouping cut the original function’s branch misses from 593 to fewer than 3 per thousand cells. The rewrite stayed near two in both runs. As the original decisions became predictable, the speedup fell from <strong>7.97× to 1.10×</strong>.</p>
+    <p>The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/native/README.md#nav2-package-check">benchmark</a> times only the costmap merge with synthetic master grids. The example maps come from ROS 2 Jazzy. No live sensor data, obstacle inflation or route planning entered the timings.</p>
+    <table>
+      <thead><tr><th scope="col">Layer and master grid</th><th scope="col">Speedup</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Random mixed costs</th><td>7.970×</td></tr>
+        <tr><th scope="row">Same pairs grouped</th><td>1.100×</td></tr>
+        <tr><th scope="row">Depot map, initially free</th><td>1.386×</td></tr>
+        <tr><th scope="row">Depot map, initially unknown</th><td>0.974×</td></tr>
+      </tbody>
+    </table>
+    <p>Across the three example maps, speedups ranged from 0.97× to 1.40×. On the depot map with an initially unknown grid, the patched function was slightly slower.</p>
+
+    <h2>Would the warehouse robot benefit?</h2>
+    <p>On the ROS 2 Jazzy warehouse map, the merge ran 1.40× faster with an initially free grid and 1.10× faster with an initially unknown grid. These measurements cover only the map merge.</p>
+    <p><strong>Future work.</strong> The next step is to measure how long a physical robot takes to plan a new route after its sensors detect the forklift. Comparing that time before and after the patch would show whether the faster merge helps the robot replan sooner.</p>
+    <nav aria-label="More case studies">
+      <strong>More case studies</strong>
+      <a href="/blog/apriltag/">Optimizing AprilTag’s Pixel Min/Max Loop with Arm NEON and Lean 4 &rarr;</a>
+      <a href="/blog/ros2-fastcdr/">Optimizing ROS 2 Array Serialization in Fast-CDR with NoCompiler &rarr;</a>
+      <a href="/blog/quantlib/">Accelerating QuantLib’s Heston Express Benchmark with AI and Lean 4 &rarr;</a>
+    </nav>
+  </main>
+</body>
+</html>

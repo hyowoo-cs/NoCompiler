@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Optimizing ROS 2 Array Serialization in Fast-CDR with NoCompiler</title>
+  <meta name="description" content="Fast-CDR serialized 1,024 big-endian int32 values 3.76× faster on AArch64. See why the little-endian control stayed flat and what Lean 4 checked.">
+  <link rel="canonical" href="https://nocompiler.dev/blog/ros2-fastcdr/">
+  <link rel="icon" type="image/svg+xml" href="/brand/nocompiler-mark.svg">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="NoCompiler">
+  <meta property="og:url" content="https://nocompiler.dev/blog/ros2-fastcdr/">
+  <meta property="og:title" content="Optimizing ROS 2 Array Serialization in Fast-CDR with NoCompiler">
+  <meta property="og:description" content="Fast-CDR serialized 1,024 big-endian int32 values 3.76× faster on AArch64. See why the little-endian control stayed flat and what Lean 4 checked.">
+  <meta property="og:image" content="https://nocompiler.dev/og.png">
+  <meta property="og:image:alt" content="NoCompiler — AI Binary Optimization Beyond the Compiler">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image:alt" content="NoCompiler — AI Binary Optimization Beyond the Compiler">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Space+Grotesk:wght@400..700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/site.css">
+  <script defer src="/site.js"></script>
+  <link rel="stylesheet" href="/blog/article.css">
+</head>
+<body>
+<div class="disasm-bg" id="disasm-bg" aria-hidden="true"></div>
+
+<a class="skip-link" href="/#content">Skip to content</a>
+<div class="scroll-progress" id="scroll-progress"></div>
+
+<!-- ── Nav ──────────────────────────────────────────────────── -->
+<nav>
+  <a class="nav-logo" href="/" aria-label="NoCompiler home">
+    <span class="mark" aria-hidden="true">#:</span>
+    <span class="word">NoCompiler</span>
+  </a>
+  <ul class="nav-links">
+    <li><a href="/#optimization">Optimization</a></li>
+    <li><a href="/#verification">Verification</a></li>
+    <li><a href="/blog/">Case Studies</a></li>
+    <li><a href="/#start">Get Started</a></li>
+    <li><a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/docs/README.md">Docs</a></li>
+    <li><a href="https://github.com/nocompiler-dev/NoCompiler" class="nav-cta">GitHub &#8599;</a></li>
+  </ul>
+  <button class="nav-menu" type="button" aria-expanded="false" aria-controls="nav-sheet" aria-label="Menu"><span></span><span></span><span></span></button>
+</nav>
+<div class="nav-sheet" id="nav-sheet">
+  <a href="/#optimization">Optimization</a>
+  <a href="/#verification">Verification</a>
+  <a href="/blog/">Case Studies</a>
+  <a href="/#start">Get Started</a>
+  <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/docs/README.md">Docs</a>
+  <a href="https://github.com/nocompiler-dev/NoCompiler">GitHub &#8599;</a>
+</div>
+
+  <main id="content" tabindex="-1">
+    <h1>Optimizing ROS 2 Array Serialization in Fast-CDR with NoCompiler</h1>
+    <p>Imagine a robot sending 1,024 sensor readings to another computer. Before it can send them, it needs to turn the numbers into a sequence of bytes the receiver understands. That step is called <em>serialization</em>.</p>
+    <p>We looked at <code>Cdr::serialize_array</code> in Fast-CDR, a library used for message encoding in ROS 2. The function writes the array into a buffer and remembers where the next field should go. Updating that position took more work than we expected.</p>
+    <p>We investigated a change an AI agent can make directly in the compiled Arm library. Can the loop save that position once per integer instead of once per byte? To verify the change in Lean 4, we first need to know where the library stores that position.</p>
+    <h2>How byte order changes the work</h2>
+    <p>Take one example reading, <code>0x12345678</code>. Each pair of hexadecimal digits represents a byte. Our little-endian Arm processor stores the least significant byte, 78, first. A big-endian message puts 12 first.</p>
+    <figure class="walkthrough">
+      <svg viewBox="0 0 336 144" role="img" aria-label="The same number, 0x12345678, in two byte orders. Follow the highlighted byte 12.">
+        <text x="168" y="14" fill="#f1ede4" font-size="13">Memory on our Arm processor</text>
+        <rect x="12" y="23" width="72" height="28" rx="4" fill="#181818" stroke="#555550"/>
+        <text x="48" y="42" fill="#f1ede4" font-size="14">78</text>
+        <rect x="92" y="23" width="72" height="28" rx="4" fill="#181818" stroke="#555550"/>
+        <text x="128" y="42" fill="#f1ede4" font-size="14">56</text>
+        <rect x="172" y="23" width="72" height="28" rx="4" fill="#181818" stroke="#555550"/>
+        <text x="208" y="42" fill="#f1ede4" font-size="14">34</text>
+        <rect x="252" y="23" width="72" height="28" rx="4" fill="#133428" stroke="#62c98c"/>
+        <text x="288" y="42" fill="#92efb5" font-size="14">12</text>
+        <path d="M48 51L288 94 M128 51L208 94 M208 51L128 94" fill="none" stroke="#888780" stroke-width="1.4"/>
+        <path d="M288 51L48 94" stroke="#62c98c" stroke-width="2"/>
+        <rect x="12" y="94" width="72" height="28" rx="4" fill="#133428" stroke="#62c98c"/>
+        <text x="48" y="113" fill="#92efb5" font-size="14">12</text>
+        <rect x="92" y="94" width="72" height="28" rx="4" fill="#181818" stroke="#555550"/>
+        <text x="128" y="113" fill="#f1ede4" font-size="14">34</text>
+        <rect x="172" y="94" width="72" height="28" rx="4" fill="#181818" stroke="#555550"/>
+        <text x="208" y="113" fill="#f1ede4" font-size="14">56</text>
+        <rect x="252" y="94" width="72" height="28" rx="4" fill="#181818" stroke="#555550"/>
+        <text x="288" y="113" fill="#f1ede4" font-size="14">78</text>
+        <text x="168" y="140" fill="#f1ede4" font-size="13">Big-endian message</text>
+      </svg>
+      <figcaption>The same number, 0x12345678, in two byte orders. Follow the highlighted byte 12.</figcaption>
+    </figure>
+    <p>If the message uses the processor’s own byte order, Fast-CDR can copy the array directly. The other path reads each integer’s bytes in reverse order. That’s the loop we changed.</p>
+
+    <h2>Four writes to the same cursor</h2>
+    <p>Suppose the next free byte in the output buffer is at position 100. Fast-CDR stores this position in a field called the <em>cursor</em>. After writing four bytes, the next integer must start at 104.</p>
+    <figure class="walkthrough">
+      <svg viewBox="0 0 336 150" role="img" aria-label="Starting at byte 100, both loops leave the next free position at 104. Only the original saves every intermediate position.">
+        <text x="168" y="14" fill="#f1ede4" font-size="13">Output bytes (hex)</text>
+        <rect x="12" y="22" width="72" height="28" rx="4" fill="#181818" stroke="#555550"/>
+        <text x="48" y="41" fill="#f1ede4" font-size="14">12</text>
+        <rect x="92" y="22" width="72" height="28" rx="4" fill="#181818" stroke="#555550"/>
+        <text x="128" y="41" fill="#f1ede4" font-size="14">34</text>
+        <rect x="172" y="22" width="72" height="28" rx="4" fill="#181818" stroke="#555550"/>
+        <text x="208" y="41" fill="#f1ede4" font-size="14">56</text>
+        <rect x="252" y="22" width="72" height="28" rx="4" fill="#181818" stroke="#555550"/>
+        <text x="288" y="41" fill="#f1ede4" font-size="14">78</text>
+        <text x="168" y="69" fill="#f1ede4" font-size="13">Original saved cursor</text>
+        <rect x="12" y="76" width="72" height="28" rx="4" fill="#381916" stroke="#ff7066"/>
+        <text x="48" y="95" fill="#ffa59d" font-size="14">101</text>
+        <rect x="92" y="76" width="72" height="28" rx="4" fill="#381916" stroke="#ff7066"/>
+        <text x="128" y="95" fill="#ffa59d" font-size="14">102</text>
+        <rect x="172" y="76" width="72" height="28" rx="4" fill="#381916" stroke="#ff7066"/>
+        <text x="208" y="95" fill="#ffa59d" font-size="14">103</text>
+        <rect x="252" y="76" width="72" height="28" rx="4" fill="#133428" stroke="#62c98c"/>
+        <text x="288" y="95" fill="#92efb5" font-size="14">104</text>
+        <text x="124" y="134" fill="#f1ede4" font-size="13">Rewritten loop saves once</text>
+        <rect x="252" y="115" width="72" height="28" rx="4" fill="#133428" stroke="#62c98c"/>
+        <text x="288" y="134" fill="#92efb5" font-size="14">104</text>
+      </svg>
+      <figcaption>Starting at byte 100, both loops leave the next free position at 104. Only the original saves every intermediate position.</figcaption>
+    </figure>
+    <p>Here’s how the original Arm loop writes the first byte. Register <code>x20</code> points to the input integer. The cursor lives 152 bytes from the start of the stream object in <code>x19</code>.</p>
+    <pre><code>ldr  x0, [x19, #152]  // Read position 100
+add  x1, x0, #1       // Compute 101
+str  x1, [x19, #152]  // Save 101
+ldrb w1, [x20, #3]    // Read byte 0x12
+strb w1, [x0]         // Write it at 100</code></pre>
+    <p>To write 0x34, the processor reloads the 101 it just saved. The same dependency repeats for 0x56 and 0x78. Even if each reload is fast, the next destination depends on the previous cursor update.</p>
+
+    <h2>Why would a compiler keep reloading the cursor?</h2>
+    <p>Suppose the cursor field itself occupied positions 100–107. Writing the first output byte at position 100 could overwrite part of the pointer just saved there. The original loop would reload the altered pointer. A loop that reused the old address would write the next byte at 101 regardless.</p>
+    <p>This overlap is called <em>aliasing</em>. A compiler needs evidence that the intervening writes cannot affect the cursor before it can safely remove those reloads. The Jazzy binary still contains them. An AI agent can propose a narrower contract, then use NoCompiler to check the rewrite under that contract.</p>
+    <h2>One base address for all four bytes</h2>
+    <p>The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/fastcdr/candidates/serialize_i32_cursor_once.s">replacement</a> keeps 100 in <code>x0</code>. It writes to offsets 0, 1, 2 and 3 from that address. All four destinations are known as soon as the first load finishes.</p>
+    <pre><code>ldrb w1, [x20, #3]
+strb w1, [x0]         // 100
+ldrb w1, [x20, #2]
+strb w1, [x0, #1]     // 101
+ldrb w1, [x20, #1]
+strb w1, [x0, #2]     // 102
+add  x1, x0, #4
+str  x1, [x19, #152]  // Save 104 once
+ldrb w1, [x20], #4
+strb w1, [x0, #3]     // 103
+add  x0, x0, #3</code></pre>
+    <p>That removes three cursor loads and three cursor stores per integer, or 6,144 memory instructions for our example array. The last <code>add</code> serves a different purpose. It restores <code>x0</code> to 103, the value left by the original loop, while the saved cursor remains 104.</p>
+
+    <h2>What Lean 4 verifies in one iteration</h2>
+    <p><strong>The 32-bit writer proof covers one pass through the loop.</strong> Its <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/fastcdr/certs/serialize_i32_cursor_once.rel">certificate</a> requires the eight-byte cursor field, four-byte input and four-byte output to be pairwise disjoint. This rules out the overlap at position 100 and prevents a cursor update from corrupting a source byte.</p>
+    <p>NoCompiler’s path checker follows the original and patched instructions to either the next iteration or the loop exit. Lean 4 checks that memory and the specified registers agree, including the saved cursor at 104 and register <code>x0</code> at 103 in our example. Proving the entire loop would also require showing that the assumptions hold again on every pass.</p>
+    <p>Three of the four patches use this single-step approach, covering the 16-bit writer and both 32-bit operations. The 16-bit reader also has a <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/fastcdr/certs/deserialize_i16_cursor_disjoint.rel">loop invariant</a> that tracks the required bounds and separation as it advances.</p>
+    <details>
+      <summary>Proof boundaries in the measured binary</summary>
+      <p>The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/native/arrays.sh">runner</a> patches 84 bytes at <code>0x10a00</code> and adjusts the certificate to the Jazzy package addresses. The first two lines below identify the next iteration and the loop exit. The three <code>sep</code> lines specify which memory ranges must stay separate.</p>
+      <pre><code>exit 0x109fc
+exit 0x10a54
+outs x0 x1 x2 x19 x20
+sep x19 + 152, 8, x0, 4
+sep x19 + 152, 8, x20, 4
+sep x0, 4, x20, 4</code></pre>
+      <p>The combined check reported <code>region-proved</code> for four patched regions and checked the rest of the image in place. The command supplies certificates without separate handwritten Lean lemmas.</p>
+    </details>
+    <h2>What changed in the benchmark?</h2>
+    <p>We measured both writing an array and reading it back with the original and patched Fast-CDR 2.2.9 libraries. A ratio above 1 means the patched call finished sooner.</p>
+    <table>
+      <thead><tr><th scope="col">Elements and wire order</th><th scope="col">Serialize</th><th scope="col">Deserialize</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">16 big-endian</th><td>3.424×</td><td>3.433×</td></tr>
+        <tr><th scope="row">1,024 big-endian</th><td>3.762×</td><td>3.991×</td></tr>
+        <tr><th scope="row">65,536 big-endian</th><td>3.801×</td><td>4.000×</td></tr>
+        <tr><th scope="row">1,024 little-endian</th><td>1.000×</td><td>0.984×</td></tr>
+      </tbody>
+    </table>
+    <p>Writing 1,024 big-endian integers ran <strong>3.76× faster</strong>. The little-endian control bypasses the modified instructions and showed no gain. Before applying the patch to a robot, check which byte order its messages actually use.</p>
+    <details>
+      <summary>Measurement setup and correctness checks</summary>
+      <p>On a Qualcomm Arm CPU under WSL2, each call constructed the stream over reused storage, processed the array, checked its length and destroyed the objects. We took the median of five process medians, each based on 20 alternating pairs. Before timing, we compared encoded bytes, decoded values, lengths and guard bytes for lengths 0 through 999 and the timed sizes in both byte orders.</p>
+    </details>
+
+    <h2>Could one store replace all four?</h2>
+    <p>The tested patch keeps the original byte access order. A further candidate would load a 32-bit word, reverse its bytes with <code>rev</code>, then write the whole word with one <code>str</code>. That changes the width and order of memory accesses. It needs its own proof covering the permitted addresses and alignment, plus a benchmark against the cursor-only patch. The results above do not test this variant.</p>
+    <p><strong>Future work.</strong> Measure the time from publication to receipt on two ROS 2 nodes using the robot’s actual message sizes and byte order. Our library timings exclude transport and subscriber callbacks.</p>
+    <p><a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/native/arrays.md#fast-cdr">Reproduce the measurements and proof checks →</a></p>
+    <nav aria-label="More case studies">
+      <strong>More case studies</strong>
+      <a href="/blog/physical-ai/">Accelerating Nav2 Costmap Updates with AI Binary Optimization &rarr;</a>
+      <a href="/blog/apriltag/">Optimizing AprilTag’s Pixel Min/Max Loop with Arm NEON and Lean 4 &rarr;</a>
+      <a href="/blog/quantlib/">Accelerating QuantLib’s Heston Express Benchmark with AI and Lean 4 &rarr;</a>
+    </nav>
+  </main>
+</body>
+</html>

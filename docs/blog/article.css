@@ -1,0 +1,43 @@
+body { min-height: 100vh; }
+main {
+  max-width: 42rem;
+  margin: 0 auto;
+  padding: clamp(2rem, 6vw, 4.5rem) 0 5rem;
+  width: calc(100% - 2 * var(--gut));
+  font-size: 18px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+main a { color: var(--spot); text-decoration: underline; text-underline-offset: .2em; }
+main > * + * { margin-top: 1em; }
+h1, h2, strong { color: var(--ink); line-height: 1.15; }
+h1 { font-size: clamp(2.1rem, 6vw, 3.5rem); letter-spacing: -.04em; text-wrap: balance; }
+h2 { margin-top: 2em; }
+pre { border-left: 3px solid var(--spot); background: var(--panel2); padding: 1rem; font-size: 15px; overflow: auto; }
+table { width: 100%; border-collapse: collapse; font-size: clamp(.875rem, 3vw, 1rem); font-variant-numeric: tabular-nums; }
+th, td { text-align: right; padding: .65em .35em; border-bottom: 1px solid var(--line2); }
+th:first-child { text-align: left; }
+thead { color: var(--ink); }
+main nav { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--line2); font-size: 1rem; }
+main nav a { display: block; padding: .35rem 0; }
+.studies a {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: .5rem 1rem;
+  border-bottom: 1px solid var(--line2);
+  padding: 1.5rem 0;
+  text-decoration: none;
+}
+.studies small { grid-column: 1 / -1; font: 13px var(--mono); letter-spacing: .06em; text-transform: uppercase; }
+.studies span { color: var(--ink); font-size: clamp(1.2rem, 4vw, 1.55rem); font-weight: 600; line-height: 1.25; text-wrap: balance; }
+.studies a::after { content: "→"; grid-area: 2 / 2; }
+.studies p { color: var(--dim); }
+.studies p { grid-column: 1 / -1; font-size: 1rem; line-height: 1.5; }
+.studies a:hover span, .studies a:focus-visible span { color: var(--spot); }
+
+.walkthrough { margin-block: 2rem; padding-block: 1.5rem; border-block: 1px solid var(--line2); }
+.walkthrough svg { display: block; width: min(100%, 480px); margin: auto; text-anchor: middle; font-weight: 600; }
+.walkthrough figcaption { margin-top: 1rem; font-size: 15px; line-height: 1.5; color: var(--dim); }
+summary { cursor: pointer; color: var(--spot); }
+details > :is(p, pre, table) { margin-block: .75rem; }

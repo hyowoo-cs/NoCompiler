@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url>
+    <loc>https://nocompiler.dev/</loc>
+  </url>
+  <url>
+    <loc>https://nocompiler.dev/blog/</loc>
+  </url>
+  <url>
+    <loc>https://nocompiler.dev/blog/quantlib/</loc>
+  </url>
+  <url>
+    <loc>https://nocompiler.dev/blog/physical-ai/</loc>
+  </url>
+  <url>
+    <loc>https://nocompiler.dev/blog/apriltag/</loc>
+  </url>
+  <url>
+    <loc>https://nocompiler.dev/blog/ros2-fastcdr/</loc>
+  </url>
+</urlset>

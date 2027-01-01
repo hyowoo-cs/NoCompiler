@@ -3,175 +3,69 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>NoCompiler: Let AI Directly Edit and Optimize Binaries.</title>
-  <meta name="description" content="NoCompiler enables AI agents to directly edit and optimize binaries, with formal verification of their correctness in Lean 4.">
+  <title>NoCompiler — AI Binary Optimization with Formal Verification</title>
+  <meta name="description" content="NoCompiler is an open-source tool for AI-powered binary optimization. Speed up compiled software without source changes and verify equivalence in Lean 4.">
   <meta name="author" content="nocompiler-dev">
   <meta name="theme-color" content="#D21C1C">
   <meta name="color-scheme" content="dark">
   <meta name="robots" content="index, follow">
   <meta name="application-name" content="NoCompiler">
 
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23070707'/%3E%3Crect x='1' y='1' width='30' height='30' fill='none' stroke='%233a3a36' stroke-width='2'/%3E%3Cg stroke='%23ff6258' stroke-width='2.4' stroke-linecap='square'%3E%3Cpath d='M10 8v16M16 8v16M6 13h14M6 19h14'/%3E%3C/g%3E%3Crect x='23' y='11' width='4' height='4' fill='%23ff6258'/%3E%3Crect x='23' y='19' width='4' height='4' fill='%23ff6258'/%3E%3C/svg%3E">
+  <link rel="canonical" href="https://nocompiler.dev/">
+  <link rel="icon" type="image/svg+xml" href="/brand/nocompiler-mark.svg">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="NoCompiler">
-  <meta property="og:title" content="NoCompiler: Let AI Directly Edit and Optimize Binaries.">
-  <meta property="og:description" content="NoCompiler enables AI agents to directly edit and optimize binaries, with formal verification of their correctness in Lean 4.">
+  <meta property="og:title" content="NoCompiler — Go Beyond Compiler Optimizations">
+  <meta property="og:description" content="Let AI agents optimize compiled binaries directly and verify the changes in Lean 4.">
   <meta property="og:locale" content="en_US">
   <meta property="og:url" content="https://nocompiler.dev/">
   <meta property="og:image" content="https://nocompiler.dev/og.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="NoCompiler: Let AI Write and Optimize Typed Assembly. Typed assembly for RISC-V and Arm, equivalence, Lean 4.">
+  <meta property="og:image:alt" content="NoCompiler — AI Binary Optimization Beyond the Compiler">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:image" content="https://nocompiler.dev/og.png">
-  <meta name="twitter:title" content="NoCompiler: Let AI Directly Edit and Optimize Binaries.">
-  <meta name="twitter:description" content="NoCompiler enables AI agents to directly edit and optimize binaries, with formal verification of their correctness in Lean 4.">
+  <meta name="twitter:title" content="NoCompiler — Go Beyond Compiler Optimizations">
+  <meta name="twitter:description" content="Let AI agents optimize compiled binaries directly and verify the changes in Lean 4.">
+  <meta name="twitter:image:alt" content="NoCompiler — AI Binary Optimization Beyond the Compiler">
 
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
-    "@type": "SoftwareSourceCode",
-    "name": "NoCompiler",
-    "description": "NoCompiler enables AI agents to directly edit and optimize binaries, with formal verification of their correctness in Lean 4.",
-    "codeRepository": "https://github.com/nocompiler-dev/NoCompiler",
-    "programmingLanguage": ["Rust", "Lean", "RISC-V assembly"],
-    "license": "https://www.apache.org/licenses/LICENSE-2.0"
+    "@graph": [
+      {
+        "@type": "WebSite",
+        "name": "NoCompiler",
+        "url": "https://nocompiler.dev/"
+      },
+      {
+        "@type": "SoftwareApplication",
+        "name": "NoCompiler",
+        "url": "https://nocompiler.dev/",
+        "description": "Open-source AI binary optimization with formal verification in Lean 4.",
+        "applicationCategory": "DeveloperApplication",
+        "license": "https://www.apache.org/licenses/LICENSE-2.0",
+        "sameAs": ["https://github.com/nocompiler-dev/NoCompiler"]
+      },
+      {
+        "@type": "SoftwareSourceCode",
+        "name": "NoCompiler",
+        "codeRepository": "https://github.com/nocompiler-dev/NoCompiler",
+        "programmingLanguage": ["Rust", "Lean", "Assembly"],
+        "license": "https://www.apache.org/licenses/LICENSE-2.0"
+      }
+    ]
   }
   </script>
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Space+Grotesk:wght@400..700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/site.css">
+  <script defer src="/site.js"></script>
   <style>
-/* NoCompiler — the h5i chassis.
- *
- * Near-black ground, a warm greyscale ramp that does the structural work, red
- * as the lone accent. Space Grotesk for prose, Space Mono for every label. One
- * 1440px sheet on a gridded ground, ruled by hairlines; no shadows, no radii.
- */
-:root {
-  --red:        #e0241b;
-  --red-bright: #ff3b30;
-  --spot:       #ff6258;   /* accent as text/rule */
-  --spot-solid: #e0241b;   /* accent as a filled ground */
-
-  --bg:     #070707;
-  --panel:  #0e0e0d;
-  --panel2: #151513;
-  --mass:   #1d1d1b;
-  --ink:    #f1ede4;
-  --text:   #d3cfc6;
-  --dim:    #a5a198;
-  --faint:  #807c74;
-
-  --line:   #1a1a18;
-  --line2:  #2a2a27;
-  --grid:   #0e0e0d;
-
-  --green:  #62c98c;
-  --yellow: #d6a94e;
-
-  --mono: 'Space Mono', 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
-  --sans: 'Space Grotesk', -apple-system, system-ui, sans-serif;
-  --disp: 'Space Grotesk', -apple-system, system-ui, sans-serif;
-
-  --gut:   34px;
-  --sheet: 1440px;
-  --ease:  cubic-bezier(.2, .7, .2, 1);
-}
-
-*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-
-html {
-  scroll-behavior: smooth;
-  -webkit-text-size-adjust: 100%;
-  background-color: var(--bg);
-  background-image:
-    linear-gradient(var(--grid) 1px, transparent 1px),
-    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
-  background-size: 72px 72px;
-}
-body {
-  max-width: var(--sheet); margin: 0 auto; background: var(--bg);
-  border-left: 1px solid var(--line2); border-right: 1px solid var(--line2); border-bottom: 1px solid var(--line2);
-  font-family: var(--sans); color: var(--text); font-size: 16px; line-height: 1.7;
-  font-feature-settings: "ss01"; overflow-x: clip;
-  -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
-}
-a { color: inherit; text-decoration: none; }
-/* Disassembly texture: a faint objdump listing fixed behind the sheet.
- * body is its own stacking context so the layer sits above body's ground
- * and below every section. Filled by script; aria-hidden. */
-body { position: relative; isolation: isolate; }
-.disasm-bg {
-  position: fixed; top: 0; bottom: 0; left: 50%; width: min(100%, var(--sheet)); transform: translateX(-50%);
-  z-index: -1; pointer-events: none; user-select: none;
-  overflow: hidden; display: flex; gap: 0 4ch; padding: 10px 14px;
-  font-family: var(--mono); font-size: 11px; line-height: 1.55; white-space: pre;
-  color: #121211;
-  /* Strongest in the side margins, nearly gone under the reading column. */
-  -webkit-mask-image:
-    linear-gradient(90deg, #000 0, rgba(0,0,0,.18) 22%, rgba(0,0,0,.18) 78%, #000 100%),
-    linear-gradient(180deg, transparent 0, #000 18%, #000 82%, transparent 100%);
-  -webkit-mask-composite: source-in;
-          mask-image:
-    linear-gradient(90deg, #000 0, rgba(0,0,0,.18) 22%, rgba(0,0,0,.18) 78%, #000 100%),
-    linear-gradient(180deg, transparent 0, #000 18%, #000 82%, transparent 100%);
-          mask-composite: intersect;
-}
-.disasm-bg .a { color: #0f0f0e; }
-.disasm-bg .l { color: #1c1110; }
-@media print { .disasm-bg { display: none; } }
-::selection { background: var(--spot-solid); color: #fff; }
-code { font-family: var(--mono); }
-
-/* ── Nav ── */
-body > nav {
-  position: sticky; top: 0; z-index: 100;
-  display: flex; align-items: center; gap: 24px;
-  height: 60px; padding: 0 var(--gut);
-  background: color-mix(in srgb, var(--bg) 88%, transparent);
-  backdrop-filter: blur(14px) saturate(140%); -webkit-backdrop-filter: blur(14px) saturate(140%);
-  border-bottom: 1px solid var(--line2);
-}
-.nav-logo { display: flex; align-items: center; gap: 10px; margin-right: auto; }
-/* the mark: a register cell, the word set beside it */
-.nav-logo .mark, .footer-brand .mark {
-  display: grid; place-items: center; width: 24px; height: 24px; border: 1px solid var(--line2);
-  font-family: 'IBM Plex Mono', var(--mono); font-size: 10px; font-weight: 600; color: var(--spot); letter-spacing: -.04em;
-}
-.nav-logo span.word {
-  font-family: var(--disp); font-weight: 700; font-size: 19px; letter-spacing: -0.03em; color: var(--ink);
-}
-.nav-logo span.word::after {
-  content: ''; display: inline-block; width: 5px; height: 5px; margin-left: 5px;
-  background: var(--spot-solid); vertical-align: middle;
-}
-.nav-links { display: flex; align-items: center; gap: 22px; list-style: none; }
-.nav-links a {
-  font-family: var(--mono); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase;
-  color: var(--dim); transition: color 0.15s, background-size 0.25s var(--ease);
-  background: linear-gradient(currentColor, currentColor) 0 100% / 0 1px no-repeat; padding-bottom: 3px;
-}
-.nav-links a:hover { color: var(--ink); background-size: 100% 1px; }
-.nav-links a.nav-cta { background-image: none; padding-bottom: 7px; }
-.nav-cta { border: 1px solid var(--line2); padding: 7px 15px; color: var(--ink) !important; transition: background .15s, border-color .15s; }
-.nav-cta:hover { background: var(--spot-solid); border-color: var(--spot-solid); color: #fff !important; }
-.nav-menu {
-  display: none; align-items: center; justify-content: center; flex-direction: column; gap: 4px;
-  width: 30px; height: 30px; padding: 0; border: 1px solid var(--line2); background: none; color: var(--dim); cursor: pointer;
-}
-.nav-menu span { display: block; width: 13px; height: 1px; background: currentColor; }
-.nav-menu[aria-expanded="true"] { color: var(--spot); border-color: var(--spot); }
-.nav-sheet { display: none; position: sticky; top: 60px; z-index: 99; background: var(--bg); border-bottom: 1px solid var(--line2); }
-.nav-sheet.open { display: block; }
-.nav-sheet a {
-  display: block; padding: 15px var(--gut); border-bottom: 1px solid var(--line);
-  font-family: var(--mono); font-size: 12px; letter-spacing: 0.07em; text-transform: uppercase; color: var(--ink);
-}
-.nav-sheet a:last-child { border-bottom: 0; }
-
 /* ── Bands ── */
 body > section { position: relative; padding: 72px var(--gut); border-bottom: 1px solid var(--line2); }
 .section-title {
@@ -553,29 +447,11 @@ body > footer { padding: 22px var(--gut); }
 .more { display: inline-block; margin-top: 22px; font-family: var(--mono); font-size: 12px; letter-spacing: .04em; color: var(--spot); }
 .more:hover { text-decoration: underline; text-underline-offset: 4px; }
 
-/* ── Chrome ── */
-::-webkit-scrollbar { width: 8px; height: 8px; }
-::-webkit-scrollbar-track { background: var(--bg); }
-::-webkit-scrollbar-thumb { background: var(--line2); }
-::-webkit-scrollbar-thumb:hover { background: var(--spot-solid); }
-.scroll-progress { position: fixed; top: 0; left: 0; height: 2px; width: 0; z-index: 200; pointer-events: none; background: var(--spot-solid); transition: width .08s linear; }
-a:focus-visible, button:focus-visible { outline: 2px solid var(--spot); outline-offset: 3px; }
-.skip-link { position: fixed; top: -60px; left: 1rem; z-index: 300; background: var(--ink); color: var(--bg); padding: .6rem 1rem; font-weight: 700; font-size: .9rem; transition: top .15s; }
-.skip-link:focus { top: 0; }
-:target { scroll-margin-top: 84px; }
-
-.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
-
 /* ── Responsive ── */
 @media (max-width: 1100px) {
   .hero-top { grid-template-columns: minmax(0, 1fr); gap: 28px; align-items: start; }
 }
 @media (max-width: 900px) {
-  :root { --gut: 20px; }
-  html { background-size: 40px 40px; }
-  body { font-size: 15.5px; }
-  .nav-links { display: none; }
-  .nav-menu { display: inline-flex; }
   #hero, body > section { padding: 48px var(--gut); }
   .optimization-grid, .cta-grid { grid-template-columns: minmax(0, 1fr); gap: 28px; }
 }
@@ -603,10 +479,6 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--spot); outline-
   .optimization-flow { grid-template-columns: minmax(0, 1fr); gap: 24px; }
   .flow-lane { grid-template-rows: auto; grid-row: auto; }
 }
-@media (prefers-reduced-motion: reduce) {
-  html { scroll-behavior: auto; }
-  *, *::before, *::after { animation: none !important; transition: none !important; }
-}
   </style>
 </head>
 <body>
@@ -624,6 +496,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--spot); outline-
   <ul class="nav-links">
     <li><a href="#optimization">Optimization</a></li>
     <li><a href="#verification">Verification</a></li>
+    <li><a href="/blog/">Case Studies</a></li>
     <li><a href="#start">Get Started</a></li>
     <li><a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/docs/README.md">Docs</a></li>
     <li><a href="https://github.com/nocompiler-dev/NoCompiler" class="nav-cta">GitHub &#8599;</a></li>
@@ -633,6 +506,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--spot); outline-
 <div class="nav-sheet" id="nav-sheet">
   <a href="#optimization">Optimization</a>
   <a href="#verification">Verification</a>
+  <a href="/blog/">Case Studies</a>
   <a href="#start">Get Started</a>
   <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/docs/README.md">Docs</a>
   <a href="https://github.com/nocompiler-dev/NoCompiler">GitHub &#8599;</a>
@@ -936,74 +810,6 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--spot); outline-
 (function () {
   'use strict';
   var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-  /* ── background: deterministic RV64 objdump-style listing ── */
-  (function () {
-    var host = document.getElementById('disasm-bg');
-    if (!host) return;
-    var seed = 0x5eed;
-    function rnd() { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; }
-    function pick(a) { return a[(rnd() * a.length) | 0]; }
-    function hex(n, w) { var h = n.toString(16); while (h.length < w) h = '0' + h; return h; }
-    var R = ['a0','a1','a2','a3','a4','a5','t0','t1','t2','s0','s1','ra','sp'];
-    var FN = ['sum','memcpy','checked_add','vec_push','bounds_ok','fib','strlen','hash_u64','load_cap','main'];
-    var OPS = [
-      function () { return 'add     ' + pick(R) + ',' + pick(R) + ',' + pick(R); },
-      function () { return 'addi    ' + pick(R) + ',' + pick(R) + ',' + (((rnd() * 64) | 0) - 16); },
-      function () { return 'ld      ' + pick(R) + ',' + (((rnd() * 8) | 0) * 8) + '(' + pick(R) + ')'; },
-      function () { return 'sd      ' + pick(R) + ',' + (((rnd() * 8) | 0) * 8) + '(' + pick(R) + ')'; },
-      function () { return 'lw      ' + pick(R) + ',' + (((rnd() * 8) | 0) * 4) + '(' + pick(R) + ')'; },
-      function () { return 'slli    ' + pick(R) + ',' + pick(R) + ',' + ((rnd() * 4) | 0); },
-      function () { return 'mv      ' + pick(R) + ',' + pick(R); },
-      function () { return 'bltu    ' + pick(R) + ',' + pick(R) + ',' + hex(0x10400 + ((rnd() * 0x400) | 0) * 2, 5); },
-      function () { return 'beqz    ' + pick(R) + ',' + hex(0x10400 + ((rnd() * 0x400) | 0) * 2, 5); },
-      function () { return 'li      ' + pick(R) + ',' + ((rnd() * 256) | 0); },
-      function () { return 'sltu    ' + pick(R) + ',' + pick(R) + ',' + pick(R); },
-      function () { return 'jal     ra,' + hex(0x10400 + ((rnd() * 0x400) | 0) * 2, 5) + ' <' + pick(FN) + '>'; },
-      function () { return 'ret'; }
-    ];
-    function build() {
-      seed = 0x5eed;
-      var colW = 46, lh = 11 * 1.55, cw = 6.6;
-      var cols = Math.max(1, Math.ceil(Math.min(innerWidth, 1440) / (colW * cw)));
-      var rows = Math.ceil(innerHeight / lh) + 2;
-      var addr = 0x10390, html = '';
-      for (var c = 0; c < cols; c++) {
-        var out = [];
-        for (var r = 0; r < rows; r++) {
-          if (r === 0 || rnd() < 0.05) {
-            if (r) { out.push(''); r++; }
-            out.push('<span class="l">' + hex(addr, 16) + ' &lt;' + pick(FN) + '&gt;:</span>'); continue;
-          }
-          var compressed = rnd() < 0.3;
-          var enc = compressed ? hex((rnd() * 0xffff) | 0, 4) + '    ' : hex((rnd() * 0xffffffff) >>> 0, 8);
-          out.push('<span class="a">   ' + hex(addr, 5) + ':</span>  ' + enc + '  ' + pick(OPS)());
-          addr += compressed ? 2 : 4;
-        }
-        html += '<div>' + out.join('\n') + '</div>';
-      }
-      host.innerHTML = html;
-    }
-    build();
-    var t; addEventListener('resize', function () { clearTimeout(t); t = setTimeout(build, 200); });
-  })();
-
-  /* ── chrome: progress, menu, copy ── */
-  var bar = document.getElementById('scroll-progress');
-  function onScroll() {
-    var h = document.documentElement.scrollHeight - innerHeight;
-    bar.style.width = (h > 0 ? (scrollY / h) * 100 : 0) + '%';
-  }
-  addEventListener('scroll', onScroll, { passive: true }); onScroll();
-
-  var menu = document.querySelector('.nav-menu'), sheet = document.getElementById('nav-sheet');
-  menu.addEventListener('click', function () {
-    var open = sheet.classList.toggle('open');
-    menu.setAttribute('aria-expanded', open ? 'true' : 'false');
-  });
-  sheet.querySelectorAll('a').forEach(function (a) {
-    a.addEventListener('click', function () { sheet.classList.remove('open'); menu.setAttribute('aria-expanded', 'false'); });
-  });
 
   document.querySelectorAll('.copy-btn').forEach(function (b) {
     b.addEventListener('click', function () {

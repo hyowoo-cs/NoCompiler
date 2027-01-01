@@ -121,3 +121,42 @@ nocompiler equiv prove "srdhm_O3.s:$f" "srdhm_ai.s:$f" --strategy bv --outs a0 -
 
 The checker accepts the rewrite. [`srdhm_bad.s`](srdhm_bad.s) uses `srli` in
 place of `srai`, so products below −2^30 wrongly saturate, and the checker rejects it.
+
+## exp_on_interval_between_negative_one_quarter_and_0_excl
+
+[`exp_on_interval_between_negative_one_quarter_and_0_excl<int32_t>`](expq.c)
+from the same `fixedpoint.h` evaluates `exp(a)` for `a` in [-1/4, 0). It is the
+polynomial inside `exp_on_negative_values`, which the fixed-point `logistic` and
+`tanh` call. It was compiled with Clang 21.1.8 at `-O3` for `RV64IM_Zba_Zbb` and
+rewritten in assembly by an AI agent (Claude).
+
+| Variant | Static instructions | Executed | SiFive U74 | SiFive P670 | SpacemiT X60 | XiangShan Nanhu |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [Clang `-O3`](expq_O3.s) | 70 | 59–62 | 49.03–52.03 | 35.04 | 65.01–67.01 | 38.04 |
+| [Branchless](expq_ai.s) | 33 | 33 | **32.03** | **27.04** | **43.01** | **30.04** |
+
+These cycles come from LLVM 21 `llvm-mca` with 100 iterations, not from the
+LLVM 23.1.6 driver above, and exclude branch prediction. The ranges cover the
+four paths that inputs in the interval take. The kernel inlines five
+`SaturatingRoundingDoublingHighMul` calls and two `RoundingDivideByPOT` calls.
+The rewrite uses the single nudge from the section above for each multiply.
+It drops the saturation checks, which no input in the interval reaches. The
+[contract](expq.contract.md) gives the source domain and ABI details.
+
+`--strategy bv` times out on this pair because of the chained multiplies, so
+the proof is in [`expq_Proof.lean`](expq_Proof.lean). On each path it replaces
+every product by an unknown word and keeps only its range, its sign, and that
+equal factors give equal products. `bv_decide` closes the rest. With the Lean
+project built, run from this directory:
+
+```bash
+proof=$PWD/expq_Proof.lean
+cd ../../../lean
+lake build NoCompiler.ISA.RV64.Rel.BvEquiv NoCompiler.Tactic.SignedProduct
+lake env lean "$proof"
+```
+
+It ends by printing the axioms of `exp_on_interval_equiv`, which are the standard
+ones and `bv_decide`'s. [`expq_bad.s`](expq_bad.s) rounds `x⁴/4` down where it
+should round up. It differs from the original at `a = -536870705`, and the same
+proof fails on it with a counterexample.

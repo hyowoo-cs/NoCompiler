@@ -57,41 +57,92 @@
 
   <main id="content" tabindex="-1">
     <h1>Optimizing ROS 2 Message Serialization for Physical AI with NoCompiler</h1>
-    <p class="subtitle">Fast-CDR wrote 1,024 big-endian 32-bit integers 3.76× faster. Little-endian writes showed no gain.</p>
-    <p>Suppose a ROS 2 node publishes arrays of 32-bit sensor values. Before optimizing serialization, check the byte order on the wire. In our ROS 2 Jazzy Fast-CDR 2.2.9 benchmark, that single setting determined whether a 1,024-element write ran <strong>3.76× faster</strong> or took the same time.</p>
-    <h2>Follow one integer through the loop</h2>
-    <p>On our little-endian AArch64 host, the integer <code>0x12345678</code> occupies four bytes in the order <code>78 56 34 12</code>. A little-endian stream can copy those bytes directly. A big-endian stream needs <code>12 34 56 78</code>, so Fast-CDR takes a byte-swapping path.</p>
-    <p><code>Cdr::serialize_array</code> has two jobs. It writes the bytes into the caller’s output buffer and advances the stream cursor so the next field starts in the right place. If the cursor starts at address <code>p</code>, writing one 32-bit value must leave it at <code>p + 4</code>. The interesting question is how often the loop needs to save that cursor while it works.</p>
-    <h2>Four updates to the same field</h2>
-    <p>We disassembled the arm64 Jazzy package listed in the <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/native/arrays.md">reproduction guide</a>. In the shared 32-bit helper, <code>x19</code> points to the stream object, <code>x20</code> points to the input integer, and the eight-byte field at offset 152 holds the destination cursor. These are the first two byte copies from the original loop at <code>0x109fc</code>.</p>
-    <pre><code>ldr  x0, [x19, #152]
-add  x1, x0, #1
-str  x1, [x19, #152]
-ldrb w1, [x20, #3]
-strb w1, [x0]
-ldr  x0, [x19, #152]
-add  x1, x0, #1
-str  x1, [x19, #152]
-ldrb w1, [x20, #2]
-strb w1, [x0]</code></pre>
-    <p>After storing 0x12, the processor reloads the cursor it just updated to find where 0x34 goes. This repeats for 0x56 and 0x78. Even when a processor forwards a store directly to a later load, the next address depends on the preceding update. An intervening byte store that overlaps the cursor could also change the reloaded address.</p>
-    <h2>Keep the base address in a register</h2>
-    <p>The patch leaves the first <code>ldr</code> in place and replaces 84 bytes starting at <code>0x10a00</code>. The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/fastcdr/candidates/serialize_i32_cursor_once.s">new loop</a> addresses each byte relative to that first value of <code>x0</code>.</p>
+    <p>Imagine a robot sending 1,024 sensor readings to another computer. Before it can send them, it needs to turn the numbers into a sequence of bytes the receiver understands. That step is called <em>serialization</em>.</p>
+    <p>We looked at <code>Cdr::serialize_array</code> in Fast-CDR, a library used for message encoding in ROS 2. The function writes the array into a buffer and remembers where the next field should go. Updating that position took more work than we expected.</p>
+    <p>We used NoCompiler and Lean 4 to check an optimization an AI agent can make directly in the Arm binary. It saves the output position once per integer instead of once per byte. For 1,024 signed 32-bit integers, the write ran <strong>3.76× faster</strong> in big-endian order. In little-endian order, the speedup was <strong>1.00×</strong>.</p>
+
+    <h2>How byte order changes the work</h2>
+    <p>Take one example reading, <code>0x12345678</code>. Each pair of hexadecimal digits represents a byte. Our little-endian Arm processor stores the least significant byte, 78, first. A big-endian message puts 12 first.</p>
+    <figure class="walkthrough">
+      <svg viewBox="0 0 336 144" role="img" aria-label="The same number, 0x12345678, in two byte orders. Follow the highlighted byte 12.">
+        <text x="168" y="14" fill="#f1ede4" font-size="13">Memory on our Arm processor</text>
+        <rect x="12" y="23" width="72" height="28" rx="4" fill="#181818" stroke="#555550"/>
+        <text x="48" y="42" fill="#f1ede4" font-size="14">78</text>
+        <rect x="92" y="23" width="72" height="28" rx="4" fill="#181818" stroke="#555550"/>
+        <text x="128" y="42" fill="#f1ede4" font-size="14">56</text>
+        <rect x="172" y="23" width="72" height="28" rx="4" fill="#181818" stroke="#555550"/>
+        <text x="208" y="42" fill="#f1ede4" font-size="14">34</text>
+        <rect x="252" y="23" width="72" height="28" rx="4" fill="#133428" stroke="#62c98c"/>
+        <text x="288" y="42" fill="#92efb5" font-size="14">12</text>
+        <path d="M48 51L288 94 M128 51L208 94 M208 51L128 94" fill="none" stroke="#888780" stroke-width="1.4"/>
+        <path d="M288 51L48 94" stroke="#62c98c" stroke-width="2"/>
+        <rect x="12" y="94" width="72" height="28" rx="4" fill="#133428" stroke="#62c98c"/>
+        <text x="48" y="113" fill="#92efb5" font-size="14">12</text>
+        <rect x="92" y="94" width="72" height="28" rx="4" fill="#181818" stroke="#555550"/>
+        <text x="128" y="113" fill="#f1ede4" font-size="14">34</text>
+        <rect x="172" y="94" width="72" height="28" rx="4" fill="#181818" stroke="#555550"/>
+        <text x="208" y="113" fill="#f1ede4" font-size="14">56</text>
+        <rect x="252" y="94" width="72" height="28" rx="4" fill="#181818" stroke="#555550"/>
+        <text x="288" y="113" fill="#f1ede4" font-size="14">78</text>
+        <text x="168" y="140" fill="#f1ede4" font-size="13">Big-endian message</text>
+      </svg>
+      <figcaption>The same number, 0x12345678, in two byte orders. Follow the highlighted byte 12.</figcaption>
+    </figure>
+    <p>If the message uses the processor’s own byte order, Fast-CDR can copy the array directly. The other path reads each integer’s bytes in reverse order. That’s the loop we changed.</p>
+
+    <h2>Four writes to the same cursor</h2>
+    <p>Suppose the next free byte in the output buffer is at position 100. Fast-CDR stores this position in a field called the <em>cursor</em>. After writing four bytes, the next integer must start at 104.</p>
+    <figure class="walkthrough">
+      <svg viewBox="0 0 336 150" role="img" aria-label="Starting at byte 100, both loops leave the next free position at 104. Only the original saves every intermediate position.">
+        <text x="168" y="14" fill="#f1ede4" font-size="13">Output bytes (hex)</text>
+        <rect x="12" y="22" width="72" height="28" rx="4" fill="#181818" stroke="#555550"/>
+        <text x="48" y="41" fill="#f1ede4" font-size="14">12</text>
+        <rect x="92" y="22" width="72" height="28" rx="4" fill="#181818" stroke="#555550"/>
+        <text x="128" y="41" fill="#f1ede4" font-size="14">34</text>
+        <rect x="172" y="22" width="72" height="28" rx="4" fill="#181818" stroke="#555550"/>
+        <text x="208" y="41" fill="#f1ede4" font-size="14">56</text>
+        <rect x="252" y="22" width="72" height="28" rx="4" fill="#181818" stroke="#555550"/>
+        <text x="288" y="41" fill="#f1ede4" font-size="14">78</text>
+        <text x="168" y="69" fill="#f1ede4" font-size="13">Original saved cursor</text>
+        <rect x="12" y="76" width="72" height="28" rx="4" fill="#381916" stroke="#ff7066"/>
+        <text x="48" y="95" fill="#ffa59d" font-size="14">101</text>
+        <rect x="92" y="76" width="72" height="28" rx="4" fill="#381916" stroke="#ff7066"/>
+        <text x="128" y="95" fill="#ffa59d" font-size="14">102</text>
+        <rect x="172" y="76" width="72" height="28" rx="4" fill="#381916" stroke="#ff7066"/>
+        <text x="208" y="95" fill="#ffa59d" font-size="14">103</text>
+        <rect x="252" y="76" width="72" height="28" rx="4" fill="#133428" stroke="#62c98c"/>
+        <text x="288" y="95" fill="#92efb5" font-size="14">104</text>
+        <text x="124" y="134" fill="#f1ede4" font-size="13">Rewritten loop saves once</text>
+        <rect x="252" y="115" width="72" height="28" rx="4" fill="#133428" stroke="#62c98c"/>
+        <text x="288" y="134" fill="#92efb5" font-size="14">104</text>
+      </svg>
+      <figcaption>Starting at byte 100, both loops leave the next free position at 104. Only the original saves every intermediate position.</figcaption>
+    </figure>
+    <p>Here’s how the original Arm loop writes the first byte. Register <code>x20</code> points to the input integer. The cursor lives 152 bytes from the start of the stream object in <code>x19</code>.</p>
+    <pre><code>ldr  x0, [x19, #152]  // Read position 100
+add  x1, x0, #1       // Compute 101
+str  x1, [x19, #152]  // Save 101
+ldrb w1, [x20, #3]    // Read byte 0x12
+strb w1, [x0]         // Write it at 100</code></pre>
+    <p>To write 0x34, the processor reloads the 101 it just saved. The same dependency repeats for 0x56 and 0x78. Even if each reload is fast, the next destination depends on the previous cursor update.</p>
+
+    <h2>One base address for all four bytes</h2>
+    <p>The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/fastcdr/candidates/serialize_i32_cursor_once.s">replacement</a> keeps 100 in <code>x0</code>. It writes to offsets 0, 1, 2 and 3 from that address. All four destinations are known as soon as the first load finishes.</p>
     <pre><code>ldrb w1, [x20, #3]
-strb w1, [x0]
+strb w1, [x0]         // 100
 ldrb w1, [x20, #2]
-strb w1, [x0, #1]
+strb w1, [x0, #1]     // 101
 ldrb w1, [x20, #1]
-strb w1, [x0, #2]
+strb w1, [x0, #2]     // 102
 add  x1, x0, #4
-str  x1, [x19, #152]
+str  x1, [x19, #152]  // Save 104 once
 ldrb w1, [x20], #4
-strb w1, [x0, #3]
+strb w1, [x0, #3]     // 103
 add  x0, x0, #3</code></pre>
-    <p>All four destination addresses are available as soon as the first load completes. The rewrite removes three cursor loads and three cursor stores per integer. For 1,024 elements that removes 6,144 memory instructions while copying the same 4,096 payload bytes. That count describes executed instructions, not traffic to main memory.</p>
-    <p>Why does the last instruction add <em>three</em>? At the original loop exit, the saved cursor already holds <code>p + 4</code>, but <code>x0</code> still points to the fourth byte at <code>p + 3</code>. The extra add restores the exact register value expected by the surrounding code. The last <code>ldrb</code> advances the source pointer separately.</p>
-    <h2>Use the native byte order as a control</h2>
-    <p>Each row compares the original and patched libraries for the same array of signed 32-bit integers. Ratios above 1 mean the patched call took less time.</p>
+    <p>That removes three cursor loads and three cursor stores per integer, or 6,144 memory instructions for our example array. The last <code>add</code> serves a different purpose. It restores <code>x0</code> to 103, the value left by the original loop, while the saved cursor remains 104.</p>
+
+    <h2>What changed in the benchmark?</h2>
+    <p>We measured both writing an array and reading it back with the original and patched Fast-CDR 2.2.9 libraries. A ratio above 1 means the patched call finished sooner.</p>
     <table>
       <thead><tr><th scope="col">Elements and wire order</th><th scope="col">Serialize</th><th scope="col">Deserialize</th></tr></thead>
       <tbody>
@@ -101,23 +152,28 @@ add  x0, x0, #3</code></pre>
         <tr><th scope="row">1,024 little-endian</th><td>1.000×</td><td>0.984×</td></tr>
       </tbody>
     </table>
-    <p>The little-endian control bypasses the rewritten loop. If your traffic follows that path, these results give you little reason to change the serializer.</p>
-    <h2>What the timer includes</h2>
-    <p>The harness loaded both libraries into separate glibc namespaces on a Qualcomm AArch64 CPU under WSL2. Each call constructed the FastBuffer and Cdr objects over reused storage, processed the array, checked the cursor length and destroyed the objects. Each result is the median of five process medians, with 20 alternating pairs per process.</p>
-    <p>Before timing, the harness checked encoded bytes, decoded values, lengths and guard bytes for lengths 0 through 999 and the timed sizes in both byte orders. The benchmark ends at the library call. DDS transport, scheduling and subscriber callbacks fall outside the measurement.</p>
-    <h2>How the checker verifies one iteration</h2>
-    <p><strong>Proof method — path checker with a region certificate.</strong> The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/native/arrays.sh">runner</a> adjusts the <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/fastcdr/certs/serialize_i32_cursor_once.rel">certificate</a> from Fast-CDR 2.2.8 to the 2.2.9 addresses and passes it to <code>equiv prove --in-place --strategy path --infer rust</code>. The run supplies no handwritten Lean lemmas for this helper. Its contract for the measured version includes the following lines.</p>
-    <pre><code>exit 0x109fc
+    <p>The last row explains why byte order matters. Little-endian calls bypass the modified instructions on this processor. If your messages use that path, the big-endian results won’t predict your application’s performance.</p>
+    <details>
+      <summary>Measurement setup and correctness checks</summary>
+      <p>On a Qualcomm Arm CPU under WSL2, each call constructed the stream over reused storage, processed the array, checked its length and destroyed the objects. We took the median of five process medians, each based on 20 alternating pairs. Before timing, we compared encoded bytes, decoded values, lengths and guard bytes for lengths 0 through 999 and the timed sizes in both byte orders.</p>
+    </details>
+
+    <h2>Why Lean 4 needs to know where the cursor lives</h2>
+    <p>Imagine the cursor itself occupied bytes 100–107. Writing 0x12 at position 100 could change the address the original loop reloads. The replacement would still write the second byte at 101. To rule this out, the proof requires the cursor field, input element and output element to occupy three separate memory ranges.</p>
+    <p>NoCompiler’s path checker uses a <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/fastcdr/certs/serialize_i32_cursor_once.rel">certificate</a> to compare both paths through one iteration. Lean 4 checks that the memory and specified registers agree whether the loop continues or exits. This includes both numbers in our example, 103 in the register and 104 in the cursor. The command supplies no handwritten Lean lemmas for this helper.</p>
+    <details>
+      <summary>Proof boundaries in the measured binary</summary>
+      <p>The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/native/arrays.sh">runner</a> patches 84 bytes at <code>0x10a00</code> and adjusts the certificate to the Jazzy package addresses. The first two lines below identify the next iteration and the loop exit. The three <code>sep</code> lines specify which memory ranges must stay separate.</p>
+      <pre><code>exit 0x109fc
 exit 0x10a54
 outs x0 x1 x2 x19 x20
 sep x19 + 152, 8, x0, 4
 sep x19 + 152, 8, x20, 4
 sep x0, 4, x20, 4</code></pre>
-    <p>The three <code>sep</code> clauses make the cursor field, destination element and source element pairwise disjoint. Under those assumptions the intermediate cursor stores cannot change a source byte, and an output store cannot corrupt the next cursor load. This is precisely the freedom the new addressing scheme needs.</p>
-    <p>Starting just after the initial cursor load, the checker symbolically follows both binaries to the next iteration at <code>0x109fc</code> or to the exit at <code>0x10a54</code>. It compares the resulting memory and the listed live registers. Rust assists with proof search and Lean 4 checks the result. The recorded <code>region-proved</code> covers this step. Extending it to all array lengths would also require showing that the entry conditions hold again at every iteration.</p>
-    <p>The measurements include four patched regions. The 32-bit reader and writer each have a step proof. The 16-bit deserializer has a different certificate with a loop invariant. An in-place check compares the rest of the binary outside the four regions.</p>
-    <p>For a deployment decision, record the wire order and array lengths in your workload, then time a publisher and subscriber with the same middleware settings. That comparison will tell you how much of the library gain survives the rest of the trip.</p>
-    <p><a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/native/arrays.md#fast-cdr">Inspect the measurements and reproduce the proof run →</a></p>
+      <p>The combined check reported <code>region-proved</code> for four patched regions and checked the rest of the image in place. The 32-bit writer proof covers one step. Proving the full loop would also require showing that each iteration reestablishes the entry conditions.</p>
+    </details>
+    <p><strong>Future work.</strong> Measure the time from publication to receipt on two ROS 2 nodes using the robot’s actual message sizes and byte order. Our library timings exclude transport and subscriber callbacks.</p>
+    <p><a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/native/arrays.md#fast-cdr">Reproduce the measurements and proof checks →</a></p>
     <nav aria-label="More case studies">
       <strong>More case studies</strong>
       <a href="/blog/physical-ai/">Optimizing Robot Navigation with NoCompiler and Lean 4 &rarr;</a>

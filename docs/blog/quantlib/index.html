@@ -57,52 +57,116 @@
 
   <main id="content" tabindex="-1">
     <h1>Accelerating QuantLib with AI and Lean 4 — A 1.89× Speedup</h1>
-    <p class="subtitle">Seven binary rewrites cut Heston Express time from 107.14 to 56.73 ms per call in batches of 50.</p>
-    <p>How much can you speed up a pricing calculation without changing its C++ source? We ran the same Boost.Test executable against two builds of the QuantLib 1.45-dev shared library. One was the original binary. For the other, we <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/quantlib/patch.py">patched six compiled functions</a> with seven machine-code rewrites.</p>
-    <p>On a Qualcomm Oryon CPU, Heston Express took <strong>107.14 ms per call</strong> with the original library and <strong>56.73 ms</strong> with the patched one when we ran 50 calls per process. That’s a <strong>1.89× speedup</strong>.</p>
+    <p>Imagine pricing an option. You want to know how its value changes as the underlying asset price and volatility change. One way to do that is to build a grid of possible values and work backward from the date the option expires.</p>
+    <p>QuantLib, an open-source finance library, can solve this problem one direction of the grid at a time. Along each line, a point can depend on the values immediately to its left and right. Solving those neighboring equations repeatedly takes time.</p>
+    <p>To see where an AI agent could speed up pricing without changing the C++ source, we <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/quantlib/patch.py">patched six compiled functions</a> in QuantLib 1.45-dev with seven machine-code rewrites. We checked their behavior with NoCompiler and Lean 4. On a Qualcomm Oryon CPU, the Heston Express pricing benchmark ran <strong>1.89× faster</strong> in batches of 50 calls.</p>
+    <figure class="walkthrough">
+      <svg viewBox="0 0 336 174" role="img" aria-label="Median milliseconds per Heston Express call. Both versions include process startup, spread over the number of calls in the batch.">
+        <text x="168" y="15" fill="#f1ede4" font-size="13">One call per process</text>
+        <text x="168" y="104" fill="#f1ede4" font-size="13">50 calls per process</text>
+        <text x="33" y="40" fill="#f1ede4" font-size="13">Original</text>
+        <rect x="70" y="26" width="189" height="18" fill="#a5a198"/>
+        <text x="292" y="40" fill="#f1ede4" font-size="12">133.20 ms</text>
+        <text x="33" y="65" fill="#f1ede4" font-size="13">Patched</text>
+        <rect x="70" y="51" width="112" height="18" fill="#62c98c"/>
+        <text x="292" y="65" fill="#f1ede4" font-size="12">78.91 ms</text>
+        <text x="33" y="129" fill="#f1ede4" font-size="13">Original</text>
+        <rect x="70" y="115" width="152" height="18" fill="#a5a198"/>
+        <text x="292" y="129" fill="#f1ede4" font-size="12">107.14 ms</text>
+        <text x="33" y="154" fill="#f1ede4" font-size="13">Patched</text>
+        <rect x="70" y="140" width="81" height="18" fill="#62c98c"/>
+        <text x="292" y="154" fill="#f1ede4" font-size="12">56.73 ms</text>
+      </svg>
+      <figcaption>Median milliseconds per Heston Express call. Both versions include process startup, spread over the number of calls in the batch.</figcaption>
+    </figure>
+    <p>Which changes mattered most? We removed one rewrite at a time. In the <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/quantlib/ablation.csv">single-call tests</a>, removing either of two solver optimizations increased runtime by about 25% relative to the fully patched library. The two effects can interact, so we can’t add them together.</p>
 
-    <h2>Where did the time go?</h2>
-    <p>We removed one rewrite at a time and ran Heston Express once per process. Removing either the direct or indirect Thomas solver optimization increased the median paired time ratio to about 1.25 relative to the fully patched library. Those were the two largest effects in the <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/quantlib/ablation.csv">individual measurements</a>. The effects can interact, so adding them together would be misleading.</p>
-    <h2>What the solver computes</h2>
-    <p>A finite-difference pricing calculation stores values on a grid. When solving along one direction, a grid point can depend on its two immediate neighbors. That gives a linear system with three diagonals. QuantLib’s <code>TripleBandLinearOp::solve_splitting</code> takes the coefficients and a right-hand side and returns the solution vector. A typical interior row of the scaled system looks like this.</p>
-    <pre><code>a · lower[i] · x[i−1]
-  + (b + a · diagonal[i]) · x[i]
-  + a · upper[i] · x[i+1] = rhs[i]</code></pre>
-    <p>The Thomas algorithm first walks forward, eliminating each row’s dependency on the previous unknown. It saves intermediate coefficients in a scratch array. A backward sweep uses those coefficients and the next solution value to finish each row. The forward sweep is expensive because the reciprocal of one pivot feeds the next pivot.</p>
-    <h2>Find the dependency in the binary</h2>
-    <p>We decoded the <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/quantlib/lean/QuantLib/Code.lean#L211">original instruction words</a> at the direct solver entry. In this excerpt from the forward loop, <code>d0</code> holds 1.0. On entry to the excerpt, <code>d1</code> already contains a coefficient computed from the preceding reciprocal.</p>
-    <pre><code>fmsub d1, d1, d3, d4
-fmadd d1, d9, d1, d8
-fcmp  d1, #0.0
-b.eq  0xa3bee4
-fdiv  d1, d0, d1</code></pre>
-    <p>The divide leaves the next reciprocal in <code>d1</code>. The next iteration consumes it in <code>fmul d1, d1, d3</code>. Unrolling that loop four times would still make each division wait for the previous result. The useful question is whether a single array actually contains several independent systems.</p>
-    <h2>Where four independent solves come from</h2>
-    <p>Imagine 16 rows split into four groups of four. Row 3 is disconnected from row 4 only if both the upper coefficient of row 3 and the lower coefficient of row 4 vanish. The same test must pass between rows 7 and 8, and 11 and 12. With all three cuts, the solver can start at rows 0, 4, 8 and 12 together.</p>
-    <p>The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/quantlib/patch.py">patcher</a> replaces the instruction at <code>0xa3bc84</code> with a branch into a new executable segment beginning at <code>0x1f00000</code>. The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/quantlib/kernels.s#L411">direct solver</a> checks that the length is at least eight, fits in 32 bits and divides evenly into quarters. It checks buffer separation and the three boundaries before committing to the split.</p>
-    <pre><code>fdiv d16, d0, d16
-fdiv d17, d0, d17
-fdiv d18, d0, d18
-fdiv d19, d0, d19</code></pre>
-    <p>These are four scalar divisions. Each reads its own pivot, so the core can overlap independent work as its execution units allow. Within each quarter, arithmetic still follows the original recurrence. The indirect solver takes a related approach for adjacent columns after checking the index table’s transpose layout.</p>
-    <h2>Why zero coefficients are only the first check</h2>
-    <p>Floating-point arithmetic makes the split more delicate than the algebra suggests. Multiplying by zero can preserve a sign or produce a NaN with an infinite operand. The code checks finiteness and signed zeros at specific boundaries. After the forward sweep it reconstructs the three boundary scratch values using the actual preceding reciprocals. Simply filling them with positive zero could leave different bytes in memory.</p>
-    <p>A failed check transfers control to the original implementation. The fallback replays the displaced <code>ldr d0, [x26]</code> and jumps to <code>0xa3bc88</code>. Some checks occur after partial results have already been stored. Proving that the old code can safely restart at that point is part of the optimization.</p>
-    <h2>Why the batch size matters</h2>
-    <p>Each timing includes process startup. A batch of 50 spreads that cost over 50 calls. With just one call per process, Heston Express went from 133.20 to 78.91 ms, a 1.59× speedup across 12 pairs. The 95% bootstrap interval was 1.50–1.82×, compared with 1.81–1.99× for the six pairs of 50-call batches.</p>
-    <p>Single-run QMC engines actually took longer, rising from 38.25 to 40.91 ms. The paired speedup was 0.87×, with a 95% interval of 0.79–1.16×. That interval includes 1, so the direction of the effect remains uncertain.</p>
-    <p>We alternated execution order on CPU 0 of one WSL2 host while Lean jobs were running. Times are medians per call. We calculated speedups from the median of the <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/quantlib/raw_runs.csv">paired ratios</a>, which can differ from the ratio of the two medians.</p>
+    <h2>Why the original solver waits</h2>
+    <p>The function <code>TripleBandLinearOp::solve_splitting</code> solves a system of equations with three coefficients per interior row, one for each neighbor and one for the point itself. QuantLib uses the Thomas algorithm. A forward pass eliminates the left neighbor from each equation, then a backward pass computes the solution.</p>
+    <p>In the forward pass, each row produces a divisor called a pivot. The solver computes its reciprocal, 1 divided by the pivot, and uses it to build the next row’s pivot. Here’s the calculation in the <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/quantlib/lean/QuantLib/Code.lean#L211">original Arm binary</a>.</p>
+    <pre><code>fmsub d1, d1, d3, d4  // Use the previous row’s result
+fmadd d1, d9, d1, d8  // Finish the new pivot
+fcmp  d1, #0.0        // Is it zero?
+b.eq  0xa3bee4        // Take the error path if so
+fdiv  d1, d0, d1      // d0 holds 1.0</code></pre>
+    <p>The last instruction leaves the reciprocal in register <code>d1</code>. The next iteration reads that value before it can divide again. Repeating the same instructions four times in a longer loop would leave the dependency intact.</p>
 
-    <h2>Two ways to prove a QuantLib rewrite in Lean 4</h2>
-    <p><strong>The Thomas solvers use handwritten Lean proofs.</strong> The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/quantlib/lean/QuantLib/ThomasDirectEquiv.lean">direct proof</a> and <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/quantlib/lean/QuantLib/ThomasIndirectEquiv.lean">indirect proof</a> reason about decoded AArch64 instruction sequences. For the direct path, <code>thomasDirect_match_run</code> relates an original execution to a patched one under the entry conditions. The proof tracks the forward and backward sweeps, including the temporary array.</p>
-    <p>The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/quantlib/lean/QuantLib/ThomasDirectEquiv.lean#L6370">theorem’s conclusion</a> fits on one line.</p>
-    <pre><code>∃ g, Core.Run HwS (InD DR) r g ∧ ExitObs Z f g</code></pre>
-    <p>Here <code>f</code> is the original final state supplied by the hypothesis. Lean must establish that the patched execution starting at <code>r</code> reaches some state <code>g</code> and that the two states agree on the specified observations. The first proof step decodes the two instructions at the same address. The original loads a coefficient, while the patch jumps to <code>0x1f00920</code>. The proof must account for that divergence all the way to the common exit.</p>
-    <p>The difficult fallback case is a partially written buffer. The lemma <code>orig_direct_overwrites_scratch</code> shows how recomputation replaces the intermediate results. The separation checks matter here because a premature write into an input array could change what the original solver would read on restart. At the normal region exit <code>0xa3bd74</code>, the proof compares memory outside the code zone, the stack pointer, registers <code>x19–x30</code> and <code>d8–d9</code>.</p>
-    <p><strong>TripleBand multiplication combines the checker with a handwritten invariant.</strong> This is a different rewrite in the same library. The AArch64 path checker follows one iteration of each loop over the ELF instructions. The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/quantlib/lean/QuantLib/TbMultLoop.lean">Lean invariant</a> relates the scalar index to the NEON byte offset and tracks the pointers, loop limit and memory. It lets the proof use those single-iteration facts across arbitrary supported lengths. A final scalar step handles an odd element count.</p>
-    <p>The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/quantlib/VERIFICATION.md">function proofs</a> extend the region results to covered returns. Given a covered original run and the specified safety conditions, the patched function returns with matching observations. Observed floating-point results agree bit for bit. The comparison excludes FPSR exception flags, and the solver theorem excludes zero-pivot throws. Dynamic loading, C++ unwinding and the accuracy of the pricing model remain outside the proof.</p>
-    <p>Both libraries also passed all 51 selected Boost.Test cases. To check the proofs locally, run this from the repository root with the pinned Lean toolchain.</p>
-    <pre><code>(cd lean &amp;&amp; lake build QuantLib.BoundRegions)</code></pre>
+    <h2>Finding independent equations in the same array</h2>
+    <p>Suppose the array holds 16 equations. If row 3 has a zero coefficient for row 4 and row 4 has a zero coefficient for row 3, neither needs the other’s answer. With the same break between rows 7 and 8 and between rows 11 and 12, the array contains four independent problems.</p>
+    <figure class="walkthrough">
+      <svg viewBox="0 0 336 191" role="img" aria-label="A 16-row example. Each line connects neighboring equations. With no links across the three boundaries, the solver can start at rows 0, 4, 8 and 12 together.">
+        <text x="55" y="14" fill="#92efb5" font-size="13">Start here</text>
+        <text x="211" y="14" fill="#f1ede4" font-size="13">Then solve in order</text>
+        <path d="M55 40H277" fill="none" stroke="#888780" stroke-width="1.4"/>
+        <rect x="28" y="26" width="54" height="28" rx="4" fill="#133428" stroke="#62c98c"/>
+        <text x="55" y="45" fill="#92efb5" font-size="14">0</text>
+        <rect x="102" y="26" width="54" height="28" rx="4" fill="#181818" stroke="#555550"/>
+        <text x="129" y="45" fill="#f1ede4" font-size="14">1</text>
+        <rect x="176" y="26" width="54" height="28" rx="4" fill="#181818" stroke="#555550"/>
+        <text x="203" y="45" fill="#f1ede4" font-size="14">2</text>
+        <rect x="250" y="26" width="54" height="28" rx="4" fill="#181818" stroke="#555550"/>
+        <text x="277" y="45" fill="#f1ede4" font-size="14">3</text>
+        <path d="M55 83H277" fill="none" stroke="#888780" stroke-width="1.4"/>
+        <rect x="28" y="69" width="54" height="28" rx="4" fill="#133428" stroke="#62c98c"/>
+        <text x="55" y="88" fill="#92efb5" font-size="14">4</text>
+        <rect x="102" y="69" width="54" height="28" rx="4" fill="#181818" stroke="#555550"/>
+        <text x="129" y="88" fill="#f1ede4" font-size="14">5</text>
+        <rect x="176" y="69" width="54" height="28" rx="4" fill="#181818" stroke="#555550"/>
+        <text x="203" y="88" fill="#f1ede4" font-size="14">6</text>
+        <rect x="250" y="69" width="54" height="28" rx="4" fill="#181818" stroke="#555550"/>
+        <text x="277" y="88" fill="#f1ede4" font-size="14">7</text>
+        <path d="M55 126H277" fill="none" stroke="#888780" stroke-width="1.4"/>
+        <rect x="28" y="112" width="54" height="28" rx="4" fill="#133428" stroke="#62c98c"/>
+        <text x="55" y="131" fill="#92efb5" font-size="14">8</text>
+        <rect x="102" y="112" width="54" height="28" rx="4" fill="#181818" stroke="#555550"/>
+        <text x="129" y="131" fill="#f1ede4" font-size="14">9</text>
+        <rect x="176" y="112" width="54" height="28" rx="4" fill="#181818" stroke="#555550"/>
+        <text x="203" y="131" fill="#f1ede4" font-size="14">10</text>
+        <rect x="250" y="112" width="54" height="28" rx="4" fill="#181818" stroke="#555550"/>
+        <text x="277" y="131" fill="#f1ede4" font-size="14">11</text>
+        <path d="M55 169H277" fill="none" stroke="#888780" stroke-width="1.4"/>
+        <rect x="28" y="155" width="54" height="28" rx="4" fill="#133428" stroke="#62c98c"/>
+        <text x="55" y="174" fill="#92efb5" font-size="14">12</text>
+        <rect x="102" y="155" width="54" height="28" rx="4" fill="#181818" stroke="#555550"/>
+        <text x="129" y="174" fill="#f1ede4" font-size="14">13</text>
+        <rect x="176" y="155" width="54" height="28" rx="4" fill="#181818" stroke="#555550"/>
+        <text x="203" y="174" fill="#f1ede4" font-size="14">14</text>
+        <rect x="250" y="155" width="54" height="28" rx="4" fill="#181818" stroke="#555550"/>
+        <text x="277" y="174" fill="#f1ede4" font-size="14">15</text>
+      </svg>
+      <figcaption>A 16-row example. Each line connects neighboring equations. With no links across the three boundaries, the solver can start at rows 0, 4, 8 and 12 together.</figcaption>
+    </figure>
+    <p>The patch redirects execution at <code>0xa3bc84</code> to a <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/quantlib/kernels.s#L411">new solver</a>. It checks the length, buffer layout and three boundaries. When the checks pass, four registers hold four pivots. In our example, the first group of divisions handles rows 0, 4, 8 and 12.</p>
+    <pre><code>fdiv d16, d0, d16    // Row 0
+fdiv d17, d0, d17    // Row 4
+fdiv d18, d0, d18    // Row 8
+fdiv d19, d0, d19    // Row 12</code></pre>
+    <p>Each division reads its own pivot. The processor can overlap work across groups while preserving the order of operations within each group. The second solver optimization applies the same idea to adjacent columns after checking how the grid indices map to memory.</p>
+
+    <h2>What happens if a check fails?</h2>
+    <p>Zero coefficients alone don’t guarantee identical floating-point results. Multiplying zero by infinity can produce a NaN, and positive and negative zero have different bit patterns. The new solver checks boundary values and reconstructs temporary coefficients using the preceding group’s actual reciprocals.</p>
+    <p>If a check fails, the original solver takes over. Some checks happen after the new code has already written intermediate results. Can the original safely restart with those values in memory?</p>
+
+    <h2>How Lean 4 checks the restart</h2>
+    <p>The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/quantlib/lean/QuantLib/ThomasDirectEquiv.lean">direct</a> and <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/quantlib/lean/QuantLib/ThomasIndirectEquiv.lean">indirect</a> solver proofs are handwritten in Lean 4. They follow the decoded instructions through the forward pass, backward pass and fallback paths.</p>
+    <p>The key fact is that the original solver overwrites the partial results when it restarts. The proof also needs the earlier buffer checks. If a temporary write changed an input, the original solver could read a different equation on its second attempt.</p>
+    <details>
+      <summary>The Lean theorem and its assumptions</summary>
+      <p>The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/quantlib/lean/QuantLib/ThomasDirectEquiv.lean#L6370">direct solver theorem</a> starts with an original execution ending normally at <code>0xa3bd74</code> in state <code>f</code>. Its conclusion requires a corresponding patched run from <code>r</code> to a state <code>g</code> with matching observations.</p>
+      <pre><code>∃ g, Core.Run HwS (InD DR) r g ∧ ExitObs Z f g</code></pre>
+      <p>The lemma <code>orig_direct_overwrites_scratch</code> covers recomputation. At the region exit the proof compares memory outside the code zone, the stack pointer, <code>x19–x30</code> and <code>d8–d9</code>.</p>
+      <p>A separate rewrite of TripleBand multiplication combines NoCompiler’s path checker with a <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/quantlib/lean/QuantLib/TbMultLoop.lean">handwritten loop invariant</a>. The checker follows one iteration. The invariant relates the scalar index to the vector byte offset and tracks memory across iterations, including an odd final element.</p>
+      <pre><code>(cd lean &amp;&amp; lake build QuantLib.BoundRegions)</code></pre>
+    </details>
+    <p>Under the <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/quantlib/VERIFICATION.md">stated conditions</a>, observed floating-point results agree bit for bit. The proofs exclude floating-point status flags, zero-pivot exceptions and dynamic loading. They establish agreement with the original program, leaving the pricing model’s accuracy as a separate question.</p>
+
+    <h2>How much of the speedup carries over?</h2>
+    <p>Heston Express ran 1.59× faster with one call per process and 1.89× faster with 50. The longer batch spreads startup costs across more calls. A different workload, the single-run quasi-Monte Carlo test, slowed from 38.25 to 40.91 ms, though its uncertainty interval included no change.</p>
+    <details>
+      <summary>Timing method and uncertainty</summary>
+      <p>The same Boost.Test executable loaded each library in alternating order on CPU 0 of one WSL2 host with concurrent Lean jobs. Both libraries passed 51 selected tests. Speedups are medians of <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/quantlib/raw_runs.csv">paired ratios</a>. The 95% bootstrap intervals were 1.50–1.82× for 12 single-call pairs, 1.81–1.99× for six 50-call pairs and 0.79–1.16× for single-run quasi-Monte Carlo.</p>
+    </details>
+    <p><strong>Future work.</strong> Measure how often the four-way solver passes its checks across a wider range of pricing grids, and how much time the fallback costs when it has to restart.</p>
     <p><a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/quantlib/REPRODUCING.md">Reproduce the build, tests and measurements →</a></p>
     <nav aria-label="More case studies">
       <strong>More case studies</strong>

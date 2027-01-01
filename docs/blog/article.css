@@ -32,6 +32,12 @@ main nav a { display: block; padding: .35rem 0; }
 .studies small { grid-column: 1 / -1; font: 13px var(--mono); letter-spacing: .06em; text-transform: uppercase; }
 .studies span { color: var(--ink); font-size: clamp(1.2rem, 4vw, 1.55rem); font-weight: 600; line-height: 1.25; text-wrap: balance; }
 .studies a::after { content: "→"; grid-area: 2 / 2; }
-.studies p, .subtitle { color: var(--dim); }
+.studies p { color: var(--dim); }
 .studies p { grid-column: 1 / -1; font-size: 1rem; line-height: 1.5; }
 .studies a:hover span, .studies a:focus-visible span { color: var(--spot); }
+
+.walkthrough { margin-block: 2rem; padding-block: 1.5rem; border-block: 1px solid var(--line2); }
+.walkthrough svg { display: block; width: min(100%, 480px); margin: auto; text-anchor: middle; font-weight: 600; }
+.walkthrough figcaption { margin-top: 1rem; font-size: 15px; line-height: 1.5; color: var(--dim); }
+summary { cursor: pointer; color: var(--spot); }
+details > :is(p, pre, table) { margin-block: .75rem; }

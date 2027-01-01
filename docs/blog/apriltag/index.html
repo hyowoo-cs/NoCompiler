@@ -57,38 +57,102 @@
 
   <main id="content" tabindex="-1">
     <h1>Accelerating Robot Vision with ARM NEON and Formal Verification</h1>
-    <p class="subtitle">AprilTag’s pixel min/max loop ran 3.82× faster. Did that translate to faster marker detection?</p>
-    <p>Finding the darkest and brightest pixels in a 4 × 4 tile took <strong>6.073 ns</strong> in our AArch64 benchmark. A NEON rewrite brought that down to <strong>1.712 ns</strong>. Would a robot using AprilTag see a comparable improvement in marker detection?</p>
-    <h2>What the detector needs from a tile</h2>
-    <p>A black marker in direct sunlight can be brighter than a white patch in shadow. A detector that uses a single brightness threshold across a frame can lose the boundary between them. AprilTag computes local intensity ranges before deciding which pixels belong on each side of an edge.</p>
-    <p>One call to <code>do_minmax_task</code> handles a row of 4 × 4 tiles. It uses the image stride to find four rows of grayscale bytes. For each tile it emits one byte into the minimum image and another into the maximum image. For example, the following tile contributes 12 and 230, even though most pixels are nowhere near those values.</p>
-    <pre><code> 18  21  22  20
- 12  24  19  23
-210 225 230 219
-212 220 218 215</code></pre>
-    <p>The function ends there. Subsequent stages use the extrema to determine local thresholds, find quadrilaterals and decode tags. A faster reduction only changes the time spent producing the two coarse images.</p>
-    <h2>How Clang reduces sixteen bytes</h2>
-    <p>We started with the 460-byte function at <code>0x23b5c</code> in <code>libapriltag.so.3.4.5</code>, compiled for AArch64 with Clang <code>-O3</code>. The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/native/tag.s">original machine code</a> begins a tile by reading the first row one byte at a time.</p>
-    <pre><code>ldrb w18, [x17]
-ldrb w1,  [x17, #0x1]
-ldrb w2,  [x17, #0x2]
-ldrb w17, [x17, #0x3]
+    <p>Imagine a warehouse robot looking for a black-and-white marker on a loading dock. Half the marker is in sunlight and half in shadow. How can the robot tell a dark marking from a patch of shade?</p>
+    <p>AprilTag, a library for detecting visual markers, uses the contrast between nearby pixels. It divides the image into small squares called tiles. Each pixel has a brightness from 0 (black) to 255 (white). Here’s a 4 × 4 tile that crosses an edge.</p>
+    <figure class="walkthrough">
+      <svg viewBox="0 0 336 162" role="img" aria-label="The 16 pixels in this example give AprilTag two values to keep, 12 and 230.">
+        <rect x="6" y="6" width="34" height="34" fill="rgb(18,18,18)" stroke="#454541" stroke-width="1"/>
+        <text x="23" y="28" fill="#fff" font-size="13">18</text>
+        <rect x="44" y="6" width="34" height="34" fill="rgb(21,21,21)" stroke="#454541" stroke-width="1"/>
+        <text x="61" y="28" fill="#fff" font-size="13">21</text>
+        <rect x="82" y="6" width="34" height="34" fill="rgb(22,22,22)" stroke="#454541" stroke-width="1"/>
+        <text x="99" y="28" fill="#fff" font-size="13">22</text>
+        <rect x="120" y="6" width="34" height="34" fill="rgb(20,20,20)" stroke="#454541" stroke-width="1"/>
+        <text x="137" y="28" fill="#fff" font-size="13">20</text>
+        <rect x="6" y="44" width="34" height="34" fill="rgb(12,12,12)" stroke="#62c98c" stroke-width="3"/>
+        <text x="23" y="66" fill="#fff" font-size="13">12</text>
+        <rect x="44" y="44" width="34" height="34" fill="rgb(24,24,24)" stroke="#454541" stroke-width="1"/>
+        <text x="61" y="66" fill="#fff" font-size="13">24</text>
+        <rect x="82" y="44" width="34" height="34" fill="rgb(19,19,19)" stroke="#454541" stroke-width="1"/>
+        <text x="99" y="66" fill="#fff" font-size="13">19</text>
+        <rect x="120" y="44" width="34" height="34" fill="rgb(23,23,23)" stroke="#454541" stroke-width="1"/>
+        <text x="137" y="66" fill="#fff" font-size="13">23</text>
+        <rect x="6" y="82" width="34" height="34" fill="rgb(210,210,210)" stroke="#454541" stroke-width="1"/>
+        <text x="23" y="104" fill="#111" font-size="13">210</text>
+        <rect x="44" y="82" width="34" height="34" fill="rgb(225,225,225)" stroke="#454541" stroke-width="1"/>
+        <text x="61" y="104" fill="#111" font-size="13">225</text>
+        <rect x="82" y="82" width="34" height="34" fill="rgb(230,230,230)" stroke="#ff7066" stroke-width="3"/>
+        <text x="99" y="104" fill="#111" font-size="13">230</text>
+        <rect x="120" y="82" width="34" height="34" fill="rgb(219,219,219)" stroke="#454541" stroke-width="1"/>
+        <text x="137" y="104" fill="#111" font-size="13">219</text>
+        <rect x="6" y="120" width="34" height="34" fill="rgb(212,212,212)" stroke="#454541" stroke-width="1"/>
+        <text x="23" y="142" fill="#111" font-size="13">212</text>
+        <rect x="44" y="120" width="34" height="34" fill="rgb(220,220,220)" stroke="#454541" stroke-width="1"/>
+        <text x="61" y="142" fill="#111" font-size="13">220</text>
+        <rect x="82" y="120" width="34" height="34" fill="rgb(218,218,218)" stroke="#454541" stroke-width="1"/>
+        <text x="99" y="142" fill="#111" font-size="13">218</text>
+        <rect x="120" y="120" width="34" height="34" fill="rgb(215,215,215)" stroke="#454541" stroke-width="1"/>
+        <text x="137" y="142" fill="#111" font-size="13">215</text>
+        <text x="249" y="31" fill="#f1ede4" font-size="13">Darkest pixel</text>
+        <rect x="208" y="40" width="82" height="28" rx="4" fill="#133428" stroke="#62c98c"/>
+        <text x="249" y="59" fill="#92efb5" font-size="14">12</text>
+        <text x="249" y="101" fill="#f1ede4" font-size="13">Brightest pixel</text>
+        <rect x="208" y="110" width="82" height="28" rx="4" fill="#381916" stroke="#ff7066"/>
+        <text x="249" y="129" fill="#ffa59d" font-size="14">230</text>
+      </svg>
+      <figcaption>The 16 pixels in this example give AprilTag two values to keep, 12 and 230.</figcaption>
+    </figure>
+    <p>The function <code>do_minmax_task</code> finds the darkest and brightest pixels in each tile along a row. Later stages use those values to distinguish light from dark, find marker outlines and decode the patterns inside them.</p>
+    <p>An AI agent can change the order of these comparisons directly in the compiled Arm library. We used NoCompiler and Lean 4 to check that the new order preserves both output values. The tile calculation ran <strong>3.82× faster</strong>. The improvement in total detection time was much harder to distinguish from noise.</p>
+
+    <h2>How the original loop finds the brightest pixel</h2>
+    <p>Start with the top row of the example. The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/native/tag.s#L33">original Arm instructions</a> load four bytes from the image. Each register below is a small storage location inside the processor.</p>
+    <pre><code>ldrb w18, [x17]       // 18
+ldrb w1,  [x17, #1]   // 21
+ldrb w2,  [x17, #2]   // 22
+ldrb w17, [x17, #3]   // 20
 cmp  w1, w18
 csel w3,  w1, w18, lo
 csel w18, w1, w18, hi</code></pre>
-    <p>With the example above, the first comparison leaves 18 in <code>w3</code> and 21 in <code>w18</code>. Comparing 22 against the running maximum needs that 21 first. Loading future pixels early can hide some memory latency, but each successive update must wait for its predecessor.</p>
-    <h2>Four levels of comparisons with Arm NEON</h2>
-    <p>The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/apriltag/candidates/do_minmax_task_tree.s">replacement loop</a> loads four bytes from each row and packs the rows into two eight-byte halves. Its first two NEON instructions below compare eight pairs at once. Each lane holds one unsigned pixel value.</p>
+    <p><code>cmp</code> compares 21 with 18. The two conditional selects (<code>csel</code>) keep the lower value in <code>w3</code> and the higher value in <code>w18</code>. The next comparison raises the maximum to 22. The fourth pixel, 20, leaves it unchanged.</p>
+    <p>That works, but each update needs the previous answer. Even if the processor has already loaded 22, it must wait for the comparison of 21 and 18 to finish.</p>
+
+    <h2>Eight comparisons at once with Arm NEON</h2>
+    <p>NEON lets one Arm instruction apply the same operation to several values. The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/apriltag/candidates/do_minmax_task_tree.s#L30">new loop</a> packs the top two rows into one register and the bottom two into another. Each holds eight bytes, one per position, or <em>lane</em>.</p>
+    <p>Follow the first column. The processor can compare 18 with 210 at the same time as 12 with 212. Only the winners need to meet in the next round.</p>
+    <figure class="walkthrough">
+      <svg viewBox="0 0 336 152" role="img" aria-label="The first column reduces to 12 in two rounds. The other columns are processed in parallel.">
+        <rect x="12" y="3" width="72" height="28" rx="4" fill="#181818" stroke="#555550"/>
+        <text x="48" y="22" fill="#f1ede4" font-size="14">18</text>
+        <rect x="92" y="3" width="72" height="28" rx="4" fill="#181818" stroke="#555550"/>
+        <text x="128" y="22" fill="#f1ede4" font-size="14">210</text>
+        <rect x="172" y="3" width="72" height="28" rx="4" fill="#181818" stroke="#555550"/>
+        <text x="208" y="22" fill="#f1ede4" font-size="14">12</text>
+        <rect x="252" y="3" width="72" height="28" rx="4" fill="#181818" stroke="#555550"/>
+        <text x="288" y="22" fill="#f1ede4" font-size="14">212</text>
+        <path d="M48 31V41H128V31 M88 41V53 M208 31V41H288V31 M248 41V53" fill="none" stroke="#888780" stroke-width="1.4"/>
+        <rect x="52" y="53" width="72" height="28" rx="4" fill="#181818" stroke="#555550"/>
+        <text x="88" y="72" fill="#f1ede4" font-size="14">18</text>
+        <rect x="212" y="53" width="72" height="28" rx="4" fill="#133428" stroke="#62c98c"/>
+        <text x="248" y="72" fill="#92efb5" font-size="14">12</text>
+        <path d="M88 81V96H248V81 M168 96V111" fill="none" stroke="#888780" stroke-width="1.4"/>
+        <rect x="132" y="111" width="72" height="30" rx="4" fill="#133428" stroke="#62c98c"/>
+        <text x="168" y="131" fill="#92efb5" font-size="14">12</text>
+      </svg>
+      <figcaption>The first column reduces to 12 in two rounds. The other columns are processed in parallel.</figcaption>
+    </figure>
     <pre><code>umin v4.8b, v0.8b, v2.8b
 umax v5.8b, v0.8b, v2.8b
-ext v6.8b, v4.8b, v4.8b, #4
-ext v7.8b, v5.8b, v5.8b, #4
+ext  v6.8b, v4.8b, v4.8b, #4
+ext  v7.8b, v5.8b, v5.8b, #4
 umin v4.8b, v4.8b, v6.8b
 umax v5.8b, v5.8b, v7.8b</code></pre>
-    <p>The two <code>ext</code> instructions rotate the intermediate results by four bytes. After the next comparisons, each lane represents four pixels. Rotations by two bytes and then one finish the tree. Lane zero now holds the minimum in one register and the maximum in the other. For the example tile, the first minimum comparison pairs 18 with 210, 21 with 225, and so on. The four-byte rotation then brings 18 and 12 together. Each step doubles the number of pixels represented by one lane. This cuts the longest chain to four comparison levels and reduces the loop from 92 to 32 instructions per tile. The replacement still respects the row stride, so padding between rows never enters a comparison.</p>
-    <h2>Timing a tile and timing a frame</h2>
-    <p>The isolated loop processed a 1,280 × 128 grayscale buffer. Across five invocations of 24 alternating pairs each, the median paired speedup was <strong>3.82×</strong>. The per-tile times above were aggregated separately.</p>
-    <p>For the full detector, we repeatedly used one photo at two resolutions with one thread, the tag36h11 family and decimation set to two. Each of 20 alternating pairs included ten warmup frames followed by 100 timed frames per build.</p>
+    <p>The first two instructions pick the smaller and larger byte in each pair. The two <code>ext</code> instructions rotate those results by four positions, lining up 18 with 12 for the next <code>umin</code>. Rotations by two and then one finish the tile. After four comparison rounds, lane zero holds 12 in one register and 230 in the other.</p>
+    <p>The rewrite cuts the loop from 92 to 32 instructions per tile. It still loads each row separately so any padding between rows stays out of the calculation.</p>
+
+    <h2>Tile speed and camera frame time</h2>
+    <p>On a 1,280 × 128 grayscale buffer, median time per tile fell from 6.073 to 1.712 ns. The 3.82× figure comes from paired timing ratios, aggregated separately from those times.</p>
+    <p>We then timed the full detector on the same photograph at two resolutions. Each row summarizes 20 paired runs. The last column counts how often the patched detector finished first.</p>
     <table>
       <thead><tr><th scope="col">Frame</th><th scope="col">Original</th><th scope="col">Patched</th><th scope="col">Faster pairs</th></tr></thead>
       <tbody>
@@ -96,11 +160,19 @@ umax v5.8b, v5.8b, v7.8b</code></pre>
         <tr><th scope="row">640 × 480</th><td>2.767 ms</td><td>2.713 ms</td><td>13/20</td></tr>
       </tbody>
     </table>
-    <p>The middle half of the paired speedups spanned 0.971–1.057× at 720p and 0.991–1.078× at 480p. Both ranges include 1. The measurements leave the overall detection gain uncertain. For a camera pipeline, the next useful test is a sequence of scenes with different marker counts and backgrounds.</p>
-    <h2>How Lean 4 compares two different reduction orders</h2>
-    <p><strong>Proof method — a supplied certificate and the path checker.</strong> The proof command supplies a <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/apriltag/certs/do_minmax_task_mid.rel">relation between the two loops</a>. There is no separate handwritten Lean proof of this function in the command. Lean’s <code>bv_decide</code> tactic discharges six finite bit-vector goals.</p>
-    <p>A lockstep comparison would fail almost immediately. By the time the scalar code has processed eight pixels, the vector version can still be preparing its first load. The certificate pairs three points, expressed here as byte offsets from the function entry.</p>
-    <table>
+    <p>The middle half of the paired speedups spanned 0.971–1.057× at 720p and 0.991–1.078× at 480p. Both include 1. We can’t conclude that the robot would consistently detect a marker sooner.</p>
+    <details>
+      <summary>Measurement setup</summary>
+      <p>The isolated loop ran in five sets of 24 alternating pairs. The detector used one thread, the tag36h11 family and decimation of two. We discarded ten warmup frames and timed 100 frames per build in each pair. See the <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/native/README.md#apriltag-detector">reproduction steps</a>.</p>
+    </details>
+
+    <h2>How Lean 4 checks a different comparison order</h2>
+    <p>The two loops reach the same answer in different registers at different times. We gave NoCompiler’s path checker a <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/apriltag/certs/do_minmax_task_mid.rel">certificate</a> pairing three points in the code. Lean’s <code>bv_decide</code> tactic checked six claims about the pixel values. The command needed no separate handwritten Lean lemmas.</p>
+    <p>At the middle checkpoint, the original loop has processed eight pixels while the NEON loop is preparing its first load. The certificate describes the original’s running minimum and maximum in terms of those eight bytes. Before the stores, both loops must match the same calculation over all sixteen input bytes, for any values they could hold.</p>
+    <details>
+      <summary>Checkpoints and proof command</summary>
+      <p>Offsets are relative to the start of <code>do_minmax_task</code>. The final checkpoint pairs the maximum in <code>x16</code> with the one in <code>x17</code>.</p>
+      <table>
       <thead><tr><th scope="col">Checkpoint</th><th scope="col">Original</th><th scope="col">NEON</th></tr></thead>
       <tbody>
         <tr><th scope="row">Tile loop head</th><td>+0x58</td><td>+0x58</td></tr>
@@ -108,17 +180,14 @@ umax v5.8b, v5.8b, v7.8b</code></pre>
         <tr><th scope="row">Before output stores</th><td>+0x1b0</td><td>+0xc0</td></tr>
       </tbody>
     </table>
-    <p>The middle checkpoint describes the two running extrema in terms of the first eight input bytes. At the last checkpoint both sides must produce the same balanced min/max expressions over all sixteen symbolic bytes. The maximum lives in <code>x16</code> on the left and <code>x17</code> on the right. The certificate names that shared value <code>vmax</code>. Matching values at the stores matters more than matching register names.</p>
-    <p>Both loops reload the image and output pointers for each tile and preserve the order of the output writes. That choice lets the proof handle aliasing without an extra argument-separation assumption. A shorter 22-instruction alternative using <code>uminv</code> and <code>umaxv</code> passed the tests but lacks this proof. The timings here use the tree variant.</p>
-    <h2>Which binary did Lean 4 check?</h2>
-    <p>From the AprilTag benchmark directory, the recorded proof invocation takes the two matching library files and the certificate as inputs.</p>
-    <pre><code>nocompiler equiv prove ORIG.so PATCHED.so \
+      <pre><code>nocompiler equiv prove ORIG.so PATCHED.so \
   --function do_minmax_task --in-place \
   --target aarch64 --strategy path --mem 8G \
   --cert certs/do_minmax_task_mid.rel</code></pre>
-    <p>The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/apriltag/README.md#the-proof-bound-to-the-library">published function proof</a> covers the tree rewrite on a specific pair of shared libraries. Given equal entry states and the executable code assumptions, terminating runs agree on memory and callee-saved registers. The in-place check also covers the unchanged parts of the images.</p>
-    <p>The detector timing used a separate local build with different hashes. Both versions passed all three upstream detection tests and agreed on detection histograms and quad counts. We did not rerun the proof on those local files.</p>
-    <p><a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/native/README.md#apriltag-detector">Reproduce the detector measurements →</a></p>
+    </details>
+    <p>The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/apriltag/README.md#the-proof-bound-to-the-library">published proof</a> covers a specific pair of AprilTag 3.4.5 binaries. Given matching entry states and the code-loading assumptions, terminating runs agree on memory and the registers the function must preserve.</p>
+    <p>The full detector timings used a separate build. Both versions passed all three upstream tests, but we did not rerun the proof on those files.</p>
+    <p><strong>Future work.</strong> Replay the proof on the exact camera build and time a sequence of frames with changing shadows, backgrounds and marker counts.</p>
     <nav aria-label="More case studies">
       <strong>More case studies</strong>
       <a href="/blog/physical-ai/">Optimizing Robot Navigation with NoCompiler and Lean 4 &rarr;</a>

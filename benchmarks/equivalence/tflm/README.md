@@ -88,3 +88,36 @@ nocompiler equiv prove "rhs_O3.s:$rhs" "rhs_ai.s:$rhs" --strategy bv --outs a0 -
 
 The checker accepts the rewrite. [`rhs_bad.s`](rhs_bad.s) drops the `andn`, so
 odd negative sums round toward zero, and the checker rejects it.
+
+## SaturatingRoundingDoublingHighMul
+
+[`SaturatingRoundingDoublingHighMul<int32_t>`](srdhm.c) from the same
+`fixedpoint.h` returns the high half of the doubled product, rounded and
+saturated. It is the fixed-point multiply behind the gemmlowp-style helpers in
+that header. It was compiled with Clang 21.1.8 at `-O3` for `RV64IM_Zba_Zbb`
+and rewritten in assembly by an AI agent in Cursor.
+
+| Variant | Path | Static instructions | SiFive U74 | SiFive P670 | SpacemiT X60 | XiangShan Nanhu |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| [Clang `-O3`](srdhm_O3.s) | `a*b >= 0` | 20 | 12.02 | 8.03 | 14.01 | 9.03 |
+| | `a*b < 0` | | 13.03 | 8.04 | 15.51 | 9.03 |
+| | saturating | | 8.02 | **2.80** | 10.01 | **3.05** |
+| [Branchless](srdhm_ai.s) | all | 8 | **6.02** | **5.03** | **9.01** | **6.03** |
+
+These cycles come from LLVM 21 `llvm-mca` with 100 iterations, not from the
+LLVM 23.1.6 driver above, and exclude branch prediction. Clang's code branches
+on the sign of the product to choose the nudge and on the single saturating
+input. The rewrite adds 2^30 and shifts right arithmetically by 31, which gives
+the same rounding for both signs, and then clamps with `min`. On P670 and Nanhu
+it is slower on the saturating path, which only `a = b = INT32_MIN` reaches.
+The [contract](srdhm.contract.md) gives the source domain and ABI details.
+
+With the same Clang requirement as `rhs_O3.s`, run from this directory:
+
+```bash
+f=SaturatingRoundingDoublingHighMul
+nocompiler equiv prove "srdhm_O3.s:$f" "srdhm_ai.s:$f" --strategy bv --outs a0 --sext a0,a1
+```
+
+The checker accepts the rewrite. [`srdhm_bad.s`](srdhm_bad.s) uses `srli` in
+place of `srai`, so products below −2^30 wrongly saturate, and the checker rejects it.

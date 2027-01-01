@@ -26,12 +26,12 @@ P(x) = a0 + a1*x + a2*x^2 + ... + a15*x^15
 
 ## 2. セットアップ
 
-この証明にはローカル版を使います。検証スクリプトは係数 16 個と `x` の計 17 個の範囲を `--fp-in` で指定するため、[Cloud 版の上限](https://github.com/nocompiler-dev/NoCompiler-Cloud/blob/main/docs/api.md#limits-and-trust)（同じオプションにつき 16 個）を超えます。証明の前提を保つため、範囲の指定はすべて残してください。
+Cloud 版では、CLI（0.2.4 以降）とサーバーの両方が `--fp-in` の 17 個の指定（係数 16 個と `x`）に対応している必要があります。[Cloud 版のセットアップ](README.md#cloud-ja)後、以下のローカル版のインストールと `export NOCOMPILER=...` を省略できます。ライブラリのビルドとパッチは手元で行います。上限が 16 個の環境ではローカル版を使ってください。
 
 前のチュートリアルでローカル版を導入済みの場合は、同じ NoCompiler とリポジトリを利用できます。まだの場合は、以下を実行します。
 
 ```sh
-curl -fsSL https://nocompiler.dev/install.sh | sh
+curl -fsSL https://nocompiler.dev/install.sh | sh  # ローカル版のみ
 git clone https://github.com/nocompiler-dev/NoCompiler.git
 cd NoCompiler
 ```
@@ -98,13 +98,28 @@ python3 "$FP_BENCH/patch.py" \
   "poly16=$FP_BENCH/statrs/poly16.S"
 ```
 
-ベンチマークのスクリプトを使って証明を実行します。
+**ローカル版**ではベンチマークのスクリプトを使います。
 
 ```sh
 EPS=5.45e-7 bash "$FP_BENCH/prove.sh" statrs optimized poly16
 ```
 
-このスクリプトは元の ELF ファイルと候補の ELF ファイルを `nocompiler equiv prove` に渡し、主に以下のオプションを指定します。
+**Cloud 版**では Bash から直接実行します。両方の共有ライブラリをアップロードし、成果物を新しい ZIP ファイルに保存します。
+
+```bash
+bounds=()
+for ((i=0; i<16; i++)); do
+  bounds+=(--fp-in "[x0+$((8*i))]:1")
+done
+nocompiler-cloud equiv prove \
+  "$WORK/statrs/original.so:poly16" "$WORK/statrs/optimized.so:poly16" \
+  --target aarch64 --outs '' --approx 5.45e-7 --approx-bound \
+  "${bounds[@]}" --fp-in d0:0.125 --fp-out d0 --keep statrs-proof.zip
+```
+
+本番の Cloud 版では、17 個の入力範囲をすべて指定して `status=proved`、`proof=approx-partial`、終了コード `0` となりました。`statrs-proof.zip` の `report.json` に記録された `bound` は約 `5.449567485e-7` で、許容値 `5.45e-7` を下回ります。
+
+どちらの方法でも、以下のオプションで検証条件を指定します。
 
 | オプション | 意味 |
 | --- | --- |

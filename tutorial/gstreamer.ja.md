@@ -166,6 +166,8 @@ nocompiler-cloud equiv prove \
   --keep chroma-proof.zip
 ```
 
+本番の Cloud 版では終了コード `0` で証明が完了しました。`chroma-proof.zip` の `report.json` で `status=proved`、`proof=partial`、`theorem=RelCheck.partial_equiv` を確認できます。
+
 最初の二つのパスは元のアセンブリと最適化後のアセンブリを指定します。`--target aarch64` は命令セット、`--strategy path` はループに対応する checker を指定し、`--cert` は準備された certificate を渡します。NoCompiler はループへの進入経路、対応する反復、終了経路を検査し、Lean の証明を生成します。レポートのステータスが `proved` であることと、終了コードが 0 であることを確認してください。終了コードは直後に `echo $?` を実行すると確認できます。`unknown` などの失敗ステータスの場合、証明はまだ成立していません。得られる定理は、報告された観測条件の下での部分等価性です。両者の実行が終了するとき、観測対象となる結果とメモリが一致することを示します。証明の正確な保証範囲は、レポートの定理と仮定から確認できます。証明に失敗した場合は、checker の出力を AI に渡して、候補や certificate を修正し、再度証明するよう依頼してみましょう。
 
 ## 5. 最適化の効果を評価する

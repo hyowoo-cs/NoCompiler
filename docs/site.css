@@ -152,3 +152,16 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--spot); outline-
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* Keep the text dotted even before the canvas script and web font arrive. */
+@media screen and (forced-colors: none) {
+  [data-dots]:not(.dotted) {
+    -webkit-mask: radial-gradient(circle, #000 48%, transparent 70%) 0 0 / 3px 3px;
+    mask: radial-gradient(circle, #000 48%, transparent 70%) 0 0 / 3px 3px;
+  }
+}
+[data-dots] { position: relative; }
+.dotted, .dotted em { -webkit-text-fill-color: transparent; }
+[data-dots] canvas { position: absolute; pointer-events: none; }
+@media print { .dotted, .dotted em { -webkit-text-fill-color: currentColor; } .dotted canvas { display: none; } }
+@media (forced-colors: active) { .dotted, .dotted em { -webkit-text-fill-color: currentColor; } .dotted canvas { display: none; } }

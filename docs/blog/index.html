@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Binary Optimization Case Studies | NoCompiler</title>
+  <meta name="description" content="Explore NoCompiler benchmarks for robotics, computer vision, ROS 2 and quantitative finance, with AArch64 measurements and Lean 4 verification details.">
+  <link rel="canonical" href="https://nocompiler.dev/blog/">
+  <link rel="icon" type="image/svg+xml" href="/brand/nocompiler-mark.svg">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="NoCompiler">
+  <meta property="og:url" content="https://nocompiler.dev/blog/">
+  <meta property="og:title" content="Binary Optimization Case Studies">
+  <meta property="og:description" content="Explore NoCompiler benchmarks for robotics, computer vision, ROS 2 and quantitative finance, with AArch64 measurements and Lean 4 verification details.">
+  <meta property="og:image" content="https://nocompiler.dev/og.png">
+  <meta property="og:image:alt" content="NoCompiler — AI Binary Optimization Beyond the Compiler">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image:alt" content="NoCompiler — AI Binary Optimization Beyond the Compiler">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Space+Grotesk:wght@400..700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/site.css">
+  <script defer src="/site.js"></script>
+  <link rel="stylesheet" href="/blog/article.css">
+</head>
+<body>
+<div class="disasm-bg" id="disasm-bg" aria-hidden="true"></div>
+
+<a class="skip-link" href="/#content">Skip to content</a>
+<div class="scroll-progress" id="scroll-progress"></div>
+
+<!-- ── Nav ──────────────────────────────────────────────────── -->
+<nav>
+  <a class="nav-logo" href="/" aria-label="NoCompiler home">
+    <span class="mark" aria-hidden="true">#:</span>
+    <span class="word">NoCompiler</span>
+  </a>
+  <ul class="nav-links">
+    <li><a href="/#optimization">Optimization</a></li>
+    <li><a href="/#verification">Verification</a></li>
+    <li><a href="/blog/" aria-current="page">Case Studies</a></li>
+    <li><a href="/#start">Get Started</a></li>
+    <li><a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/docs/README.md">Docs</a></li>
+    <li><a href="https://github.com/nocompiler-dev/NoCompiler" class="nav-cta">GitHub &#8599;</a></li>
+  </ul>
+  <button class="nav-menu" type="button" aria-expanded="false" aria-controls="nav-sheet" aria-label="Menu"><span></span><span></span><span></span></button>
+</nav>
+<div class="nav-sheet" id="nav-sheet">
+  <a href="/#optimization">Optimization</a>
+  <a href="/#verification">Verification</a>
+  <a href="/blog/" aria-current="page">Case Studies</a>
+  <a href="/#start">Get Started</a>
+  <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/docs/README.md">Docs</a>
+  <a href="https://github.com/nocompiler-dev/NoCompiler">GitHub &#8599;</a>
+</div>
+
+  <main id="content" tabindex="-1">
+    <h1>Case Studies</h1>
+    <div class="studies">
+      <a href="/blog/physical-ai/"><small>Robot navigation</small><span>Optimizing Robot Navigation with NoCompiler and Lean 4</span><p>How the order of obstacle costs changes the speed of Nav2’s map merge.</p></a>
+      <a href="/blog/apriltag/"><small>Robot vision</small><span>Accelerating Robot Vision with ARM NEON and Formal Verification</span><p>AprilTag’s pixel min/max loop ran 3.82× faster. Did that translate to faster marker detection?</p></a>
+      <a href="/blog/ros2-fastcdr/"><small>Robot communication</small><span>Optimizing ROS 2 Message Serialization for Physical AI with NoCompiler</span><p>Fast-CDR wrote 1,024 big-endian 32-bit integers 3.76× faster. Little-endian writes showed no gain.</p></a>
+      <a href="/blog/quantlib/"><small>Quantitative finance</small><span>Accelerating QuantLib with AI and Lean 4 — A 1.89× Speedup</span><p>Seven binary rewrites cut Heston Express time from 107.14 to 56.73 ms per call in batches of 50.</p></a>
+    </div>
+  </main>
+</body>
+</html>

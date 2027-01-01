@@ -13,7 +13,13 @@
 
 - [Support matrix](https://github.com/nocompiler-dev/NoCompiler/blob/main/docs/reference/support-matrix.md) — RV64, AArch64 and Thumb-2 (Armv7E-M). Thumb-2 equivalence covers finished runs.
 - [Trust model](https://github.com/nocompiler-dev/NoCompiler/blob/main/docs/trust.md) — Check each theorem’s preconditions, memory assumptions and observables. Memory safety and functional equivalence are separate claims. Neither establishes a speedup.
-- [QuantLib benchmark](https://nocompiler.dev/blog/quantlib/) — AArch64 measurements and proof scope.
+
+## [Case studies](https://nocompiler.dev/blog/)
+
+- [Optimizing Robot Navigation with NoCompiler and Lean 4](https://nocompiler.dev/blog/physical-ai/)
+- [Accelerating Robot Vision with ARM NEON and Formal Verification](https://nocompiler.dev/blog/apriltag/)
+- [Optimizing ROS 2 Message Serialization for Physical AI with NoCompiler](https://nocompiler.dev/blog/ros2-fastcdr/)
+- [Accelerating QuantLib with AI and Lean 4 — A 1.89× Speedup](https://nocompiler.dev/blog/quantlib/) — AArch64 measurements and proof scope.
 
 ## Resources
 

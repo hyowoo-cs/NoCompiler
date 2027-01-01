@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Optimizing Robot Navigation with NoCompiler and Lean 4</title>
+  <meta name="description" content="See how Nav2 merges obstacle costs, why a branchless Arm loop helps more on irregular maps and how Lean 4 checks that both versions produce the same grid.">
+  <link rel="canonical" href="https://nocompiler.dev/blog/physical-ai/">
+  <link rel="icon" type="image/svg+xml" href="/brand/nocompiler-mark.svg">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="NoCompiler">
+  <meta property="og:url" content="https://nocompiler.dev/blog/physical-ai/">
+  <meta property="og:title" content="Optimizing Robot Navigation with NoCompiler and Lean 4">
+  <meta property="og:description" content="See how Nav2 merges obstacle costs, why a branchless Arm loop helps more on irregular maps and how Lean 4 checks that both versions produce the same grid.">
+  <meta property="og:image" content="https://nocompiler.dev/og.png">
+  <meta property="og:image:alt" content="NoCompiler — AI Binary Optimization Beyond the Compiler">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image:alt" content="NoCompiler — AI Binary Optimization Beyond the Compiler">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Space+Grotesk:wght@400..700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/site.css">
+  <script defer src="/site.js"></script>
+  <link rel="stylesheet" href="/blog/article.css">
+</head>
+<body>
+<div class="disasm-bg" id="disasm-bg" aria-hidden="true"></div>
+
+<a class="skip-link" href="/#content">Skip to content</a>
+<div class="scroll-progress" id="scroll-progress"></div>
+
+<!-- ── Nav ──────────────────────────────────────────────────── -->
+<nav>
+  <a class="nav-logo" href="/" aria-label="NoCompiler home">
+    <span class="mark" aria-hidden="true">#:</span>
+    <span class="word">NoCompiler</span>
+  </a>
+  <ul class="nav-links">
+    <li><a href="/#optimization">Optimization</a></li>
+    <li><a href="/#verification">Verification</a></li>
+    <li><a href="/blog/">Case Studies</a></li>
+    <li><a href="/#start">Get Started</a></li>
+    <li><a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/docs/README.md">Docs</a></li>
+    <li><a href="https://github.com/nocompiler-dev/NoCompiler" class="nav-cta">GitHub &#8599;</a></li>
+  </ul>
+  <button class="nav-menu" type="button" aria-expanded="false" aria-controls="nav-sheet" aria-label="Menu"><span></span><span></span><span></span></button>
+</nav>
+<div class="nav-sheet" id="nav-sheet">
+  <a href="/#optimization">Optimization</a>
+  <a href="/#verification">Verification</a>
+  <a href="/blog/">Case Studies</a>
+  <a href="/#start">Get Started</a>
+  <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/docs/README.md">Docs</a>
+  <a href="https://github.com/nocompiler-dev/NoCompiler">GitHub &#8599;</a>
+</div>
+
+  <main id="content" tabindex="-1">
+    <h1>Optimizing Robot Navigation with NoCompiler and Lean 4</h1>
+    <p class="subtitle">How the order of obstacle costs changes the speed of Nav2’s map merge.</p>
+    <p>A robot’s obstacle layer has just marked a cell as occupied. The navigation stack already has a value for that cell from another map. Should the new observation replace it? Nav2 answers this question for every cell in the update window, often thousands of times in a single pass.</p>
+    <p>We changed 100 bytes in the AArch64 implementation of that merge. On one grid the new loop was <strong>7.97× faster</strong>. Rearranging the very same cells brought the speedup down to <strong>1.10×</strong>. To understand why, follow a single byte through the two binaries.</p>
+    <h2>Why a maximum needs two exceptions</h2>
+    <p>In ROS 2 Jazzy, <code>CostmapLayer::updateWithMax</code> walks a rectangle of a layer and the corresponding cells in a shared master grid. Higher known costs take precedence. The largest byte, 255, means “unknown”. Taking an ordinary unsigned maximum would let missing data erase an observation.</p>
+    <table>
+      <thead><tr><th scope="col">Incoming layer</th><th scope="col">Old master</th><th scope="col">New master</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">255 (unknown)</th><td>42</td><td>42</td></tr>
+        <tr><th scope="row">42</th><td>255 (unknown)</td><td>42</td></tr>
+        <tr><th scope="row">254 (lethal)</th><td>42</td><td>254</td></tr>
+        <tr><th scope="row">0 (free)</th><td>42</td><td>42</td></tr>
+      </tbody>
+    </table>
+    <h2>Two ways to leave 42 in memory</h2>
+    <p>The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/nav2/orig/updateWithMax.s">original loop</a> reloads the layer pointer from the object at offset 272 each time around. With the incoming byte in <code>w6</code>, it can skip the master load entirely. Here and below we shorten the local branch label.</p>
+    <pre><code>cmp  w6, #255
+b.eq next_cell
+ldrb w7, [x19, x8]
+cmp  w7, #255
+ccmp w6, w7, #2, ne
+b.ls next_cell
+strb w6, [x19, x8]</code></pre>
+    <p>For an incoming 255 and a master of 42, the first branch skips the write. For an incoming zero and a master of 42, the second branch skips it. Both leave 42 in memory, but the processor has to predict two different paths.</p>
+    <p>The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/nav2/candidates/updateWithMax_csel.s">replacement</a> loads the layer pointer once before the loops. Now <code>w10</code> holds the incoming byte and <code>w7</code> the old master. Every cell goes through the same sequence.</p>
+    <pre><code>cmp  w7, #255
+ccmp w10, w7, #2, ne
+csel w11, w10, w7, hi
+cmp  w10, #255
+csel w11, w7, w11, eq
+strb w11, [x19, w1, uxtw]</code></pre>
+    <p>If the master is known, <code>ccmp</code> compares the two costs. Otherwise it sets flags from the literal 2, making the unsigned “higher” condition true. The first <code>csel</code> therefore accepts a higher cost or fills an unknown cell. The second restores the old master whenever the layer is unknown. In both examples the processor writes 42 back. The loop still branches to visit the next cell.</p>
+    <h2>When the extra store pays for itself</h2>
+    <p>On irregular data a wrong prediction discards work already in flight. Selecting a register value avoids that recovery. On a uniform grid the original branches can be cheap, and skipping a load or store saves work. We tested this explanation by changing the sequence of outcomes while preserving every pair of input values.</p>
+    <p>We grouped the original pairs by branch outcome. The original function’s branch misses fell from 593.32 to 2.79 per thousand cells. The rewrite was already near two misses in both cases. That explains why it gained so little from grouping.</p>
+    <table>
+      <thead><tr><th scope="col">Layer and master grid</th><th scope="col">Speedup</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Random mixed costs</th><td>7.970×</td></tr>
+        <tr><th scope="row">Same pairs grouped</th><td>1.100×</td></tr>
+        <tr><th scope="row">Depot map, initially free</th><td>1.386×</td></tr>
+        <tr><th scope="row">Depot map, initially unknown</th><td>0.974×</td></tr>
+      </tbody>
+    </table>
+    <p>Even the same depot map gave a small slowdown when we changed the initial master grid. The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/native/README.md#nav2-package-check">Nav2 benchmark</a> times the function with synthetic master grids. It excludes sensor updates, inflation and planning. The three Jazzy example maps yielded 0.97–1.40× across the tested configurations.</p>
+    <h2>Proving that a redundant store is harmless</h2>
+    <p><strong>Proof method — path checker with four handwritten Lean 4 lemmas.</strong> The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/native/nav2.sh">runner</a> checks the package hash and compares all 100 original loop bytes against the assembled reference. It patches the interval <code>[0xedb10, 0xedb74)</code> in <code>libnav2_costmap_2d_core.so</code>. Both versions enter after the accessor calls and leave at the same epilogue.</p>
+    <p>The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/nav2/certs/updateWithMax_csel.rel">relational certificate</a> pairs the row headers and cell headers. These pairs are checkpoints where the two executions must agree on indices and memory. At the cell checkpoint the replacement also has to hold the current layer pointer in <code>x6</code>. Moving that load out of the loop is valid only if a master write cannot change the pointer field.</p>
+    <pre><code>sep x20 + 272, 8, x19, 0x100000000</code></pre>
+    <p>This assumption separates the eight-byte pointer field from the entire range addressable by a zero-extended 32-bit master index. It is stronger than checking just the cells visited in this run. It does not require allocating a 4 GiB grid.</p>
+    <p>The checker follows the possible branches between checkpoints. The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/nav2/lean/UpdateWithMaxCsel.lean">handwritten proofs</a> <code>masterByte</code> and <code>layerByte</code> show that masking a loaded byte to eight bits preserves it. <code>skip</code> and <code>store</code> rule out disagreements between the original branch decision and the selected value. On a skipped write the new store restores exactly the old byte, so memory agrees at the next checkpoint.</p>
+    <p>For example, the <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/nav2/lean/updateWithMax_csel.lem">lemma mapping</a> connects the checker’s two conflicting flag combinations to these Lean theorems.</p>
+    <pre><code>theorem skip : HandGoal (flags true false) :=
+  cell (.mvar 2) dst src true false (by decide)
+theorem store : HandGoal (flags false true) :=
+  cell (.mvar 2) dst src false true (by decide)</code></pre>
+    <p>The shared <code>cell</code> proof shows that the two formulations of the comparison agree for byte loads. Each theorem instantiates it with a different impossible pair of decisions. The small <code>by decide</code> at the end only establishes that the two Boolean constants differ.</p>
+    <p>The recorded result was <code>region-proved</code>, with a separate in-place check for the rest of the image. The proof compares the resulting machine state under the contract. It says nothing about elapsed time or the safety of a route. To replay it with the built CLI and Lean project, run this from the repository root.</p>
+    <pre><code>benchmarks/optimization/native/nav2.sh --prove</code></pre>
+    <h2>Two other ways a robot can miss a kernel speedup</h2>
+    <p>In <a href="/blog/apriltag/">AprilTag</a>, every frame can use a faster tile loop, but the detector still has to find and decode markers. In <a href="/blog/ros2-fastcdr/">Fast-CDR</a>, a message in the host’s byte order bypasses the optimized loop altogether. These are different reasons to measure more than the isolated routine.</p>
+    <h2>How to evaluate an AI-generated rewrite</h2>
+    <p>Start with a trace from the target robot. Record the map state, image sizes and message formats that dominate a slow cycle. Give the agent the compiled function and representative inputs, then compare its candidate against the original on the same processor. Include a case where the original is already efficient.</p>
+    <p>Check the proof against the binaries you intend to run. Then ask whether the complete perception or navigation cycle meets its deadline. Replay the trace and measure that cycle, including the slowest frames, before drawing a deployment conclusion.</p>
+    <nav aria-label="More case studies">
+      <strong>More case studies</strong>
+      <a href="/blog/apriltag/">Accelerating Robot Vision with ARM NEON and Formal Verification &rarr;</a>
+      <a href="/blog/ros2-fastcdr/">Optimizing ROS 2 Message Serialization for Physical AI with NoCompiler &rarr;</a>
+      <a href="/blog/quantlib/">Accelerating QuantLib with AI and Lean 4 — A 1.89× Speedup &rarr;</a>
+    </nav>
+  </main>
+</body>
+</html>

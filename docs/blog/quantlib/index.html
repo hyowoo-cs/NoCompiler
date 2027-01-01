@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Optimizing QuantLib on AArch64 — A 1.89× Heston Express Speedup | NoCompiler</title>
+  <title>Accelerating QuantLib with AI and Lean 4 — A 1.89× Speedup | NoCompiler</title>
   <meta name="description" content="Seven binary rewrites cut QuantLib Heston Express time from 107.14 to 56.73 ms per call in batches of 50. Explore the AArch64 code, measurements and Lean 4 proofs.">
   <link rel="canonical" href="https://nocompiler.dev/blog/quantlib/">
   <link rel="icon" type="image/svg+xml" href="/brand/nocompiler-mark.svg">
@@ -11,49 +11,105 @@
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="NoCompiler">
   <meta property="og:url" content="https://nocompiler.dev/blog/quantlib/">
-  <meta property="og:title" content="Optimizing QuantLib on AArch64 — A 1.89× Heston Express Speedup">
+  <meta property="og:title" content="Accelerating QuantLib with AI and Lean 4 — A 1.89× Speedup">
   <meta property="og:description" content="Inside the seven binary rewrites, the benchmark that slowed down and the scope of the Lean 4 proofs.">
   <meta property="og:image" content="https://nocompiler.dev/og.png">
   <meta property="og:image:alt" content="NoCompiler — AI Binary Optimization Beyond the Compiler">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:image:alt" content="NoCompiler — AI Binary Optimization Beyond the Compiler">
-  <style>
-    body { background: #070707; color: #ccc8c0; font: 18px/1.65 system-ui,sans-serif; margin: auto; max-width: 42rem; padding: 2rem 5vw 5rem; }
-    a, header { color: #ff746b; text-underline-offset: .2em; }
-    header { border-bottom: 1px solid #393936; padding-bottom: 1rem; font: 16px monospace; }
-    header a { font-weight: bold; color: #f3eee6; text-decoration: none; }
-    h1, h2, strong { color: #f3eee6; line-height: 1.15; }
-    h1 { font-size: clamp(2.1rem, 6vw, 3.5rem); letter-spacing: -.04em; }
-    h2 { margin-top: 2em; }
-    pre { border-left: 3px solid #ff6258; background: #161616; padding: 1rem; font-size: 15px; overflow: auto; }
-  </style>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Space+Grotesk:wght@400..700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/site.css">
+  <script defer src="/site.js"></script>
+  <link rel="stylesheet" href="/blog/article.css">
 </head>
 <body>
-  <header><a href="/">NoCompiler</a> / Benchmarks</header>
-  <main>
-    <h1>Optimizing QuantLib on AArch64</h1>
+<div class="disasm-bg" id="disasm-bg" aria-hidden="true"></div>
+
+<a class="skip-link" href="/#content">Skip to content</a>
+<div class="scroll-progress" id="scroll-progress"></div>
+
+<!-- ── Nav ──────────────────────────────────────────────────── -->
+<nav>
+  <a class="nav-logo" href="/" aria-label="NoCompiler home">
+    <span class="mark" aria-hidden="true">#:</span>
+    <span class="word">NoCompiler</span>
+  </a>
+  <ul class="nav-links">
+    <li><a href="/#optimization">Optimization</a></li>
+    <li><a href="/#verification">Verification</a></li>
+    <li><a href="/blog/">Case Studies</a></li>
+    <li><a href="/#start">Get Started</a></li>
+    <li><a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/docs/README.md">Docs</a></li>
+    <li><a href="https://github.com/nocompiler-dev/NoCompiler" class="nav-cta">GitHub &#8599;</a></li>
+  </ul>
+  <button class="nav-menu" type="button" aria-expanded="false" aria-controls="nav-sheet" aria-label="Menu"><span></span><span></span><span></span></button>
+</nav>
+<div class="nav-sheet" id="nav-sheet">
+  <a href="/#optimization">Optimization</a>
+  <a href="/#verification">Verification</a>
+  <a href="/blog/">Case Studies</a>
+  <a href="/#start">Get Started</a>
+  <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/docs/README.md">Docs</a>
+  <a href="https://github.com/nocompiler-dev/NoCompiler">GitHub &#8599;</a>
+</div>
+
+  <main id="content" tabindex="-1">
+    <h1>Accelerating QuantLib with AI and Lean 4 — A 1.89× Speedup</h1>
+    <p class="subtitle">Seven binary rewrites cut Heston Express time from 107.14 to 56.73 ms per call in batches of 50.</p>
     <p>How much can you speed up a pricing calculation without changing its C++ source? We ran the same Boost.Test executable against two builds of the QuantLib 1.45-dev shared library. One was the original binary. For the other, we <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/quantlib/patch.py">patched six compiled functions</a> with seven machine-code rewrites.</p>
     <p>On a Qualcomm Oryon CPU, Heston Express took <strong>107.14 ms per call</strong> with the original library and <strong>56.73 ms</strong> with the patched one when we ran 50 calls per process. That’s a <strong>1.89× speedup</strong>.</p>
 
     <h2>Where did the time go?</h2>
     <p>We removed one rewrite at a time and ran Heston Express once per process. Removing either the direct or indirect Thomas solver optimization increased the median paired time ratio to about 1.25 relative to the fully patched library. Those were the two largest effects in the <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/quantlib/ablation.csv">individual measurements</a>. The effects can interact, so adding them together would be misleading.</p>
-    <p>The solver interleaves four scalar floating-point divisions. The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/quantlib/kernels.s#L411">direct path</a> starts by checking the problem size in register <code>x24</code>.</p>
-    <pre><code>cmp  x24, #8
-b.lo .Ldir_fb
-tst  x24, #3
-b.ne .Ldir_fb</code></pre>
-    <p>The first branch sends sizes below eight to the original scalar loop. The second does the same if either of the two lowest bits is set, which means the size isn’t divisible by four. Further checks guard against non-finite values and overlapping buffers before entering the fast path.</p>
-
+    <h2>What the solver computes</h2>
+    <p>A finite-difference pricing calculation stores values on a grid. When solving along one direction, a grid point can depend on its two immediate neighbors. That gives a linear system with three diagonals. QuantLib’s <code>TripleBandLinearOp::solve_splitting</code> takes the coefficients and a right-hand side and returns the solution vector. A typical interior row of the scaled system looks like this.</p>
+    <pre><code>a · lower[i] · x[i−1]
+  + (b + a · diagonal[i]) · x[i]
+  + a · upper[i] · x[i+1] = rhs[i]</code></pre>
+    <p>The Thomas algorithm first walks forward, eliminating each row’s dependency on the previous unknown. It saves intermediate coefficients in a scratch array. A backward sweep uses those coefficients and the next solution value to finish each row. The forward sweep is expensive because the reciprocal of one pivot feeds the next pivot.</p>
+    <h2>Find the dependency in the binary</h2>
+    <p>We decoded the <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/quantlib/lean/QuantLib/Code.lean#L211">original instruction words</a> at the direct solver entry. In this excerpt from the forward loop, <code>d0</code> holds 1.0. On entry to the excerpt, <code>d1</code> already contains a coefficient computed from the preceding reciprocal.</p>
+    <pre><code>fmsub d1, d1, d3, d4
+fmadd d1, d9, d1, d8
+fcmp  d1, #0.0
+b.eq  0xa3bee4
+fdiv  d1, d0, d1</code></pre>
+    <p>The divide leaves the next reciprocal in <code>d1</code>. The next iteration consumes it in <code>fmul d1, d1, d3</code>. Unrolling that loop four times would still make each division wait for the previous result. The useful question is whether a single array actually contains several independent systems.</p>
+    <h2>Where four independent solves come from</h2>
+    <p>Imagine 16 rows split into four groups of four. Row 3 is disconnected from row 4 only if both the upper coefficient of row 3 and the lower coefficient of row 4 vanish. The same test must pass between rows 7 and 8, and 11 and 12. With all three cuts, the solver can start at rows 0, 4, 8 and 12 together.</p>
+    <p>The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/quantlib/patch.py">patcher</a> replaces the instruction at <code>0xa3bc84</code> with a branch into a new executable segment beginning at <code>0x1f00000</code>. The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/quantlib/kernels.s#L411">direct solver</a> checks that the length is at least eight, fits in 32 bits and divides evenly into quarters. It checks buffer separation and the three boundaries before committing to the split.</p>
+    <pre><code>fdiv d16, d0, d16
+fdiv d17, d0, d17
+fdiv d18, d0, d18
+fdiv d19, d0, d19</code></pre>
+    <p>These are four scalar divisions. Each reads its own pivot, so the core can overlap independent work as its execution units allow. Within each quarter, arithmetic still follows the original recurrence. The indirect solver takes a related approach for adjacent columns after checking the index table’s transpose layout.</p>
+    <h2>Why zero coefficients are only the first check</h2>
+    <p>Floating-point arithmetic makes the split more delicate than the algebra suggests. Multiplying by zero can preserve a sign or produce a NaN with an infinite operand. The code checks finiteness and signed zeros at specific boundaries. After the forward sweep it reconstructs the three boundary scratch values using the actual preceding reciprocals. Simply filling them with positive zero could leave different bytes in memory.</p>
+    <p>A failed check transfers control to the original implementation. The fallback replays the displaced <code>ldr d0, [x26]</code> and jumps to <code>0xa3bc88</code>. Some checks occur after partial results have already been stored. Proving that the old code can safely restart at that point is part of the optimization.</p>
     <h2>Why the batch size matters</h2>
     <p>Each timing includes process startup. A batch of 50 spreads that cost over 50 calls. With just one call per process, Heston Express went from 133.20 to 78.91 ms, a 1.59× speedup across 12 pairs. The 95% bootstrap interval was 1.50–1.82×, compared with 1.81–1.99× for the six pairs of 50-call batches.</p>
     <p>Single-run QMC engines actually took longer, rising from 38.25 to 40.91 ms. The paired speedup was 0.87×, with a 95% interval of 0.79–1.16×. That interval includes 1, so the direction of the effect remains uncertain.</p>
     <p>We alternated execution order on CPU 0 of one WSL2 host while Lean jobs were running. Times are medians per call. We calculated speedups from the median of the <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/quantlib/raw_runs.csv">paired ratios</a>, which can differ from the ratio of the two medians.</p>
 
-    <h2>What the Lean 4 proofs cover</h2>
-    <p>For a covered original run satisfying the memory and safety conditions, the patched function returns with matching observable results. The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/quantlib/VERIFICATION.md">proofs</a> compare floating-point results bit for bit and exclude the floating-point status register (FPSR). Arbitrary inputs, C++ unwinding and dynamic loading fall outside their scope.</p>
+    <h2>Two ways to prove a QuantLib rewrite in Lean 4</h2>
+    <p><strong>The Thomas solvers use handwritten Lean proofs.</strong> The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/quantlib/lean/QuantLib/ThomasDirectEquiv.lean">direct proof</a> and <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/quantlib/lean/QuantLib/ThomasIndirectEquiv.lean">indirect proof</a> reason about decoded AArch64 instruction sequences. For the direct path, <code>thomasDirect_match_run</code> relates an original execution to a patched one under the entry conditions. The proof tracks the forward and backward sweeps, including the temporary array.</p>
+    <p>The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/quantlib/lean/QuantLib/ThomasDirectEquiv.lean#L6370">theorem’s conclusion</a> fits on one line.</p>
+    <pre><code>∃ g, Core.Run HwS (InD DR) r g ∧ ExitObs Z f g</code></pre>
+    <p>Here <code>f</code> is the original final state supplied by the hypothesis. Lean must establish that the patched execution starting at <code>r</code> reaches some state <code>g</code> and that the two states agree on the specified observations. The first proof step decodes the two instructions at the same address. The original loads a coefficient, while the patch jumps to <code>0x1f00920</code>. The proof must account for that divergence all the way to the common exit.</p>
+    <p>The difficult fallback case is a partially written buffer. The lemma <code>orig_direct_overwrites_scratch</code> shows how recomputation replaces the intermediate results. The separation checks matter here because a premature write into an input array could change what the original solver would read on restart. At the normal region exit <code>0xa3bd74</code>, the proof compares memory outside the code zone, the stack pointer, registers <code>x19–x30</code> and <code>d8–d9</code>.</p>
+    <p><strong>TripleBand multiplication combines the checker with a handwritten invariant.</strong> This is a different rewrite in the same library. The AArch64 path checker follows one iteration of each loop over the ELF instructions. The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/quantlib/lean/QuantLib/TbMultLoop.lean">Lean invariant</a> relates the scalar index to the NEON byte offset and tracks the pointers, loop limit and memory. It lets the proof use those single-iteration facts across arbitrary supported lengths. A final scalar step handles an odd element count.</p>
+    <p>The <a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/quantlib/VERIFICATION.md">function proofs</a> extend the region results to covered returns. Given a covered original run and the specified safety conditions, the patched function returns with matching observations. Observed floating-point results agree bit for bit. The comparison excludes FPSR exception flags, and the solver theorem excludes zero-pivot throws. Dynamic loading, C++ unwinding and the accuracy of the pricing model remain outside the proof.</p>
     <p>Both libraries also passed all 51 selected Boost.Test cases. To check the proofs locally, run this from the repository root with the pinned Lean toolchain.</p>
     <pre><code>(cd lean &amp;&amp; lake build QuantLib.BoundRegions)</code></pre>
     <p><a href="https://github.com/nocompiler-dev/NoCompiler/blob/main/benchmarks/optimization/quantlib/REPRODUCING.md">Reproduce the build, tests and measurements →</a></p>
+    <nav aria-label="More case studies">
+      <strong>More case studies</strong>
+      <a href="/blog/physical-ai/">Optimizing Robot Navigation with NoCompiler and Lean 4 &rarr;</a>
+      <a href="/blog/apriltag/">Accelerating Robot Vision with ARM NEON and Formal Verification &rarr;</a>
+      <a href="/blog/ros2-fastcdr/">Optimizing ROS 2 Message Serialization for Physical AI with NoCompiler &rarr;</a>
+    </nav>
   </main>
 </body>
 </html>
